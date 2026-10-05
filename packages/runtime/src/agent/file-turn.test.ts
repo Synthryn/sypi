@@ -12,6 +12,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
+import { createOriginalStore } from "../artifacts/originals.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
@@ -23,6 +24,7 @@ import {
   type JournalScope,
   type OpenJournal,
 } from "../storage/journal.ts";
+import { prepareFileToolBatch } from "./file-turn-core.ts";
 import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
@@ -1175,6 +1177,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
   const privateFile = join(workspace, "private.txt");
+  const originalsDirectory = join(temporary, "originals");
   const prefix = Buffer.from("header🙂:", "utf8");
   const rangeBytes = Buffer.from("🦊/λ/🦊", "utf8");
   const originalBytes = Buffer.concat([prefix, rangeBytes, Buffer.from(":tail", "utf8")]);
@@ -1212,6 +1215,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       owner,
       profiles: profiles(),
       journal: openedJournal,
+      originalsDirectory,
     });
     const admit = async (sequenceId: string) => {
       const submit = createClientSubmitHandler({
@@ -1302,9 +1306,11 @@ it("admitted file loops search authorized bounded ranges", async () => {
         const tools = body["tools"] as readonly Record<string, unknown>[];
         expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
         expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
-        expect(body["input"]).toEqual(
-          mainRequests === 1 ? expectedInput.slice(0, 1) : expectedInput,
-        );
+        const input = body["input"];
+        expect(Array.isArray(input)).toBe(true);
+        if (!Array.isArray(input)) throw new Error("Responses request omitted its input");
+        const expected = mainRequests === 1 ? expectedInput.slice(0, 1) : expectedInput;
+        expect(input.map(parseResponsesToolOutput)).toEqual(expected.map(parseResponsesToolOutput));
         if (mainRequests === 1) return syntheticResponse("search-round-one", [mainCall]);
         return syntheticResponse("search-round-two", [messageItem("search-final", "Found it.")]);
       },
@@ -1321,6 +1327,16 @@ it("admitted file loops search authorized bounded ranges", async () => {
     expect(mainBodies).toHaveLength(2);
     expect(approvals).toHaveLength(0);
     expect(readFileSync(file)).toEqual(originalBytes);
+    expect(
+      prepareFileToolBatch([
+        {
+          callId: "unadvertised-search",
+          itemId: "item-unadvertised-search",
+          name: "search",
+          arguments: JSON.stringify(searchArguments),
+        },
+      ]),
+    ).toMatchObject({ status: "invalid", reason: "unsupported-tool" });
     const mainReceipt = await openedJournal.readSubmission(mainAdmission.admission.scope);
     expect(mainReceipt?.effects.map((effect) => effect.effectId).toSorted()).toEqual(
       [
@@ -1338,6 +1354,24 @@ it("admitted file loops search authorized bounded ranges", async () => {
         (effect) => effect.effectId === "__sypi_file_loop_provider_round_2__",
       ),
     ).toMatchObject({ outcome: "completed", recovery: "completed" });
+    const searchEffect = mainReceipt?.effects.find((effect) => effect.effectId === "call-search");
+    if (!searchEffect) throw new Error("completed search receipt is missing");
+    const originals = createOriginalStore({
+      directory: originalsDirectory,
+      scope: mainAdmission.admission.scope,
+      journal: openedJournal,
+    });
+    await expect(originals.read(searchEffect)).resolves.toMatchObject({
+      operation: {
+        kind: "managed-file-search",
+        path: "allowed/notes.txt",
+        query: "🦊",
+        offset: range.offset,
+        length: range.length,
+        maxResults: 1,
+      },
+      result: searchResult,
+    });
 
     const denied = await runScripted("search-denied", [
       makeSearchCall("item-denied-search", "call-denied-search", {
@@ -1416,26 +1450,34 @@ it("admitted file loops search authorized bounded ranges", async () => {
     }
 
     const beforeDuplicate = await openedJournal.lastSequence();
-    writeFileSync(file, "x");
+    rmSync(file);
     await expect(
       mainAdmission.tools.search({
         callId: "call-search",
         ...searchArguments,
       }),
-    ).resolves.toMatchObject({ status: "reconcile", reason: "prior-effect" });
+    ).resolves.toEqual(searchResult);
     expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
-    await expect(
-      mainAdmission.tools.search({
-        callId: "call-search",
+    expect(() => readFileSync(file)).toThrow("ENOENT");
+    const mismatchedSearchArguments = [
+      { ...searchArguments, query: "different query" },
+      {
         ...searchArguments,
-        query: "different query",
-      }),
-    ).rejects.toThrow("effect identity was already recorded with different content");
+        range: { offset: range.offset + 1, length: range.length - 1 },
+      },
+      { ...searchArguments, maxResults: 2 },
+    ];
+    for (const mismatchedArguments of mismatchedSearchArguments) {
+      await expect(
+        mainAdmission.tools.search({ callId: "call-search", ...mismatchedArguments }),
+      ).rejects.toThrow("effect identity was already recorded with different content");
+    }
     expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
     writeFileSync(file, originalBytes);
 
-    const uncertainJournal: Journal = {
+    const uncertainJournal: OpenJournal = {
       build: openedJournal.build,
+      conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) =>
         openedJournal.recordIntent(scope, effectId, operation),
@@ -1456,6 +1498,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       uncertainJournal,
       owner,
       workspace,
+      originalsDirectory,
     );
     let uncertainRequests = 0;
     const uncertainTurn = await runAdmittedResponsesFileLoop({
@@ -1481,11 +1524,21 @@ it("admitted file loops search authorized bounded ranges", async () => {
       ],
     });
     expect(uncertainRequests).toBe(1);
-    expect(
-      await intentOf(uncertainJournal, uncertainAdmission.admission.scope, "call-search-unknown"),
-    ).toMatchObject({ outcome: null, recovery: "outcome-unknown" });
+    const uncertainEffect = await intentOf(
+      uncertainJournal,
+      uncertainAdmission.admission.scope,
+      "call-search-unknown",
+    );
+    expect(uncertainEffect).toMatchObject({ outcome: null, recovery: "outcome-unknown" });
+    await expect(
+      createOriginalStore({
+        directory: originalsDirectory,
+        scope: uncertainAdmission.admission.scope,
+        journal: uncertainJournal,
+      }).read(uncertainEffect),
+    ).resolves.toBeUndefined();
     const beforeUnknownDuplicate = await openedJournal.lastSequence();
-    writeFileSync(file, "x");
+    rmSync(file);
     await expect(
       uncertainAdmission.tools.search({
         callId: "call-search-unknown",
@@ -1493,8 +1546,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       }),
     ).resolves.toMatchObject({ status: "reconcile", reason: "outcome-unknown" });
     expect(await openedJournal.lastSequence()).toBe(beforeUnknownDuplicate);
-    writeFileSync(file, originalBytes);
-    expect(readFileSync(file)).toEqual(originalBytes);
+    expect(() => readFileSync(file)).toThrow("ENOENT");
     expect(approvals).toHaveLength(0);
   } finally {
     await journal?.close();
@@ -1818,9 +1870,10 @@ async function admitWithJournal(
   frame: (sequenceId: string, text: string) => Uint8Array,
   sequenceId: string,
   text: string,
-  journal: OpenJournal,
+  journal: Journal,
   owner: ManagedFileOwnerPort,
   workspaceRoot: string,
+  originalsDirectory?: string,
 ) {
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot,
@@ -1830,6 +1883,7 @@ async function admitWithJournal(
     owner,
     profiles: profiles(),
     journal,
+    ...(originalsDirectory === undefined ? {} : { originalsDirectory }),
   });
   const response = await createClientSubmitHandler({
     runtime,

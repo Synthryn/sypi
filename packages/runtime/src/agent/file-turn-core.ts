@@ -5,6 +5,12 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
+import { MAX_FILE_READ_BYTES, type FileReadRange } from "../tools/file-read.ts";
+import {
+  validateFileSearchQuery,
+  validateFileSearchRange,
+  validateFileSearchResultLimit,
+} from "../tools/file-search.ts";
 import {
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
@@ -20,6 +26,14 @@ export interface FileTurnToolResult {
 
 export type FileToolCall =
   | { readonly kind: "read"; readonly callId: string; readonly path: string }
+  | {
+      readonly kind: "search";
+      readonly callId: string;
+      readonly path: string;
+      readonly query: string;
+      readonly range: FileReadRange;
+      readonly maxResults: number;
+    }
   | {
       readonly kind: "edit";
       readonly callId: string;
@@ -101,6 +115,7 @@ function argumentsObject(value: string | ControlObject): ControlObject | undefin
 export function prepareFileToolBatch(
   calls: readonly ProviderFileToolCall[],
   completedCallIds: ReadonlySet<string> = new Set(),
+  allowSearch = false,
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -168,7 +183,52 @@ export function prepareFileToolBatch(
       );
       continue;
     }
-    if (call.name !== "read" && call.name !== "edit") {
+    if (call.name === "search") {
+      if (!allowSearch) return { status: "invalid", reason: "unsupported-tool" };
+      if (!hasExactKeys(value, ["path", "query", "range", "maxResults"])) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      const query = value["query"];
+      const rangeValue = value["range"];
+      if (
+        typeof query !== "string" ||
+        rangeValue === undefined ||
+        !isObject(rangeValue) ||
+        !hasExactKeys(rangeValue, ["offset", "length"])
+      ) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      const offset = rangeValue["offset"];
+      const length = rangeValue["length"];
+      if (offset === undefined || length === undefined) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      let range: FileReadRange;
+      let maxResults: number;
+      try {
+        validateManagedFileRelativePath(path, "file path");
+        validateFileSearchQuery(query);
+        range = validateFileSearchRange({ offset, length });
+        if (range.length > MAX_FILE_READ_BYTES) {
+          throw new RangeError(`file search range must not exceed ${MAX_FILE_READ_BYTES} bytes`);
+        }
+        maxResults = validateFileSearchResultLimit(value["maxResults"]);
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({
+          kind: "search",
+          callId: call.callId,
+          path,
+          query,
+          range: Object.freeze(range),
+          maxResults,
+        }),
+      );
+      continue;
+    }
+    if (call.name !== "read" && call.name !== "edit" && call.name !== "search") {
       return { status: "invalid", reason: "unsupported-tool" };
     }
     return { status: "invalid", reason: "malformed-call" };
@@ -186,15 +246,24 @@ export async function executeFileToolBatch(
     if (signal?.aborted) return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     let toolResult: ManagedFileToolResult;
     try {
-      toolResult =
-        call.kind === "read"
-          ? await admitted.tools.read({ callId: call.callId, path: call.path })
-          : await admitted.tools.edit({
-              callId: call.callId,
-              path: call.path,
-              expectedRevision: call.expectedRevision,
-              replacement: call.replacement,
-            });
+      if (call.kind === "read") {
+        toolResult = await admitted.tools.read({ callId: call.callId, path: call.path });
+      } else if (call.kind === "search") {
+        toolResult = await admitted.tools.search({
+          callId: call.callId,
+          path: call.path,
+          query: call.query,
+          range: call.range,
+          maxResults: call.maxResults,
+        });
+      } else {
+        toolResult = await admitted.tools.edit({
+          callId: call.callId,
+          path: call.path,
+          expectedRevision: call.expectedRevision,
+          replacement: call.replacement,
+        });
+      }
     } catch {
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }

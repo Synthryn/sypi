@@ -3,7 +3,13 @@ import { constants } from "node:fs";
 import { lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import { JournalConflictError, type Journal, type JournalScope } from "../storage/journal.ts";
+import type { OriginalStore } from "../artifacts/originals.ts";
+import {
+  JournalConflictError,
+  type Journal,
+  type JournalEffect,
+  type JournalScope,
+} from "../storage/journal.ts";
 import { MAX_FILE_READ_BYTES, readFileRange, type FileReadRange } from "./file-read.ts";
 import {
   searchFileRange,
@@ -114,6 +120,37 @@ interface FileSnapshot {
 }
 
 const REVISION = /^sha256:[0-9a-f]{64}$/u;
+const SEARCH_OPERATION_KEYS = [
+  "kind",
+  "workspaceRoot",
+  "resourcePath",
+  "path",
+  "resourceDevice",
+  "resourceInode",
+  "profileId",
+  "runId",
+  "generation",
+  "configRevision",
+  "journalRuntimeId",
+  "journalHistoryId",
+  "journalSessionId",
+  "journalClientId",
+  "journalSubmissionId",
+  "grantId",
+  "query",
+  "offset",
+  "length",
+  "maxResults",
+] as const;
+const SEARCH_RESULT_KEYS = [
+  "status",
+  "operation",
+  "offset",
+  "requestedBytes",
+  "bytesRead",
+  "matches",
+  "truncated",
+] as const;
 // ponytail: per-path in-process locks; cross-process fencing needs an OS-supported primitive.
 const WRITE_TAILS = new Map<string, Promise<void>>();
 
@@ -341,6 +378,138 @@ function priorEffect(
   };
 }
 
+function controlObject(value: unknown): ControlObject | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as ControlObject)
+    : undefined;
+}
+
+function storedSearchResult(
+  value: ControlValue | undefined,
+  input: {
+    readonly root: string;
+    readonly resource: { readonly path: string; readonly relativePath: string };
+    readonly execution: ManagedFileExecution;
+    readonly scope: JournalScope;
+    readonly grantId: string;
+    readonly query: string;
+    readonly range: FileReadRange;
+    readonly maxResults: number;
+  },
+):
+  | {
+      readonly operation: ControlObject;
+      readonly result: Extract<ManagedFileToolResult, { readonly operation: "search" }>;
+    }
+  | undefined {
+  const original = controlObject(value);
+  if (!original || !hasOnlyKeys(original, ["operation", "result"])) return undefined;
+  const operation = controlObject(original["operation"]);
+  if (
+    !operation ||
+    !hasOnlyKeys(operation, SEARCH_OPERATION_KEYS) ||
+    operation["kind"] !== "managed-file-search" ||
+    operation["resourcePath"] !== input.resource.path ||
+    operation["path"] !== input.resource.relativePath ||
+    operation["workspaceRoot"] !== input.root ||
+    operation["profileId"] !== input.execution.profileId ||
+    operation["runId"] !== input.execution.runId ||
+    operation["generation"] !== input.execution.generation ||
+    operation["configRevision"] !== input.execution.configRevision ||
+    operation["journalRuntimeId"] !== input.scope.identity.runtimeId ||
+    operation["journalHistoryId"] !== input.scope.identity.historyId ||
+    operation["journalSessionId"] !== input.scope.identity.sessionId ||
+    operation["journalClientId"] !== input.scope.clientId ||
+    operation["journalSubmissionId"] !== input.scope.submissionId ||
+    operation["grantId"] !== input.grantId ||
+    operation["query"] !== input.query ||
+    operation["offset"] !== input.range.offset ||
+    operation["length"] !== input.range.length ||
+    operation["maxResults"] !== input.maxResults ||
+    typeof operation["resourceDevice"] !== "string" ||
+    operation["resourceDevice"].length === 0 ||
+    typeof operation["resourceInode"] !== "string" ||
+    operation["resourceInode"].length === 0
+  ) {
+    return undefined;
+  }
+  const stored = controlObject(original["result"]);
+  if (
+    !stored ||
+    !hasOnlyKeys(stored, SEARCH_RESULT_KEYS) ||
+    stored["status"] !== "completed" ||
+    stored["operation"] !== "search" ||
+    stored["offset"] !== input.range.offset ||
+    stored["requestedBytes"] !== input.range.length
+  ) {
+    return undefined;
+  }
+  const bytesRead = stored["bytesRead"];
+  const matches = stored["matches"];
+  const truncated = stored["truncated"];
+  if (
+    typeof bytesRead !== "number" ||
+    !Number.isSafeInteger(bytesRead) ||
+    bytesRead < 0 ||
+    bytesRead > input.range.length ||
+    !Array.isArray(matches) ||
+    matches.length > input.maxResults ||
+    matches.some(
+      (match) =>
+        typeof match !== "number" ||
+        !Number.isSafeInteger(match) ||
+        match < input.range.offset ||
+        match >= input.range.offset + bytesRead,
+    ) ||
+    typeof truncated !== "boolean"
+  ) {
+    return undefined;
+  }
+  return {
+    operation,
+    result: {
+      status: "completed",
+      operation: "search",
+      offset: input.range.offset,
+      requestedBytes: input.range.length,
+      bytesRead,
+      matches: Object.freeze([...matches]) as readonly number[],
+      truncated,
+    },
+  };
+}
+
+async function reuseStoredSearchResult(input: {
+  readonly originalStore: OriginalStore;
+  readonly journal: Journal;
+  readonly scope: JournalScope;
+  readonly effect: JournalEffect;
+  readonly callId: string;
+  readonly root: string;
+  readonly resource: { readonly path: string; readonly relativePath: string };
+  readonly execution: ManagedFileExecution;
+  readonly grantId: string;
+  readonly query: string;
+  readonly range: FileReadRange;
+  readonly maxResults: number;
+}): Promise<ManagedFileToolResult | undefined> {
+  const original = await input.originalStore.read(input.effect);
+  if (original === undefined) return undefined;
+  const stored = storedSearchResult(original, input);
+  if (!stored) {
+    throw new JournalConflictError("effect identity was already recorded with different content");
+  }
+  const intent = await input.journal.recordIntent(input.scope, input.callId, stored.operation);
+  if (
+    intent.created ||
+    !intent.effect ||
+    intent.effect.operationDigest !== input.effect.operationDigest
+  ) {
+    return undefined;
+  }
+  return stored.result;
+}
+
 async function cleanup(path: string | undefined): Promise<void> {
   if (path) await unlink(path).catch(() => undefined);
 }
@@ -352,6 +521,7 @@ export async function createManagedFileTools(input: {
   readonly policy: ManagedFileUserPolicy;
   readonly owner: ManagedFileOwnerPort;
   readonly journal: Journal;
+  readonly originalStore?: OriginalStore;
 }): Promise<ManagedFileToolPort> {
   const options = input;
   const root = await realpath(options.root);
@@ -507,7 +677,7 @@ export async function createManagedFileTools(input: {
         const intent = await inputJournalIntent(options.journal, scope, callId, operation);
         const prior = priorEffect(intent);
         if (prior) return prior;
-        if (await revoked(grant.id)) {
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
           return (
             (await cancelIntent(options.journal, scope, callId)) ?? {
               status: "denied",
@@ -580,6 +750,48 @@ export async function createManagedFileTools(input: {
       const grant = grantFor("read", resource.path);
       if (!grant) return { status: "denied", reason: "policy" } as const;
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      const originalStore = options.originalStore;
+      if (!originalStore) return { status: "reconcile", reason: "result-unavailable" } as const;
+
+      let submission: Awaited<ReturnType<Journal["readSubmission"]>>;
+      try {
+        submission = await options.journal.readSubmission(scope);
+      } catch {
+        return { status: "reconcile", reason: "outcome-unknown" } as const;
+      }
+      if (!submission) return { status: "reconcile", reason: "outcome-unknown" } as const;
+      const prior = submission.effects.find((effect) => effect.effectId === callId);
+      if (prior) {
+        if (prior.outcome !== "completed" || prior.resultSequence === null) {
+          return {
+            status: "reconcile",
+            reason: prior.recovery === "outcome-unknown" ? "outcome-unknown" : "prior-effect",
+            recovery: prior.recovery,
+          } as const;
+        }
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+          return { status: "denied", reason: "revoked" } as const;
+        }
+        const reused = await reuseStoredSearchResult({
+          originalStore,
+          journal: options.journal,
+          scope,
+          effect: prior,
+          callId,
+          root,
+          resource,
+          execution,
+          grantId: grant.id,
+          query,
+          range,
+          maxResults,
+        });
+        if (reused && ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))) {
+          return { status: "denied", reason: "revoked" } as const;
+        }
+        return reused ?? { status: "reconcile", reason: "prior-effect" };
+      }
+
       const identity = await identifyResource(root, resource.path);
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
       const operation = {
@@ -593,9 +805,33 @@ export async function createManagedFileTools(input: {
       const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
       return withCall(callId, signature, async () => {
         const intent = await inputJournalIntent(options.journal, scope, callId, operation);
-        const prior = priorEffect(intent);
-        if (prior) return prior;
-        if (await revoked(grant.id)) {
+        if (!intent.created) {
+          if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+          if (intent.effect?.outcome === "completed" && intent.effect.resultSequence !== null) {
+            const reused = await reuseStoredSearchResult({
+              originalStore,
+              journal: options.journal,
+              scope,
+              effect: intent.effect,
+              callId,
+              root,
+              resource,
+              execution,
+              grantId: grant.id,
+              query,
+              range,
+              maxResults,
+            });
+            if (reused) {
+              return (await revoked(grant.id)) || !hasCurrentAuthority(grant.id)
+                ? { status: "denied", reason: "revoked" }
+                : reused;
+            }
+          }
+          return priorEffect(intent) ?? { status: "reconcile", reason: "prior-effect" };
+        }
+        if (!intent.effect) return { status: "reconcile", reason: "prior-effect" } as const;
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
           return (
             (await cancelIntent(options.journal, scope, callId)) ?? {
               status: "denied",
@@ -605,6 +841,7 @@ export async function createManagedFileTools(input: {
         }
 
         let handle: Awaited<ReturnType<typeof open>> | undefined;
+        let searched: Awaited<ReturnType<typeof searchFileRange>>;
         try {
           await checkPathComponents(root, resource.path);
           handle = await open(resource.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -623,7 +860,7 @@ export async function createManagedFileTools(input: {
             );
           }
 
-          const searched = await searchFileRange(handle, query, range, maxResults);
+          searched = await searchFileRange(handle, query, range, maxResults);
           const after = await handle.stat({ bigint: true });
           if (
             !sameResource(resourceIdentity(after), identity) ||
@@ -641,21 +878,6 @@ export async function createManagedFileTools(input: {
               }
             );
           }
-          if (!(await finish(options.journal, scope, callId, "completed"))) {
-            return { status: "reconcile", reason: "result-unavailable" } as const;
-          }
-          if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
-            return { status: "reconcile", reason: "prior-effect" } as const;
-          }
-          return {
-            status: "completed",
-            operation: "search",
-            offset: searched.offset,
-            requestedBytes: searched.requestedBytes,
-            bytesRead: searched.bytesRead,
-            matches: Object.freeze([...searched.matches]),
-            truncated: searched.truncated,
-          } as const;
         } catch (error) {
           if (!(await finish(options.journal, scope, callId, "failed"))) {
             return { status: "reconcile", reason: "result-unavailable" } as const;
@@ -664,6 +886,36 @@ export async function createManagedFileTools(input: {
         } finally {
           await handle?.close();
         }
+
+        const searchResult = Object.freeze({
+          status: "completed",
+          operation: "search",
+          offset: searched.offset,
+          requestedBytes: searched.requestedBytes,
+          bytesRead: searched.bytesRead,
+          matches: Object.freeze([...searched.matches]),
+          truncated: searched.truncated,
+        } as const);
+        try {
+          await originalStore.capture(intent.effect, { operation, result: searchResult });
+        } catch {
+          return { status: "reconcile", reason: "result-unavailable" } as const;
+        }
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+          return (
+            (await cancelIntent(options.journal, scope, callId)) ?? {
+              status: "denied",
+              reason: "revoked",
+            }
+          );
+        }
+        if (!(await finish(options.journal, scope, callId, "completed"))) {
+          return { status: "reconcile", reason: "result-unavailable" } as const;
+        }
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+          return { status: "reconcile", reason: "prior-effect" } as const;
+        }
+        return searchResult;
       });
     },
     edit: async (untrustedInput: {

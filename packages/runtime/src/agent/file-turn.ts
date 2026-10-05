@@ -445,7 +445,7 @@ async function executeTurn(
       });
     }
 
-    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds);
+    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds, true);
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {

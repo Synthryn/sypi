@@ -826,6 +826,7 @@ export async function startPrivateRuntimeApplication(
   let session = initialSession(stateDirectory, selectedEntry.definition, provider !== undefined);
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: workspaceDirectory,
+    originalsDirectory: join(stateDirectory, "originals"),
     policy: { grants: options.grants ?? [] },
     profiles: profileCatalog,
     journal,

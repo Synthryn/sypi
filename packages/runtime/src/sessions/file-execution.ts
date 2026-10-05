@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
+import { createOriginalStore } from "../artifacts/originals.ts";
 import type { Journal } from "../storage/journal.ts";
 import {
   createManagedFileTools,
@@ -52,6 +53,7 @@ function configRevision(snapshot: ProfileAdmissionSnapshot): string {
 export class RuntimeFileExecutionOwner {
   readonly #admission: RuntimeSubmissionAdmission;
   readonly #workspaceRoot: string;
+  readonly #originalsDirectory: string | undefined;
   readonly #policy: ManagedFileUserPolicy;
   readonly #owner: ManagedFileOwnerPort;
   readonly #journal: Journal;
@@ -63,6 +65,7 @@ export class RuntimeFileExecutionOwner {
 
   constructor(input: {
     readonly workspaceRoot: string;
+    readonly originalsDirectory?: string;
     readonly policy: ManagedFileUserPolicy;
     readonly owner: ManagedFileOwnerPort;
     readonly profiles: ProfileDraftCatalog;
@@ -71,7 +74,14 @@ export class RuntimeFileExecutionOwner {
     if (!isAbsolute(input.workspaceRoot) || input.workspaceRoot.includes("\0")) {
       throw new TypeError("workspace root must be an absolute path");
     }
+    if (
+      input.originalsDirectory !== undefined &&
+      (!isAbsolute(input.originalsDirectory) || input.originalsDirectory.includes("\0"))
+    ) {
+      throw new TypeError("originals directory must be an absolute path");
+    }
     this.#workspaceRoot = input.workspaceRoot;
+    this.#originalsDirectory = input.originalsDirectory;
     this.#policy = copyPolicy(input.policy);
     this.#owner = input.owner;
     this.#journal = input.journal;
@@ -103,6 +113,14 @@ export class RuntimeFileExecutionOwner {
           generation: randomUUID(),
           configRevision: configRevision(admission.profile),
         });
+        const originalStore =
+          this.#originalsDirectory === undefined
+            ? undefined
+            : createOriginalStore({
+                directory: this.#originalsDirectory,
+                scope: admission.scope,
+                journal: this.#journal,
+              });
         const tools = await createManagedFileTools({
           root: this.#workspaceRoot,
           execution,
@@ -110,6 +128,7 @@ export class RuntimeFileExecutionOwner {
           policy: this.#policy,
           owner: this.#owner,
           journal: this.#journal,
+          ...(originalStore === undefined ? {} : { originalStore }),
         });
         return Object.freeze({ status: "admitted" as const, admission, tools, execution });
       });
