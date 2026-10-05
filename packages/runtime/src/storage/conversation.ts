@@ -22,7 +22,7 @@ export interface ConversationProviderBinding {
 export interface ConversationRecordInput extends ConversationScope {
   readonly recordId: string;
   readonly kind: ConversationRecordKind;
-  /** A tool result is accepted only after this journaled effect has a known result. */
+  /** Tool-call identity; a no-effect policy refusal may retain it without a journal receipt. */
   readonly effectId?: string;
   readonly content: ControlValue;
   readonly provider?: ConversationProviderBinding & {
@@ -193,7 +193,7 @@ export function prepareConversationWrite(input: ConversationRecordInput): Conver
   if (input.kind === "tool-result") {
     identifier(input.effectId, "tool result effect id");
   } else if (input.effectId !== undefined) {
-    throw new TypeError("only tool-result records may identify a journaled effect");
+    throw new TypeError("only tool-result records may identify a tool call");
   }
 
   let providerId: string | null = null;

@@ -344,6 +344,17 @@ function recordIntent(
       return { created: false, sequence: effect.intentSequence, submission, effect };
     }
 
+    const existingConversationResult = database
+      .prepare(
+        `SELECT 1 AS present FROM conversation_records_v1
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND effect_id = ? LIMIT 1`,
+      )
+      .get(...identityValues(scope), effectId);
+    if (existingConversationResult) {
+      conflict("tool call identity already has a conversation result");
+    }
+
     const completedConversation = database
       .prepare(
         `SELECT 1 AS present FROM conversation_submissions_v1
@@ -551,6 +562,24 @@ function sameConversationWrite(row: RawConversationRecord, write: ConversationWr
   );
 }
 
+function isNoEffectPermissionRefusal(contentJson: string): boolean {
+  let content: unknown;
+  try {
+    content = JSON.parse(contentJson) as unknown;
+  } catch {
+    return false;
+  }
+  if (content === null || typeof content !== "object" || Array.isArray(content)) return false;
+  const result = content as Record<string, unknown>;
+  return (
+    Object.keys(result).length === 2 &&
+    Object.hasOwn(result, "status") &&
+    Object.hasOwn(result, "reason") &&
+    result["status"] === "denied" &&
+    (result["reason"] === "policy" || result["reason"] === "revoked")
+  );
+}
+
 function appendConversationRecord(
   database: Database,
   write: ConversationWrite,
@@ -594,6 +623,25 @@ function appendConversationRecord(
     }
 
     const submission = ensureConversationSubmission(database, write.scope);
+    if (write.kind === "tool-result") {
+      const result = database
+        .prepare(
+          `SELECT result_sequence, outcome FROM journal_effects
+           WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+             AND submission_id = ? AND effect_id = ?`,
+        )
+        .get(...identityValues(write.scope), write.effectId as string) as
+        | { readonly result_sequence: string | null; readonly outcome: EffectOutcome | null }
+        | undefined;
+      if (result) {
+        if (result.result_sequence === null || result.outcome === null) {
+          conflict("tool result cannot be stored before its journaled effect has a known result");
+        }
+      } else if (!isNoEffectPermissionRefusal(write.contentJson)) {
+        conflict("tool result without a journal receipt must be a no-effect permission refusal");
+      }
+    }
+
     const duplicate = findConversationRecord(database, write.scope, write.recordId);
     if (duplicate) {
       if (!sameConversationWrite(duplicate, write)) {
@@ -619,22 +667,6 @@ function appendConversationRecord(
     if (totalBytes > 1_048_576) throw new RangeError("conversation record exceeds its byte limit");
     if (write.kind === "assistant-message" && write.providerId === null) {
       throw new TypeError("assistant conversation record requires provider/account provenance");
-    }
-    if (write.kind === "tool-result") {
-      if (write.effectId === null)
-        throw new TypeError("tool-result record requires an effect identity");
-      const result = database
-        .prepare(
-          `SELECT result_sequence, outcome FROM journal_effects
-           WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
-             AND submission_id = ? AND effect_id = ?`,
-        )
-        .get(...identityValues(write.scope), write.effectId) as
-        | { readonly result_sequence: string | null; readonly outcome: EffectOutcome | null }
-        | undefined;
-      if (!result || result.result_sequence === null || result.outcome === null) {
-        conflict("tool result cannot be stored before its journaled effect has a known result");
-      }
     }
     if (write.kind === "user-message" && write.providerId !== null) {
       throw new TypeError("user conversation record cannot contain provider data");

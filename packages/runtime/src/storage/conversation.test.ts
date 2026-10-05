@@ -382,3 +382,167 @@ it("conversation records preserve exact provenance and immutable request cuts", 
     }
   }
 });
+
+it("permission refusals persist without inventing file effects", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-refusal-"));
+  const databasePath = join(root, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(databasePath);
+    const scope = conversationScope("submission-refusal");
+    const journalIdentity = journalScope(scope);
+    await journal.admit({
+      scope: journalIdentity,
+      payload: { profileId: scope.profileId, text: "request" },
+    });
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user-refusal",
+      kind: "user-message",
+      content: { text: "request" },
+    });
+
+    const refusal = await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "tool-result:call-denied",
+      kind: "tool-result",
+      effectId: "call-denied",
+      content: { status: "denied", reason: "policy" },
+    });
+    expect({
+      identity: refusal.identity,
+      clientId: refusal.clientId,
+      submissionId: refusal.submissionId,
+      profileId: refusal.profileId,
+      recordId: refusal.recordId,
+      kind: refusal.kind,
+      effectId: refusal.effectId,
+      content: refusal.content,
+    }).toEqual({
+      identity,
+      clientId: "client-1",
+      submissionId: "submission-refusal",
+      profileId: "profile-a",
+      recordId: "tool-result:call-denied",
+      kind: "tool-result",
+      effectId: "call-denied",
+      content: { status: "denied", reason: "policy" },
+    });
+    await expect(
+      journal.recordIntent(journalIdentity, "call-denied", { kind: "managed-file-read" }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+
+    for (const [callId, result] of [
+      [
+        "call-unreceipted-completed",
+        {
+          status: "completed",
+          operation: "read",
+          text: "unreceipted",
+          revision: `sha256:${"a".repeat(64)}`,
+        },
+      ],
+      ["call-unreceipted-stale", { status: "stale", revision: `sha256:${"b".repeat(64)}` }],
+      ["call-unreceipted-unknown", { status: "reconcile", reason: "result-unavailable" }],
+    ] as const) {
+      await expect(
+        journal.conversation.appendRecord({
+          ...scope,
+          recordId: `tool-result:${callId}`,
+          kind: "tool-result",
+          effectId: callId,
+          content: result,
+        }),
+      ).rejects.toBeInstanceOf(JournalConflictError);
+    }
+
+    await journal.recordIntent(journalIdentity, "call-pending", { kind: "managed-file-edit" });
+    await expect(
+      journal.conversation.appendRecord({
+        ...scope,
+        recordId: "tool-result:call-pending",
+        kind: "tool-result",
+        effectId: "call-pending",
+        content: { status: "denied", reason: "revoked" },
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    await journal.recordResult(journalIdentity, "call-pending", "cancelled");
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "tool-result:call-pending",
+      kind: "tool-result",
+      effectId: "call-pending",
+      content: { status: "denied", reason: "revoked" },
+    });
+
+    await journal.recordIntent(journalIdentity, "call-permitted", { kind: "managed-file-read" });
+    await journal.recordResult(journalIdentity, "call-permitted", "completed");
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "tool-result:call-permitted",
+      kind: "tool-result",
+      effectId: "call-permitted",
+      content: {
+        status: "completed",
+        operation: "read",
+        text: "permitted",
+        revision: `sha256:${"c".repeat(64)}`,
+      },
+    });
+
+    const request = {
+      ...scope,
+      requestId: "request-after-refusal",
+      providerId: "provider-one",
+      accountBindingId: "account-binding-one",
+    };
+    const captured = await journal.conversation.captureRequestCut(request);
+    expect(
+      captured.records.map(({ recordId, effectId, content }) => ({
+        recordId,
+        effectId: effectId ?? null,
+        content,
+      })),
+    ).toEqual([
+      { recordId: "user-refusal", effectId: null, content: { text: "request" } },
+      {
+        recordId: "tool-result:call-denied",
+        effectId: "call-denied",
+        content: { status: "denied", reason: "policy" },
+      },
+      {
+        recordId: "tool-result:call-pending",
+        effectId: "call-pending",
+        content: { status: "denied", reason: "revoked" },
+      },
+      {
+        recordId: "tool-result:call-permitted",
+        effectId: "call-permitted",
+        content: {
+          status: "completed",
+          operation: "read",
+          text: "permitted",
+          revision: `sha256:${"c".repeat(64)}`,
+        },
+      },
+    ]);
+    expect(
+      (await journal.readSubmission(journalIdentity))?.effects.map(({ effectId }) => effectId),
+    ).toEqual(["call-pending", "call-permitted"]);
+
+    await journal.close();
+    journal = await openJournal(databasePath);
+    await expect(
+      journal.conversation.readRequestCut(scope, "request-after-refusal"),
+    ).resolves.toStrictEqual(captured);
+    expect(
+      (await journal.readSubmission(journalIdentity))?.effects.map(({ effectId }) => effectId),
+    ).toEqual(["call-pending", "call-permitted"]);
+  } finally {
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
