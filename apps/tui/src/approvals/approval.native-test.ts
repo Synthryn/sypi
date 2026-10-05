@@ -699,6 +699,8 @@ void test("compact approval decisions remain visible with long runtime status", 
   const approval: PrivateRuntimeApproval = {
     approvalId: "approval-width",
     approvalBinding: "binding-width",
+    operation: "edit",
+    principal: { kind: "model", provider: "responses", model: "approval-width-model" },
     grantId: "grant-width",
     execution: {
       profileId: "profile-width",
