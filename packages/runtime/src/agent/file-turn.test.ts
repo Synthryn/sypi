@@ -214,7 +214,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       runtime,
       trusted: { identity, clientId: "client-1", execution },
     });
-    const admit = async (sequenceId: string, text: string, sessionId = identity.sessionId) => {
+    const admit = async (sequenceId: string, text: string, sessionId = sequenceId) => {
       const result = await (
         sessionId === identity.sessionId
           ? submit
@@ -232,7 +232,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       return result.admitted;
     };
 
-    const admitted = await admit("submission-main", "do safe file work");
+    const admitted = await admit("submission-main", "do safe file work", identity.sessionId);
     expect(admitted.admission.profile.profile.profileId).toBe("profile-a");
     expect(admitted.admission.profile.profile.sections.appearance.values["theme"]).toBe("day");
     expect(admitted.admission.message).toEqual({ text: "do safe file work" });
