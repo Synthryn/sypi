@@ -575,17 +575,18 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           assert.equal(activeAgainA.submissionId, submissionA);
           assert.ok(sameExecutionIdentity(activeAgainA.execution, executionA));
 
+          const aProgressRendered = waitForSourceRenderedText(
+            workspace,
+            renderer,
+            "Inspecting the approved workspace file.",
+          );
           stage = "release A response while viewing A";
           provider.releaseFirstResponse();
           releasedFirstResponse = true;
           stage = "await A read progress and held request two";
           await firstAProgress.promise;
           await secondRequestStarted.promise;
-          await waitForSourceRenderedText(
-            workspace,
-            renderer,
-            "Inspecting the approved workspace file.",
-          );
+          await aProgressRendered;
           const aTranscript = renderer.screen.captureText();
           assert.ok(aTranscript.includes("Inspecting the approved workspace file."));
           assert.ok(aTranscript.includes(originalProfile.label));
@@ -690,6 +691,11 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
             false,
           );
+          const terminalNoticeRendered = waitForSourceRenderedText(
+            workspace,
+            renderer,
+            "result remains in that session's history",
+          );
           stage = "click native Stop for A";
           const stop = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Stop" }),
@@ -703,11 +709,7 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           stage = "await A terminal notification projected for exact execution";
           await terminalPresented.promise;
           stage = "render A terminal continuation notice";
-          await waitForSourceRenderedText(
-            workspace,
-            renderer,
-            "result remains in that session's history",
-          );
+          await terminalNoticeRendered;
           assert.ok(
             renderer.screen.captureText().includes("result remains in that session's history"),
           );
