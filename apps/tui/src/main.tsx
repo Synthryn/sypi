@@ -219,7 +219,7 @@ interface ParsedApplicationCommand {
     | {
         readonly stateDirectory: string;
         readonly workspaceDirectory: string;
-        readonly grantDirectory?: string;
+        readonly grants?: ManagedFileUserPolicy["grants"];
       }
     | { readonly socketPath: string; readonly userCredentialPath: string };
   readonly fixtureProvider: boolean;
@@ -236,6 +236,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let stateDirectory: string | undefined;
   let workspaceDirectory = process.cwd();
   let grantDirectory: string | undefined;
+  let writeDirectory: string | undefined;
   let socketPath: string | undefined;
   let userCredentialPath: string | undefined;
   let fixtureProvider = false;
@@ -250,10 +251,15 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     } else if (option === "--workspace" && value) {
       workspaceDirectory = resolve(value);
       index++;
-    } else if (option === "--allow-files" && value) {
+    } else if (option === "--allow-files" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
         throw new Error("--allow-files must be a relative workspace directory");
       grantDirectory = value;
+      index++;
+    } else if (option === "--allow-file-writes" && value && !value.startsWith("--")) {
+      if (!validGrantDirectory(value))
+        throw new Error("--allow-file-writes must be a relative workspace directory");
+      writeDirectory = value;
       index++;
     } else if (option === "--socket-path" && value) {
       socketPath = resolve(value);
@@ -265,12 +271,19 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
       );
     }
   }
   if (socketPath || userCredentialPath) {
-    if (!socketPath || !userCredentialPath || stateDirectory || grantDirectory || fixtureProvider)
+    if (
+      !socketPath ||
+      !userCredentialPath ||
+      stateDirectory ||
+      grantDirectory ||
+      writeDirectory ||
+      fixtureProvider
+    )
       throw new Error(
         "attach mode requires both socket and user credential paths, without runtime options",
       );
@@ -280,12 +293,32 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     throw new Error(
       "--state-directory is required; create it with mode 0700 outside the workspace",
     );
+  const grants = [
+    ...(grantDirectory === undefined
+      ? []
+      : [
+          {
+            id: "user-selected-workspace-files",
+            directory: grantDirectory,
+            operations: ["read", "edit"] as const,
+          },
+        ]),
+    ...(writeDirectory === undefined
+      ? []
+      : [
+          {
+            id: "user-selected-file-writes",
+            directory: writeDirectory,
+            operations: ["write"] as const,
+          },
+        ]),
+  ];
   return {
     presentation,
     runtime: {
       stateDirectory,
       workspaceDirectory,
-      ...(grantDirectory === undefined ? {} : { grantDirectory }),
+      ...(grants.length === 0 ? {} : { grants }),
     },
     fixtureProvider,
   };
@@ -533,17 +566,7 @@ async function main(): Promise<void> {
     workspaceDirectory: parsed.runtime.workspaceDirectory,
     presentation: parsed.presentation,
     ...(provider === undefined ? {} : { provider }),
-    ...(parsed.runtime.grantDirectory === undefined
-      ? {}
-      : {
-          grants: [
-            {
-              id: "user-selected-workspace-files",
-              directory: parsed.runtime.grantDirectory,
-              operations: ["read", "edit"] as const,
-            },
-          ],
-        }),
+    ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
   });
 }
 

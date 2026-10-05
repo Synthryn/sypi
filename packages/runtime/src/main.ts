@@ -76,12 +76,12 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     } else if (option === "--workspace" && value) {
       workspaceDirectory = resolve(value);
       index++;
-    } else if (option === "--allow-files" && value) {
+    } else if (option === "--allow-files" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
         throw new Error("--allow-files must be a relative workspace directory");
       grantDirectory = value;
       index++;
-    } else if (option === "--allow-file-writes" && value) {
+    } else if (option === "--allow-file-writes" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
         throw new Error("--allow-file-writes must be a relative workspace directory");
       writeDirectory = value;

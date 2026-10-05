@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -227,6 +227,177 @@ void test(
       assert.deepEqual(minimal.composerBounds, full.composerBounds);
       assert.deepEqual(minimal.profiles.bounds, full.profiles.bounds);
       assert.notDeepEqual(minimal.profiles.styles, full.profiles.styles);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);
+
+async function requestedTools(arguments_: readonly string[]): Promise<string[]> {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-write-grant-case-"));
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  const allowed = join(workspace, "allowed");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(allowed, { recursive: true, mode: 0o700 });
+  writeFileSync(join(allowed, "notes.txt"), "before\n", { mode: 0o600 });
+  const fixture = createPrivateProviderFixture({ holdFirstResponse: true });
+  const observedTools: string[][] = [];
+  const provider = {
+    ...fixture,
+    fetcher: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = init?.body;
+      if (typeof body !== "string") throw new Error("provider request body was not text");
+      const request = JSON.parse(body) as { tools?: unknown };
+      assert.ok(Array.isArray(request.tools));
+      observedTools.push(
+        request.tools.map((tool: unknown) => {
+          assert.ok(tool !== null && typeof tool === "object");
+          const name = Reflect.get(tool, "name");
+          if (typeof name !== "string") throw new Error("provider tool omitted its name");
+          return name;
+        }),
+      );
+      return fixture.fetcher(input, init);
+    },
+  };
+
+  try {
+    const parsed = parsePrivateNativeArguments([
+      "--state-directory",
+      state,
+      "--workspace",
+      workspace,
+      ...arguments_,
+    ]);
+    if ("socketPath" in parsed.runtime) throw new Error("expected an owned runtime");
+    await runPrivateNativeApplication({
+      ...parsed.runtime,
+      provider,
+      presentation: parsed.presentation,
+      runUi: async (nativeWorkspace) => {
+        const renderer = testRender(nativeWorkspace.source, {
+          viewport: { columns: 100, rows: 42 },
+          actions: nativeWorkspace.actions,
+        });
+        try {
+          assert.equal(renderer.native.acknowledgement.accepted, true);
+          assert.equal(
+            (
+              await renderer.user.clickTarget(
+                renderer.screen.getByRole("textbox", { name: "Message input" }),
+              )
+            ).ok,
+            true,
+          );
+          assert.equal((await renderer.user.text("inspect the workspace")).ok, true);
+          assert.equal((await renderer.user.idle()).ok, true);
+          assert.equal(
+            (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" })))
+              .ok,
+            true,
+          );
+          await fixture.firstRequestStarted;
+          assert.ok(observedTools[0]);
+        } finally {
+          fixture.releaseFirstResponse();
+          assert.equal(renderer.dispose().ok, true);
+        }
+      },
+    });
+    assert.ok(observedTools[0]);
+    return observedTools[0];
+  } finally {
+    fixture.releaseFirstResponse();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+void test(
+  "native launch keeps write grants separate from read and edit",
+  { timeout: 15_000 },
+  async () => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-write-grants-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    const baseArguments = ["--state-directory", stateDirectory, "--workspace", workspaceDirectory];
+
+    try {
+      const defaults = parsePrivateNativeArguments(baseArguments);
+      assert.equal("socketPath" in defaults.runtime, false);
+      if ("socketPath" in defaults.runtime) throw new Error("expected an owned runtime");
+      assert.equal(defaults.runtime.grants, undefined);
+
+      const readEdit = parsePrivateNativeArguments([...baseArguments, "--allow-files", "allowed"]);
+      if ("socketPath" in readEdit.runtime) throw new Error("expected an owned runtime");
+      assert.deepEqual(
+        readEdit.runtime.grants?.map(({ directory, operations }) => ({ directory, operations })),
+        [{ directory: "allowed", operations: ["read", "edit"] }],
+      );
+
+      const separate = parsePrivateNativeArguments([
+        ...baseArguments,
+        "--allow-files",
+        "allowed",
+        "--allow-file-writes",
+        "allowed",
+      ]);
+      if ("socketPath" in separate.runtime) throw new Error("expected an owned runtime");
+      assert.deepEqual(
+        separate.runtime.grants?.map(({ directory, operations }) => ({ directory, operations })),
+        [
+          { directory: "allowed", operations: ["read", "edit"] },
+          { directory: "allowed", operations: ["write"] },
+        ],
+      );
+      assert.notEqual(separate.runtime.grants?.[0]?.id, separate.runtime.grants?.[1]?.id);
+
+      for (const value of [stateDirectory, "../outside", "nested/../outside", "allowed\0bad"]) {
+        assert.throws(
+          () => parsePrivateNativeArguments([...baseArguments, "--allow-file-writes", value]),
+          /--allow-file-writes must be a relative workspace directory/u,
+        );
+      }
+      assert.throws(
+        () => parsePrivateNativeArguments([...baseArguments, "--allow-file-writes"]),
+        /usage:/u,
+      );
+      for (const grantFlag of ["--allow-files", "--allow-file-writes"]) {
+        assert.throws(
+          () =>
+            parsePrivateNativeArguments([
+              "--socket-path",
+              join(temporary, "runtime.sock"),
+              "--user-credential",
+              join(temporary, "runtime-user.token"),
+              grantFlag,
+              "allowed",
+            ]),
+          /attach mode requires/u,
+        );
+        assert.throws(
+          () => parsePrivateNativeArguments([...baseArguments, grantFlag, "--fixture-provider"]),
+          /usage:/u,
+        );
+      }
+      assert.deepEqual(readdirSync(stateDirectory), []);
+
+      const readEditTools = await requestedTools(["--allow-files", "allowed"]);
+      assert.ok(readEditTools.includes("read"));
+      assert.ok(readEditTools.includes("edit"));
+      assert.equal(readEditTools.includes("write"), false);
+
+      const writeTools = await requestedTools([
+        "--allow-files",
+        "allowed",
+        "--allow-file-writes",
+        "allowed",
+      ]);
+      assert.ok(writeTools.includes("read"));
+      assert.ok(writeTools.includes("edit"));
+      assert.ok(writeTools.includes("write"));
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }

@@ -2,9 +2,10 @@
 
 SyPi is under development. This checkout now has a private compiled native TUI
 entry point and local runtime for profile editing, authenticated local-socket
-requests, and user-approved workspace file edits. It has no installer or
-release package, does not adopt existing user data, and does not claim
-protected-service operation or full security support.
+requests, workspace reads and edits, and separately granted user-approved file
+creation and replacement. It has no installer or release package, does not
+adopt existing user data, and does not claim protected-service operation or
+full security support.
 
 ## Current source
 
@@ -147,6 +148,16 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
+`--allow-files <relative-dir>` grants workspace-relative reads and edits;
+`--allow-file-writes <relative-dir>` grants writes separately. Omit either flag
+to leave that grant absent. Passing both for the same directory keeps them as
+separate grants; attach mode cannot add runtime grants. Each edit, create, or
+replace still needs its own explicit approval. Creation refuses an existing
+target. Replacement requires explicit overwrite approval for the exact target
+and unchanged expected contents or revision; a stale replacement is refused.
+These are managed-file checks, not an OS boundary against other software
+running as the same account.
+
 ### Choose the terminal presentation
 
 Launch mode and presentation are separate choices: the combined command starts
@@ -169,18 +180,19 @@ work, so these selectable presentations should not be treated as finished UI.
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,
 regardless of the text you enter; later fixture responses are scripted too.
-Restarting the runtime resets that script. This is a local fixture, not a live
-or free-form model conversation, and it is not included in the default runtime
-artifact or packed consumer. Without the flag, the composer is unavailable
-because no live provider is configured. Reads and edits are limited to the
-workspace-relative `allowed` directory, and each requested file change still
-requires your explicit approval in the TUI. The headless runtime prints its
-socket and user-token paths, never token contents. On shutdown it waits for
-admitted work to settle before releasing socket and journal ownership; pending
-approval is not automatically accepted. The private socket separates user,
-model, and plugin principals, but is not a boundary against malicious software
-running as the same OS account. Native local sockets currently require POSIX
-support.
+Restarting the runtime resets that script. It does not call the write tool or
+create files, even when a separate write grant is supplied. This is a local
+fixture, not a live or free-form model conversation, and it is not included in
+the default runtime artifact or packed consumer. Without the flag, the
+composer is unavailable because no live provider is configured. Reads and
+edits are limited to the workspace-relative `allowed` directory, and each
+requested edit still requires your explicit approval in the TUI. The headless
+runtime prints its socket and user-token paths, never token contents. On
+shutdown it waits for admitted work to settle before releasing socket and
+journal ownership; pending approval is not automatically accepted. The private
+socket separates user, model, and plugin principals, but is not a boundary
+against malicious software running as the same OS account. Native local sockets
+currently require POSIX support.
 
 `npm run check` runs the root typecheck, lint, and format checks; it is not an
 application build. Run a literal TypeScript test selection through the
