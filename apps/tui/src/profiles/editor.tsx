@@ -51,6 +51,7 @@ import {
   displayAppearanceText,
   type PresentationPalette,
 } from "../presentation/select.ts";
+import { NAMED_APPEARANCE_PRESETS, type NamedAppearancePresetName } from "../presentation/full.tsx";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -1434,6 +1435,19 @@ export function createProfileEditor(
                 {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
                   <>
                     <Text className="fg-accent bold" text="Optional appearance" tone="accent" />
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      {NAMED_APPEARANCE_PRESETS.map(({ name }) => (
+                        <Button
+                          label={`Preview ${name} palette`}
+                          commandId={`profile.appearance.preset.${name.toLowerCase()}`}
+                          disabled={!canUpdateAppearanceSettings}
+                          className="bg-raised"
+                          {...compactButtonProps(name)}
+                        >
+                          {name}
+                        </Button>
+                      ))}
+                    </Stack>
                     {compactAppearanceEditor ? (
                       <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                         <Button
@@ -2085,6 +2099,61 @@ export function createProfileEditor(
     refresh();
   }
 
+  async function updateAppearancePreset(name: NamedAppearancePresetName): Promise<void> {
+    if (
+      disposed ||
+      closed ||
+      !isConnected() ||
+      saving ||
+      profileState !== "available" ||
+      resolved === null ||
+      resolved.profileId !== identity.id ||
+      resolved.draftError ||
+      appearanceSourceError ||
+      closePromptOpen ||
+      deletePromptOpen
+    )
+      return;
+    if (!peer.setAppearanceSettings) {
+      status = "Optional appearance settings unsupported";
+      refresh();
+      return;
+    }
+    const preset = NAMED_APPEARANCE_PRESETS.find((candidate) => candidate.name === name);
+    if (!preset) return;
+
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    const stillSelected = (): boolean =>
+      !disposed && !closed && revision === selectionRevision && identity.id === profileId;
+    saving = true;
+    status = `Previewing ${name} palette`;
+    refresh();
+    try {
+      await peer.setAppearanceTheme(profileId, preset.theme);
+      if (!stillSelected()) return;
+      const updated = await peer.setAppearanceSettings(profileId, { updates: preset.settings });
+      if (!stillSelected()) return;
+      resolved = updated;
+      setAppearanceColorInput(updated);
+      saving = false;
+      status = updated.draftError
+        ? "Preview rejected · saved value kept"
+        : `${name} preview · Save to publish`;
+    } catch {
+      if (!stillSelected()) return;
+      try {
+        resolved = peer.resolveDraft(profileId);
+        setAppearanceColorInput(resolved);
+      } catch {
+        resolved = null;
+      }
+      saving = false;
+      status = mutationFailure("Preset preview failed · review the draft before saving");
+    }
+    refresh();
+  }
+
   function closePresentation(): void {
     closed = true;
     closePromptOpen = false;
@@ -2560,6 +2629,9 @@ export function createProfileEditor(
           ? "Low contrast preview · inspect before saving"
           : "Temporary preview · Save to publish",
       );
+    },
+    async previewAppearancePreset(name: NamedAppearancePresetName): Promise<void> {
+      await updateAppearancePreset(name);
     },
     async resetAppearanceColor(): Promise<void> {
       await updateOptionalAppearance(

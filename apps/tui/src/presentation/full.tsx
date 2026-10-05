@@ -37,6 +37,58 @@ export const LIGHT_PALETTE = {
   border: "truecolor:c1c8d3",
 } as const satisfies PresentationPalette;
 
+function appearanceSettingColor(value: string): string {
+  const match = /^truecolor:([\da-f]{6})$/iu.exec(value);
+  const hex = match?.[1];
+  if (hex === undefined) throw new TypeError("appearance palette colors must be truecolor RGB");
+  return `#${hex.toLowerCase()}`;
+}
+
+function paletteSettings(
+  palette: PresentationPalette,
+  contrast: "normal" | "high",
+): OptionalAppearanceSettings {
+  return {
+    colors: {
+      canvas: appearanceSettingColor(palette.canvas),
+      surface: appearanceSettingColor(palette.surface),
+      raised: appearanceSettingColor(palette.raised),
+      ink: appearanceSettingColor(palette.actionForeground),
+      indigo: appearanceSettingColor(palette.indigo),
+      mist: appearanceSettingColor(palette.selectionForeground),
+      muted: appearanceSettingColor(palette.muted),
+      coral: appearanceSettingColor(palette.coral),
+      border: appearanceSettingColor(palette.border),
+    },
+    contrast,
+  };
+}
+
+const MONOCHROME_PALETTE = {
+  canvas: "truecolor:111111",
+  surface: "truecolor:1f1f1f",
+  raised: "truecolor:2e2e2e",
+  actionForeground: "truecolor:111111",
+  indigo: "truecolor:8a8a8a",
+  selectionForeground: "truecolor:f5f5f5",
+  mist: "truecolor:f5f5f5",
+  muted: "truecolor:b8b8b8",
+  coral: "truecolor:dedede",
+  border: "truecolor:707070",
+} as const satisfies PresentationPalette;
+
+export const NAMED_APPEARANCE_PRESETS = [
+  { name: "Paper", theme: "light", settings: paletteSettings(LIGHT_PALETTE, "normal") },
+  { name: "Midnight", theme: "dark", settings: paletteSettings(FULL_PALETTE, "normal") },
+  { name: "Monochrome", theme: "dark", settings: paletteSettings(MONOCHROME_PALETTE, "high") },
+] as const satisfies readonly {
+  readonly name: string;
+  readonly theme: "light" | "dark";
+  readonly settings: OptionalAppearanceSettings;
+}[];
+
+export type NamedAppearancePresetName = (typeof NAMED_APPEARANCE_PRESETS)[number]["name"];
+
 function settingColor(value: unknown): string | undefined {
   return typeof value === "string" && /^#[\da-f]{6}$/iu.test(value)
     ? `truecolor:${value.slice(1).toLowerCase()}`

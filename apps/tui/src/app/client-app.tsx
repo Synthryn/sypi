@@ -28,7 +28,11 @@ import {
   type WorkspaceView,
 } from "../presentation/select.ts";
 import { APPEARANCE_COLOR_ROLES } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
-import { FULL_PALETTE, paletteForAppearance } from "../presentation/full.tsx";
+import {
+  FULL_PALETTE,
+  NAMED_APPEARANCE_PRESETS,
+  paletteForAppearance,
+} from "../presentation/full.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
@@ -826,6 +830,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "approval.deny": () => decideApproval("deny"),
     "approval.scroll": approvalView.actions["approval.scroll"],
   });
+
+  for (const preset of NAMED_APPEARANCE_PRESETS) {
+    actions[`profile.appearance.preset.${preset.name.toLowerCase()}`] = () =>
+      disposed ? undefined : editor.previewAppearancePreset(preset.name);
+  }
 
   for (const role of APPEARANCE_COLOR_ROLES) {
     actions[`profile.appearance.color-role.${role}`] = () =>
