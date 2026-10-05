@@ -43,9 +43,15 @@ import {
   type ProfileDraftNameResult,
   type ProfileDraftSaveResult,
 } from "../profiles/drafts.ts";
+import {
+  APPEARANCE_COLOR_ROLES,
+  OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+  parseAppearanceSettingsPatch,
+} from "../profiles/appearance-settings.ts";
 import { openPrivateProfileCatalog } from "../profiles/private-store.ts";
 import {
   type ProfileDefinition,
+  type PatchValue,
   type ResolvedProfile,
   type SectionSchemas,
 } from "../profiles/resolve.ts";
@@ -398,7 +404,13 @@ const schemas: SectionSchemas = {
       modelReference: { kind: "string", binding: "model" },
     },
   },
-  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  appearance: {
+    kind: "object",
+    fields: {
+      theme: { kind: "string", required: true },
+      ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+    },
+  },
   permissionRequests: { kind: "object", fields: {} },
   pluginConfiguration: { kind: "namespaces" },
 };
@@ -870,6 +882,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.open",
       "client.profile.name.set",
       "client.profile.theme.set",
+      "client.profile.appearance.settings.set",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
       "client.profile.authReferences.detach",
@@ -966,6 +979,61 @@ export async function startPrivateRuntimeApplication(
               ...appearance,
               local: { ...appearance.local, theme: params["theme"] },
             },
+          });
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+        }
+        case "client.profile.appearance.settings.set": {
+          const patch = parseAppearanceSettingsPatch(call.params);
+          if (!patch) return rpcError(call, -32602, "invalid appearance settings");
+          const profileId = patch.profileId;
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile is unavailable");
+
+          const appearance = draft.sections.appearance ?? {};
+          const local: Record<string, PatchValue | undefined> = { ...appearance.local };
+          const updates = patch.updates;
+          const colorsTouched =
+            updates?.colors !== undefined ||
+            patch.clear?.some((name) => name.startsWith("colors.")) === true;
+          if (colorsTouched) {
+            const colors: Record<string, PatchValue> = {};
+            const existingColors = appearance.local?.["colors"];
+            if (existingColors !== undefined) {
+              if (!isRecord(existingColors))
+                return rpcError(call, -32602, "invalid saved appearance colors");
+              for (const role of APPEARANCE_COLOR_ROLES) {
+                if (!Object.hasOwn(existingColors, role)) continue;
+                const color = existingColors[role];
+                if (typeof color !== "string")
+                  return rpcError(call, -32602, "invalid saved appearance color");
+                colors[role] = color;
+              }
+            }
+            for (const role of APPEARANCE_COLOR_ROLES) {
+              const color = updates?.colors?.[role];
+              if (color !== undefined) colors[role] = color;
+            }
+            for (const name of patch.clear ?? []) {
+              if (!name.startsWith("colors.")) continue;
+              Reflect.deleteProperty(colors, name.slice("colors.".length));
+            }
+            if (Object.keys(colors).length === 0) Reflect.deleteProperty(local, "colors");
+            else local["colors"] = colors;
+          }
+          for (const name of ["contrast", "spacing", "textDisplay"] as const) {
+            const value = updates?.[name];
+            if (value !== undefined) local[name] = value;
+            if (patch.clear?.includes(name)) Reflect.deleteProperty(local, name);
+          }
+          const nextAppearance = { ...appearance };
+          if (Object.keys(local).length === 0) Reflect.deleteProperty(nextAppearance, "local");
+          else nextAppearance.local = local;
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            appearance: nextAppearance,
           });
           return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
         }

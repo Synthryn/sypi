@@ -1801,6 +1801,278 @@ it("profile rename drafts preserve identity and concurrent edits", async () => {
   }
 }, 20_000);
 
+it("optional appearance settings remain user owned and save explicitly", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-appearance-settings-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const profileId = "appearance-child";
+  const sourceId = "appearance-source";
+  const legacyId = "appearance-theme-only";
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  const source: ProfileDefinition = {
+    id: sourceId,
+    displayName: "Appearance source",
+    revision: "appearance-source-v1",
+    sections: {
+      appearance: {
+        local: {
+          theme: "light",
+          colors: { canvas: "#101010", surface: "#202020", raised: "#303030" },
+          contrast: "high",
+          spacing: "comfortable",
+          textDisplay: "unicode",
+        },
+      },
+    },
+  };
+  const profile: ProfileDefinition = {
+    id: profileId,
+    displayName: "Appearance child",
+    revision: "appearance-child-v1",
+    sections: {
+      appearance: {
+        source: { kind: "follow", profileId: sourceId, section: "appearance" },
+        local: {
+          theme: "dark",
+          colors: { canvas: "#404040" },
+          contrast: "normal",
+          spacing: "compact",
+        },
+      },
+    },
+  };
+  const legacy: ProfileDefinition = {
+    id: legacyId,
+    displayName: "Theme only",
+    revision: "theme-only-v1",
+    sections: { appearance: { local: { theme: "light" } } },
+  };
+  for (const definition of [source, profile, legacy])
+    expect(store.create(definition, [])).toEqual([]);
+
+  const storedPath = (id: string) =>
+    join(stateDirectory, "profiles", `${createHash("sha256").update(id).digest("hex")}.json`);
+  const originalProfileBytes = readFileSync(storedPath(profileId));
+  const originalLegacyBytes = readFileSync(storedPath(legacyId));
+  let providerRequests = 0;
+  const provider = createProvider(
+    "responses",
+    async () => {
+      providerRequests += 1;
+      return response("");
+    },
+    {},
+  );
+
+  let application: PrivateRuntimeApplication | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let reopenedClient: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    secondClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+
+    const unauthorized = await rpc(modelClient, "client.profile.appearance.settings.set", {
+      profileId,
+      updates: { contrast: "high" },
+    });
+    expect(unauthorized).toMatchObject({
+      kind: "response",
+      error: { code: -32001, message: "user principal required" },
+    });
+
+    const legacyPreview = object(
+      result(await rpc(client, "client.profile.open", { profileId: legacyId })),
+    );
+    expect(valuesAt(profileAt(legacyPreview), "appearance")).toEqual({ theme: "light" });
+    expect(readFileSync(storedPath(legacyId)).equals(originalLegacyBytes)).toBe(true);
+    const legacyEdit = object(
+      result(
+        await rpc(client, "client.profile.appearance.settings.set", {
+          profileId: legacyId,
+          updates: { colors: { canvas: "#abcdef" } },
+        }),
+      ),
+    );
+    expect(valuesAt(profileAt(legacyEdit), "appearance")).toMatchObject({
+      theme: "light",
+      colors: { canvas: "#abcdef" },
+    });
+    result(await rpc(client, "client.profile.discard", { profileId: legacyId }));
+    expect(readFileSync(storedPath(legacyId)).equals(originalLegacyBytes)).toBe(true);
+
+    const initial = object(result(await rpc(client, "client.profile.open", { profileId })));
+    expect(valuesAt(profileAt(initial), "appearance")).toMatchObject({
+      theme: "dark",
+      colors: { canvas: "#404040", surface: "#202020", raised: "#303030" },
+      contrast: "normal",
+      spacing: "compact",
+      textDisplay: "unicode",
+    });
+    result(await rpc(secondClient, "client.profile.open", { profileId }));
+
+    for (const malformed of [
+      {
+        profileId,
+        updates: { colors: { border: "red" }, contrast: "extreme" },
+      },
+      {
+        profileId,
+        updates: { textDisplay: "ascii" },
+        permissionRequests: { shell: true },
+      },
+    ]) {
+      expect(
+        await rpc(client, "client.profile.appearance.settings.set", malformed as ControlObject),
+      ).toMatchObject({ kind: "response", error: { code: -32602 } });
+    }
+    const unchanged = object(result(await rpc(client, "client.profile.open", { profileId })));
+    expect(unchanged["hasUnsavedChanges"]).toBe(false);
+    expect(valuesAt(profileAt(unchanged), "appearance")).toMatchObject({
+      colors: { canvas: "#404040", surface: "#202020", raised: "#303030" },
+      contrast: "normal",
+      spacing: "compact",
+      textDisplay: "unicode",
+    });
+
+    const updates = {
+      colors: { ink: "#abcdef", raised: "#987654" },
+      spacing: "comfortable",
+      textDisplay: "ascii",
+    };
+    const changed = object(
+      result(
+        await rpc(client, "client.profile.appearance.settings.set", {
+          profileId,
+          updates,
+          clear: ["colors.canvas", "contrast"],
+        }),
+      ),
+    );
+    expect(changed["hasUnsavedChanges"]).toBe(true);
+    expect(valuesAt(profileAt(changed), "appearance")).toMatchObject({
+      theme: "dark",
+      colors: { canvas: "#101010", surface: "#202020", raised: "#987654", ink: "#abcdef" },
+      contrast: "high",
+      spacing: "comfortable",
+      textDisplay: "ascii",
+    });
+    const separateDraft = object(
+      result(await rpc(secondClient, "client.profile.open", { profileId })),
+    );
+    expect(separateDraft["hasUnsavedChanges"]).toBe(false);
+    expect(valuesAt(profileAt(separateDraft), "appearance")["textDisplay"]).toBe("unicode");
+    expect(readFileSync(storedPath(profileId)).equals(originalProfileBytes)).toBe(true);
+
+    const discarded = object(result(await rpc(client, "client.profile.discard", { profileId })));
+    expect(discarded["discarded"]).toBe(true);
+    expect(valuesAt(profileAt(discarded), "appearance")).toMatchObject({
+      colors: { canvas: "#404040", surface: "#202020", raised: "#303030" },
+      contrast: "normal",
+      spacing: "compact",
+      textDisplay: "unicode",
+    });
+    expect(readFileSync(storedPath(profileId)).equals(originalProfileBytes)).toBe(true);
+
+    result(
+      await rpc(client, "client.profile.appearance.settings.set", {
+        profileId,
+        updates,
+        clear: ["colors.canvas", "contrast"],
+      }),
+    );
+    const saved = object(result(await rpc(client, "client.profile.save", { profileId })));
+    expect(object(saved["result"])["status"]).toBe("saved");
+    const savedValues = valuesAt(profileAt(saved), "appearance");
+    expect(savedValues).toMatchObject({
+      colors: { canvas: "#101010", surface: "#202020", raised: "#987654", ink: "#abcdef" },
+      contrast: "high",
+      spacing: "comfortable",
+      textDisplay: "ascii",
+    });
+    const savedBytes = readFileSync(storedPath(profileId));
+    expect(savedBytes.equals(originalProfileBytes)).toBe(false);
+
+    result(
+      await rpc(secondClient, "client.profile.appearance.settings.set", {
+        profileId,
+        updates: { spacing: "comfortable" },
+      }),
+    );
+    const staleSave = object(result(await rpc(secondClient, "client.profile.save", { profileId })));
+    expect(staleSave["result"]).toEqual({ status: "conflict", changedProfileIds: [profileId] });
+    expect(staleSave["hasUnsavedChanges"]).toBe(true);
+    expect(readFileSync(storedPath(profileId)).equals(savedBytes)).toBe(true);
+
+    await Promise.all(
+      [client, secondClient, modelClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close()),
+    );
+    client = undefined;
+    secondClient = undefined;
+    modelClient = undefined;
+    await application.waitForActiveDispatches();
+    await application.close();
+    application = undefined;
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    reopenedClient = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    const reopened = object(
+      result(await rpc(reopenedClient, "client.profile.open", { profileId })),
+    );
+    expect(valuesAt(profileAt(reopened), "appearance")).toMatchObject({
+      theme: "dark",
+      colors: { canvas: "#101010", surface: "#202020", raised: "#987654", ink: "#abcdef" },
+      contrast: "high",
+      spacing: "comfortable",
+      textDisplay: "ascii",
+    });
+    expect(readFileSync(storedPath(legacyId)).equals(originalLegacyBytes)).toBe(true);
+    expect(providerRequests).toBe(0);
+  } finally {
+    await Promise.all(
+      [client, secondClient, modelClient, reopenedClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close().catch(() => undefined)),
+    );
+    for (const runtime of [application, reopenedApplication]) {
+      if (runtime) {
+        await runtime.waitForActiveDispatches();
+        await runtime.close();
+      }
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
 it("instructions draft mutations remain bound to the user", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-instructions-"));
   const stateDirectory = join(temporary, "state");
