@@ -302,7 +302,11 @@ it("admitted Responses turns execute approved file calls without replay", async 
           outcome: null,
         },
       );
-      expect(body["input"]).toEqual(initialRequest ? initialInput : continuationInput);
+      const input = body["input"];
+      expect(Array.isArray(input)).toBe(true);
+      if (!Array.isArray(input)) throw new Error("Responses request omitted its input");
+      const expected = initialRequest ? initialInput : continuationInput;
+      expect(input.map(parseResponsesToolOutput)).toEqual(expected.map(parseResponsesToolOutput));
       const tools = body["tools"] as readonly Record<string, unknown>[];
       expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
