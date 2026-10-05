@@ -295,7 +295,8 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
 export async function runPrivateNativeApplication(
   options: PrivateNativeApplicationOptions,
 ): Promise<unknown> {
-  const presentation = selectPresentation(options.presentation ?? "full");
+  const presentationMode = options.presentation ?? "full";
+  const presentation = selectPresentation(presentationMode);
   let runtime: PrivateRuntimeApplication | undefined;
   let socketPath: string;
   let userCredentialPath: string;
@@ -433,6 +434,7 @@ export async function runPrivateNativeApplication(
         });
       },
       approvalPeer,
+      presentationMode,
       presentation,
       ...(initial.pendingApproval === undefined
         ? {}

@@ -4,11 +4,94 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import type { AppSource } from "sytui";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
 const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
+
+function createNonOwningRenderSource<State>(source: AppSource<State>): AppSource<State> {
+  return {
+    getSnapshot: () => source.getSnapshot(),
+    subscribe: (listener) => source.subscribe(listener),
+    render: (snapshot, context) => source.render(snapshot, context),
+    ...(source.invalidate === undefined
+      ? {}
+      : { invalidate: (change) => source.invalidate?.(change) }),
+    ...(source.whenIdle === undefined
+      ? {}
+      : { whenIdle: () => source.whenIdle?.() ?? Promise.resolve() }),
+    // The application owner disposes the source after every renderer has detached.
+    dispose() {},
+  };
+}
+
+function captureStyles(
+  renderer: ReturnType<typeof testRender>,
+  bounds: {
+    readonly column: number;
+    readonly row: number;
+    readonly width: number;
+    readonly height: number;
+  },
+) {
+  const styleIds = new Set(
+    renderer.frame.spans
+      .filter(
+        (span) =>
+          span.row >= bounds.row &&
+          span.row < bounds.row + bounds.height &&
+          span.startColumn < bounds.column + bounds.width &&
+          span.startColumn + span.width > bounds.column,
+      )
+      .map(({ styleId }) => styleId),
+  );
+  assert.notEqual(styleIds.size, 0, "rendered text has no style");
+  return [...styleIds]
+    .map((id) => {
+      const style = renderer.frame.styles.find((candidate) => candidate.id === id);
+      assert.ok(style);
+      return JSON.stringify({
+        foreground: style.foreground,
+        background: style.background,
+        attributes: style.attributes,
+      });
+    })
+    .toSorted();
+}
+
+function captureFrameRow(renderer: ReturnType<typeof testRender>, row: number) {
+  return renderer.frame.spans
+    .filter((span) => span.row === row)
+    .map((span) => {
+      const style = renderer.frame.styles.find((candidate) => candidate.id === span.styleId);
+      assert.ok(style);
+      return {
+        text: span.text,
+        startColumn: span.startColumn,
+        width: span.width,
+        style: {
+          foreground: style.foreground,
+          background: style.background,
+          attributes: style.attributes,
+        },
+      };
+    });
+}
+
+function captureBrandRow(renderer: ReturnType<typeof testRender>, columns: number) {
+  const header = captureFrameRow(renderer, 0);
+  assert.ok(
+    renderer.screen.captureText().split("\n")[0]?.includes("Synthryn"),
+    "brand is not visible in the top row",
+  );
+  for (const span of header) {
+    assert.ok(span.startColumn >= 0 && span.width > 0);
+    assert.ok(span.startColumn + span.width <= columns, "top-row content is clipped");
+  }
+  return header;
+}
 
 function captureControls(renderer: ReturnType<typeof testRender>, columns: number, rows: number) {
   return controls.map((name) => {
@@ -20,42 +103,37 @@ function captureControls(renderer: ReturnType<typeof testRender>, columns: numbe
     assert.ok(bounds.column + bounds.width <= columns, `${name} is clipped horizontally`);
     assert.ok(bounds.row + bounds.height <= rows, `${name} is clipped vertically`);
 
-    const styles = new Set(
-      renderer.frame.spans
-        .filter(
-          (span) =>
-            span.row >= bounds.row &&
-            span.row < bounds.row + bounds.height &&
-            span.startColumn < bounds.column + bounds.width &&
-            span.startColumn + span.width > bounds.column,
-        )
-        .map(({ styleId }) => styleId),
-    );
-    assert.notEqual(styles.size, 0, `${name} has no rendered style`);
     return {
       name,
       bounds,
       disabled: button.node?.state.disabled,
-      styles: [...styles]
-        .map((id) => {
-          const style = renderer.frame.styles.find((candidate) => candidate.id === id);
-          assert.ok(style);
-          return JSON.stringify({
-            foreground: style.foreground,
-            background: style.background,
-            attributes: style.attributes,
-          });
-        })
-        .toSorted(),
+      styles: captureStyles(renderer, bounds),
     };
   });
 }
 
+function assertNoControlOverlap(captured: ReturnType<typeof captureControls>) {
+  for (let left = 0; left < captured.length; left++) {
+    const first = captured[left];
+    assert.ok(first);
+    for (let right = left + 1; right < captured.length; right++) {
+      const second = captured[right];
+      assert.ok(second);
+      const separated: boolean =
+        first.bounds.column + first.bounds.width <= second.bounds.column ||
+        second.bounds.column + second.bounds.width <= first.bounds.column ||
+        first.bounds.row + first.bounds.height <= second.bounds.row ||
+        second.bounds.row + second.bounds.height <= first.bounds.row;
+      assert.ok(separated, `${first.name} overlaps ${second.name}`);
+    }
+  }
+}
+
 void test(
-  "full presentation preserves responsive shared controls",
+  "full workspace branding preserves controls and capability fallbacks",
   { timeout: 15_000 },
   async (context) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-presentation-"));
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-branding-"));
     const stateDirectory = join(temporary, "state");
     const workspaceDirectory = join(temporary, "workspace");
     mkdirSync(stateDirectory, { mode: 0o700 });
@@ -67,8 +145,18 @@ void test(
       name: string;
       viewport: { columns: number; rows: number };
       text: string;
+      header: ReturnType<typeof captureFrameRow>;
       controls: ReturnType<typeof captureControls>;
-      focused: boolean;
+      primaryAction?: {
+        bounds: {
+          readonly column: number;
+          readonly row: number;
+          readonly width: number;
+          readonly height: number;
+        };
+        styles: ReturnType<typeof captureStyles>;
+      };
+      selectedMarker?: ReturnType<typeof captureFrameRow>[number];
     }[] = [];
 
     try {
@@ -79,41 +167,94 @@ void test(
         presentation: "full",
         runUi: async (workspace) => {
           uiStarts++;
-          const renderer = testRender(workspace.source, {
-            viewport: { columns: 40, rows: 24 },
+          const renderer = testRender(createNonOwningRenderSource(workspace.source), {
+            viewport: { columns: 100, rows: 32 },
             actions: workspace.actions,
           });
-          let action = "render compact session";
+          let action = "render the ordinary full workspace";
           try {
             assert.equal(renderer.native.acknowledgement.accepted, true);
-            assert.equal(renderer.native.applied.columns, 40);
-            assert.equal(renderer.native.applied.rows, 24);
+            assert.equal(renderer.native.applied.columns, 100);
+            assert.equal(renderer.native.applied.rows, 32);
+            let text = renderer.screen.captureText();
+            assert.match(text, /<> Synthryn Workspace/u);
+            assert.match(text, /▸Session/u);
+            renderer.screen.getByRole("button", { name: "Session" });
             assert.equal(
               renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
               true,
             );
             renderer.screen.getByRole("textbox", { name: "Message input" });
+            const wideHeader = captureBrandRow(renderer, 100);
+            const headerStyles = wideHeader.map(({ style }) => JSON.stringify(style));
+            assert.ok(
+              headerStyles.some((style) => style.includes('"background":"truecolor:222630"')),
+              "Full header does not render the charcoal surface",
+            );
+            assert.ok(
+              headerStyles.some((style) => style.includes('"foreground":"truecolor:625ac5"')),
+              "Full header does not render the indigo mark",
+            );
+            assert.ok(
+              headerStyles.some((style) => style.includes('"foreground":"truecolor:e8eaf2"')),
+              "Full header does not render the mist wordmark",
+            );
+            const wideControls = captureControls(renderer, 100, 32);
+            assertNoControlOverlap(wideControls);
+            const selectedStyles =
+              wideControls.find(({ name }) => name === "Session")?.styles ?? [];
+            assert.ok(
+              selectedStyles.some((style) => style.includes('"background":"truecolor:625ac5"')),
+              "selected Full navigation does not render indigo",
+            );
+            assert.ok(
+              selectedStyles.some((style) => style.includes('"foreground":"truecolor:e8eaf2"')),
+              "selected Full navigation does not render mist text",
+            );
+            const markerSpan = renderer.frame.spans.find((span) => span.text.includes("▸"));
+            assert.ok(markerSpan, "selected Full navigation marker is not visible");
+            const selectedMarker = captureFrameRow(renderer, markerSpan.row).find(
+              (span) => span.startColumn === markerSpan.startColumn && span.text.includes("▸"),
+            );
+            assert.ok(selectedMarker, "selected Full navigation marker has no style evidence");
+            assert.equal(selectedMarker.style.foreground, "truecolor:e8eaf2");
+            assert.equal(selectedMarker.style.background, "truecolor:625ac5");
+            assert.notEqual(
+              selectedMarker.style.foreground,
+              selectedMarker.style.background,
+              "selected Full navigation marker must contrast with its fill",
+            );
+            const primaryButton = renderer.screen.getByRole("button", { name: /send/iu });
+            const primaryBounds = primaryButton.node?.bounds;
+            assert.ok(primaryBounds, "composer Send has no visible bounds");
+            const primaryStyles = captureStyles(renderer, primaryBounds);
+            assert.ok(
+              primaryStyles.some((style) => style.includes('"background":"truecolor:d36e67"')),
+              "composer Send does not render the coral primary action",
+            );
+            assert.ok(
+              primaryStyles.some((style) => style.includes('"foreground":"truecolor:191b22"')),
+              "composer Send does not render ink text on coral",
+            );
             captures.push({
-              name: "compact session",
-              viewport: { columns: 40, rows: 24 },
-              text: renderer.screen.captureText(),
-              controls: captureControls(renderer, 40, 24),
-              focused: renderer.screen.queryFocused() !== null,
+              name: "wide session",
+              viewport: { columns: 100, rows: 32 },
+              text,
+              header: wideHeader,
+              controls: wideControls,
+              primaryAction: { bounds: primaryBounds, styles: primaryStyles },
+              selectedMarker,
             });
 
-            action = "open compact approvals";
-            assert.equal(
-              (
-                await renderer.user.clickTarget(
-                  renderer.screen.getByRole("button", { name: "Approvals" }),
-                )
-              ).ok,
-              true,
-            );
+            action = "preserve the composer draft through ordinary navigation";
+            const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+            assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+            assert.equal((await renderer.user.text("Keep this draft")).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /No pending file approval/u);
-
-            action = "open compact profiles";
+            assert.equal(
+              renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+              "Keep this draft",
+            );
             assert.equal(
               (
                 await renderer.user.clickTarget(
@@ -123,16 +264,7 @@ void test(
               true,
             );
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /Profile: Default/u);
-            captures.push({
-              name: "compact profiles",
-              viewport: { columns: 40, rows: 24 },
-              text: renderer.screen.captureText(),
-              controls: captureControls(renderer, 40, 24),
-              focused: renderer.screen.queryFocused() !== null,
-            });
-
-            action = "return to compact session";
+            renderer.screen.getByRole("textbox", { name: "New profile name" });
             assert.equal(
               (
                 await renderer.user.clickTarget(
@@ -142,22 +274,12 @@ void test(
               true,
             );
             assert.equal((await renderer.user.idle()).ok, true);
+            assert.equal(
+              renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+              "Keep this draft",
+            );
 
-            action = "resize the live full presentation to wide";
-            assert.equal((await renderer.user.resize({ columns: 100, rows: 32 })).ok, true);
-            assert.equal((await renderer.user.idle()).ok, true);
-            assert.equal(renderer.native.applied.columns, 100);
-            assert.equal(renderer.native.applied.rows, 32);
-            assert.match(renderer.screen.captureText(), /SyPi Workspace/u);
-            captures.push({
-              name: "wide session",
-              viewport: { columns: 100, rows: 32 },
-              text: renderer.screen.captureText(),
-              controls: captureControls(renderer, 100, 32),
-              focused: renderer.screen.queryFocused() !== null,
-            });
-
-            action = "edit a temporary profile-name draft";
+            action = "retain the profile draft through resize";
             assert.equal(
               (
                 await renderer.user.clickTarget(
@@ -168,7 +290,6 @@ void test(
             );
             assert.equal((await renderer.user.idle()).ok, true);
             const nameInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
-            assert.ok(nameInput.node?.bounds);
             assert.equal((await renderer.user.clickTarget(nameInput)).ok, true);
             assert.equal((await renderer.user.text("Studio draft")).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
@@ -176,62 +297,42 @@ void test(
               renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
               "Studio draft",
             );
-            assert.equal(
-              renderer.screen.queryFocused(),
-              renderer.screen.getByRole("textbox", { name: "New profile name" }).nodeId,
-            );
-
-            action = "navigate away and restore the profile draft";
-            assert.equal(
-              (
-                await renderer.user.clickTarget(
-                  renderer.screen.getByRole("button", { name: "Session" }),
-                )
-              ).ok,
-              true,
-            );
+            assert.equal((await renderer.user.resize({ columns: 40, rows: 24 })).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.equal(
-              (
-                await renderer.user.clickTarget(
-                  renderer.screen.getByRole("button", { name: "Profiles" }),
-                )
-              ).ok,
-              true,
-            );
-            assert.equal((await renderer.user.idle()).ok, true);
+            assert.equal(renderer.native.applied.columns, 40);
+            assert.equal(renderer.native.applied.rows, 24);
+            text = renderer.screen.captureText();
+            assert.match(text, /<> Synthryn Workspace/u);
             assert.equal(
               renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
               "Studio draft",
             );
-            captures.push({
-              name: "wide profile draft",
-              viewport: { columns: 100, rows: 32 },
-              text: renderer.screen.captureText(),
-              controls: captureControls(renderer, 100, 32),
-              focused: renderer.screen.queryFocused() !== null,
-            });
-
-            action = "resize the focused profile draft back to compact";
-            const focusedInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
-            assert.equal((await renderer.user.clickTarget(focusedInput)).ok, true);
-            assert.equal((await renderer.user.resize({ columns: 40, rows: 24 })).ok, true);
-            assert.equal((await renderer.user.idle()).ok, true);
-            const compactInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
-            assert.equal(compactInput.node?.value, "Studio draft");
-            assert.equal(renderer.screen.queryFocused(), compactInput.nodeId);
+            assert.equal(renderer.screen.queryFocused(), nameInput.nodeId);
+            const compactControls = captureControls(renderer, 40, 24);
+            assertNoControlOverlap(compactControls);
             captures.push({
               name: "compact profile draft",
               viewport: { columns: 40, rows: 24 },
-              text: renderer.screen.captureText(),
-              controls: captureControls(renderer, 40, 24),
-              focused: renderer.screen.queryFocused() !== null,
+              text,
+              header: captureBrandRow(renderer, 40),
+              controls: compactControls,
             });
           } catch (cause) {
+            const sendButton = renderer.screen.queryByRole("button", { name: /send/iu });
+            const sendBounds = sendButton?.node?.bounds;
             context.diagnostic(
               JSON.stringify({
                 action,
                 viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+                styleEnvironment: renderer.output.rendered.styleEnvironment,
+                header: captureFrameRow(renderer, 0),
+                primaryAction: sendBounds
+                  ? {
+                      bounds: sendBounds,
+                      disabled: sendButton?.node?.state.disabled ?? null,
+                      styles: captureStyles(renderer, sendBounds),
+                    }
+                  : null,
                 frame: renderer.screen.captureText(),
                 controls: controls.map((name) => {
                   const button = renderer.screen.queryByRole("button", { name });
@@ -247,6 +348,124 @@ void test(
             throw cause;
           } finally {
             assert.equal(renderer.dispose().ok, true);
+          }
+
+          action = "render with the public monochrome and ASCII capability route";
+          const fallbackViewport = { columns: 40, rows: 24 } as const;
+          const fallbackStyleEnvironment = {
+            ascii: true,
+            colorDepth: "monochrome",
+            colorScheme: "dark",
+            noColor: true,
+          } as const;
+          let fallback: ReturnType<typeof testRender>;
+          try {
+            fallback = testRender(createNonOwningRenderSource(workspace.source), {
+              viewport: fallbackViewport,
+              actions: workspace.actions,
+              styleEnvironment: fallbackStyleEnvironment,
+            });
+          } catch (cause) {
+            const error = cause instanceof ComponentTestRendererException ? cause.error : undefined;
+            context.diagnostic(
+              JSON.stringify({
+                action,
+                viewport: fallbackViewport,
+                styleEnvironment: fallbackStyleEnvironment,
+                ...(error
+                  ? {
+                      error: {
+                        code: error.code,
+                        operation: error.operation.slice(0, 80),
+                        expected: error.expected.slice(0, 4).map((value) => value.slice(0, 120)),
+                        received: error.received.slice(0, 4).map((value) => value.slice(0, 120)),
+                        remedy: error.remedy.slice(0, 160),
+                        redacted: error.redacted,
+                        cause:
+                          error.cause === null
+                            ? null
+                            : {
+                                kind: error.cause.kind,
+                                name: error.cause.name.slice(0, 40),
+                              },
+                      },
+                    }
+                  : {
+                      exceptionCategory:
+                        cause instanceof Error ? cause.name.slice(0, 40) : "unknown",
+                    }),
+              }),
+            );
+            throw cause;
+          }
+          try {
+            assert.equal(fallback.native.acknowledgement.accepted, true);
+            assert.equal(fallback.native.applied.columns, 40);
+            assert.equal(fallback.native.applied.rows, 24);
+            let text = fallback.screen.captureText();
+            assert.match(text, /<> Synthryn Workspace/u);
+            assert.match(text, />Profiles/u);
+            assert.equal(
+              fallback.screen.getByRole("button", { name: "Profiles" }).node?.state.disabled,
+              true,
+            );
+            const asciiControls = captureControls(fallback, 40, 24);
+            assertNoControlOverlap(asciiControls);
+            captures.push({
+              name: "ASCII compact profile",
+              viewport: { columns: 40, rows: 24 },
+              text,
+              header: captureBrandRow(fallback, 40),
+              controls: asciiControls,
+            });
+
+            action = "show text status after a real client disconnect";
+            workspace.disconnect();
+            assert.equal((await fallback.user.idle()).ok, true);
+            assert.equal(
+              (
+                await fallback.user.clickTarget(
+                  fallback.screen.getByRole("button", { name: "Session" }),
+                )
+              ).ok,
+              true,
+            );
+            assert.equal((await fallback.user.idle()).ok, true);
+            text = fallback.screen.captureText();
+            assert.match(text, /disconnected|Disconnected/u);
+            assert.match(text, />Session/u);
+            assert.equal(
+              fallback.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+              "Keep this draft",
+            );
+            const disconnectedControls = captureControls(fallback, 40, 24);
+            assertNoControlOverlap(disconnectedControls);
+            captures.push({
+              name: "ASCII compact disconnected",
+              viewport: { columns: 40, rows: 24 },
+              text,
+              header: captureBrandRow(fallback, 40),
+              controls: disconnectedControls,
+            });
+          } catch (cause) {
+            context.diagnostic(
+              JSON.stringify({
+                action,
+                viewport: { columns: fallback.frame.columns, rows: fallback.frame.rows },
+                frame: fallback.screen.captureText(),
+                controls: controls.map((name) => {
+                  const button = fallback.screen.queryByRole("button", { name });
+                  return {
+                    name,
+                    bounds: button?.node?.bounds ?? null,
+                    disabled: button?.node?.state.disabled ?? null,
+                  };
+                }),
+              }),
+            );
+            throw cause;
+          } finally {
+            assert.equal(fallback.dispose().ok, true);
           }
         },
       });

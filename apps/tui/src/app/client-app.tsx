@@ -20,6 +20,7 @@ import {
   type WorkspacePresentationFrame,
   type WorkspaceView,
 } from "../presentation/select.ts";
+import { FULL_PALETTE } from "../presentation/full.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
@@ -43,6 +44,7 @@ export interface ClientWorkspaceOptions {
   readonly initialApproval?: PrivateRuntimeApproval;
   readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
+  readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
 }
 
@@ -193,7 +195,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approvalPending = false;
   let activeStop = options.initialStopTarget;
   let stopRequest: StopRequest | undefined;
-  const shell = createRuntimeClientShell(options.initialSnapshot, options.sendFrame);
+  const shell = createRuntimeClientShell(
+    options.initialSnapshot,
+    options.sendFrame,
+    options.presentationMode === "full",
+  );
   const session = createClientSession(
     (snapshot) => {
       if (disposed) return;
@@ -458,11 +464,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
         },
         renderToolbar: (mode: PresentationMode) => {
-          const buttonClass = (active: boolean): string =>
-            mode === "full" ? "bg-surface" : active ? "fg-accent bold" : "fg-muted";
+          const buttonProps = (active: boolean) =>
+            mode === "full"
+              ? {
+                  ...(active ? { className: "bold" } : {}),
+                  style: {
+                    paint: active
+                      ? { background: FULL_PALETTE.indigo, foreground: FULL_PALETTE.mist }
+                      : { foreground: FULL_PALETTE.muted },
+                  },
+                }
+              : { className: active ? "fg-accent bold" : "fg-muted" };
+          const selection = (
+            <Text
+              {...(mode === "full"
+                ? { style: { paint: { foreground: FULL_PALETTE.mist } } }
+                : { className: "fg-accent", tone: "accent" as const })}
+              text="▸"
+              glyph="selection"
+            />
+          );
           return (
             <Stack
-              className={cx("row", "gap-1", mode === "full" ? "bg-raised" : undefined)}
+              {...(mode === "full"
+                ? { style: { paint: { background: FULL_PALETTE.surface } } }
+                : {})}
+              className={cx("row", "gap-1", mode === "full" ? "bg-surface" : undefined)}
               direction="row"
               gap={1}
             >
@@ -470,45 +497,64 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 label="Session"
                 commandId="workspace.session"
                 disabled={view === "session"}
-                className={buttonClass(view === "session")}
+                {...buttonProps(view === "session")}
               >
+                {mode === "full" && view === "session" ? selection : null}
                 Session
               </Button>
               <Button
                 label="Profiles"
                 commandId="workspace.profiles"
                 disabled={view === "profiles"}
-                className={buttonClass(view === "profiles")}
+                {...buttonProps(view === "profiles")}
               >
+                {mode === "full" && view === "profiles" ? selection : null}
                 Profiles
               </Button>
               <Button
                 label="Approvals"
                 commandId="workspace.approvals"
                 disabled={view === "approval"}
-                className={buttonClass(view === "approval")}
+                {...buttonProps(view === "approval")}
               >
+                {mode === "full" && view === "approval" ? selection : null}
                 Approvals
               </Button>
               <Button
                 label="Stop"
                 commandId="workspace.stop"
                 disabled={stopDisabled}
-                className={mode === "full" ? "bg-surface" : "fg-muted"}
+                {...(mode === "full"
+                  ? { style: { paint: { foreground: FULL_PALETTE.muted } } }
+                  : { className: "fg-muted" })}
               >
                 Stop
               </Button>
               {stopStatus ? (
                 <Text
-                  className="fg-muted"
                   text={stopStatus}
-                  tone={stopRequest?.status === "unknown" ? "danger" : "muted"}
+                  {...(mode === "full"
+                    ? {
+                        style: {
+                          paint: {
+                            foreground:
+                              stopRequest?.status === "unknown"
+                                ? FULL_PALETTE.coral
+                                : FULL_PALETTE.muted,
+                          },
+                        },
+                      }
+                    : {
+                        className: "fg-muted",
+                        tone: stopRequest?.status === "unknown" ? "danger" : "muted",
+                      })}
                 />
               ) : null}
               <Text
-                className="fg-muted"
                 text={nextDestinationLabel(shownDestination)}
-                tone="muted"
+                {...(mode === "full"
+                  ? { style: { paint: { foreground: FULL_PALETTE.muted } } }
+                  : { className: "fg-muted", tone: "muted" })}
               />
             </Stack>
           );
