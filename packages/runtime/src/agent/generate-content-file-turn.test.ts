@@ -8,7 +8,11 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+  ManagedFileWriteApprovalRequest,
+} from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
@@ -129,6 +133,111 @@ function streamedResponse(events: readonly ControlObject[]): Response {
 function candidateEvent(parts: readonly ControlObject[], finish = true): ControlObject {
   return { candidates: [candidateChunk(parts, finish)] };
 }
+
+it("admitted GenerateContent writes use scoped create approval", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-generate-content-write-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "created.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const approvals: ManagedFileWriteApprovalRequest[] = [];
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async (request) => {
+        approvals.push(request);
+        return { approvalId: "approved-write", approvalBinding: request.approvalBinding };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-write", directory: "allowed", operations: ["write"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-generate-content-write" },
+        clientId: "client-generate-content",
+        execution,
+      },
+    })(submitFrame("generate-content-write-create", "create a notes file"));
+    expect(submissionStatus(submitted.response)).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("GenerateContent write did not retain its admission");
+
+    const selection = {
+      accountId: "generate-content-write-account",
+      apiKey: "generate-content-write-key",
+      model: "gemini-test",
+    };
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_url, init) => {
+      requestBodies.push(requestBody(init));
+      return requestBodies.length === 1
+        ? streamedResponse([
+            candidateEvent([
+              {
+                functionCall: {
+                  id: "native-write-call",
+                  name: "write",
+                  args: {
+                    path: "allowed/created.txt",
+                    mode: "create",
+                    expectedRevision: "target-absent",
+                    content: "created by GenerateContent\n",
+                  },
+                },
+              },
+            ]),
+          ])
+        : streamedResponse([candidateEvent([{ text: "Created the file." }])]);
+    };
+    const turn = await runAdmittedGenerateContentFileLoop({
+      admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 48,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({ status: "completed", text: "Created the file." });
+    expect(readFileSync(file, "utf8")).toBe("created by GenerateContent\n");
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      operation: "create",
+      expectedRevision: null,
+      path: "allowed/created.txt",
+      replacement: "created by GenerateContent\n",
+      execution: admitted.execution,
+      journalScope: admitted.admission.scope,
+    });
+    const toolGroups = requestBodies[0]?.["tools"] as readonly ControlObject[] | undefined;
+    const declarations = toolGroups?.[0]?.["functionDeclarations"] as
+      | readonly ControlObject[]
+      | undefined;
+    expect(declarations?.map((tool) => tool["name"])).toEqual(["read", "edit", "write"]);
+    const contents = requestBodies[1]?.["contents"] as readonly ControlValue[] | undefined;
+    const resultParts = list(record(contents?.[2])["parts"]);
+    expect(record(record(resultParts[0])["functionResponse"])["response"]).toMatchObject({
+      status: "completed",
+      operation: "write",
+      mode: "create",
+    });
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("admitted GenerateContent loops preserve native tool pairs", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-generate-content-loop-"));

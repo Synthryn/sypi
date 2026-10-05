@@ -53,6 +53,13 @@ export function createFileApprovalView(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const approval = state.approval;
+      const operation = approval?.operation ?? "edit";
+      const operationLabel =
+        operation === "create"
+          ? "file creation"
+          : operation === "replace"
+            ? "file replacement"
+            : "file edit";
       const queuedScroll = pendingScroll;
       pendingScroll = null;
       const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
@@ -116,7 +123,7 @@ export function createFileApprovalView(
               items={[
                 {
                   id: "approval",
-                  label: "file edit",
+                  label: operationLabel,
                   value: approval
                     ? state.pendingDecision
                       ? "decision pending"
@@ -179,6 +186,25 @@ export function createFileApprovalView(
                     blocks={[{ kind: "paragraph", text: `Workspace path: ${approval.path}` }]}
                   />
                   <RichText
+                    label="requested operation"
+                    columns={textColumns}
+                    wrap
+                    blocks={[{ kind: "paragraph", text: `Operation: ${operationLabel}` }]}
+                  />
+                  <RichText
+                    label="requesting principal"
+                    columns={textColumns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        text: approval.principal
+                          ? `Principal: admitted model · ${approval.principal.provider} · ${approval.principal.model}`
+                          : `Principal: admitted model request · run ${approval.execution.runId}`,
+                      },
+                    ]}
+                  />
+                  <RichText
                     label="profile identity"
                     columns={textColumns}
                     wrap
@@ -214,7 +240,7 @@ export function createFileApprovalView(
                     ]}
                   />
                   <RichText
-                    label="current file revision"
+                    label="configuration revision"
                     columns={textColumns}
                     wrap
                     blocks={[
@@ -222,7 +248,28 @@ export function createFileApprovalView(
                         kind: "paragraph",
                         runs: [
                           {
-                            text: `Current file revision: ${approval.expectedRevision}`,
+                            text: `Configuration revision: ${approval.execution.configRevision}`,
+                            tone: "muted",
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <RichText
+                    label={
+                      operation === "create" ? "required target state" : "current file revision"
+                    }
+                    columns={textColumns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        runs: [
+                          {
+                            text:
+                              operation === "create"
+                                ? "Target state: file must not already exist"
+                                : `Current file revision: ${approval.expectedRevision}`,
                             tone: "muted",
                           },
                         ],
@@ -245,7 +292,15 @@ export function createFileApprovalView(
                       },
                     ]}
                   />
-                  <Text className="fg-accent bold" text="Requested replacement" tone="accent" />
+                  <Text
+                    className="fg-accent bold"
+                    text={
+                      operation === "create"
+                        ? "Requested new file content"
+                        : "Requested replacement"
+                    }
+                    tone="accent"
+                  />
                   <Panel
                     className={cx("col", "p-1", "bg-raised", "border-border")}
                     label="replacement content"
@@ -263,21 +318,21 @@ export function createFileApprovalView(
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Button
                   id="approval-approve"
-                  label="Approve this file edit"
+                  label={`Approve this ${operationLabel}`}
                   commandId="approval.approve"
                   disabled={state.pendingDecision}
                   className="bg-accent fg-text"
                 >
-                  Approve edit
+                  Approve {operationLabel}
                 </Button>
                 <Button
                   id="approval-deny"
-                  label="Deny this file edit"
+                  label={`Deny this ${operationLabel}`}
                   commandId="approval.deny"
                   disabled={state.pendingDecision}
                   className="bg-raised"
                 >
-                  Deny
+                  Deny {operationLabel}
                 </Button>
               </Stack>
             ) : null}

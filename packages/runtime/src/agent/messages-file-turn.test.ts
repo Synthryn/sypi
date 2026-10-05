@@ -8,7 +8,11 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+  ManagedFileWriteApprovalRequest,
+} from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal } from "../storage/journal.ts";
@@ -148,6 +152,105 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
   if (!isControlObject(value)) throw new Error("provider message was not an object");
   return value;
 }
+
+it("admitted Messages writes use scoped create approval", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-write-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "created.txt");
+  let journal: Journal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const approvals: ManagedFileWriteApprovalRequest[] = [];
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async (request) => {
+        approvals.push(request);
+        return {
+          approvalId: `approval-${request.callId}`,
+          approvalBinding: request.approvalBinding,
+        };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-write", directory: "allowed", operations: ["write"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-messages-write" },
+        clientId: "client-messages",
+        execution,
+      },
+    })(submitFrame("messages-write-create", "create a notes file"));
+    expect(submissionStatus(submitted.response)).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("Messages write did not retain its admission");
+
+    const selection = {
+      accountId: "messages-write-account",
+      apiKey: "messages-write-key",
+      model: "messages-model",
+    };
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_url, init) => {
+      requestBodies.push(requestBody(init));
+      return requestBodies.length === 1
+        ? syntheticMessagesResponse("message-write", [
+            toolUse("call-messages-write", "write", {
+              path: "allowed/created.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "created by Messages\n",
+            }),
+          ])
+        : syntheticMessagesResponse("message-write-final", [
+            { type: "text", text: "Created the file." },
+          ]);
+    };
+    const turn = await runAdmittedMessagesFileLoop({
+      admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 48,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({ status: "completed", text: "Created the file." });
+    expect(readFileSync(file, "utf8")).toBe("created by Messages\n");
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      operation: "create",
+      expectedRevision: null,
+      path: "allowed/created.txt",
+      replacement: "created by Messages\n",
+      execution: admitted.execution,
+      journalScope: admitted.admission.scope,
+    });
+    const tools = requestBodies[0]?.["tools"] as readonly ControlObject[] | undefined;
+    expect(tools?.map((tool) => tool["name"])).toEqual(["read", "edit", "write"]);
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    const results = record(continuation?.[2])["content"] as readonly ControlValue[] | undefined;
+    expect(JSON.parse(record(results?.[0])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "write",
+      mode: "create",
+    });
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("admitted Messages loops preserve native tool pairs", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-loop-"));

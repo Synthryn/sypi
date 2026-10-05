@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -13,7 +13,12 @@ import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileWriteApproval,
+  ManagedFileOwnerPort,
+  ManagedFileWriteApprovalRequest,
+} from "../tools/managed-files.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
@@ -615,6 +620,483 @@ it("admitted Responses turns execute approved file calls without replay", async 
     await repeatedUncertain;
     expect(uncertainFetches).toBe(1);
     expect(readFileSync(file, "utf8")).toBe("uncertain effect\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("admitted file writes require scoped approval and unchanged targets", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-writes-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const existingFile = join(allowed, "existing.txt");
+  const replacementFile = join(allowed, "replace.txt");
+  const staleFile = join(allowed, "stale.txt");
+  const newFile = join(allowed, "created.txt");
+  const unknownFile = join(allowed, "unknown.txt");
+  const wrongFile = join(allowed, "wrong-approval.txt");
+  const wrongClaimFile = join(allowed, "claimed-principal.txt");
+  const aliasFile = join(allowed, "Note.txt");
+  const caseAliasFile = join(allowed, "note.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(existingFile, "leave this file\n");
+    writeFileSync(replacementFile, "before replace\n");
+    writeFileSync(staleFile, "before stale approval\n");
+    writeFileSync(aliasFile, "before alias\n");
+    const aliasIdentity = lstatSync(aliasFile, { bigint: true });
+    const caseAliasIdentity = lstatSync(caseAliasFile, { bigint: true });
+    if (
+      aliasIdentity.dev !== caseAliasIdentity.dev ||
+      aliasIdentity.ino !== caseAliasIdentity.ino
+    ) {
+      throw new Error("alias race proof requires a case-insensitive temporary filesystem");
+    }
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const journalWithUnknownWrite = new Proxy(openedJournal, {
+      get(target, property) {
+        if (property === "recordResult") {
+          return async (
+            scope: JournalScope,
+            effectId: string,
+            outcome: Parameters<Journal["recordResult"]>[2],
+          ) => {
+            if (effectId === "call-write-unknown" && outcome === "completed") {
+              throw new Error("controlled missing write receipt");
+            }
+            return target.recordResult(scope, effectId, outcome);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as OpenJournal;
+
+    const approvals: ManagedFileWriteApprovalRequest[] = [];
+    const aliasApprovals: ManagedFileWriteApprovalRequest[] = [];
+    let aliasApprovalRequest: ManagedFileWriteApprovalRequest | undefined;
+    let signalAliasApproval!: () => void;
+    let releaseAliasApproval!: (approval: ManagedFileWriteApproval | undefined) => void;
+    const aliasApprovalEntered = new Promise<void>((resolve) => (signalAliasApproval = resolve));
+    const aliasApprovalDecision = new Promise<ManagedFileWriteApproval | undefined>(
+      (resolve) => (releaseAliasApproval = resolve),
+    );
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async (request) => {
+        if (request.callId.startsWith("call-write-alias-")) {
+          aliasApprovals.push(request);
+          if (request.callId === "call-write-alias-first") {
+            aliasApprovalRequest = request;
+            signalAliasApproval();
+            return aliasApprovalDecision;
+          }
+          return {
+            approvalId: `approval-${request.callId}`,
+            approvalBinding: request.approvalBinding,
+          };
+        }
+        approvals.push(request);
+        if (request.callId === "call-write-stale") writeFileSync(staleFile, "external change\n");
+        return {
+          approvalId: `approval-${request.callId}`,
+          approvalBinding:
+            request.callId === "call-write-wrong"
+              ? `sha256:${"0".repeat(64)}`
+              : request.approvalBinding,
+        };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "write-only", directory: "allowed", operations: ["write"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: journalWithUnknownWrite,
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity, clientId: "client-write", execution },
+    });
+    const submitted = await submit(submitFrame("submission-file-writes", "write these files"));
+    expect(submissionStatus(submitted.response)).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("write turn did not retain its admission");
+
+    const existingRevision = revision("before replace\n");
+    const staleRevision = revision("before stale approval\n");
+    const writeCall = (
+      itemId: string,
+      callId: string,
+      path: string,
+      mode: "create" | "replace",
+      expectedRevision: string,
+      content: string,
+    ) =>
+      functionCall(
+        itemId,
+        callId,
+        "write",
+        JSON.stringify({ path, mode, expectedRevision, content }),
+      );
+    const calls = [
+      writeCall(
+        "item-existing-create",
+        "call-existing-create",
+        "allowed/existing.txt",
+        "create",
+        "target-absent",
+        "must not replace\n",
+      ),
+      writeCall(
+        "item-write-create",
+        "call-write-create",
+        "allowed/created.txt",
+        "create",
+        "target-absent",
+        "created once\n",
+      ),
+      writeCall(
+        "item-write-replace",
+        "call-write-replace",
+        "allowed/replace.txt",
+        "replace",
+        existingRevision,
+        "replaced with consent\n",
+      ),
+      writeCall(
+        "item-write-stale",
+        "call-write-stale",
+        "allowed/stale.txt",
+        "replace",
+        staleRevision,
+        "stale approval must not apply\n",
+      ),
+      writeCall(
+        "item-write-wrong",
+        "call-write-wrong",
+        "allowed/wrong-approval.txt",
+        "create",
+        "target-absent",
+        "wrong approval target\n",
+      ),
+      writeCall(
+        "item-write-unknown",
+        "call-write-unknown",
+        "allowed/unknown.txt",
+        "create",
+        "target-absent",
+        "effect receipt unavailable\n",
+      ),
+    ];
+    let providerRequests = 0;
+    const selection = {
+      accountId: "account-file-write",
+      apiKey: "synthetic-write-key",
+      model: "synthetic-write-model",
+    };
+    const fetcher: typeof fetch = async (_url, init) => {
+      providerRequests += 1;
+      const body = requestBody(init);
+      const toolNames = (body["tools"] as readonly Record<string, unknown>[]).map(
+        (tool) => tool["name"],
+      );
+      expect(toolNames).toContain("write");
+      expect(toolNames).toEqual(["read", "edit", "write", "search"]);
+      return syntheticResponse("response-file-write", calls);
+    };
+
+    const turnPromise = runAdmittedResponsesFileLoop({
+      admitted,
+      selection,
+      journal: journalWithUnknownWrite,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({ status: "reconciliation-required", reason: "tool-outcome" });
+    expect(turn.toolResults).toMatchObject([
+      { callId: "call-existing-create", result: { status: "denied", reason: "exists" } },
+      {
+        callId: "call-write-create",
+        result: { status: "completed", operation: "write", mode: "create" },
+      },
+      {
+        callId: "call-write-replace",
+        result: { status: "completed", operation: "write", mode: "replace" },
+      },
+      { callId: "call-write-stale", result: { status: "stale" } },
+      { callId: "call-write-wrong", result: { status: "denied", reason: "approval" } },
+      { callId: "call-write-unknown", result: { status: "reconcile" } },
+    ]);
+    expect(readFileSync(existingFile, "utf8")).toBe("leave this file\n");
+    expect(readFileSync(newFile, "utf8")).toBe("created once\n");
+    expect(readFileSync(replacementFile, "utf8")).toBe("replaced with consent\n");
+    expect(readFileSync(staleFile, "utf8")).toBe("external change\n");
+    expect(() => readFileSync(wrongFile)).toThrow("ENOENT");
+    expect(readFileSync(unknownFile, "utf8")).toBe("effect receipt unavailable\n");
+    expect(approvals.map((request) => request.callId)).toEqual([
+      "call-write-create",
+      "call-write-replace",
+      "call-write-stale",
+      "call-write-wrong",
+      "call-write-unknown",
+    ]);
+    expect(approvals[0]).toMatchObject({
+      operation: "create",
+      expectedRevision: null,
+      path: "allowed/created.txt",
+      replacement: "created once\n",
+      journalScope: admitted.admission.scope,
+      execution: admitted.execution,
+    });
+    expect(approvals[1]).toMatchObject({
+      operation: "replace",
+      expectedRevision: existingRevision,
+      path: "allowed/replace.txt",
+      replacement: "replaced with consent\n",
+      resourceIdentity: { device: expect.any(String), inode: expect.any(String) },
+      journalScope: admitted.admission.scope,
+      execution: admitted.execution,
+    });
+
+    const repeatedTurn = runAdmittedResponsesFileLoop({
+      admitted,
+      selection,
+      journal: journalWithUnknownWrite,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(repeatedTurn).toBe(turnPromise);
+    expect(await repeatedTurn).toBe(turn);
+    expect(providerRequests).toBe(1);
+    const retryUnknown = admitted.tools.write;
+    if (!retryUnknown) throw new Error("approved write tool is not available for its grant");
+    await expect(
+      retryUnknown({
+        callId: "call-write-unknown",
+        path: "allowed/unknown.txt",
+        mode: "create",
+        expectedRevision: null,
+        content: "effect receipt unavailable\n",
+      }),
+    ).resolves.toMatchObject({ status: "reconcile" });
+    expect(approvals).toHaveLength(5);
+    expect(readFileSync(unknownFile, "utf8")).toBe("effect receipt unavailable\n");
+
+    const aliasSubmit = createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-write-alias" },
+        clientId: "client-write",
+        execution,
+      },
+    });
+    const aliasSubmitted = await aliasSubmit(
+      submitFrame("submission-write-alias", "replace the aliased target"),
+    );
+    if (!aliasSubmitted.admitted) throw new Error("alias race probe was not admitted");
+    const aliasWrite = aliasSubmitted.admitted.tools.write;
+    if (!aliasWrite) throw new Error("alias probe did not receive its write grant");
+    const aliasRevision = revision("before alias\n");
+    const firstAliasWrite = aliasWrite({
+      callId: "call-write-alias-first",
+      path: "allowed/Note.txt",
+      mode: "replace",
+      expectedRevision: aliasRevision,
+      content: "first alias replacement\n",
+    });
+    await aliasApprovalEntered;
+    if (!aliasApprovalRequest) throw new Error("first alias approval omitted its target");
+
+    const secondAliasApprovals: ManagedFileWriteApprovalRequest[] = [];
+    let aliasRevocationChecks = 0;
+    let secondAliasEnteredLock = false;
+    let signalSecondAliasIdentity!: () => void;
+    const secondAliasIdentityCaptured = new Promise<void>(
+      (resolve) => (signalSecondAliasIdentity = resolve),
+    );
+    const secondAliasOwner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async (request) => {
+        secondAliasApprovals.push(request);
+        return { approvalId: "approval-alias-second", approvalBinding: request.approvalBinding };
+      },
+      isRevoked: () => {
+        aliasRevocationChecks += 1;
+        if (aliasRevocationChecks === 2) signalSecondAliasIdentity();
+        if (aliasRevocationChecks === 3) secondAliasEnteredLock = true;
+        return false;
+      },
+      isRevokedNow: () => false,
+    };
+    const secondAliasRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "write-only", directory: "allowed", operations: ["write"] }],
+      },
+      owner: secondAliasOwner,
+      profiles: profiles(),
+      journal: journalWithUnknownWrite,
+    });
+    const secondAliasSubmit = createClientSubmitHandler({
+      runtime: secondAliasRuntime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-write-alias-second" },
+        clientId: "client-write-alias-second",
+        execution,
+      },
+    });
+    const secondAliasSubmitted = await secondAliasSubmit(
+      submitFrame("submission-write-alias-second", "replace the stale alias"),
+    );
+    if (!secondAliasSubmitted.admitted) throw new Error("second alias probe was not admitted");
+    const secondAliasTool = secondAliasSubmitted.admitted.tools.write;
+    if (!secondAliasTool) throw new Error("second alias probe did not receive its write grant");
+    const secondAliasWrite = secondAliasTool({
+      callId: "call-write-alias-second",
+      path: "allowed/note.txt",
+      mode: "replace",
+      expectedRevision: aliasRevision,
+      content: "stale alias replacement\n",
+    });
+    await secondAliasIdentityCaptured;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const secondEnteredBeforeRelease = secondAliasEnteredLock;
+    const secondApprovalCountBeforeRelease = secondAliasApprovals.length;
+    releaseAliasApproval({
+      approvalId: "approval-call-write-alias-first",
+      approvalBinding: aliasApprovalRequest.approvalBinding,
+    });
+    const [firstAliasResult, secondAliasResult] = await Promise.all([
+      firstAliasWrite,
+      secondAliasWrite,
+    ]);
+    expect(aliasApprovals).toHaveLength(1);
+    expect(secondEnteredBeforeRelease).toBe(false);
+    expect(secondApprovalCountBeforeRelease).toBe(0);
+    expect(firstAliasResult).toMatchObject({ status: "completed", operation: "write" });
+    expect(secondAliasResult).toMatchObject({ status: "stale" });
+    expect(secondAliasEnteredLock).toBe(true);
+    expect(secondAliasApprovals).toEqual([]);
+    expect(aliasApprovals).toHaveLength(1);
+    expect(aliasApprovals[0]).toMatchObject({
+      callId: "call-write-alias-first",
+      path: "allowed/Note.txt",
+      expectedRevision: aliasRevision,
+      replacement: "first alias replacement\n",
+    });
+    expect(readFileSync(aliasFile, "utf8")).toBe("first alias replacement\n");
+    expect(readFileSync(caseAliasFile, "utf8")).toBe("first alias replacement\n");
+
+    const selfClaimSubmit = createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-self-approval" },
+        clientId: "client-write",
+        execution,
+      },
+    });
+    const selfClaimed = await selfClaimSubmit(
+      submitFrame("submission-self-approval", "self approval"),
+    );
+    if (!selfClaimed.admitted) throw new Error("self-approval probe was not admitted");
+    const selfClaim = runAdmittedResponsesFileLoop({
+      admitted: selfClaimed.admitted,
+      selection,
+      journal: journalWithUnknownWrite,
+      maxModelRequests: 1,
+      fetcher: async () =>
+        syntheticResponse("response-self-approval", [
+          functionCall(
+            "item-self-approval",
+            "call-self-approval",
+            "write",
+            JSON.stringify({
+              path: "allowed/claimed-principal.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "must not use model supplied approval",
+              approved: true,
+              principal: "plugin",
+            }),
+          ),
+        ]),
+    });
+    expect(await selfClaim).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "malformed-call",
+    });
+    expect(approvals).toHaveLength(5);
+    expect(() => readFileSync(wrongClaimFile)).toThrow("ENOENT");
+
+    const readEditOnlyApprovals: string[] = [];
+    const readEditOnlyOwner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async (request) => {
+        readEditOnlyApprovals.push(request.callId);
+        return { approvalId: request.callId, approvalBinding: request.approvalBinding };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const readEditOnlyRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [
+          { id: "read-only", directory: "allowed", operations: ["read"] },
+          { id: "edit-only", directory: "allowed", operations: ["edit"] },
+        ],
+      },
+      owner: readEditOnlyOwner,
+      profiles: profiles(),
+      journal: journalWithUnknownWrite,
+    });
+    const readEditSubmit = createClientSubmitHandler({
+      runtime: readEditOnlyRuntime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-read-edit-only" },
+        clientId: "client-read-edit",
+        execution,
+      },
+    });
+    const readEditAdmission = await readEditSubmit(
+      submitFrame("submission-read-edit-only", "write must stay unavailable"),
+    );
+    if (!readEditAdmission.admitted) throw new Error("read/edit-only probe was not admitted");
+    const readEditTurn = await runAdmittedResponsesFileLoop({
+      admitted: readEditAdmission.admitted,
+      selection,
+      journal: journalWithUnknownWrite,
+      maxModelRequests: 1,
+      fetcher: async () =>
+        syntheticResponse("response-read-edit-only", [
+          functionCall(
+            "item-read-edit-only",
+            "call-read-edit-only",
+            "write",
+            JSON.stringify({
+              path: "allowed/created.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "read and edit grants do not authorize writes",
+            }),
+          ),
+        ]),
+    });
+    expect(readEditTurn).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "unsupported-tool",
+    });
+    expect(readEditOnlyApprovals).toEqual([]);
+    expect(readFileSync(newFile, "utf8")).toBe("created once\n");
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

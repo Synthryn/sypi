@@ -23,6 +23,7 @@ interface RuntimeCommandOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly grantDirectory?: string;
+  readonly writeDirectory?: string;
   readonly fixtureProvider: boolean;
 }
 
@@ -64,6 +65,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let stateDirectory: string | undefined;
   let workspaceDirectory = process.cwd();
   let grantDirectory: string | undefined;
+  let writeDirectory: string | undefined;
   let fixtureProvider = false;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
@@ -79,11 +81,16 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         throw new Error("--allow-files must be a relative workspace directory");
       grantDirectory = value;
       index++;
+    } else if (option === "--allow-file-writes" && value) {
+      if (!validGrantDirectory(value))
+        throw new Error("--allow-file-writes must be a relative workspace directory");
+      writeDirectory = value;
+      index++;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--fixture-provider]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--fixture-provider]",
       );
     }
   }
@@ -95,6 +102,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     stateDirectory,
     workspaceDirectory,
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
+    ...(writeDirectory === undefined ? {} : { writeDirectory }),
     fixtureProvider,
   };
 }
@@ -176,15 +184,28 @@ async function main(): Promise<void> {
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
     ...(provider === undefined ? {} : { provider }),
-    ...(parsed.grantDirectory === undefined
+    ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}
       : {
           grants: [
-            {
-              id: "user-selected-workspace-files",
-              directory: parsed.grantDirectory,
-              operations: ["read", "edit"] as const,
-            },
+            ...(parsed.grantDirectory === undefined
+              ? []
+              : [
+                  {
+                    id: "user-selected-workspace-files",
+                    directory: parsed.grantDirectory,
+                    operations: ["read", "edit"] as const,
+                  },
+                ]),
+            ...(parsed.writeDirectory === undefined
+              ? []
+              : [
+                  {
+                    id: "user-selected-file-writes",
+                    directory: parsed.writeDirectory,
+                    operations: ["write"] as const,
+                  },
+                ]),
           ],
         }),
   });

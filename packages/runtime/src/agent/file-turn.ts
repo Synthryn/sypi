@@ -109,6 +109,29 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
   {
     type: "function",
+    name: "write",
+    description:
+      "Create an authorized text file or replace one only after the user approves the exact operation and target revision.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", minLength: 1 },
+        mode: { type: "string", enum: ["create", "replace"] },
+        expectedRevision: {
+          type: "string",
+          description:
+            'Use "target-absent" for create; for replace provide the current SHA-256 revision.',
+          pattern: "^(target-absent|sha256:[0-9a-f]{64})$",
+        },
+        content: { type: "string", maxLength: MAX_FILE_READ_BYTES },
+      },
+      required: ["path", "mode", "expectedRevision", "content"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    type: "function",
     name: "search",
     description: "Search a bounded byte range of an authorized UTF-8 file for a literal query.",
     parameters: {
@@ -147,12 +170,15 @@ type FileTurnMode = "bounded" | "loop";
 
 function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
+  allowWrite: boolean,
 ): readonly ControlValue[] {
-  if (descriptions.read === undefined && descriptions.edit === undefined) {
+  if (descriptions.read === undefined && descriptions.edit === undefined && allowWrite) {
     return TOOL_DEFINITIONS;
   }
   return freezeFileTurnValue(
-    TOOL_DEFINITIONS.map((tool) => {
+    TOOL_DEFINITIONS.filter(
+      (tool) => allowWrite || !isObject(tool) || tool["name"] !== "write",
+    ).map((tool) => {
       if (!isObject(tool)) return tool;
       const name = tool["name"];
       const description =
@@ -247,7 +273,8 @@ function runFileTurn(
     model: input.selection.model,
   });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
-  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions);
+  const allowWrite = input.admitted.tools.write !== undefined;
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite);
   return runSharedFileTurn({
     admitted,
     journal,
@@ -259,6 +286,7 @@ function runFileTurn(
       selection.model,
       descriptions.read,
       descriptions.edit,
+      allowWrite,
       mode,
       maxModelRequests,
     ],
@@ -273,6 +301,7 @@ function runFileTurn(
         scope,
         onProgress,
         toolDefinitions,
+        allowWrite,
         signal,
       ),
     shouldSuspend: (turn) =>
@@ -299,6 +328,7 @@ async function executeTurn(
   scope: JournalScope,
   onProgress: ((text: string) => void) | undefined,
   toolDefinitions: readonly ControlValue[],
+  allowWrite: boolean,
   signal: AbortSignal | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
@@ -445,7 +475,7 @@ async function executeTurn(
       });
     }
 
-    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds, true);
+    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds, true, allowWrite);
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {

@@ -131,12 +131,17 @@ function terminalTarget(value: Record<string, unknown>): StopTarget | undefined 
 }
 
 function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined {
-  if (!record(value) || !record(value["execution"])) return undefined;
+  if (!record(value) || !record(value["execution"]) || !record(value["principal"]))
+    return undefined;
   const execution = value["execution"];
+  const principal = value["principal"];
+  const operation = value["operation"];
   if (
     ![
       "approvalId",
       "approvalBinding",
+      "operation",
+      "principal",
       "grantId",
       "path",
       "resourcePath",
@@ -146,6 +151,12 @@ function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined 
     ].every((key) => Object.hasOwn(value, key)) ||
     typeof value["approvalId"] !== "string" ||
     typeof value["approvalBinding"] !== "string" ||
+    (operation !== "edit" && operation !== "create" && operation !== "replace") ||
+    principal["kind"] !== "model" ||
+    (principal["provider"] !== "responses" &&
+      principal["provider"] !== "messages" &&
+      principal["provider"] !== "generate-content") ||
+    typeof principal["model"] !== "string" ||
     typeof value["grantId"] !== "string" ||
     typeof value["path"] !== "string" ||
     typeof value["resourcePath"] !== "string" ||
@@ -158,7 +169,28 @@ function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined 
     typeof execution["configRevision"] !== "string"
   )
     return undefined;
-  return value as unknown as PrivateRuntimeApproval;
+  return {
+    approvalId: value["approvalId"],
+    approvalBinding: value["approvalBinding"],
+    operation,
+    principal: {
+      kind: "model",
+      provider: principal["provider"],
+      model: principal["model"],
+    },
+    execution: {
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    },
+    grantId: value["grantId"],
+    path: value["path"],
+    resourcePath: value["resourcePath"],
+    expectedRevision: value["expectedRevision"],
+    replacementDigest: value["replacementDigest"],
+    replacement: value["replacement"],
+  };
 }
 
 function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
@@ -321,7 +353,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       view = "approval";
       setApproval(
         snapshot.pendingApproval,
-        "User decision required · model output cannot authorize this edit",
+        "User decision required · model output cannot authorize this file change",
       );
     } else if (approval) {
       setApproval(null, "No pending file approval");
@@ -408,7 +440,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           null,
           decision === "approve"
             ? "Runtime accepted this approval"
-            : "File edit denied; no edit authorized",
+            : "File change denied; no change authorized",
         );
         return null;
       },
@@ -956,7 +988,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const next = approvalProjection(params);
         if (!next) return;
         view = "approval";
-        setApproval(next, "User decision required · model output cannot authorize this edit");
+        setApproval(
+          next,
+          "User decision required · model output cannot authorize this file change",
+        );
       }
       invalidate();
     },
@@ -982,7 +1017,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         view = "approval";
         setApproval(
           pendingApproval,
-          "User decision required · model output cannot authorize this edit",
+          "User decision required · model output cannot authorize this file change",
         );
       } else if (approval) {
         setApproval(null, "No pending file approval");

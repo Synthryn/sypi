@@ -85,6 +85,7 @@ import {
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
+  type ManagedFileWriteApprovalRequest,
 } from "../tools/managed-files.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
@@ -192,9 +193,28 @@ interface SessionContext {
 }
 
 interface PendingApproval {
-  readonly request: ManagedFileApprovalRequest;
+  readonly request: RuntimeApprovalRequest;
   readonly replacementDigest: string;
-  readonly resolve: (value: { readonly approvalId: string } | undefined) => void;
+  readonly resolve: (value: ManagedFileApprovalDecision | undefined) => void;
+}
+
+interface RuntimeApprovalRequest {
+  readonly operation: PrivateRuntimeApprovalOperation;
+  readonly principal: PrivateRuntimeApprovalPrincipal;
+  readonly target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest;
+}
+
+interface ManagedFileApprovalDecision {
+  readonly approvalId: string;
+  readonly approvalBinding: string;
+}
+
+export type PrivateRuntimeApprovalOperation = "edit" | "create" | "replace";
+
+export interface PrivateRuntimeApprovalPrincipal {
+  readonly kind: "model";
+  readonly provider: "responses" | "messages" | "generate-content";
+  readonly model: string;
 }
 
 interface PrivateRuntimeStopTarget {
@@ -213,6 +233,8 @@ interface ActiveTurn extends PrivateRuntimeStopTarget {
 export interface PrivateRuntimeApproval {
   readonly approvalId: string;
   readonly approvalBinding: string;
+  readonly operation?: PrivateRuntimeApprovalOperation;
+  readonly principal?: PrivateRuntimeApprovalPrincipal;
   readonly execution: ManagedFileApprovalRequest["execution"];
   readonly grantId: string;
   readonly path: string;
@@ -259,6 +281,17 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     return Object.freeze({ ...base, kind, maxOutputTokens });
   }
   throw new TypeError("private runtime provider kind is unsupported");
+}
+
+function approvalPrincipal(
+  provider: PrivateRuntimeProvider | undefined,
+): PrivateRuntimeApprovalPrincipal | undefined {
+  if (!provider) return undefined;
+  return Object.freeze({
+    kind: "model",
+    provider: provider.kind ?? "responses",
+    model: provider.selection.model,
+  });
 }
 
 function identifier(value: unknown): value is string {
@@ -491,16 +524,24 @@ function resolvedView(
 
 function publicApproval(
   approvalId: string,
-  request: ManagedFileApprovalRequest,
+  approval: RuntimeApprovalRequest,
 ): PrivateRuntimeApproval {
+  const request = approval.target;
+  const expectedRevision =
+    approval.operation === "create" ? "target-absent" : request.expectedRevision;
+  if (typeof expectedRevision !== "string") {
+    throw new TypeError("approved file replacement requires a captured revision");
+  }
   return {
     approvalId,
     approvalBinding: request.approvalBinding,
+    operation: approval.operation,
+    principal: approval.principal,
     execution: request.execution,
     grantId: request.grantId,
     path: request.path,
     resourcePath: request.resourcePath,
-    expectedRevision: request.expectedRevision,
+    expectedRevision,
     replacementDigest: `sha256:${digest(request.replacement)}`,
     replacement: request.replacement,
   };
@@ -512,6 +553,8 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
     !exactKeys(value, [
       "approvalId",
       "approvalBinding",
+      "operation",
+      "principal",
       "execution",
       "grantId",
       "path",
@@ -523,7 +566,10 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
   )
     return undefined;
   const execution = value["execution"];
+  const principal = value["principal"];
+  const operation = value["operation"];
   if (
+    (operation !== "edit" && operation !== "create" && operation !== "replace") ||
     !identifier(value["approvalId"]) ||
     !identifier(value["approvalBinding"]) ||
     !identifier(value["grantId"]) ||
@@ -532,6 +578,13 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
     !identifier(value["expectedRevision"]) ||
     !identifier(value["replacementDigest"]) ||
     typeof value["replacement"] !== "string" ||
+    !isRecord(principal) ||
+    !exactKeys(principal, ["kind", "provider", "model"]) ||
+    principal["kind"] !== "model" ||
+    (principal["provider"] !== "responses" &&
+      principal["provider"] !== "messages" &&
+      principal["provider"] !== "generate-content") ||
+    !identifier(principal["model"]) ||
     !isRecord(execution) ||
     !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
     !identifier(execution["profileId"]) ||
@@ -548,6 +601,10 @@ function sameApproval(left: PrivateRuntimeApproval, right: PrivateRuntimeApprova
   return (
     left.approvalId === right.approvalId &&
     left.approvalBinding === right.approvalBinding &&
+    left.operation === right.operation &&
+    left.principal?.kind === right.principal?.kind &&
+    left.principal?.provider === right.principal?.provider &&
+    left.principal?.model === right.principal?.model &&
     left.grantId === right.grantId &&
     left.path === right.path &&
     left.resourcePath === right.resourcePath &&
@@ -806,6 +863,32 @@ export async function startPrivateRuntimeApplication(
     }
     return undefined;
   };
+  const requestApproval = (
+    target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
+    operation: PrivateRuntimeApprovalOperation,
+  ): Promise<ManagedFileApprovalDecision | undefined> => {
+    const principal = approvalPrincipal(provider);
+    if (!principal) return Promise.resolve(undefined);
+    const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
+    return new Promise((resolveApproval) => {
+      const channel = approvalChannels.get(target.execution.runId);
+      if (!channel || channel.signal.aborted) {
+        resolveApproval(undefined);
+        return;
+      }
+      const approvalId = randomUUID();
+      const projected = publicApproval(approvalId, request);
+      pendingApprovals.set(approvalId, {
+        request,
+        replacementDigest: projected.replacementDigest,
+        resolve: resolveApproval,
+      });
+      if (!notify(channel.sendFrame, "runtime.approval.pending", projected)) {
+        pendingApprovals.delete(approvalId);
+        resolveApproval(undefined);
+      }
+    });
+  };
   const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
     for (const active of activeTurns.values()) {
       return {
@@ -831,25 +914,11 @@ export async function startPrivateRuntimeApplication(
     profiles: profileCatalog,
     journal,
     owner: {
-      requestEdit: (request) =>
-        new Promise((resolveApproval) => {
-          const channel = approvalChannels.get(request.execution.runId);
-          if (!channel || channel.signal.aborted) {
-            resolveApproval(undefined);
-            return;
-          }
-          const approvalId = randomUUID();
-          const projected = publicApproval(approvalId, request);
-          pendingApprovals.set(approvalId, {
-            request,
-            replacementDigest: projected.replacementDigest,
-            resolve: resolveApproval,
-          });
-          if (!notify(channel.sendFrame, "runtime.approval.pending", projected)) {
-            pendingApprovals.delete(approvalId);
-            resolveApproval(undefined);
-          }
-        }),
+      requestEdit: async (request) => {
+        const approval = await requestApproval(request, "edit");
+        return approval ? { approvalId: approval.approvalId } : undefined;
+      },
+      requestWrite: (request) => requestApproval(request, request.operation),
       isRevoked: () => false,
       isRevokedNow: () => false,
     } satisfies ManagedFileOwnerPort,
@@ -1384,7 +1453,14 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32007, "approval target changed");
           pendingApprovals.delete(supplied.approvalId);
-          pending.resolve(decision === "approve" ? { approvalId: supplied.approvalId } : undefined);
+          pending.resolve(
+            decision === "approve"
+              ? {
+                  approvalId: supplied.approvalId,
+                  approvalBinding: supplied.approvalBinding,
+                }
+              : undefined,
+          );
           return response(call, { decision, approvalId: supplied.approvalId });
         }
         case "client.session.stop": {
@@ -1404,9 +1480,9 @@ export async function startPrivateRuntimeApplication(
           }
           for (const [approvalId, pending] of pendingApprovals) {
             if (
-              pending.request.journalScope.submissionId !== target.submissionId ||
-              !sameHistoryIdentity(pending.request.journalScope.identity, target.identity) ||
-              !sameExecution(pending.request.execution, target.execution)
+              pending.request.target.journalScope.submissionId !== target.submissionId ||
+              !sameHistoryIdentity(pending.request.target.journalScope.identity, target.identity) ||
+              !sameExecution(pending.request.target.execution, target.execution)
             ) {
               continue;
             }

@@ -251,9 +251,26 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
 
 function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefined {
   if (value === undefined) return undefined;
+  const legacyKeys = [
+    "approvalId",
+    "approvalBinding",
+    "grantId",
+    "execution",
+    "path",
+    "resourcePath",
+    "expectedRevision",
+    "replacementDigest",
+    "replacement",
+  ];
+  const currentKeys = [...legacyKeys.slice(0, 2), "operation", "principal", ...legacyKeys.slice(2)];
   if (
     !record(value) ||
-    Object.keys(value).length !== 9 ||
+    !(
+      (Object.keys(value).length === legacyKeys.length &&
+        legacyKeys.every((key) => Object.hasOwn(value, key))) ||
+      (Object.keys(value).length === currentKeys.length &&
+        currentKeys.every((key) => Object.hasOwn(value, key)))
+    ) ||
     !record(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4
   ) {
@@ -276,6 +293,23 @@ function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefi
     !text(execution["configRevision"])
   ) {
     throw new Error("private runtime returned an invalid pending approval");
+  }
+  if (Object.hasOwn(value, "operation")) {
+    const principal = value["principal"];
+    if (
+      (value["operation"] !== "edit" &&
+        value["operation"] !== "create" &&
+        value["operation"] !== "replace") ||
+      !record(principal) ||
+      Object.keys(principal).length !== 3 ||
+      principal["kind"] !== "model" ||
+      (principal["provider"] !== "responses" &&
+        principal["provider"] !== "messages" &&
+        principal["provider"] !== "generate-content") ||
+      !text(principal["model"])
+    ) {
+      throw new Error("private runtime returned an invalid approval operation or principal");
+    }
   }
   return value as unknown as PrivateRuntimeApproval;
 }

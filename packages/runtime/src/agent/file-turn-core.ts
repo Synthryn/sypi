@@ -40,6 +40,14 @@ export type FileToolCall =
       readonly path: string;
       readonly expectedRevision: string;
       readonly replacement: string;
+    }
+  | {
+      readonly kind: "write";
+      readonly callId: string;
+      readonly path: string;
+      readonly mode: "create" | "replace";
+      readonly expectedRevision: string | null;
+      readonly content: string;
     };
 
 export interface ProviderFileToolCall {
@@ -116,6 +124,7 @@ export function prepareFileToolBatch(
   calls: readonly ProviderFileToolCall[],
   completedCallIds: ReadonlySet<string> = new Set(),
   allowSearch = false,
+  allowWrite = false,
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -183,6 +192,50 @@ export function prepareFileToolBatch(
       );
       continue;
     }
+    if (call.name === "write") {
+      if (!allowWrite) return { status: "invalid", reason: "unsupported-tool" };
+      if (!hasExactKeys(value, ["path", "mode", "expectedRevision", "content"])) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      const modeValue = value["mode"];
+      const expectedRevisionValue = value["expectedRevision"];
+      const content = value["content"];
+      let mode: "create" | "replace";
+      let expectedRevision: string | null;
+      if (modeValue === "create" && expectedRevisionValue === "target-absent") {
+        mode = "create";
+        expectedRevision = null;
+      } else if (
+        modeValue === "replace" &&
+        typeof expectedRevisionValue === "string" &&
+        REVISION.test(expectedRevisionValue)
+      ) {
+        mode = "replace";
+        expectedRevision = expectedRevisionValue;
+      } else {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      if (typeof content !== "string") {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      try {
+        validateManagedFileRelativePath(path, "file path");
+        validateManagedFileReplacement(content);
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({
+          kind: "write",
+          callId: call.callId,
+          path,
+          mode,
+          expectedRevision,
+          content,
+        }),
+      );
+      continue;
+    }
     if (call.name === "search") {
       if (!allowSearch) return { status: "invalid", reason: "unsupported-tool" };
       if (!hasExactKeys(value, ["path", "query", "range", "maxResults"])) {
@@ -228,7 +281,12 @@ export function prepareFileToolBatch(
       );
       continue;
     }
-    if (call.name !== "read" && call.name !== "edit" && call.name !== "search") {
+    if (
+      call.name !== "read" &&
+      call.name !== "edit" &&
+      call.name !== "search" &&
+      call.name !== "write"
+    ) {
       return { status: "invalid", reason: "unsupported-tool" };
     }
     return { status: "invalid", reason: "malformed-call" };
@@ -256,13 +314,24 @@ export async function executeFileToolBatch(
           range: call.range,
           maxResults: call.maxResults,
         });
-      } else {
+      } else if (call.kind === "edit") {
         toolResult = await admitted.tools.edit({
           callId: call.callId,
           path: call.path,
           expectedRevision: call.expectedRevision,
           replacement: call.replacement,
         });
+      } else {
+        const write = admitted.tools.write;
+        toolResult = write
+          ? await write({
+              callId: call.callId,
+              path: call.path,
+              mode: call.mode,
+              expectedRevision: call.expectedRevision,
+              content: call.content,
+            })
+          : { status: "denied", reason: "policy" };
       }
     } catch {
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };

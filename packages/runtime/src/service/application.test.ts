@@ -1064,7 +1064,24 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         object(result(await rpc(controlClient, "client.runtime.open", {})))["activeStop"],
       ).toEqual({ ...firstTarget, status: "active" });
       activeApproval = object((await notifications.wait("runtime.approval.pending")).params);
-      expect(activeApproval).toMatchObject({ path: filePath, replacement: after });
+      expect(activeApproval).toMatchObject({
+        operation: "edit",
+        principal: { kind: "model", provider: format, model: `model-${format}` },
+        path: filePath,
+        replacement: after,
+      });
+      for (const nonUser of [modelClient, pluginClient]) {
+        expect(
+          await rpc(nonUser, "client.approval.decide", {
+            approval: activeApproval,
+            decision: "approve",
+          }),
+        ).toMatchObject({
+          kind: "response",
+          error: { code: -32001, message: "user principal required" },
+        });
+      }
+      expect(readFileSync(join(workspaceDirectory, filePath), "utf8")).toBe(before);
       expect(
         await rpc(controlClient, "client.approval.decide", {
           approval: activeApproval,

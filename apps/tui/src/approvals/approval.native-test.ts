@@ -104,6 +104,8 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
   const approval: PrivateRuntimeApproval = {
     approvalId: "approval-current",
     approvalBinding: "binding-current",
+    operation: "replace",
+    principal: { kind: "model", provider: "responses", model: "synthetic-model" },
     grantId: "grant-current",
     execution: {
       profileId: "profile-approval",
@@ -230,12 +232,15 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     assert.ok(wideDisclosure.includes(approval.execution.profileId));
     assert.ok(wideDisclosure.includes(approval.execution.runId));
     assert.ok(wideDisclosure.includes(approval.execution.generation));
+    assert.ok(wideDisclosure.includes(approval.execution.configRevision));
     assert.ok(wideDisclosure.includes(approval.expectedRevision));
     assert.ok(wideDisclosure.includes(approval.replacementDigest));
     for (const line of replacementLines) assert.ok(wideDisclosure.includes(line));
 
-    visibleButton(renderer, "Approve this file edit");
-    visibleButton(renderer, "Deny this file edit");
+    assert.ok(wideDisclosure.includes("Operation: file replacement"));
+    assert.ok(wideDisclosure.includes("Principal: admitted model · responses · synthetic-model"));
+    visibleButton(renderer, "Approve this file replacement");
+    visibleButton(renderer, "Deny this file replacement");
 
     const resized = await renderer.user.resize({ columns: 40, rows: 20 });
     assert.ok(resized.ok);
@@ -243,8 +248,8 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     assert.equal(renderer.native.applied.columns, 40);
     assert.equal(renderer.native.applied.rows, 20);
     renderer.screen.assertFocus(details.nodeId);
-    visibleButton(renderer, "Approve this file edit");
-    visibleButton(renderer, "Deny this file edit");
+    visibleButton(renderer, "Approve this file replacement");
+    visibleButton(renderer, "Deny this file replacement");
 
     for (let step = 0; step < 64; step += 1) await press(renderer, "ArrowUp");
     const compactFrames = [captureCompactFrame()];
@@ -292,9 +297,12 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     for (const field of [
       `File: ${approval.resourcePath}`,
       `Workspace path: ${approval.path}`,
+      "Operation: file replacement",
+      "Principal: admitted model · responses · synthetic-model",
       `Profile: ${approval.execution.profileId}`,
       `Run: ${approval.execution.runId}`,
       `Generation: ${approval.execution.generation}`,
+      `Configuration revision: ${approval.execution.configRevision}`,
       `Current file revision: ${approval.expectedRevision}`,
       `Replacement digest: ${approval.replacementDigest}`,
     ]) {
@@ -429,18 +437,18 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     assert.ok(compactSuffixes.includes(digestSuffix), horizontalDiagnostic);
 
     const approveResult = await renderer.user.clickTarget(
-      visibleButton(renderer, "Approve this file edit"),
+      visibleButton(renderer, "Approve this file replacement"),
     );
     assertAction(approveResult, "approval.approve");
     assert.deepEqual(decisions, ["approve:approval-current"]);
 
     view.update({ approval, status: "Decision pending", pendingDecision: true });
     await renderer.user.idle();
-    for (const name of ["Approve this file edit", "Deny this file edit"]) {
+    for (const name of ["Approve this file replacement", "Deny this file replacement"]) {
       const button = visibleButton(renderer, name);
       assert.equal(button.node?.state.disabled, true);
     }
-    await renderer.user.clickTarget(visibleButton(renderer, "Deny this file edit"));
+    await renderer.user.clickTarget(visibleButton(renderer, "Deny this file replacement"));
     assert.deepEqual(decisions, ["approve:approval-current"]);
 
     const wide = await renderer.user.resize({ columns: 100, rows: 28 });
@@ -448,20 +456,31 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     await renderer.user.idle();
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 28);
-    for (const name of ["Approve this file edit", "Deny this file edit"]) {
+    for (const name of ["Approve this file replacement", "Deny this file replacement"]) {
       const button = visibleButton(renderer, name);
       assert.equal(button.node?.state.disabled, true);
     }
 
     currentApproval = nextApproval;
-    view.update({ approval: nextApproval, status: "", pendingDecision: false });
+    view.update({
+      approval: {
+        ...nextApproval,
+        operation: "create",
+        expectedRevision: "target-absent",
+      },
+      status: "",
+      pendingDecision: false,
+    });
     await renderer.user.idle();
     const nextFrame = renderer.screen.captureText();
+    assert.ok(nextFrame.includes("Operation: file creation"), nextFrame);
+    assert.ok(nextFrame.includes("Target state: file must not already exist"), nextFrame);
+    assert.ok(nextFrame.includes("Requested new file content"), nextFrame);
     assert.ok(nextFrame.includes("profile-next"), nextFrame);
     assert.ok(nextFrame.includes("run-next"), nextFrame);
     assert.ok(nextFrame.includes("another-note.txt"), nextFrame);
     assert.ok(!nextFrame.includes("pending-note.md"), nextFrame);
-    const deny = visibleButton(renderer, "Deny this file edit");
+    const deny = visibleButton(renderer, "Deny this file creation");
     assert.equal(deny.node?.state.disabled, false);
     const denyResult = await renderer.user.clickTarget(deny);
     assertAction(denyResult, "approval.deny");
@@ -767,6 +786,12 @@ void test("compact approval decisions remain visible with long runtime status", 
     workspace.receiveNotification(
       encodeRpcNotification("runtime.approval.pending", {
         ...approval,
+        operation: "edit" as const,
+        principal: {
+          kind: "model" as const,
+          provider: "responses" as const,
+          model: "approval-width-model",
+        },
         execution: { ...approval.execution },
       }),
     );
