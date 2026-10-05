@@ -120,25 +120,7 @@ async function createProfile(
   await renderer.user.idle();
   const createTarget = renderer.screen.getByRole("button", { name: "Create profile" });
   const create = await renderer.user.clickTarget(createTarget);
-  if (!create.ok) {
-    const diagnostic = {
-      code: create.error.code,
-      cause: create.error.cause,
-      received: create.error.received,
-      expected: create.error.expected,
-      operation: create.error.operation,
-      target: {
-        bounds: createTarget.node?.bounds ?? null,
-        disabled: createTarget.node?.state.disabled ?? null,
-      },
-      nativeAppliedViewport: {
-        columns: renderer.native.applied.columns,
-        rows: renderer.native.applied.rows,
-      },
-      textFrame: renderer.screen.captureText().split(/\r?\n/u).slice(0, 48),
-    };
-    throw new Error(`profile creation interaction failed: ${JSON.stringify(diagnostic)}`);
-  }
+  if (!create.ok) throw new Error(`${create.error.code}: profile creation interaction failed`);
   assert.equal(create.value.handled, true);
   await actions.wait("profile.create");
   await renderer.user.idle();
@@ -150,7 +132,6 @@ async function selectProfile(
   actions: ReturnType<typeof trackActions>,
   profile: { readonly id: string; readonly label: string },
   currentProfileId: () => string | undefined,
-  setStage?: (stage: string) => void,
 ): Promise<void> {
   await click(renderer, "button", "Saved profiles");
   const option = renderer.screen.getByRole("option", { name: profile.label });
@@ -160,9 +141,7 @@ async function selectProfile(
   const commandId = selected.value.command?.commandId;
   if (!commandId?.startsWith("profile.select."))
     throw new Error("profile option did not dispatch selection");
-  setStage?.(`await ${commandId} profile selection and draft reload`);
   await actions.wait(commandId);
-  setStage?.(`renderer idle after ${commandId}`);
   const idle = await renderer.user.idle();
   assert.equal(idle.ok, true, "native renderer did not settle after profile selection");
   assert.equal(currentProfileId(), profile.id);
@@ -273,13 +252,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
   let observerPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let finalRequestHeld = false;
   let finalRequestAbortedObserved = false;
-  let stage = "prepare native application";
-  const diagnosticTimer = setTimeout(() => {
-    process.stderr.write(`private profile switch diagnostic: stage=${stage}\n`);
-  }, 19_000);
   try {
     let releasedFirstResponse = false;
-    stage = "launch private native application";
     await runPrivateNativeApplication({
       stateDirectory,
       workspaceDirectory,
@@ -448,7 +422,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             terminalPresented.resolve();
           }
         };
-        stage = "connect user control peer";
         const controlConnection = await connectPrivateLocalService({
           socketPath: runtime.socketPath,
           credentialPath: runtime.credentialPaths.user,
@@ -470,12 +443,10 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           profileA = originalProfile;
           historyA = initial.projection.identity;
 
-          stage = "create Profile B";
           await createProfile(renderer, actions, "Profile B");
           const newProfile = workspace.session.snapshot?.profile;
           if (!newProfile) throw new Error("created profile B was not selected");
           assert.notEqual(newProfile.id, originalProfile.id);
-          stage = "select original profile A before submission";
           await selectProfile(
             renderer,
             actions,
@@ -494,18 +465,14 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
               (submission) => submission.submissionId,
             ) ?? [],
           );
-          stage = "submit A through primary client connection";
           const sent = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "send" }),
           );
           if (!sent.ok) throw new Error(`${sent.error.code}: A submission click failed`);
           assert.equal(sent.value.handled, true);
 
-          stage = "await A provider request start";
           await provider.firstRequestStarted;
-          stage = "await accepted A event in client projection";
           await admittedProjection.promise;
-          stage = "await A Stop projection";
           const idle = await renderer.user.idle();
           assert.equal(idle.ok, true, "native renderer did not settle after A admission");
           const active = activeSubmission(workspace, previousIds);
@@ -521,25 +488,13 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             false,
           );
 
-          stage = "open B profile options";
           await click(renderer, "button", "Profiles");
-          const stopSelectionWatch = workspace.source.subscribe(() => {
-            if (workspace.session.snapshot?.profile.id === newProfile.id)
-              stage = "B runtime snapshot applied; editor draft reload or renderer idle remains";
-          });
-          try {
-            await selectProfile(
-              renderer,
-              actions,
-              newProfile,
-              () => workspace.session.snapshot?.profile.id,
-              (nextStage) => {
-                stage = nextStage;
-              },
-            );
-          } finally {
-            stopSelectionWatch();
-          }
+          await selectProfile(
+            renderer,
+            actions,
+            newProfile,
+            () => workspace.session.snapshot?.profile.id,
+          );
           assert.equal(workspace.session.snapshot?.profile.id, newProfile.id);
           assert.equal(workspace.session.snapshot?.projection.identity.sessionId, newProfile.id);
           assert.ok(
@@ -553,7 +508,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             false,
           );
 
-          stage = "open control snapshot while A is active";
           const remoteWhileAActive = await currentObserverPeer.openWorkspace();
           const stopTarget = remoteWhileAActive.activeStop;
           assert.ok(stopTarget);
@@ -563,7 +517,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           assert.equal(provider.requests(), 1, "switching profiles did not reroute or replay A");
           assert.equal(provider.firstResponseEnded(), false);
 
-          stage = "reselect A while its turn remains active";
           await selectProfile(
             renderer,
             actions,
@@ -580,10 +533,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             renderer,
             "Inspecting the approved workspace file.",
           );
-          stage = "release A response while viewing A";
           provider.releaseFirstResponse();
           releasedFirstResponse = true;
-          stage = "await A read progress and held request two";
           await firstAProgress.promise;
           await secondRequestStarted.promise;
           await aProgressRendered;
@@ -599,7 +550,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           assert.equal(readProgress["submissionId"], submissionA);
           assert.equal(readProgress["profileId"], originalProfile.id);
 
-          stage = "return to B while A remains active";
           await click(renderer, "button", "Profiles");
           await selectProfile(
             renderer,
@@ -619,11 +569,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             "A progress must not enter B's rendered transcript",
           );
 
-          stage = "release A request two while viewing B";
           releaseSecondRequest.resolve();
-          stage = "await A approval notification for admitted execution";
           await approvalPresented.promise;
-          stage = "render exact A approval view";
           const approvalIdle = await renderer.user.idle();
           assert.equal(approvalIdle.ok, true, "native renderer did not settle after A approval");
           assert.ok(renderer.screen.captureText().includes("Review the requested file change"));
@@ -643,7 +590,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           );
           assert.ok(renderer.screen.captureText().includes(`Profile: ${originalProfile.id}`));
 
-          stage = "verify B transcript while A approval remains pending";
           await click(renderer, "button", "Session");
           const bTranscriptAfterProgress = renderer.screen.captureText();
           assert.ok(bTranscriptAfterProgress.includes(newProfile.label));
@@ -666,13 +612,11 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           assert.ok(renderer.screen.captureText().includes(`File: ${file}`));
           assert.ok(renderer.screen.captureText().includes("Workspace path: allowed/notes.txt"));
 
-          stage = "click A approval decision";
           const approve = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Approve this file edit" }),
           );
           if (!approve.ok) throw new Error(`${approve.error.code}: A approval click failed`);
           assert.equal(approve.value.handled, true);
-          stage = "await A post-approval request three";
           await finalRequestStarted.promise;
           assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
           assert.equal(workspace.session.snapshot?.profile.id, newProfile.id);
@@ -683,7 +627,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             false,
           );
 
-          stage = "verify A Stop target before native click";
           const remoteBeforeStop = await currentObserverPeer.openWorkspace();
           assert.equal(remoteBeforeStop.runtime.profile.id, newProfile.id);
           assert.deepEqual(remoteBeforeStop.activeStop, stopTarget);
@@ -696,7 +639,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             renderer,
             "result remains in that session's history",
           );
-          stage = "click native Stop for A";
           const stop = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Stop" }),
           );
@@ -704,11 +646,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           assert.equal(stop.value.handled, true);
           assert.equal(stop.value.command?.commandId, "workspace.stop");
           stoppedByUi = true;
-          stage = "await A provider abort";
           await finalRequestAborted.promise;
-          stage = "await A terminal notification projected for exact execution";
           await terminalPresented.promise;
-          stage = "render A terminal continuation notice";
           await terminalNoticeRendered;
           assert.ok(
             renderer.screen.captureText().includes("result remains in that session's history"),
@@ -740,14 +679,12 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
               ),
           );
         } finally {
-          stage = "failure cleanup: release A response barrier";
           releaseSecondRequest.resolve();
           if (!releasedFirstResponse) provider.releaseFirstResponse();
           const cleanupPeer = observerPeer;
           const shouldAbortWork =
             !stoppedByUi || (finalRequestHeld && !finalRequestAbortedObserved);
           if (shouldAbortWork && cleanupPeer) {
-            stage = "failure cleanup: abort active execution through user control peer";
             const target = (await cleanupPeer.openWorkspace().catch(() => undefined))?.activeStop;
             if (target)
               await cleanupPeer
@@ -756,13 +693,10 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           }
           const pending = workspace.getPendingApproval();
           if (pending && cleanupPeer) {
-            stage = "failure cleanup: deny unresolved A approval";
             await cleanupPeer.decideApproval(pending, "deny").catch(() => undefined);
           }
-          stage = "dispose native renderer after work abort";
           await observerConnection?.close().catch(() => undefined);
           assert.equal(renderer.dispose().ok, true);
-          stage = "return from native UI; await application drain";
         }
       },
     });
@@ -781,7 +715,6 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
     );
     assert.equal(provider.requests(), 3, "A effects were not replayed after Stop");
   } finally {
-    clearTimeout(diagnosticTimer);
     provider.releaseFirstResponse();
     await observerConnection?.close().catch(() => undefined);
     rmSync(temporary, { recursive: true, force: true });

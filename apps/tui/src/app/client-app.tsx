@@ -2581,7 +2581,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       options.requestResync("profile-session-snapshot-rejected");
       return;
     }
-    runtimeSnapshot = runtime;
     nextDestination = destinationForProfile(snapshot.nextDestination, runtime.profile.id);
     if (
       !approval ||
@@ -2589,7 +2588,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     )
       activeStop = snapshot.activeStop ?? (approval ? activeStop : undefined);
     else if (snapshot.activeStop) stopProjectionNeedsResync = true;
-    shell.updateSnapshot(runtimeSnapshot);
+    continuationNotice = activeStop ? continuationStatus(activeStop) : undefined;
     if (snapshot.pendingApproval) {
       showApprovalForPending();
       setApproval(
@@ -4053,13 +4052,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         options.requestResync("runtime-snapshot-rejected");
         return;
       }
-      runtimeSnapshot = runtime;
       if (!approval || (approvalTarget && nextStop && sameStopTarget(approvalTarget, nextStop)))
         activeStop = nextStop ?? (approval ? activeStop : undefined);
       else if (nextStop) stopProjectionNeedsResync = true;
       nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
       continuationNotice = nextStop ? continuationStatus(nextStop) : undefined;
-      shell.updateSnapshot(runtime);
       if (!ownerChanged) refreshSavedSidebar();
       if (pendingApproval) {
         showApprovalForPending();
