@@ -26,14 +26,17 @@ protected-service operation or full security support.
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
 the SyTUI bundle pinned to source revision
-`93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8`, with manifest SHA-256
-`f71999242fc9a747a08d6bd42a7476b156ad9865239b378161ad4912ff5756c4`. Its
+`1dfb7df5f6714263c79f1a909d2570b2fc2c9f17`, with manifest SHA-256
+`9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb`. Its
 darwin-arm64 native artifact SHA-256 is
-`2e30add957a2831cf4b7bb7f32353a44e4d5a6b8956beea836a6310387461666`, with
+`80b19b02b7cc2bb8852067c7d51f88e34d0cdf5e3cea21922099d35ba483b92d`, with
 attestation SHA-256
-`c716b2bcef7daffe2b2e0244d60cb44441f40697cd48d19d046e2d9423b467e9`. This
-pin has scoped packed-consumer scroll qualification; it is not a whole-framework
-readiness or all-platform claim. Install the locked dependencies, compile, and
+`98ed4fbac8e15bbfc2bac39977785d04190e5da559fdbd5b0b64c1f93885ae54`. This
+pin has scoped packed-consumer Composer action-style qualification for Submit
+and Cancel presentation, unchanged geometry and interaction policy, and native
+pointer activation on macOS arm64 with Node 22.23.2. It does not qualify root
+readiness, Linux or Windows, keyboard eligibility, native authority,
+performance, or publication. Install the locked dependencies, compile, and
 create the private package archive:
 
 ```sh

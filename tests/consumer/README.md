@@ -4,21 +4,26 @@ This maintained contributor fixture exercises the public TSX path through
 `sytui`, `sytui/ui`, the `sytui` JSX runtime, and `@sytui/testing`. It renders a
 controlled Composer with an updating AgentStream, then checks visible text,
 focus, resize, keyboard/pointer submission, native-backed output, and renderer
-disposal. The installed `@sytui/testing` README documents `testRender`, its
+disposal. The pinned public SDK also has a separate packed-consumer
+qualification for Composer Submit/Cancel action styling; see the scope limits
+below. The installed `@sytui/testing` README documents `testRender`, its
 `renderer.user` events, semantic screen/focus queries, and caller-owned
 disposal.
 
 ## Reproduction prerequisites
 
 - Use the offline package closure pinned to SyTUI source revision
-  `93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8` and manifest SHA-256
-  `f71999242fc9a747a08d6bd42a7476b156ad9865239b378161ad4912ff5756c4`, not
+  `1dfb7df5f6714263c79f1a909d2570b2fc2c9f17` and manifest SHA-256
+  `9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb`, not
   workspace source aliases.
-- Use Node 22 with the matching darwin-arm64 Node-API artifact
-  (`2e30add957a2831cf4b7bb7f32353a44e4d5a6b8956beea836a6310387461666`) and
-  attestation (`c716b2bcef7daffe2b2e0244d60cb44441f40697cd48d19d046e2d9423b467e9`)
-  from that same artifact set. This case is scoped consumer evidence, not a
-  whole-framework or all-platform qualification.
+- Use Node 22.23.2 with the matching darwin-arm64 Node-API 4 artifact
+  (`80b19b02b7cc2bb8852067c7d51f88e34d0cdf5e3cea21922099d35ba483b92d`) and
+  attestation (`98ed4fbac8e15bbfc2bac39977785d04190e5da559fdbd5b0b64c1f93885ae54`)
+  from that same artifact set. The separate Composer qualification covers
+  Submit/Cancel glyphs, caller-theme aliases, unchanged geometry and interaction
+  policy, and native pointer activation only. It does not qualify keyboard
+  eligibility, native authority, Linux or Windows, performance, or release
+  readiness.
 - Compile both fixture files as ESM TSX with the `sytui` JSX runtime and
   `rewriteRelativeImportExtensions`; keep emitted files outside this checkout.
 - Run the emitted built-in Node test from that installed consumer. Do not
