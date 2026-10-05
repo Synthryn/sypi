@@ -5,7 +5,11 @@ import { Button, Stack, Text, cx } from "sytui/ui";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
-import { createProfileEditor, type ProfileEditorPeer } from "../profiles/editor.tsx";
+import {
+  createProfileEditor,
+  type ProfileAppearancePreview,
+  type ProfileEditorPeer,
+} from "../profiles/editor.tsx";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import {
@@ -14,6 +18,8 @@ import {
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
 import {
+  appearanceTextColor,
+  displayAppearanceText,
   selectPresentation,
   type PresentationMode,
   type PresentationPalette,
@@ -21,6 +27,7 @@ import {
   type WorkspacePresentationFrame,
   type WorkspaceView,
 } from "../presentation/select.ts";
+import { APPEARANCE_COLOR_ROLES } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { FULL_PALETTE, paletteForAppearance } from "../presentation/full.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
@@ -193,12 +200,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editor!: ReturnType<typeof createProfileEditor>;
   let editorCreated = false;
   let editorLive = true;
-  let closedAppearance: { readonly profileId: string; readonly theme: string } | undefined;
+  let closedAppearance: ProfileAppearancePreview | undefined;
   const currentPalette = (): PresentationPalette | undefined => {
     if (!editorCreated) return undefined;
     const preview = editorLive ? editor.appearancePreview() : closedAppearance;
     return preview?.profileId === runtimeSnapshot.profile.id
-      ? paletteForAppearance(preview.theme)
+      ? paletteForAppearance(preview.theme, preview.settings)
       : undefined;
   };
   let nextDestination = options.nextDestination;
@@ -286,7 +293,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function refreshApprovalView(): void {
     approvalView.update({
       approval,
-      status: approvalStatus,
+      status: displayAppearanceText(approvalStatus, currentPalette()?.textDisplay),
       pendingDecision: approvalPending || !transportAvailable,
     });
   }
@@ -490,32 +497,71 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   ...(active ? { className: "bold" } : {}),
                   style: {
                     paint: active
-                      ? { background: palette.indigo, foreground: palette.selectionForeground }
-                      : { foreground: palette.muted },
+                      ? {
+                          background: palette.indigo,
+                          foreground: appearanceTextColor(
+                            palette.selectionForeground,
+                            palette.indigo,
+                            palette.contrast,
+                          ),
+                        }
+                      : {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
                   },
                 }
               : { className: active ? "fg-accent bold" : "fg-muted" };
           const selection = (
             <Text
               {...(applyPalette
-                ? { style: { paint: { foreground: palette.selectionForeground } } }
+                ? {
+                    style: {
+                      paint: {
+                        foreground: appearanceTextColor(
+                          palette.selectionForeground,
+                          palette.indigo,
+                          palette.contrast,
+                        ),
+                      },
+                    },
+                  }
                 : { className: "fg-accent", tone: "accent" as const })}
-              text="▸"
-              glyph="selection"
+              text={palette.textDisplay === "ascii" ? ">" : "▸"}
+              {...(palette.textDisplay === "ascii" ? {} : { glyph: "selection" as const })}
             />
           );
+          const showSelectionMarker = mode === "full" || palette.textDisplay !== undefined;
+          const preferredToolbarGap =
+            palette.spacing === "compact" ? 0 : palette.spacing === "comfortable" ? 2 : 1;
+          const toolbarGap =
+            viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
           return (
             <Stack
               {...(applyPalette
                 ? {
                     style: {
-                      paint: { background: palette.surface, foreground: palette.mist },
+                      paint: {
+                        background: palette.surface,
+                        foreground: appearanceTextColor(
+                          palette.mist,
+                          palette.surface,
+                          palette.contrast,
+                        ),
+                      },
                     },
                   }
                 : {})}
-              className={cx("row", "gap-1", applyPalette ? "bg-surface" : undefined)}
+              className={cx(
+                "row",
+                toolbarGap === 0 ? undefined : `gap-${toolbarGap}`,
+                applyPalette ? "bg-surface" : undefined,
+              )}
               direction="row"
-              gap={1}
+              gap={toolbarGap}
             >
               <Button
                 label="Session"
@@ -523,7 +569,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 disabled={view === "session"}
                 {...buttonProps(view === "session")}
               >
-                {mode === "full" && view === "session" ? selection : null}
+                {showSelectionMarker && view === "session" ? selection : null}
                 Session
               </Button>
               <Button
@@ -532,7 +578,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 disabled={view === "profiles"}
                 {...buttonProps(view === "profiles")}
               >
-                {mode === "full" && view === "profiles" ? selection : null}
+                {showSelectionMarker && view === "profiles" ? selection : null}
                 Profiles
               </Button>
               <Button
@@ -541,7 +587,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 disabled={view === "approval"}
                 {...buttonProps(view === "approval")}
               >
-                {mode === "full" && view === "approval" ? selection : null}
+                {showSelectionMarker && view === "approval" ? selection : null}
                 Approvals
               </Button>
               <Button
@@ -549,20 +595,33 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 commandId="workspace.stop"
                 disabled={stopDisabled}
                 {...(applyPalette
-                  ? { style: { paint: { foreground: palette.muted } } }
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
                   : { className: "fg-muted" })}
               >
                 Stop
               </Button>
               {stopStatus ? (
                 <Text
-                  text={stopStatus}
+                  text={displayAppearanceText(stopStatus, palette.textDisplay)}
                   {...(applyPalette
                     ? {
                         style: {
                           paint: {
-                            foreground:
+                            foreground: appearanceTextColor(
                               stopRequest?.status === "unknown" ? palette.coral : palette.muted,
+                              palette.surface,
+                              palette.contrast,
+                            ),
                           },
                         },
                       }
@@ -573,9 +632,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 />
               ) : null}
               <Text
-                text={nextDestinationLabel(shownDestination)}
+                text={displayAppearanceText(
+                  nextDestinationLabel(shownDestination),
+                  palette.textDisplay,
+                )}
                 {...(applyPalette
-                  ? { style: { paint: { foreground: palette.muted } } }
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
                   : { className: "fg-muted", tone: "muted" })}
               />
             </Stack>
@@ -680,6 +752,36 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.appearance.follow": () => {
       if (!disposed) editor.followAppearanceSource();
     },
+    "profile.appearance.color-role.open": () => {
+      if (!disposed) editor.openAppearanceColorRoles();
+    },
+    "profile.appearance.color-role.close": () => {
+      if (!disposed) editor.closeAppearanceColorRoles();
+    },
+    "profile.appearance.optional.toggle": () => {
+      if (!disposed) editor.toggleOptionalAppearance();
+    },
+    "profile.appearance.optional.colors": () => {
+      if (!disposed) editor.setOptionalAppearanceTab("colors");
+    },
+    "profile.appearance.optional.modes": () => {
+      if (!disposed) editor.setOptionalAppearanceTab("modes");
+    },
+    "profile.appearance.color.preview": () =>
+      disposed ? undefined : editor.previewAppearanceColor(),
+    "profile.appearance.color.reset": () => (disposed ? undefined : editor.resetAppearanceColor()),
+    "profile.appearance.contrast.toggle": () =>
+      disposed ? undefined : editor.toggleAppearanceContrast(),
+    "profile.appearance.contrast.reset": () =>
+      disposed ? undefined : editor.resetAppearanceContrast(),
+    "profile.appearance.spacing.toggle": () =>
+      disposed ? undefined : editor.toggleAppearanceSpacing(),
+    "profile.appearance.spacing.reset": () =>
+      disposed ? undefined : editor.resetAppearanceSpacing(),
+    "profile.appearance.text-display.toggle": () =>
+      disposed ? undefined : editor.toggleAppearanceTextDisplay(),
+    "profile.appearance.text-display.reset": () =>
+      disposed ? undefined : editor.resetAppearanceTextDisplay(),
     "profile.authReferences.freeze": () => {
       if (!disposed) editor.freezeAuthReferences();
     },
@@ -724,6 +826,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "approval.deny": () => decideApproval("deny"),
     "approval.scroll": approvalView.actions["approval.scroll"],
   });
+
+  for (const role of APPEARANCE_COLOR_ROLES) {
+    actions[`profile.appearance.color-role.${role}`] = () =>
+      disposed ? undefined : editor.selectAppearanceColorRole(role);
+  }
 
   const unsubscribeShell = shell.source.subscribe(invalidate);
   createEditor();

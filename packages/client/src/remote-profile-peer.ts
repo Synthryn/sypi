@@ -32,6 +32,10 @@ import type {
   ProfileDraftInstructionsFreezeResult,
   ProfileDraftSaveResult,
 } from "../../runtime/src/profiles/drafts.ts";
+import type {
+  AppearanceSettingName,
+  OptionalAppearanceSettings,
+} from "../../runtime/src/profiles/appearance-settings.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
@@ -81,6 +85,13 @@ export interface RemoteProfilePeer {
   updateDraftName(profileId: string, displayName: string): Promise<ProfileDraftNameResult>;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): Promise<void>;
+  setAppearanceSettings(
+    profileId: string,
+    patch: {
+      readonly updates?: OptionalAppearanceSettings;
+      readonly clear?: readonly AppearanceSettingName[];
+    },
+  ): Promise<ResolvedProfile>;
   getAuthReferencesSourceKind(
     profileId: string,
   ): CachedProfileView["authReferencesSourceKind"] | undefined;
@@ -508,6 +519,11 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     hasUnsavedChanges: (profileId) => current(profileId).hasUnsavedChanges,
     async setAppearanceTheme(profileId, theme): Promise<void> {
       cacheView(await call("client.profile.theme.set", { profileId, theme }));
+    },
+    async setAppearanceSettings(profileId, patch): Promise<ResolvedProfile> {
+      return cacheView(
+        await call("client.profile.appearance.settings.set", { profileId, ...patch }),
+      ).resolved;
     },
     getAuthReferencesSourceKind: (profileId) => views.get(profileId)?.authReferencesSourceKind,
     getAuthReferencesFollowSourceId: (profileId) =>

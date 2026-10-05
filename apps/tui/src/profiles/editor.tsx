@@ -38,12 +38,29 @@ import type {
   FieldProvenance,
   ResolvedProfile,
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
+import {
+  APPEARANCE_COLOR_ROLES,
+  type AppearanceColorRole,
+  type AppearanceSettingName,
+  type OptionalAppearanceSettings,
+} from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
-import type { PresentationPalette } from "../presentation/select.ts";
+import {
+  appearanceTextColor,
+  colorContrastRatio,
+  displayAppearanceText,
+  type PresentationPalette,
+} from "../presentation/select.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
   readonly label: string;
+}
+
+export interface ProfileAppearancePreview {
+  readonly profileId: string;
+  readonly theme: string;
+  readonly settings: OptionalAppearanceSettings;
 }
 
 export interface ProfileEditorPeer {
@@ -57,6 +74,13 @@ export interface ProfileEditorPeer {
   ): ProfileDraftNameResult | Promise<ProfileDraftNameResult>;
   hasUnsavedChanges(profileId: string): boolean | Promise<boolean>;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void | Promise<void>;
+  setAppearanceSettings?(
+    profileId: string,
+    patch: {
+      readonly updates?: OptionalAppearanceSettings;
+      readonly clear?: readonly AppearanceSettingName[];
+    },
+  ): Promise<ResolvedProfile>;
   getAuthReferencesSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getAuthReferencesFollowSourceId?(profileId: string): string | undefined;
   setAuthReferencesFollowSource?(
@@ -131,6 +155,97 @@ export interface ProfileEditorPeer {
 function themeValue(profile: ResolvedProfile | null): string {
   const value = profile?.sections.appearance.values["theme"];
   return typeof value === "string" ? value : "unavailable";
+}
+
+function optionalAppearanceSettings(profile: ResolvedProfile | null): OptionalAppearanceSettings {
+  if (!profile) return {};
+  const values = profile.sections.appearance.values;
+  const settings: {
+    colors?: Partial<Record<AppearanceColorRole, string>>;
+    contrast?: "normal" | "high";
+    spacing?: "compact" | "comfortable";
+    textDisplay?: "unicode" | "ascii";
+  } = {};
+  const colorsValue = values["colors"];
+  if (colorsValue !== null && typeof colorsValue === "object" && !Array.isArray(colorsValue)) {
+    const colors: Partial<Record<AppearanceColorRole, string>> = {};
+    for (const role of APPEARANCE_COLOR_ROLES) {
+      const value = (colorsValue as Record<string, unknown>)[role];
+      if (typeof value === "string" && /^#[\da-f]{6}$/iu.test(value)) colors[role] = value;
+    }
+    if (Object.keys(colors).length > 0) settings.colors = colors;
+  }
+  const contrast = values["contrast"];
+  if (contrast === "normal" || contrast === "high") settings.contrast = contrast;
+  const spacing = values["spacing"];
+  if (spacing === "compact" || spacing === "comfortable") settings.spacing = spacing;
+  const textDisplay = values["textDisplay"];
+  if (textDisplay === "unicode" || textDisplay === "ascii") settings.textDisplay = textDisplay;
+  return settings;
+}
+
+function appearanceColor(profile: ResolvedProfile | null, role: AppearanceColorRole): string {
+  return optionalAppearanceSettings(profile).colors?.[role] ?? "";
+}
+
+function hasLocalAppearanceOverride(
+  identity: ProfileEditorIdentity,
+  profile: ResolvedProfile | null,
+  path: string,
+): boolean {
+  const source = profile?.sections.appearance.provenance[path];
+  return source?.profileId === identity.id && (source.kind === "saved" || source.kind === "draft");
+}
+
+function lowContrastWarning(
+  role: AppearanceColorRole,
+  value: string,
+  palette: PresentationPalette | undefined,
+): string | undefined {
+  if (!palette) return undefined;
+  if (role === "ink") {
+    const ratio = colorContrastRatio(value, palette.coral);
+    return ratio !== undefined && ratio < 4.5
+      ? `Low contrast ${ratio.toFixed(1)}:1 for ink on coral; stored color stays unchanged`
+      : undefined;
+  }
+  if (role === "muted") {
+    const backgrounds = [
+      ["canvas", palette.canvas],
+      ["surface", palette.surface],
+      ["raised", palette.raised],
+    ] as const;
+    const lowestContrast = backgrounds
+      .flatMap(([background, color]) => {
+        const ratio = colorContrastRatio(value, color);
+        return ratio !== undefined && ratio < 4.5 ? [{ background, ratio }] : [];
+      })
+      .toSorted((left, right) => left.ratio - right.ratio)[0];
+    return lowestContrast
+      ? `Low contrast ${lowestContrast.ratio.toFixed(1)}:1 for ${role} on ${lowestContrast.background}; stored color stays unchanged`
+      : undefined;
+  }
+  const pair: readonly [string, string, number] = (() => {
+    switch (role) {
+      case "canvas":
+        return [palette.mist, value, 4.5];
+      case "surface":
+      case "raised":
+        return [palette.mist, value, 4.5];
+      case "indigo":
+        return [palette.selectionForeground, value, 4.5];
+      case "mist":
+        return [value, palette.indigo, 4.5];
+      case "coral":
+        return [palette.actionForeground, value, 4.5];
+      case "border":
+        return [value, palette.surface, 3];
+    }
+  })();
+  const ratio = colorContrastRatio(pair[0], pair[1]);
+  return ratio !== undefined && ratio < pair[2]
+    ? `Low contrast ${ratio.toFixed(1)}:1 for ${role}; stored color stays unchanged`
+    : undefined;
 }
 
 function instructionsValue(profile: ResolvedProfile | null): string {
@@ -257,6 +372,8 @@ export function createProfileEditor(
   let instructionsSourceError: string | undefined;
   let compactSection: "appearance" | "authReferences" | "pluginConfiguration" | "instructions" =
     "appearance";
+  let optionalAppearanceOpen = false;
+  let optionalAppearanceTab: "colors" | "modes" = "colors";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const draftName = new TextInputController({ maxLength: 120 });
@@ -276,6 +393,13 @@ export function createProfileEditor(
   let instructionsUpdateFailed = false;
   let instructionWriteRevision = 0;
   let instructionsUpdates = Promise.resolve();
+  let selectedAppearanceColorRole: AppearanceColorRole = "indigo";
+  let appearanceColorRoleOpen = false;
+  const appearanceColorInput = new TextInputController({ maxLength: 64 });
+
+  function setAppearanceColorInput(profile: ResolvedProfile | null): void {
+    appearanceColorInput.setValue(appearanceColor(profile, selectedAppearanceColorRole));
+  }
 
   function setDraftNameInput(value: string): void {
     suppressDraftNameUpdate = true;
@@ -438,6 +562,7 @@ export function createProfileEditor(
   }
 
   const unsubscribeDraftName = draftName.subscribe?.(updateDraftNameFromInput);
+  const unsubscribeAppearanceColor = appearanceColorInput.subscribe?.(() => refresh());
 
   const appSource = createAppSource({
     initialState: null,
@@ -445,6 +570,7 @@ export function createProfileEditor(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
+      const compactAppearanceEditor = compact && optionalAppearanceOpen;
       const showAllSettings = !compact && compactSection !== "instructions";
       const showFullInstructions = !compact && compactSection === "instructions";
       const showAppearanceControls = showAllSettings || compactSection === "appearance";
@@ -454,9 +580,13 @@ export function createProfileEditor(
       const showInstructionsControls = compactSection === "instructions";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
+      const optionalAppearance = optionalAppearanceSettings(resolved);
       const palette = getPalette?.();
       const canWrite = isConnected();
-      const displayStatus = canWrite ? status : "Disconnected · profile controls unavailable";
+      const displayStatus = displayAppearanceText(
+        canWrite ? status : "Disconnected · profile controls unavailable",
+        palette?.textDisplay,
+      );
       const provenance = resolved?.sections.appearance.provenance["/theme"];
       const deleteAvailable = typeof peer.deleteProfile === "function";
       const canEdit =
@@ -467,6 +597,31 @@ export function createProfileEditor(
         !resolved.draftError &&
         !appearanceSourceError &&
         !instructionsSourceError;
+      const hasAppearanceSettings = typeof peer.setAppearanceSettings === "function";
+      const canUpdateAppearanceSettings =
+        canEdit && !saving && !closePromptOpen && !deletePromptOpen && hasAppearanceSettings;
+      const selectedColor = optionalAppearance.colors?.[selectedAppearanceColorRole];
+      const colorText = appearanceColorInput.snapshot.value;
+      const colorIsValid = /^#[\da-f]{6}$/iu.test(colorText);
+      const colorWarning = colorIsValid
+        ? lowContrastWarning(selectedAppearanceColorRole, colorText, palette)
+        : undefined;
+      const colorFeedback =
+        colorText.length === 0
+          ? "Enter #rrggbb to preview a custom color"
+          : !colorIsValid
+            ? "Invalid color; use exactly #rrggbb. Preview unchanged"
+            : (colorWarning ?? "Color is ready to preview");
+      const contrast = optionalAppearance.contrast ?? "normal";
+      const spacing = optionalAppearance.spacing ?? "comfortable";
+      const textDisplay = optionalAppearance.textDisplay ?? "unicode";
+      const selectedColorPath = `/colors/${selectedAppearanceColorRole}`;
+      const colorSource = sourceText(
+        identity,
+        resolved?.sections.appearance.provenance[selectedColorPath],
+        columns,
+        compact,
+      );
       const canUseCurrent =
         canWrite &&
         profileState === "available" &&
@@ -770,7 +925,11 @@ export function createProfileEditor(
                   ? {
                       paint: {
                         background: primary ? palette.indigo : palette.raised,
-                        foreground: primary ? palette.selectionForeground : palette.mist,
+                        foreground: appearanceTextColor(
+                          primary ? palette.selectionForeground : palette.mist,
+                          primary ? palette.indigo : palette.raised,
+                          palette.contrast,
+                        ),
                       },
                     }
                   : {}),
@@ -791,13 +950,15 @@ export function createProfileEditor(
         : undefined;
       const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
       const compactSectionTitle =
-        compactSection === "appearance"
-          ? `Appearance: ${theme}`
-          : compactSection === "authReferences"
-            ? "Auth"
-            : compactSection === "pluginConfiguration"
-              ? "Plugins"
-              : "Instructions";
+        compactSection === "appearance" && compactAppearanceEditor
+          ? "Optional appearance"
+          : compactSection === "appearance"
+            ? `Appearance: ${theme}`
+            : compactSection === "authReferences"
+              ? "Auth"
+              : compactSection === "pluginConfiguration"
+                ? "Plugins"
+                : "Instructions";
       const compactSectionButtonText = !compact
         ? "Settings"
         : compactSection === "appearance"
@@ -829,7 +990,10 @@ export function createProfileEditor(
           {...(palette
             ? {
                 style: {
-                  paint: { background: palette.canvas, foreground: palette.mist },
+                  paint: {
+                    background: palette.canvas,
+                    foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
+                  },
                 },
               }
             : {})}
@@ -843,20 +1007,55 @@ export function createProfileEditor(
               direction="row"
               gap={1}
               {...(palette
-                ? { style: { paint: { background: palette.raised, foreground: palette.mist } } }
+                ? {
+                    style: {
+                      paint: {
+                        background: palette.raised,
+                        foreground: appearanceTextColor(
+                          palette.mist,
+                          palette.raised,
+                          palette.contrast,
+                        ),
+                      },
+                    },
+                  }
                 : {})}
             >
               <Text
                 className="fg-accent bold"
                 text="SyPi"
                 tone="accent"
-                {...(palette ? { style: { paint: { foreground: palette.indigo } } } : {})}
+                {...(palette
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.indigo,
+                            palette.raised,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
+                  : {})}
               />
               <Text
                 className="fg-muted"
                 text="profile settings"
                 tone="muted"
-                {...(palette ? { style: { paint: { foreground: palette.muted } } } : {})}
+                {...(palette
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.raised,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
+                  : {})}
               />
               <Button
                 id="profile-editor-close"
@@ -865,7 +1064,18 @@ export function createProfileEditor(
                 disabled={!canWrite || saving || profileState === "pending"}
                 className="bg-surface"
                 {...(palette
-                  ? { style: { paint: { background: palette.surface, foreground: palette.mist } } }
+                  ? {
+                      style: {
+                        paint: {
+                          background: palette.surface,
+                          foreground: appearanceTextColor(
+                            palette.mist,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
                   : {})}
               >
                 Close
@@ -907,7 +1117,11 @@ export function createProfileEditor(
                   style: {
                     paint: {
                       background: palette.surface,
-                      foreground: palette.mist,
+                      foreground: appearanceTextColor(
+                        palette.mist,
+                        palette.surface,
+                        palette.contrast,
+                      ),
                       border: palette.border,
                     },
                   },
@@ -934,7 +1148,18 @@ export function createProfileEditor(
                 selectCommandId="profile.select"
                 className="bg-raised"
                 {...(palette
-                  ? { style: { paint: { background: palette.raised, foreground: palette.mist } } }
+                  ? {
+                      style: {
+                        paint: {
+                          background: palette.raised,
+                          foreground: appearanceTextColor(
+                            palette.mist,
+                            palette.raised,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
                   : {})}
               />
             ) : null}
@@ -946,22 +1171,24 @@ export function createProfileEditor(
               />
               <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
             </Stack>
-            <Input
-              controller={draftName}
-              disabled={
-                !canWrite ||
-                saving ||
-                resolved === null ||
-                resolved.profileId !== identity.id ||
-                profileState !== "available" ||
-                closePromptOpen ||
-                deletePromptOpen ||
-                !peer.updateDraftName
-              }
-              label="Profile name"
-              placeholder="Profile name"
-              {...compactInputProps}
-            />
+            {!compactAppearanceEditor ? (
+              <Input
+                controller={draftName}
+                disabled={
+                  !canWrite ||
+                  saving ||
+                  resolved === null ||
+                  resolved.profileId !== identity.id ||
+                  profileState !== "available" ||
+                  closePromptOpen ||
+                  deletePromptOpen ||
+                  !peer.updateDraftName
+                }
+                label="Profile name"
+                placeholder="Profile name"
+                {...compactInputProps}
+              />
+            ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
@@ -994,33 +1221,37 @@ export function createProfileEditor(
                 {deleteAvailable ? "Delete" : "Delete unsupported"}
               </Button>
             </Stack>
-            <Input
-              controller={profileName}
-              disabled={!canWrite || saving || profileState === "pending"}
-              label="New profile name"
-              placeholder="Profile name"
-              {...compactInputProps}
-            />
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Button
-                label="Create profile"
-                commandId="profile.create"
-                disabled={!canWrite || saving || profileState === "pending"}
-                className="bg-raised"
-                {...compactButtonProps("Create profile")}
-              >
-                Create profile
-              </Button>
-              <Button
-                label="Save as copy"
-                commandId="profile.copy"
-                disabled={!canUseCurrent || saving}
-                className="bg-raised"
-                {...compactButtonProps("Save as copy")}
-              >
-                Save as copy
-              </Button>
-            </Stack>
+            {!compactAppearanceEditor ? (
+              <>
+                <Input
+                  controller={profileName}
+                  disabled={!canWrite || saving || profileState === "pending"}
+                  label="New profile name"
+                  placeholder="Profile name"
+                  {...compactInputProps}
+                />
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label="Create profile"
+                    commandId="profile.create"
+                    disabled={!canWrite || saving || profileState === "pending"}
+                    className="bg-raised"
+                    {...compactButtonProps("Create profile")}
+                  >
+                    Create profile
+                  </Button>
+                  <Button
+                    label="Save as copy"
+                    commandId="profile.copy"
+                    disabled={!canUseCurrent || saving}
+                    className="bg-raised"
+                    {...compactButtonProps("Save as copy")}
+                  >
+                    Save as copy
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
             {compact || showFullInstructions ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
@@ -1037,7 +1268,7 @@ export function createProfileEditor(
                     {compactAuthReferenceToggleText}
                   </Button>
                 ) : null}
-                {compactSection === "appearance" ? (
+                {compactSection === "appearance" && !compactAppearanceEditor ? (
                   <Button
                     label="Show plugin configuration controls"
                     commandId="profile.pluginConfiguration.section"
@@ -1050,22 +1281,41 @@ export function createProfileEditor(
                     Plugins
                   </Button>
                 ) : null}
-                <Button
-                  label={compactSectionButtonLabel}
-                  commandId="profile.section.toggle"
-                  disabled={
-                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps(compactSectionButtonText)}
-                >
-                  {compactSectionButtonText}
-                </Button>
+                {!compactAppearanceEditor ? (
+                  <Button
+                    label={compactSectionButtonLabel}
+                    commandId="profile.section.toggle"
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps(compactSectionButtonText)}
+                  >
+                    {compactSectionButtonText}
+                  </Button>
+                ) : null}
               </Stack>
             ) : (
               <Text text={`Appearance: ${theme}`} />
             )}
-            {compact && compactSection !== "instructions" ? (
+            {compact && compactSection === "appearance" && hasAppearanceSettings ? (
+              <Button
+                label={
+                  compactAppearanceEditor
+                    ? "Show theme and appearance source controls"
+                    : "Edit optional appearance"
+                }
+                commandId="profile.appearance.optional.toggle"
+                disabled={saving || closePromptOpen || deletePromptOpen}
+                className="bg-raised"
+                {...compactButtonProps(
+                  compactAppearanceEditor ? "Theme/source" : "Optional appearance",
+                )}
+              >
+                {compactAppearanceEditor ? "Theme/source" : "Optional settings"}
+              </Button>
+            ) : null}
+            {compact && compactSection !== "instructions" && !compactAppearanceEditor ? (
               <Button
                 label="Show instructions controls"
                 commandId="profile.instructions.section"
@@ -1105,74 +1355,274 @@ export function createProfileEditor(
             ) : null}
             {showAppearanceControls ? (
               <>
-                <Text
-                  className="fg-muted"
-                  text={sourceText(identity, provenance, columns, compact)}
-                  tone="muted"
-                />
-                <Switch
-                  columns={columns}
-                  label="Dark appearance"
-                  checked={theme === "dark"}
-                  disabled={!canEdit || saving}
-                  commandId="profile.theme.toggle"
-                  {...compactInputProps}
-                />
-                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                  <Button
-                    label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
-                    commandId="profile.theme.revert"
-                    disabled={!canRevertTheme}
-                    className="bg-raised"
-                    {...compactButtonProps(hasThemeRevert ? "Revert theme" : "Revert unsupported")}
-                  >
-                    {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
-                  </Button>
-                  <Button
-                    label={appearanceFreezeLabel}
-                    commandId="profile.appearance.freeze"
-                    disabled={!canFreezeAppearance}
-                    className="bg-raised"
-                    {...compactButtonProps(appearanceFreezeText)}
-                  >
-                    {appearanceFreezeText}
-                  </Button>
-                  <Button
-                    label={appearanceDetachLabel}
-                    commandId="profile.appearance.detach"
-                    disabled={!canDetachAppearance}
-                    className="bg-raised"
-                    {...compactButtonProps(appearanceDetachText)}
-                  >
-                    {appearanceDetachText}
-                  </Button>
-                </Stack>
-                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                  <Text className="fg-muted" text="Follow ID:" tone="muted" />
-                  <Input
-                    controller={appearanceSourceId}
-                    disabled={!canChooseAppearanceSource}
-                    label="Appearance follow source ID"
-                    placeholder="Saved profile ID"
-                    style={{
-                      layout: {
-                        width: { kind: "cells", value: appearanceSourceInputWidth },
-                        ...compactInputStyle?.layout,
-                      },
-                    }}
-                  />
-                  <Button
-                    label={
-                      hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"
-                    }
-                    commandId="profile.appearance.follow"
-                    disabled={!canChooseAppearanceSource}
-                    className="bg-raised"
-                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
-                  >
-                    Set
-                  </Button>
-                </Stack>
+                {!compactAppearanceEditor ? (
+                  <>
+                    <Text
+                      className="fg-muted"
+                      text={sourceText(identity, provenance, columns, compact)}
+                      tone="muted"
+                    />
+                    <Switch
+                      columns={columns}
+                      label="Dark appearance"
+                      checked={theme === "dark"}
+                      disabled={!canEdit || saving}
+                      commandId="profile.theme.toggle"
+                      {...compactInputProps}
+                    />
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Button
+                        label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+                        commandId="profile.theme.revert"
+                        disabled={!canRevertTheme}
+                        className="bg-raised"
+                        {...compactButtonProps(
+                          hasThemeRevert ? "Revert theme" : "Revert unsupported",
+                        )}
+                      >
+                        {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
+                      </Button>
+                      <Button
+                        label={appearanceFreezeLabel}
+                        commandId="profile.appearance.freeze"
+                        disabled={!canFreezeAppearance}
+                        className="bg-raised"
+                        {...compactButtonProps(appearanceFreezeText)}
+                      >
+                        {appearanceFreezeText}
+                      </Button>
+                      <Button
+                        label={appearanceDetachLabel}
+                        commandId="profile.appearance.detach"
+                        disabled={!canDetachAppearance}
+                        className="bg-raised"
+                        {...compactButtonProps(appearanceDetachText)}
+                      >
+                        {appearanceDetachText}
+                      </Button>
+                    </Stack>
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                      <Input
+                        controller={appearanceSourceId}
+                        disabled={!canChooseAppearanceSource}
+                        label="Appearance follow source ID"
+                        placeholder="Saved profile ID"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      />
+                      <Button
+                        label={
+                          hasAppearanceFollow
+                            ? "Follow appearance source"
+                            : "Source choice unsupported"
+                        }
+                        commandId="profile.appearance.follow"
+                        disabled={!canChooseAppearanceSource}
+                        className="bg-raised"
+                        style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                      >
+                        Set
+                      </Button>
+                    </Stack>
+                  </>
+                ) : null}
+                {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
+                  <>
+                    <Text className="fg-accent bold" text="Optional appearance" tone="accent" />
+                    {compactAppearanceEditor ? (
+                      <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                        <Button
+                          label="Optional appearance colors"
+                          commandId="profile.appearance.optional.colors"
+                          disabled={saving || closePromptOpen || deletePromptOpen}
+                          className="bg-raised"
+                          {...compactButtonProps("Colors", optionalAppearanceTab === "colors")}
+                        >
+                          Colors
+                        </Button>
+                        <Button
+                          label="Optional appearance modes"
+                          commandId="profile.appearance.optional.modes"
+                          disabled={saving || closePromptOpen || deletePromptOpen}
+                          className="bg-raised"
+                          {...compactButtonProps("Modes", optionalAppearanceTab === "modes")}
+                        >
+                          Modes
+                        </Button>
+                      </Stack>
+                    ) : null}
+                    {!compactAppearanceEditor || optionalAppearanceTab === "colors" ? (
+                      <>
+                        <Text
+                          className="fg-muted"
+                          text={displayAppearanceText(
+                            `Color ${selectedAppearanceColorRole}: ${selectedColor ?? "theme default"} · ${colorSource}`,
+                            palette?.textDisplay,
+                          )}
+                          tone="muted"
+                        />
+                        <Select
+                          label="Appearance color role"
+                          items={APPEARANCE_COLOR_ROLES.map((role) => ({
+                            id: role,
+                            label: role,
+                            commandId: `profile.appearance.color-role.${role}`,
+                          }))}
+                          selectedId={selectedAppearanceColorRole}
+                          disabled={!canUpdateAppearanceSettings}
+                          open={appearanceColorRoleOpen}
+                          openCommandId="profile.appearance.color-role.open"
+                          closeCommandId="profile.appearance.color-role.close"
+                          typeahead
+                          className="bg-raised"
+                          {...compactButtonProps(selectedAppearanceColorRole)}
+                        />
+                        <Input
+                          controller={appearanceColorInput}
+                          disabled={!canUpdateAppearanceSettings}
+                          label="Appearance color"
+                          placeholder="#rrggbb"
+                          style={{
+                            layout: {
+                              width: {
+                                kind: "cells",
+                                value: Math.min(24, Math.max(10, columns - 12)),
+                              },
+                              ...compactInputStyle?.layout,
+                            },
+                          }}
+                        />
+                        <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Button
+                            label="Preview appearance color"
+                            commandId="profile.appearance.color.preview"
+                            disabled={!canUpdateAppearanceSettings || !colorIsValid}
+                            className="bg-raised"
+                            {...compactButtonProps("Preview color", true)}
+                          >
+                            {compact ? "Preview" : "Preview color"}
+                          </Button>
+                          <Button
+                            label="Reset appearance color override"
+                            commandId="profile.appearance.color.reset"
+                            disabled={
+                              !canUpdateAppearanceSettings ||
+                              !hasLocalAppearanceOverride(identity, resolved, selectedColorPath)
+                            }
+                            className="bg-raised"
+                            {...compactButtonProps("Reset color")}
+                          >
+                            Reset color
+                          </Button>
+                        </Stack>
+                        <Text
+                          className={colorWarning || !colorIsValid ? "fg-danger" : "fg-muted"}
+                          text={displayAppearanceText(colorFeedback, palette?.textDisplay)}
+                          tone={colorWarning || !colorIsValid ? "danger" : "muted"}
+                        />
+                      </>
+                    ) : null}
+                    {!compactAppearanceEditor || optionalAppearanceTab === "modes" ? (
+                      <>
+                        <Text
+                          className="fg-muted"
+                          text={displayAppearanceText(
+                            `Contrast: ${contrast} · ${sourceText(identity, resolved?.sections.appearance.provenance["/contrast"], columns, compact)}`,
+                            palette?.textDisplay,
+                          )}
+                          tone="muted"
+                        />
+                        <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Switch
+                            columns={columns}
+                            label="High contrast"
+                            checked={contrast === "high"}
+                            disabled={!canUpdateAppearanceSettings}
+                            commandId="profile.appearance.contrast.toggle"
+                            {...compactInputProps}
+                          />
+                          <Button
+                            label="Reset contrast override"
+                            commandId="profile.appearance.contrast.reset"
+                            disabled={
+                              !canUpdateAppearanceSettings ||
+                              !hasLocalAppearanceOverride(identity, resolved, "/contrast")
+                            }
+                            className="bg-raised"
+                            {...compactButtonProps("Reset")}
+                          >
+                            Reset
+                          </Button>
+                        </Stack>
+                        <Text
+                          className="fg-muted"
+                          text={displayAppearanceText(
+                            `Spacing: ${spacing} · ${sourceText(identity, resolved?.sections.appearance.provenance["/spacing"], columns, compact)}`,
+                            palette?.textDisplay,
+                          )}
+                          tone="muted"
+                        />
+                        <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Switch
+                            columns={columns}
+                            label="Compact spacing"
+                            checked={spacing === "compact"}
+                            disabled={!canUpdateAppearanceSettings}
+                            commandId="profile.appearance.spacing.toggle"
+                            {...compactInputProps}
+                          />
+                          <Button
+                            label="Reset spacing override"
+                            commandId="profile.appearance.spacing.reset"
+                            disabled={
+                              !canUpdateAppearanceSettings ||
+                              !hasLocalAppearanceOverride(identity, resolved, "/spacing")
+                            }
+                            className="bg-raised"
+                            {...compactButtonProps("Reset")}
+                          >
+                            Reset
+                          </Button>
+                        </Stack>
+                        <Text
+                          className="fg-muted"
+                          text={displayAppearanceText(
+                            `Text display: ${textDisplay} · ${sourceText(identity, resolved?.sections.appearance.provenance["/textDisplay"], columns, compact)}`,
+                            palette?.textDisplay,
+                          )}
+                          tone="muted"
+                        />
+                        <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Switch
+                            columns={columns}
+                            label="ASCII text"
+                            checked={textDisplay === "ascii"}
+                            disabled={!canUpdateAppearanceSettings}
+                            commandId="profile.appearance.text-display.toggle"
+                            {...compactInputProps}
+                          />
+                          <Button
+                            label="Reset text display override"
+                            commandId="profile.appearance.text-display.reset"
+                            disabled={
+                              !canUpdateAppearanceSettings ||
+                              !hasLocalAppearanceOverride(identity, resolved, "/textDisplay")
+                            }
+                            className="bg-raised"
+                            {...compactButtonProps("Reset")}
+                          >
+                            Reset
+                          </Button>
+                        </Stack>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
               </>
             ) : null}
             {showAuthReferencesControls ? (
@@ -1434,7 +1884,7 @@ export function createProfileEditor(
             label="Unsaved profile changes"
             title="Save changes before closing?"
             message="Your profile draft has unsaved changes."
-            description={closeStatus}
+            description={displayAppearanceText(closeStatus, palette?.textDisplay)}
             open={closePromptOpen && canWrite}
             invokerId="profile-editor-close"
             confirmLabel="Save and close"
@@ -1483,18 +1933,21 @@ export function createProfileEditor(
     instructionsSourceError = undefined;
     if (!isConnected()) {
       resolved = null;
+      setAppearanceColorInput(null);
       status = "Disconnected · profile preview unavailable";
       refresh();
       return;
     }
     if (profileState !== "available") {
       resolved = null;
+      setAppearanceColorInput(null);
       return;
     }
     if (peer.loadDraft) {
       const profileId = identity.id;
       const revision = selectionRevision;
       resolved = null;
+      setAppearanceColorInput(null);
       status = "Loading profile";
       refresh();
       try {
@@ -1510,8 +1963,10 @@ export function createProfileEditor(
           profileDeletionStates.set(profileId, "deleted");
           status = "Profile deleted · future defaults";
           resolved = null;
+          setAppearanceColorInput(null);
         } else {
           resolved = current;
+          setAppearanceColorInput(current);
           setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
           setInstructionsInput(instructionsValue(current));
           instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
@@ -1528,6 +1983,7 @@ export function createProfileEditor(
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         resolved = null;
+        setAppearanceColorInput(null);
         status = "Profile preview unavailable";
         refresh();
       }
@@ -1544,6 +2000,7 @@ export function createProfileEditor(
       current = peer.resolveDraft(identity.id);
     } catch {
       resolved = null;
+      setAppearanceColorInput(null);
       status = "Profile preview unavailable";
       return;
     }
@@ -1555,15 +2012,18 @@ export function createProfileEditor(
       profileState = "deleted";
       profileDeletionStates.set(identity.id, "deleted");
       resolved = null;
+      setAppearanceColorInput(null);
       status = "Profile deleted · future defaults";
       return;
     }
     if (!opened) {
       resolved = null;
+      setAppearanceColorInput(null);
       status = "Profile preview unavailable";
       return;
     }
     resolved = current;
+    setAppearanceColorInput(current);
     setDraftNameInput(peer.getDraftName?.(identity.id) ?? identity.label);
     setInstructionsInput(instructionsValue(current));
     instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(identity.id) ?? "");
@@ -1576,6 +2036,53 @@ export function createProfileEditor(
 
   function refresh(): void {
     appSource.invalidate();
+  }
+
+  async function updateOptionalAppearance(
+    patch: {
+      readonly updates?: OptionalAppearanceSettings;
+      readonly clear?: readonly AppearanceSettingName[];
+    },
+    successStatus: string,
+  ): Promise<void> {
+    if (
+      disposed ||
+      closed ||
+      !isConnected() ||
+      saving ||
+      profileState !== "available" ||
+      resolved === null ||
+      resolved.profileId !== identity.id ||
+      resolved.draftError ||
+      appearanceSourceError ||
+      closePromptOpen ||
+      deletePromptOpen
+    )
+      return;
+    if (!peer.setAppearanceSettings) {
+      status = "Optional appearance settings unsupported";
+      refresh();
+      return;
+    }
+
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    saving = true;
+    status = "Updating appearance preview";
+    refresh();
+    try {
+      const updated = await peer.setAppearanceSettings(profileId, patch);
+      if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+      resolved = updated;
+      setAppearanceColorInput(updated);
+      saving = false;
+      status = updated.draftError ? "Preview rejected · saved value kept" : successStatus;
+    } catch {
+      if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+      saving = false;
+      status = mutationFailure("Appearance preview failed · draft kept");
+    }
+    refresh();
   }
 
   function closePresentation(): void {
@@ -1679,6 +2186,7 @@ export function createProfileEditor(
       appearanceSourceId,
       authReferencesSourceId,
       pluginConfigurationSourceId,
+      appearanceColorInput,
     },
     source: appSource,
   });
@@ -1986,7 +2494,7 @@ export function createProfileEditor(
 
   return {
     source,
-    appearancePreview(): { readonly profileId: string; readonly theme: string } | undefined {
+    appearancePreview(): ProfileAppearancePreview | undefined {
       if (
         resolved === null ||
         resolved.profileId !== identity.id ||
@@ -1994,7 +2502,103 @@ export function createProfileEditor(
         appearanceSourceError
       )
         return undefined;
-      return { profileId: identity.id, theme: themeValue(resolved) };
+      return {
+        profileId: identity.id,
+        theme: themeValue(resolved),
+        settings: optionalAppearanceSettings(resolved),
+      };
+    },
+    toggleOptionalAppearance(): void {
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      optionalAppearanceOpen = !optionalAppearanceOpen;
+      if (optionalAppearanceOpen) optionalAppearanceTab = "colors";
+      appearanceColorRoleOpen = false;
+      refresh();
+    },
+    setOptionalAppearanceTab(tab: "colors" | "modes"): void {
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      optionalAppearanceTab = tab;
+      appearanceColorRoleOpen = false;
+      refresh();
+    },
+    openAppearanceColorRoles(): void {
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      appearanceColorRoleOpen = true;
+      refresh();
+    },
+    closeAppearanceColorRoles(): void {
+      if (disposed || closed || saving) return;
+      appearanceColorRoleOpen = false;
+      refresh();
+    },
+    selectAppearanceColorRole(role: AppearanceColorRole): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        !APPEARANCE_COLOR_ROLES.includes(role)
+      )
+        return;
+      selectedAppearanceColorRole = role;
+      appearanceColorRoleOpen = false;
+      setAppearanceColorInput(resolved);
+      refresh();
+    },
+    async previewAppearanceColor(): Promise<void> {
+      const color = appearanceColorInput.snapshot.value;
+      if (!/^#[\da-f]{6}$/iu.test(color)) {
+        status = "Invalid color · use exactly #rrggbb; preview unchanged";
+        refresh();
+        return;
+      }
+      const warning = lowContrastWarning(selectedAppearanceColorRole, color, getPalette?.());
+      await updateOptionalAppearance(
+        { updates: { colors: { [selectedAppearanceColorRole]: color } } },
+        warning
+          ? "Low contrast preview · inspect before saving"
+          : "Temporary preview · Save to publish",
+      );
+    },
+    async resetAppearanceColor(): Promise<void> {
+      await updateOptionalAppearance(
+        { clear: [`colors.${selectedAppearanceColorRole}`] },
+        "Appearance color reset · Save to publish",
+      );
+    },
+    async toggleAppearanceContrast(): Promise<void> {
+      const current = optionalAppearanceSettings(resolved).contrast ?? "normal";
+      await updateOptionalAppearance(
+        { updates: { contrast: current === "high" ? "normal" : "high" } },
+        "Temporary preview · Save to publish",
+      );
+    },
+    async resetAppearanceContrast(): Promise<void> {
+      await updateOptionalAppearance({ clear: ["contrast"] }, "Contrast reset · Save to publish");
+    },
+    async toggleAppearanceSpacing(): Promise<void> {
+      const current = optionalAppearanceSettings(resolved).spacing ?? "comfortable";
+      await updateOptionalAppearance(
+        { updates: { spacing: current === "compact" ? "comfortable" : "compact" } },
+        "Temporary preview · Save to publish",
+      );
+    },
+    async resetAppearanceSpacing(): Promise<void> {
+      await updateOptionalAppearance({ clear: ["spacing"] }, "Spacing reset · Save to publish");
+    },
+    async toggleAppearanceTextDisplay(): Promise<void> {
+      const current = optionalAppearanceSettings(resolved).textDisplay ?? "unicode";
+      await updateOptionalAppearance(
+        { updates: { textDisplay: current === "ascii" ? "unicode" : "ascii" } },
+        "Temporary preview · Save to publish",
+      );
+    },
+    async resetAppearanceTextDisplay(): Promise<void> {
+      await updateOptionalAppearance(
+        { clear: ["textDisplay"] },
+        "Text display reset · Save to publish",
+      );
     },
     toggleCompactSection(): void {
       if (
@@ -2096,6 +2700,7 @@ export function createProfileEditor(
         identity = { id: next.id, label: next.label };
         selectionRevision++;
         profilesOpen = false;
+        appearanceColorRoleOpen = false;
         profileState = profileDeletionStates.get(next.id) ?? "available";
         saving = false;
         status = "Temporary preview · Save to publish";
@@ -2253,6 +2858,7 @@ export function createProfileEditor(
               if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
                 return null;
               resolved = restored;
+              setAppearanceColorInput(restored);
               appearanceSourceError = undefined;
             } catch {
               if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
@@ -2408,6 +3014,7 @@ export function createProfileEditor(
         await peer.setAppearanceTheme(profileId, nextTheme);
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         resolved = peer.resolveDraft(profileId);
+        setAppearanceColorInput(resolved);
         saving = false;
         status = resolved.draftError
           ? "Preview rejected · saved value kept"
@@ -2449,7 +3056,10 @@ export function createProfileEditor(
           (changed) => {
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
-            if (changed) resolved = peer.resolveDraft(profileId);
+            if (changed) {
+              resolved = peer.resolveDraft(profileId);
+              setAppearanceColorInput(resolved);
+            }
             saving = false;
             status = changed
               ? resolved?.draftError
@@ -2518,6 +3128,7 @@ export function createProfileEditor(
             saving = false;
             if (result.status === "frozen") {
               resolved = peer.resolveDraft(profileId);
+              setAppearanceColorInput(resolved);
               status = "Appearance frozen in draft · Save to publish";
             } else if (result.status === "conflict") {
               status = "Freeze conflict · draft kept";
@@ -2583,6 +3194,7 @@ export function createProfileEditor(
               appearanceSourceError = undefined;
               appearanceSourceId.setValue("");
               resolved = peer.resolveDraft(profileId);
+              setAppearanceColorInput(resolved);
               status = resolved.draftError
                 ? "Appearance detached · correct remaining draft error before saving"
                 : "Appearance detached in draft · Save to publish";
@@ -2661,6 +3273,7 @@ export function createProfileEditor(
             }
             try {
               resolved = peer.resolveDraft(profileId);
+              setAppearanceColorInput(resolved);
             } catch {
               appearanceSourceError = "preview unavailable";
               status = "Appearance preview unavailable · draft kept";
@@ -2948,6 +3561,7 @@ export function createProfileEditor(
           : (peer.openDraft(profileId), peer.resolveDraft(profileId));
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         resolved = restored;
+        setAppearanceColorInput(restored);
         const savedName =
           peer.listProfiles?.().find((profile) => profile.id === profileId)?.label ??
           peer.getDraftName?.(profileId) ??
@@ -3080,6 +3694,7 @@ export function createProfileEditor(
       selectionRevision++;
       source.dispose();
       unsubscribeDraftName?.();
+      unsubscribeAppearanceColor?.();
       unsubscribeInstructions?.();
       draftName.dispose();
       profileName.dispose();
@@ -3088,6 +3703,7 @@ export function createProfileEditor(
       appearanceSourceId.dispose();
       authReferencesSourceId.dispose();
       pluginConfigurationSourceId.dispose();
+      appearanceColorInput.dispose();
     },
   };
 }

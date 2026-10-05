@@ -18,7 +18,11 @@ import type { EventProjection } from "../../../../packages/protocol/src/event-co
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
-import type { PresentationPalette } from "../presentation/select.ts";
+import {
+  appearanceTextColor,
+  displayAppearanceText,
+  type PresentationPalette,
+} from "../presentation/select.ts";
 
 export type RuntimeTranscriptEntry = NonNullable<AgentStreamProps["entries"]>[number];
 
@@ -85,17 +89,20 @@ export function createRuntimeClientShell(
       const selectedPalette = getPalette();
       const palette = selectedPalette ?? FULL_PALETTE;
       const applyPalette = fullBranding || selectedPalette !== undefined;
+      const spacing = palette.spacing;
+      const gap = spacing === "compact" ? 0 : spacing === "comfortable" ? 2 : 1;
       const textProps = (
         foreground: string,
         fallbackClassName: string | undefined,
         fallbackTone: "default" | "muted" | "accent" | undefined,
         fullClassName?: string,
       ) => {
+        const visibleForeground = appearanceTextColor(foreground, palette.raised, palette.contrast);
         if (applyPalette) {
           const className =
             fullClassName ?? (fallbackClassName?.includes("bold") ? "bold" : undefined);
           return {
-            style: { paint: { foreground } },
+            style: { paint: { foreground: visibleForeground } },
             ...(className === undefined ? {} : { className }),
           };
         }
@@ -108,14 +115,18 @@ export function createRuntimeClientShell(
         applyPalette
           ? {
               style: {
-                paint: { background, foreground: palette.mist, border: palette.border },
+                paint: {
+                  background,
+                  foreground: appearanceTextColor(palette.mist, background, palette.contrast),
+                  border: palette.border,
+                },
               },
             }
           : {};
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const sidebarVisible = columns >= 60;
-      const compact = columns < 40;
+      const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
+      const compact = columns < 40 || spacing === "compact";
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
       const canSubmit =
@@ -142,6 +153,10 @@ export function createRuntimeClientShell(
                 : sendError
                   ? "Send failed · draft kept"
                   : undefined;
+      const displayedComposerMessage =
+        composerMessage === undefined
+          ? undefined
+          : displayAppearanceText(composerMessage, palette.textDisplay);
 
       const runtimePanel = (
         <Panel
@@ -183,7 +198,10 @@ export function createRuntimeClientShell(
               text={
                 columns <= 40
                   ? firstPending.approvalId
-                  : `${firstPending.approvalId} · ${firstPending.execution.runId}`
+                  : displayAppearanceText(
+                      `${firstPending.approvalId} · ${firstPending.execution.runId}`,
+                      palette.textDisplay,
+                    )
               }
             />
           ) : null}
@@ -208,11 +226,14 @@ export function createRuntimeClientShell(
           {...(applyPalette
             ? {
                 style: {
-                  paint: { background: palette.canvas, foreground: palette.mist },
+                  paint: {
+                    background: palette.canvas,
+                    foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
+                  },
                 },
               }
             : {})}
-          className={cx("col", "gap-1", "bg-canvas")}
+          className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi runtime client"
@@ -259,8 +280,28 @@ export function createRuntimeClientShell(
                 ? {
                     style: { paint: { background: palette.surface } },
                     partStyles: {
-                      item: { style: { paint: { foreground: palette.muted } } },
-                      value: { style: { paint: { foreground: palette.mist } } },
+                      item: {
+                        style: {
+                          paint: {
+                            foreground: appearanceTextColor(
+                              palette.muted,
+                              palette.surface,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      },
+                      value: {
+                        style: {
+                          paint: {
+                            foreground: appearanceTextColor(
+                              palette.mist,
+                              palette.surface,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      },
                     },
                   }
                 : {})}
@@ -294,9 +335,9 @@ export function createRuntimeClientShell(
           statusBarLabel="session status"
         >
           <Stack
-            className={cx("col", "gap-1", "h-full", "overflow-clip")}
+            className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "h-full", "overflow-clip")}
             direction="column"
-            gap={1}
+            gap={gap}
           >
             {!sidebarVisible ? (
               <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
@@ -345,7 +386,11 @@ export function createRuntimeClientShell(
                           style: {
                             paint: {
                               background: palette.surface,
-                              foreground: palette.mist,
+                              foreground: appearanceTextColor(
+                                palette.mist,
+                                palette.surface,
+                                palette.contrast,
+                              ),
                             },
                           },
                         },
@@ -353,11 +398,25 @@ export function createRuntimeClientShell(
                           style: {
                             paint: {
                               background: palette.coral,
-                              foreground: palette.actionForeground,
+                              foreground: appearanceTextColor(
+                                palette.actionForeground,
+                                palette.coral,
+                                palette.contrast,
+                              ),
                             },
                           },
                         },
-                        status: { style: { paint: { foreground: palette.coral } } },
+                        status: {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.coral,
+                                palette.surface,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        },
                       },
                     }
                   : {})}
@@ -367,7 +426,9 @@ export function createRuntimeClientShell(
                 label="Message"
                 placeholder="Message this run"
                 status={sendError || pendingAdmission ? "error" : "idle"}
-                {...(composerMessage === undefined ? {} : { statusMessage: composerMessage })}
+                {...(displayedComposerMessage === undefined
+                  ? {}
+                  : { statusMessage: displayedComposerMessage })}
                 submitCommandId="message.submit"
                 submitLabel="send"
               />
