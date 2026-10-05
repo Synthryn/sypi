@@ -41,6 +41,7 @@ import {
   type ResolutionInput,
   type SectionSchemas,
 } from "../profiles/resolve.ts";
+import * as journalModule from "../storage/journal.ts";
 import { openJournal } from "../storage/journal.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
 import type { ManagedFileOwnerPort, ManagedFileUserPolicy } from "../tools/managed-files.ts";
@@ -1557,6 +1558,12 @@ function executionOf(snapshot: ControlObject): ControlObject {
   if (execution["profileId"] !== object(snapshot["profile"])["id"])
     throw new Error("runtime execution does not match its selected profile");
   return execution;
+}
+
+function sessionProjection(snapshot: ControlObject): ControlObject {
+  const frame = snapshot["frame"];
+  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
+  return object(parseControlFrame(new TextEncoder().encode(frame)).value);
 }
 
 async function waitForAdmittedTarget(
@@ -3550,6 +3557,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
   let controlClient: PrivateLocalConnection | undefined;
   let notices: ReturnType<typeof notificationReader> | undefined;
   const submissions: Promise<Uint8Array>[] = [];
+
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -7040,6 +7048,28 @@ it("profile switches preserve admitted work and approval targets", async () => {
   let approval: ControlObject | undefined;
   let target: ControlObject | undefined;
   const submissions: Promise<Uint8Array>[] = [];
+  const submissionId = "profile-switch-admitted-A";
+  let releaseJournalRead!: () => void;
+  const journalReadGate = new Promise<void>((resolve) => (releaseJournalRead = resolve));
+  let signalJournalRead!: () => void;
+  const journalReadStarted = new Promise<void>((resolve) => (signalJournalRead = resolve));
+  let journalReadHeld = false;
+  const originalOpenJournal = journalModule.openJournal;
+  const journalSpy = vi.spyOn(journalModule, "openJournal").mockImplementation(async (path) => {
+    const journal = await originalOpenJournal(path);
+    return {
+      ...journal,
+      readSubmission: async (scope) => {
+        const entry = await journal.readSubmission(scope);
+        if (scope.submissionId === submissionId && !journalReadHeld) {
+          journalReadHeld = true;
+          signalJournalRead();
+          await journalReadGate;
+        }
+        return entry;
+      },
+    };
+  });
 
   try {
     application = await startPrivateRuntimeApplication({
@@ -7073,7 +7103,6 @@ it("profile switches preserve admitted work and approval targets", async () => {
     if (createdResult["status"] !== "created" || typeof profileBId !== "string")
       throw new Error("runtime did not create profile B");
 
-    const submissionId = "profile-switch-admitted-A";
     const terminalPromise = notifications.wait("runtime.session.terminal");
     const acceptedPromise = waitForAdmittedTarget(notifications, submissionId);
     const submit = client.sendFrame(
@@ -7101,6 +7130,10 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(object(openedWhileAActive["profile"])["id"]).toBe(profileAId);
     expect(openedWhileAActive["activeStop"]).toEqual({ ...target, status: "active" });
     expect(openedWhileAActive["pendingApproval"]).toEqual(approval);
+    const projectionBeforeSwitchBack = sessionProjection(openedWhileAActive);
+    const cursorBeforeSwitchBack = projectionBeforeSwitchBack["cursor"];
+    if (typeof cursorBeforeSwitchBack !== "string")
+      throw new Error("runtime snapshot omitted the admitted cursor");
 
     const selectedB = object(
       result(await rpc(client, "client.profile.select", { profileId: profileBId })),
@@ -7150,6 +7183,37 @@ it("profile switches preserve admitted work and approval targets", async () => {
     await stopStream.aborted;
     expect(stopStream.signalAborted).toBe(true);
     stopStream.finishAbort();
+
+    await journalReadStarted;
+    const selectedAWhilePersisting = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileAId })),
+    );
+    expect(object(selectedAWhilePersisting["profile"])["id"]).toBe(profileAId);
+    expect(selectedAWhilePersisting).not.toHaveProperty("activeStop");
+    const projectionAWhilePersisting = sessionProjection(selectedAWhilePersisting);
+    expect(projectionAWhilePersisting["cursor"]).toBe(cursorBeforeSwitchBack);
+    expect(projectionAWhilePersisting["identity"]).toMatchObject(targetIdentity);
+    const stateAWhilePersisting = object(projectionAWhilePersisting["state"]);
+    const projectedSubmissions = stateAWhilePersisting["submissions"];
+    if (!Array.isArray(projectedSubmissions))
+      throw new Error("reselected active profile omitted submission projection");
+    const retainedA = projectedSubmissions
+      .map(object)
+      .find((submission) => submission["submissionId"] === submissionId);
+    if (!retainedA) throw new Error("reselected active profile lost admitted A");
+    expect(retainedA["disposition"]).toBe("started");
+    expect(retainedA["terminal"]).toBe(null);
+    const retainedExecution = object(retainedA["execution"]);
+    for (const key of ["profileId", "runId", "generation", "configRevision"]) {
+      expect(retainedExecution[key]).toBe(admittedExecutionA[key]);
+    }
+    const selectedBAgain = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileBId })),
+    );
+    expect(object(selectedBAgain["profile"])["id"]).toBe(profileBId);
+    expect(selectedBAgain).not.toHaveProperty("activeStop");
+    releaseJournalRead();
+
     const [submitResponse, terminalNotice] = await Promise.all([submit, terminalPromise]);
     expect(result(parseRpcEnvelope(submitResponse))).toMatchObject({ status: "admitted" });
     const terminalParams = object(terminalNotice.params);
@@ -7216,6 +7280,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       expect.objectContaining({ status: "completed", content: finalText }),
     );
   } finally {
+    releaseJournalRead();
     stopStream?.finishAbort();
     if (target && controlClient) {
       await rpc(controlClient, "client.session.stop", target).catch(() => undefined);
@@ -7246,6 +7311,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       await application.waitForActiveDispatches();
       await application.close();
     }
+    journalSpy.mockRestore();
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 15_000);

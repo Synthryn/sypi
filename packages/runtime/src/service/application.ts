@@ -1729,7 +1729,7 @@ export async function startPrivateRuntimeApplication(
       userText,
     );
   }
-  const activeSessions = new Set<string>();
+  const activeSessions = new Map<string, SessionContext>();
   const activeDispatches = new Set<Promise<void>>();
   const activeTurns = new Map<string, ActiveTurn>();
   const pendingApprovals = new Map<string, PendingApproval>();
@@ -3273,8 +3273,11 @@ export async function startPrivateRuntimeApplication(
           selectedId = params["profileId"];
           skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);
-          // Active turns retain their admitted session; only the displayed session changes.
-          session = initialSession(stateDirectory, entry.definition, providers.length > 0);
+          // In-flight submissions retain their session through persistence and publication.
+          const retainedSession = activeSessions.get(selectedId);
+          session =
+            retainedSession ??
+            initialSession(stateDirectory, entry.definition, providers.length > 0);
           await refreshAssistantWindow(session);
           return response(
             call,
@@ -3941,7 +3944,7 @@ export async function startPrivateRuntimeApplication(
           const scopeKey = current.identity.sessionId;
           const approvalSettingsForRequest =
             commandExecution.approvalOptions(commandApprovalOptions);
-          activeSessions.add(scopeKey);
+          activeSessions.set(scopeKey, current);
           try {
             const submit = createClientSubmitHandler({
               runtime,
