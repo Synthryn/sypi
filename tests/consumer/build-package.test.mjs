@@ -30,6 +30,24 @@ const RUNTIME_PACKAGES = [
   "eventsource-parser",
   "sytui",
 ];
+const TERMINAL_CONTROL = new RegExp(
+  String.raw`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[()][0-2A-Z])`,
+  "gu",
+);
+
+function terminalText(output) {
+  return output.replace(TERMINAL_CONTROL, "").replaceAll("\r", "\n");
+}
+
+function processIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+}
 
 test("private pack imports the client and admits a profile from its runtime closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
@@ -49,7 +67,10 @@ test("private pack imports the client and admits a profile from its runtime clos
     assert.ok(existsSync(join(packageRoot, "dist/packages/client/src/session.js")));
 
     const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-    assert.deepEqual([...manifest.bundleDependencies].toSorted(), [...RUNTIME_PACKAGES].toSorted());
+    assert.deepEqual(
+      [...manifest.bundleDependencies].toSorted((left, right) => left.localeCompare(right)),
+      [...RUNTIME_PACKAGES].toSorted((left, right) => left.localeCompare(right)),
+    );
     for (const name of RUNTIME_PACKAGES) {
       const dependency = join(packageRoot, "node_modules", ...name.split("/"));
       assert.ok(existsSync(join(dependency, "package.json")), `missing bundled dependency ${name}`);
@@ -132,7 +153,7 @@ test("private pack imports the client and admits a profile from its runtime clos
   }
 });
 
-test("private installed commands reach ready without rebuilding", async () => {
+test("one private package launches either selected SyTUI presentation", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -141,7 +162,7 @@ test("private installed commands reach ready without rebuilding", async () => {
   const archiveFiles = execFileSync("tar", ["-tzf", packedArchive], {
     encoding: "utf8",
     stdio: "pipe",
-    timeout: 10_000,
+    timeout: 5_000,
   })
     .trim()
     .split(/\r?\n/u);
@@ -170,8 +191,9 @@ test("private installed commands reach ready without rebuilding", async () => {
   const packageManifestPath = join(packageRoot, "package.json");
   const basePath = process.env["PATH"] ?? "";
   const installEnvironment = {
-    ...process.env,
     PATH: [dirname(process.execPath), binDirectory, basePath].filter(Boolean).join(delimiter),
+    HOME: scratch,
+    TMPDIR: scratch,
   };
 
   let runtimeProcess;
@@ -181,6 +203,7 @@ test("private installed commands reach ready without rebuilding", async () => {
   let runtimeError;
   let stderr = "";
   let forcedTermination = false;
+  let cleanupIncomplete = false;
   const stdoutLines = [];
   const outputWaiters = new Set();
 
@@ -248,7 +271,7 @@ test("private installed commands reach ready without rebuilding", async () => {
         prefix,
         packedArchive,
       ],
-      { cwd: scratch, env: installEnvironment, stdio: "pipe", timeout: 60_000 },
+      { cwd: scratch, env: installEnvironment, stdio: "pipe", timeout: 40_000 },
     );
 
     const packageManifest = JSON.parse(readFileSync(packageManifestPath, "utf8"));
@@ -301,7 +324,7 @@ test("private installed commands reach ready without rebuilding", async () => {
         env: installEnvironment,
         encoding: "utf8",
         stdio: "pipe",
-        timeout: 10_000,
+        timeout: 5_000,
       },
     );
     assert.equal(invalidUi.error, undefined, invalidUi.error?.message);
@@ -348,7 +371,7 @@ test("private installed commands reach ready without rebuilding", async () => {
     const credentialLine = await waitForLine(
       (line) => line.startsWith("User credential: "),
       "the user credential path",
-      20_000,
+      15_000,
     );
     const socketLine = stdoutLines.find((line) => line.startsWith("Socket: "));
     assert.ok(stdoutLines.includes("SyPi private runtime ready"));
@@ -358,67 +381,280 @@ test("private installed commands reach ready without rebuilding", async () => {
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
-    const clientSource = `
-      import { pathToFileURL } from "node:url";
-      const root = process.env["SYPI_INSTALLED_PACKAGE"];
-      const socketPath = process.env["SYPI_TEST_SOCKET"];
-      const credentialPath = process.env["SYPI_TEST_CREDENTIAL"];
-      process.argv[1] = process.env["SYPI_NONEXISTENT_ENTRY"];
-      const [local, peerModule] = await Promise.all([
-        import(pathToFileURL(root + "/dist/packages/client/src/local-connection.js").href),
-        import(pathToFileURL(root + "/dist/packages/client/src/remote-profile-peer.js").href),
-      ]);
-      const connection = await local.connectPrivateLocalService({ socketPath, credentialPath });
-      try {
-        const peer = peerModule.createRemoteProfilePeer(connection);
-        const snapshot = await peer.openWorkspace();
-        const profile = snapshot.profiles.find(({ id }) => id === snapshot.runtime.profile.id);
-        if (!profile) throw new Error("the authenticated snapshot omitted its selected profile");
-        const draft = await peer.loadDraft(profile.id);
-        await import(pathToFileURL(root + "/dist/apps/tui/src/main.js").href);
-        await import(pathToFileURL(root + "/dist/packages/runtime/src/main.js").href);
-        process.stdout.write(JSON.stringify({
-          profileCount: snapshot.profiles.length,
-          profileLabel: profile.label,
-          theme: draft.sections.appearance.values.theme,
-          runtime: snapshot.runtime.projection.runtime,
-          providerLabel: snapshot.providerLabel,
-        }) + "\\n");
-      } finally {
-        await connection.close();
-      }
-    `;
-    const clientOutput = execFileSync(
-      process.execPath,
-      ["--input-type=module", "-e", clientSource],
-      {
+    const ptySupervisor = String.raw`
+import errno, fcntl, json, os, pty, selectors, signal, struct, subprocess, sys, termios
+
+process_group = os.getpgrp()
+session_id = os.getsid(0)
+master, slave = pty.openpty()
+fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
+rows, columns, _, _ = struct.unpack(
+    "HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
+)
+pty_is_tty = os.isatty(slave)
+environment = os.environ.copy()
+environment.update({"TERM": "xterm-256color", "COLUMNS": "100", "LINES": "32"})
+child = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave,
+                         close_fds=True, env=environment)
+os.close(slave)
+info = {
+    "processGroup": process_group,
+    "parentProcessGroup": os.getpgid(os.getppid()),
+    "sessionId": session_id,
+    "parentSessionId": os.getsid(os.getppid()),
+    "clientPid": child.pid,
+    "clientGroup": os.getpgid(child.pid),
+    "clientSession": os.getsid(child.pid),
+    "rows": rows,
+    "columns": columns,
+    "stdinIsTty": pty_is_tty,
+    "stdoutIsTty": pty_is_tty,
+}
+os.write(sys.stderr.fileno(), ("SYPI_PTY_START " + json.dumps(info) + "\n").encode())
+os.set_blocking(master, False)
+selector = selectors.DefaultSelector()
+selector.register(master, selectors.EVENT_READ, "terminal")
+selector.register(sys.stdin.fileno(), selectors.EVENT_READ, "control")
+drained = False
+while not drained:
+    for key, _ in selector.select(0.1):
+        if key.data == "control":
+            control = os.read(sys.stdin.fileno(), 4096)
+            if not control:
+                selector.unregister(sys.stdin.fileno())
+            elif b"\x03" in control and child.poll() is None:
+                child.send_signal(signal.SIGINT)
+            else:
+                os.write(master, control)
+        else:
+            try:
+                output = os.read(master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                drained = True
+            else:
+                if output:
+                    os.write(sys.stdout.fileno(), output)
+                else:
+                    drained = True
+    if child.poll() is not None:
+        try:
+            output = os.read(master, 65536)
+        except BlockingIOError:
+            continue
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            drained = True
+        else:
+            if output:
+                os.write(sys.stdout.fileno(), output)
+            else:
+                drained = True
+selector.close()
+os.close(master)
+status = child.wait()
+sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 else 1))
+`;
+
+    async function launchInstalledPresentation(mode) {
+      const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
+      const command = [
+        join(binDirectory, "sypi"),
+        "--socket-path",
+        socketPath,
+        "--user-credential",
+        credentialPath,
+        ...presentationArguments,
+      ];
+      const uiProcess = spawn("python3", ["-c", ptySupervisor, ...command], {
         cwd: physicalWorkspaceDirectory,
-        env: {
-          ...installEnvironment,
-          SYPI_INSTALLED_PACKAGE: packageRoot,
-          SYPI_TEST_SOCKET: socketPath,
-          SYPI_TEST_CREDENTIAL: credentialPath,
-          SYPI_NONEXISTENT_ENTRY: join(scratch, "no-entrypoint"),
-        },
-        encoding: "utf8",
-        stdio: "pipe",
-        timeout: 15_000,
-      },
-    );
-    const clientSnapshot = JSON.parse(clientOutput.trim());
-    assert.equal(clientSnapshot.profileCount, 1);
-    assert.equal(clientSnapshot.profileLabel, "Default");
-    assert.equal(clientSnapshot.theme, "light");
-    assert.equal(clientSnapshot.runtime, "quiescent");
-    assert.equal(clientSnapshot.providerLabel, "No provider binding configured");
+        env: installEnvironment,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const ptyLineReader = createInterface({ input: uiProcess.stderr });
+      let output = "";
+      let diagnostic = "";
+      let terminalInfo;
+      let exit;
+      let processError;
+      let resolveReady;
+      let readinessTimer;
+      let readySettled = false;
+      const readyScreen = new Promise((resolveReadyPromise) => {
+        resolveReady = resolveReadyPromise;
+      });
+      const exitPromise = new Promise((resolveExitPromise) => {
+        uiProcess.once("error", (error) => {
+          processError = error;
+          checkReady();
+        });
+        uiProcess.once("close", (code, signal) => {
+          exit = { code, signal };
+          resolveExitPromise(exit);
+          checkReady();
+        });
+      });
+
+      function waitForExit(timeoutMs, message) {
+        if (exit) return Promise.resolve(exit);
+        let timer;
+        return Promise.race([
+          exitPromise,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+          }),
+        ]).finally(() => clearTimeout(timer));
+      }
+
+      function checkReady() {
+        if (readySettled) return;
+        if (processError) {
+          settleReady({ error: processError });
+          return;
+        }
+        if (exit) {
+          settleReady({
+            error: new Error(
+              `PTY supervisor exited before ${mode} UI was ready: ${JSON.stringify(exit)} ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
+            ),
+          });
+          return;
+        }
+        const screen = terminalText(output);
+        if (
+          terminalInfo &&
+          [
+            "SyPi",
+            "Session",
+            "Profiles",
+            "Approvals",
+            "Default",
+            "connected",
+            "No runtime messages yet",
+          ].every((text) => screen.includes(text))
+        ) {
+          settleReady({ info: terminalInfo, screen });
+        }
+      }
+
+      function settleReady(result) {
+        if (readySettled) return;
+        readySettled = true;
+        clearTimeout(readinessTimer);
+        resolveReady(result);
+      }
+
+      uiProcess.stdout.setEncoding("utf8");
+      uiProcess.stdout.on("data", (chunk) => {
+        output = (output + chunk).slice(-512 * 1024);
+        checkReady();
+      });
+      ptyLineReader.on("line", (line) => {
+        if (line.startsWith("SYPI_PTY_START "))
+          terminalInfo = JSON.parse(line.slice("SYPI_PTY_START ".length));
+        else diagnostic = (diagnostic + line + "\n").slice(-8_192);
+        checkReady();
+      });
+
+      let forcedClientTermination = false;
+      let processCleanupError;
+      try {
+        readinessTimer = setTimeout(() => {
+          settleReady({
+            error: new Error(
+              `timed out waiting for ${mode} native client output: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
+            ),
+          });
+        }, 8_000);
+        const ready = await readyScreen;
+        if ("error" in ready) throw ready.error;
+        const { info, screen } = ready;
+        assert.equal(info.processGroup, info.parentProcessGroup);
+        assert.equal(info.parentSessionId, info.sessionId);
+        assert.equal(info.clientGroup, info.processGroup);
+        assert.equal(info.clientSession, info.sessionId);
+        assert.equal(info.columns, 100);
+        assert.equal(info.rows, 32);
+        assert.equal(info.stdinIsTty, true);
+        assert.equal(info.stdoutIsTty, true);
+        assert.equal(info.clientGroup, info.processGroup);
+        assert.equal(info.clientSession, info.sessionId);
+        assert.ok(
+          output.includes("\x1b["),
+          "installed client must render through terminal control output",
+        );
+        if (mode === "full") assert.match(screen, /Synthryn/u);
+        else assert.doesNotMatch(screen, /Synthryn/u);
+        assert.doesNotMatch(screen, /\b(?:loading|error|failed|disconnected)\b/iu);
+
+        uiProcess.stdin.end("\x03");
+        const result = await waitForExit(6_000, `${mode} client did not exit after Ctrl-C`);
+        assert.deepEqual(result, { code: 0, signal: null }, diagnostic);
+      } finally {
+        if (!exit && !uiProcess.stdin.destroyed) {
+          uiProcess.stdin.end("\x03");
+          await waitForExit(4_000, `${mode} client cleanup timed out`).catch(() => undefined);
+        }
+        if (!exit) {
+          forcedClientTermination = true;
+          if (terminalInfo?.clientPid) {
+            try {
+              process.kill(terminalInfo.clientPid, "SIGTERM");
+            } catch {}
+          }
+          await waitForExit(2_000, `${mode} client termination timed out`).catch(() => undefined);
+        }
+        if (!exit) {
+          if (terminalInfo?.clientPid) {
+            try {
+              process.kill(terminalInfo.clientPid, "SIGKILL");
+            } catch {}
+          }
+          uiProcess.kill("SIGKILL");
+          await waitForExit(2_000, `${mode} client kill timed out`).catch(() => undefined);
+        }
+        ptyLineReader.close();
+        if (!exit) cleanupIncomplete = true;
+        else {
+          try {
+            assert.equal(
+              processIsAlive(uiProcess.pid),
+              false,
+              "PTY supervisor remains after close",
+            );
+            if (terminalInfo)
+              assert.equal(
+                processIsAlive(terminalInfo.clientPid),
+                false,
+                "installed UI remains after close",
+              );
+          } catch (error) {
+            cleanupIncomplete = true;
+            processCleanupError = error;
+          }
+        }
+      }
+      if (processCleanupError) throw processCleanupError;
+      assert.equal(forcedClientTermination, false, `${mode} client required forced termination`);
+      assert.equal(
+        cleanupIncomplete,
+        false,
+        `owned client processes remain; preserving ${scratch}`,
+      );
+    }
+
+    await launchInstalledPresentation("full");
+    await launchInstalledPresentation("minimal");
 
     runtimeProcess.kill("SIGTERM");
     await waitForLine(
       (line) => line === "Waiting for admitted work to settle before shutdown.",
       "graceful shutdown",
-      10_000,
+      8_000,
     );
-    const exit = await waitForRuntimeExit(10_000);
+    const exit = await waitForRuntimeExit(8_000);
     assert.deepEqual(exit, { code: 0, signal: null }, stderr);
     assert.equal(existsSync(socketPath), false);
     assert.equal(existsSync(join(physicalStateDirectory, "journal.sqlite")), true);
@@ -433,9 +669,11 @@ test("private installed commands reach ready without rebuilding", async () => {
         runtimeProcess.kill("SIGKILL");
         await waitForRuntimeExit(5_000).catch(() => undefined);
       }
+      if (!runtimeExit) cleanupIncomplete = true;
     }
     lineReader?.close();
-    rmSync(scratch, { recursive: true, force: true });
+    if (!cleanupIncomplete) rmSync(scratch, { recursive: true, force: true });
   }
   assert.equal(forcedTermination, false, "runtime required forced termination during cleanup");
+  assert.equal(cleanupIncomplete, false, `owned processes remain; preserving ${scratch}`);
 });
