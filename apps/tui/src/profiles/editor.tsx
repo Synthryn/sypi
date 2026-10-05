@@ -39,6 +39,7 @@ import type {
   ResolvedProfile,
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { PresentationPalette } from "../presentation/select.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -234,6 +235,7 @@ export function createProfileEditor(
   onProfileSelected?: (snapshot: RemoteWorkspaceSnapshot) => void,
   onProfilesChanged?: (snapshot?: RemoteWorkspaceSnapshot) => void,
   isConnected: () => boolean = () => true,
+  getPalette?: () => PresentationPalette | undefined,
 ) {
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
@@ -452,6 +454,7 @@ export function createProfileEditor(
       const showInstructionsControls = compactSection === "instructions";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
+      const palette = getPalette?.();
       const canWrite = isConnected();
       const displayStatus = canWrite ? status : "Disconnected · profile controls unavailable";
       const provenance = resolved?.sections.appearance.provenance["/theme"];
@@ -759,15 +762,27 @@ export function createProfileEditor(
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
       // ponytail: compact labels are fixed ASCII; measure cell width if they become variable.
-      const compactButtonProps = (text: string) =>
-        compact
+      const compactButtonProps = (text: string, primary = false) =>
+        palette || compact
           ? {
               style: {
-                layout: {
-                  width: { kind: "cells" as const, value: text.length + 4 },
-                  height: { kind: "cells" as const, value: 1 },
-                  padding: 0,
-                },
+                ...(palette
+                  ? {
+                      paint: {
+                        background: primary ? palette.indigo : palette.raised,
+                        foreground: primary ? palette.selectionForeground : palette.mist,
+                      },
+                    }
+                  : {}),
+                ...(compact
+                  ? {
+                      layout: {
+                        width: { kind: "cells" as const, value: text.length + 4 },
+                        height: { kind: "cells" as const, value: 1 },
+                        padding: 0,
+                      },
+                    }
+                  : {}),
               },
             }
           : {};
@@ -811,20 +826,47 @@ export function createProfileEditor(
 
       return (
         <AppShell
+          {...(palette
+            ? {
+                style: {
+                  paint: { background: palette.canvas, foreground: palette.mist },
+                },
+              }
+            : {})}
           className={cx("col", compact ? undefined : "gap-1", "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi profile editor"
           navbar={
-            <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
-              <Text className="fg-accent bold" text="SyPi" tone="accent" />
-              <Text className="fg-muted" text="profile settings" tone="muted" />
+            <Stack
+              className={cx("row", "gap-1", "bg-raised")}
+              direction="row"
+              gap={1}
+              {...(palette
+                ? { style: { paint: { background: palette.raised, foreground: palette.mist } } }
+                : {})}
+            >
+              <Text
+                className="fg-accent bold"
+                text="SyPi"
+                tone="accent"
+                {...(palette ? { style: { paint: { foreground: palette.indigo } } } : {})}
+              />
+              <Text
+                className="fg-muted"
+                text="profile settings"
+                tone="muted"
+                {...(palette ? { style: { paint: { foreground: palette.muted } } } : {})}
+              />
               <Button
                 id="profile-editor-close"
                 label="Close editor"
                 commandId="profile.close.request"
                 disabled={!canWrite || saving || profileState === "pending"}
                 className="bg-surface"
+                {...(palette
+                  ? { style: { paint: { background: palette.surface, foreground: palette.mist } } }
+                  : {})}
               >
                 Close
               </Button>
@@ -860,6 +902,17 @@ export function createProfileEditor(
               "grow",
             )}
             label="profile settings"
+            {...(palette
+              ? {
+                  style: {
+                    paint: {
+                      background: palette.surface,
+                      foreground: palette.mist,
+                      border: palette.border,
+                    },
+                  },
+                }
+              : {})}
           >
             {peer.listProfiles ? (
               <Select
@@ -880,6 +933,9 @@ export function createProfileEditor(
                 typeahead
                 selectCommandId="profile.select"
                 className="bg-raised"
+                {...(palette
+                  ? { style: { paint: { background: palette.raised, foreground: palette.mist } } }
+                  : {})}
               />
             ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
@@ -923,7 +979,7 @@ export function createProfileEditor(
                 commandId="profile.save"
                 disabled={!canEdit || saving}
                 className="bg-accent fg-text"
-                {...compactButtonProps("Save")}
+                {...compactButtonProps("Save", true)}
               >
                 Save
               </Button>
@@ -1930,6 +1986,16 @@ export function createProfileEditor(
 
   return {
     source,
+    appearancePreview(): { readonly profileId: string; readonly theme: string } | undefined {
+      if (
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError ||
+        appearanceSourceError
+      )
+        return undefined;
+      return { profileId: identity.id, theme: themeValue(resolved) };
+    },
     toggleCompactSection(): void {
       if (
         disposed ||
@@ -2170,12 +2236,31 @@ export function createProfileEditor(
           return peer.discardDraft(profileId);
         })
         .then(
-          (discarded) => {
+          async (discarded) => {
             if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
               return null;
-            saving = false;
             if (!discarded) {
+              saving = false;
               closeStatus = "Discard failed · draft kept";
+              status = closeStatus;
+              refresh();
+              return null;
+            }
+            try {
+              const restored = peer.loadDraft
+                ? await peer.loadDraft(profileId)
+                : (peer.openDraft(profileId), peer.resolveDraft(profileId));
+              if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+                return null;
+              resolved = restored;
+              appearanceSourceError = undefined;
+            } catch {
+              if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+                return null;
+              resolved = null;
+              saving = false;
+              closePromptOpen = false;
+              closeStatus = "Discarded · saved profile preview unavailable";
               status = closeStatus;
               refresh();
               return null;

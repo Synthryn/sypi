@@ -16,11 +16,12 @@ import {
 import {
   selectPresentation,
   type PresentationMode,
+  type PresentationPalette,
   type WorkspacePresentation,
   type WorkspacePresentationFrame,
   type WorkspaceView,
 } from "../presentation/select.ts";
-import { FULL_PALETTE } from "../presentation/full.tsx";
+import { FULL_PALETTE, paletteForAppearance } from "../presentation/full.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
@@ -189,6 +190,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
+  let editor!: ReturnType<typeof createProfileEditor>;
+  let editorCreated = false;
+  let editorLive = true;
+  let closedAppearance: { readonly profileId: string; readonly theme: string } | undefined;
+  const currentPalette = (): PresentationPalette | undefined => {
+    if (!editorCreated) return undefined;
+    const preview = editorLive ? editor.appearancePreview() : closedAppearance;
+    return preview?.profileId === runtimeSnapshot.profile.id
+      ? paletteForAppearance(preview.theme)
+      : undefined;
+  };
   let nextDestination = options.nextDestination;
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let approvalStatus = approval ? "User decision required" : "";
@@ -199,6 +211,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.initialSnapshot,
     options.sendFrame,
     options.presentationMode === "full",
+    currentPalette,
   );
   const session = createClientSession(
     (snapshot) => {
@@ -218,8 +231,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   let editorClosed = false;
-  let editorLive = true;
-  let editor!: ReturnType<typeof createProfileEditor>;
   let unsubscribeEditor: (() => void) | undefined;
   const actions: Record<string, () => void | Promise<void>> = {};
   const approvalView = createFileApprovalView(
@@ -237,6 +248,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function stopEditor(): void {
     if (!editorLive) return;
+    const appearance = editor.appearancePreview();
+    closedAppearance =
+      appearance?.profileId === runtimeSnapshot.profile.id ? appearance : undefined;
     editorLive = false;
     unsubscribeEditor?.();
     unsubscribeEditor = undefined;
@@ -262,7 +276,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (snapshot) applyProfileSnapshot(snapshot);
       },
       () => transportAvailable,
+      currentPalette,
     );
+    editorCreated = true;
     unsubscribeEditor = editor.source.subscribe(invalidate);
     refreshProfileActions();
   }
@@ -438,8 +454,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         transportAvailable && runtimeSnapshot.connection === "connected"
           ? currentDestination
           : undefined;
+      const selectedPalette = currentPalette();
       const frame: WorkspacePresentationFrame = {
         viewport,
+        ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
         renderContent: (childViewport) => {
           const measuredScrollFor = context?.measuredScrollFor;
           const childContext = {
@@ -464,21 +482,23 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
         },
         renderToolbar: (mode: PresentationMode) => {
+          const palette = selectedPalette ?? FULL_PALETTE;
+          const applyPalette = mode === "full" || selectedPalette !== undefined;
           const buttonProps = (active: boolean) =>
-            mode === "full"
+            applyPalette
               ? {
                   ...(active ? { className: "bold" } : {}),
                   style: {
                     paint: active
-                      ? { background: FULL_PALETTE.indigo, foreground: FULL_PALETTE.mist }
-                      : { foreground: FULL_PALETTE.muted },
+                      ? { background: palette.indigo, foreground: palette.selectionForeground }
+                      : { foreground: palette.muted },
                   },
                 }
               : { className: active ? "fg-accent bold" : "fg-muted" };
           const selection = (
             <Text
-              {...(mode === "full"
-                ? { style: { paint: { foreground: FULL_PALETTE.mist } } }
+              {...(applyPalette
+                ? { style: { paint: { foreground: palette.selectionForeground } } }
                 : { className: "fg-accent", tone: "accent" as const })}
               text="▸"
               glyph="selection"
@@ -486,10 +506,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           );
           return (
             <Stack
-              {...(mode === "full"
-                ? { style: { paint: { background: FULL_PALETTE.surface } } }
+              {...(applyPalette
+                ? {
+                    style: {
+                      paint: { background: palette.surface, foreground: palette.mist },
+                    },
+                  }
                 : {})}
-              className={cx("row", "gap-1", mode === "full" ? "bg-surface" : undefined)}
+              className={cx("row", "gap-1", applyPalette ? "bg-surface" : undefined)}
               direction="row"
               gap={1}
             >
@@ -524,8 +548,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 label="Stop"
                 commandId="workspace.stop"
                 disabled={stopDisabled}
-                {...(mode === "full"
-                  ? { style: { paint: { foreground: FULL_PALETTE.muted } } }
+                {...(applyPalette
+                  ? { style: { paint: { foreground: palette.muted } } }
                   : { className: "fg-muted" })}
               >
                 Stop
@@ -533,14 +557,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               {stopStatus ? (
                 <Text
                   text={stopStatus}
-                  {...(mode === "full"
+                  {...(applyPalette
                     ? {
                         style: {
                           paint: {
                             foreground:
-                              stopRequest?.status === "unknown"
-                                ? FULL_PALETTE.coral
-                                : FULL_PALETTE.muted,
+                              stopRequest?.status === "unknown" ? palette.coral : palette.muted,
                           },
                         },
                       }
@@ -552,8 +574,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               ) : null}
               <Text
                 text={nextDestinationLabel(shownDestination)}
-                {...(mode === "full"
-                  ? { style: { paint: { foreground: FULL_PALETTE.muted } } }
+                {...(applyPalette
+                  ? { style: { paint: { foreground: palette.muted } } }
                   : { className: "fg-muted", tone: "muted" })}
               />
             </Stack>

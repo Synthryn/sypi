@@ -18,6 +18,7 @@ import type { EventProjection } from "../../../../packages/protocol/src/event-co
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
+import type { PresentationPalette } from "../presentation/select.ts";
 
 export type RuntimeTranscriptEntry = NonNullable<AgentStreamProps["entries"]>[number];
 
@@ -66,25 +67,9 @@ export function createRuntimeClientShell(
   initial: RuntimeClientSnapshot,
   sendFrame: RuntimeClientPeer,
   fullBranding = false,
+  getPalette: () => PresentationPalette | undefined = () => undefined,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
-  const textProps = (
-    foreground: string,
-    fallbackClassName: string | undefined,
-    fallbackTone: "default" | "muted" | "accent" | undefined,
-    fullClassName?: string,
-  ) =>
-    fullBranding
-      ? {
-          style: { paint: { foreground } },
-          ...(fullClassName === undefined ? {} : { className: fullClassName }),
-        }
-      : {
-          ...(fallbackClassName === undefined ? {} : { className: fallbackClassName }),
-          ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
-        };
-  const fullSurfaceStyle = (background: string) =>
-    fullBranding ? { style: { paint: { background, border: FULL_PALETTE.border } } } : {};
   let snapshot = initial;
   let contextRevision = 0;
   let sequence = 0;
@@ -97,6 +82,36 @@ export function createRuntimeClientShell(
     initialState: null,
     render: (_state, context) => {
       const current = snapshot;
+      const selectedPalette = getPalette();
+      const palette = selectedPalette ?? FULL_PALETTE;
+      const applyPalette = fullBranding || selectedPalette !== undefined;
+      const textProps = (
+        foreground: string,
+        fallbackClassName: string | undefined,
+        fallbackTone: "default" | "muted" | "accent" | undefined,
+        fullClassName?: string,
+      ) => {
+        if (applyPalette) {
+          const className =
+            fullClassName ?? (fallbackClassName?.includes("bold") ? "bold" : undefined);
+          return {
+            style: { paint: { foreground } },
+            ...(className === undefined ? {} : { className }),
+          };
+        }
+        return {
+          ...(fallbackClassName === undefined ? {} : { className: fallbackClassName }),
+          ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
+        };
+      };
+      const fullSurfaceStyle = (background: string) =>
+        applyPalette
+          ? {
+              style: {
+                paint: { background, foreground: palette.mist, border: palette.border },
+              },
+            }
+          : {};
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const sidebarVisible = columns >= 60;
@@ -130,37 +145,33 @@ export function createRuntimeClientShell(
 
       const runtimePanel = (
         <Panel
-          {...fullSurfaceStyle(FULL_PALETTE.raised)}
+          {...fullSurfaceStyle(palette.raised)}
           className={infoPanelClass}
           label="runtime context"
         >
-          <Text {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")} text="profile" />
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="profile" />
           <Text
-            {...textProps(FULL_PALETTE.indigo, "fg-accent bold", "accent", "bold")}
+            {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
             text={current.profile.label}
           />
-          <Text {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")} text={current.profile.id} />
-          <Text {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")} text="active run" />
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text={current.profile.id} />
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
           <Text
-            {...textProps(FULL_PALETTE.mist, undefined, execution ? "default" : "muted")}
+            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
             text={execution?.runId ?? "none"}
           />
-          <Text {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")} text="generation" />
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
           <Text
-            {...textProps(FULL_PALETTE.mist, undefined, execution ? "default" : "muted")}
+            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
             text={execution?.generation ?? "none"}
           />
         </Panel>
       );
       const approvalsPanel = (
-        <Panel
-          {...fullSurfaceStyle(FULL_PALETTE.raised)}
-          className={infoPanelClass}
-          label="approvals"
-        >
+        <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
           <Text
             {...textProps(
-              pending.length === 0 ? FULL_PALETTE.muted : FULL_PALETTE.indigo,
+              pending.length === 0 ? palette.muted : palette.indigo,
               undefined,
               pending.length === 0 ? "muted" : "accent",
             )}
@@ -168,7 +179,7 @@ export function createRuntimeClientShell(
           />
           {firstPending ? (
             <Text
-              {...textProps(FULL_PALETTE.indigo, undefined, "accent")}
+              {...textProps(palette.indigo, undefined, "accent")}
               text={
                 columns <= 40
                   ? firstPending.approvalId
@@ -178,43 +189,46 @@ export function createRuntimeClientShell(
           ) : null}
           {firstPending && columns <= 40 ? (
             <Text
-              {...textProps(FULL_PALETTE.indigo, undefined, "accent")}
+              {...textProps(palette.indigo, undefined, "accent")}
               text={`run ${firstPending.execution.runId}`}
             />
           ) : null}
           {pending.length > 1 ? (
             <Text
-              {...textProps(FULL_PALETTE.muted, undefined, "muted")}
+              {...textProps(palette.muted, undefined, "muted")}
               text={`+${pending.length - 1} more`}
             />
           ) : null}
-          <Text {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")} text="Info only" />
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
         </Panel>
       );
 
       return (
         <AppShell
-          {...(fullBranding ? { style: { paint: { background: FULL_PALETTE.canvas } } } : {})}
+          {...(applyPalette
+            ? {
+                style: {
+                  paint: { background: palette.canvas, foreground: palette.mist },
+                },
+              }
+            : {})}
           className={cx("col", "gap-1", "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi runtime client"
           navbar={
             <Stack
-              {...fullSurfaceStyle(FULL_PALETTE.raised)}
+              {...fullSurfaceStyle(palette.raised)}
               className={cx("row", "gap-1", "bg-raised")}
               direction="row"
               gap={1}
             >
               <Text
-                {...textProps(FULL_PALETTE.indigo, "fg-accent bold", "accent", "bold")}
+                {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
                 text="SyPi"
               />
               {columns > 20 ? (
-                <Text
-                  {...textProps(FULL_PALETTE.muted, "fg-muted", "muted")}
-                  text="runtime session"
-                />
+                <Text {...textProps(palette.muted, "fg-muted", "muted")} text="runtime session" />
               ) : null}
             </Stack>
           }
@@ -223,7 +237,7 @@ export function createRuntimeClientShell(
             ? {
                 sidebar: (
                   <Stack
-                    {...fullSurfaceStyle(FULL_PALETTE.surface)}
+                    {...fullSurfaceStyle(palette.surface)}
                     className={cx("col", "gap-1", "bg-surface")}
                     direction="column"
                     gap={1}
@@ -241,12 +255,12 @@ export function createRuntimeClientShell(
           contentLabel="runtime session content"
           statusBar={
             <StatusBar
-              {...(fullBranding
+              {...(applyPalette
                 ? {
-                    style: { paint: { background: FULL_PALETTE.surface } },
+                    style: { paint: { background: palette.surface } },
                     partStyles: {
-                      item: { style: { paint: { foreground: FULL_PALETTE.muted } } },
-                      value: { style: { paint: { foreground: FULL_PALETTE.mist } } },
+                      item: { style: { paint: { foreground: palette.muted } } },
+                      value: { style: { paint: { foreground: palette.mist } } },
                     },
                   }
                 : {})}
@@ -257,7 +271,7 @@ export function createRuntimeClientShell(
                   id: "connection",
                   label: "runtime",
                   value: current.connection,
-                  ...(!fullBranding
+                  ...(!applyPalette
                     ? { tone: current.connection === "connected" ? "success" : "danger" }
                     : {}),
                   required: true,
@@ -266,13 +280,13 @@ export function createRuntimeClientShell(
                   id: "profile",
                   label: "profile",
                   value: current.profile.label,
-                  ...(!fullBranding ? { tone: "accent" as const } : {}),
+                  ...(!applyPalette ? { tone: "accent" as const } : {}),
                 },
                 {
                   id: "run",
                   label: "run",
                   value: execution?.runId ?? "none",
-                  ...(!fullBranding ? { tone: "muted" as const } : {}),
+                  ...(!applyPalette ? { tone: "muted" as const } : {}),
                 },
               ]}
             />
@@ -291,7 +305,7 @@ export function createRuntimeClientShell(
               </Stack>
             ) : null}
             <Panel
-              {...fullSurfaceStyle(FULL_PALETTE.surface)}
+              {...fullSurfaceStyle(palette.surface)}
               className={cx(
                 "col",
                 "gap-1",
@@ -318,32 +332,32 @@ export function createRuntimeClientShell(
               />
             </Panel>
             <Panel
-              {...fullSurfaceStyle(FULL_PALETTE.surface)}
+              {...fullSurfaceStyle(palette.surface)}
               className={cx("col", "gap-1", "py-1", "bg-surface", "border-border")}
               label="message composer"
             >
               <Composer
-                {...(fullBranding
+                {...(applyPalette
                   ? {
-                      style: { paint: { background: FULL_PALETTE.surface } },
+                      style: { paint: { background: palette.surface } },
                       partStyles: {
                         actions: {
                           style: {
                             paint: {
-                              background: FULL_PALETTE.surface,
-                              foreground: FULL_PALETTE.mist,
+                              background: palette.surface,
+                              foreground: palette.mist,
                             },
                           },
                         },
                         submit: {
                           style: {
                             paint: {
-                              background: FULL_PALETTE.coral,
-                              foreground: FULL_PALETTE.ink,
+                              background: palette.coral,
+                              foreground: palette.actionForeground,
                             },
                           },
                         },
-                        status: { style: { paint: { foreground: FULL_PALETTE.coral } } },
+                        status: { style: { paint: { foreground: palette.coral } } },
                       },
                     }
                   : {})}

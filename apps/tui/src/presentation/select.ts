@@ -5,8 +5,22 @@ import { renderMinimalPresentation } from "./minimal.tsx";
 export type PresentationMode = "full" | "minimal";
 export type WorkspaceView = "session" | "profiles" | "approval";
 
+export interface PresentationPalette {
+  readonly canvas: string;
+  readonly surface: string;
+  readonly raised: string;
+  readonly actionForeground: string;
+  readonly indigo: string;
+  readonly selectionForeground: string;
+  readonly mist: string;
+  readonly muted: string;
+  readonly coral: string;
+  readonly border: string;
+}
+
 export interface WorkspacePresentationFrame {
   readonly viewport: UIViewport;
+  readonly palette?: PresentationPalette;
   readonly renderToolbar: (mode: PresentationMode) => UIElement;
   readonly renderContent: (viewport: UIViewport) => UIElement;
 }
