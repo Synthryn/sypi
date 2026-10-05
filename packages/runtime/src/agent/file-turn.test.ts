@@ -402,7 +402,11 @@ it("admitted Responses turns execute approved file calls without replay", async 
       responseId: string,
       invalidCall: ControlObject,
     ) => {
-      const invalidAdmission = await admit(sequenceId, "reject the invalid batch before effects");
+      const invalidAdmission = await admit(
+        sequenceId,
+        "reject the invalid batch before effects",
+        `invalid-batch-${sequenceId}`,
+      );
       const validEdit = functionCall(
         `item-valid-${sequenceId}`,
         `call-valid-${sequenceId}`,
