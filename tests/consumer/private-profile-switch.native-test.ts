@@ -71,19 +71,29 @@ async function waitForSourceRenderedText(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
   text: string,
+  testSignal: AbortSignal,
+  cleanupSignal: AbortSignal,
 ): Promise<void> {
   if (renderer.screen.captureText().includes(text)) return;
   await new Promise<void>((resolve, reject) => {
     let unsubscribe: (() => void) | undefined;
     let checking = false;
     let settled = false;
-    const finish = (error?: Error): void => {
+    function cleanup(): void {
+      unsubscribe?.();
+      testSignal.removeEventListener("abort", cancel);
+      cleanupSignal.removeEventListener("abort", cancel);
+    }
+    function finish(error?: Error): void {
       if (settled) return;
       settled = true;
-      unsubscribe?.();
+      cleanup();
       if (error) reject(error);
       else resolve();
-    };
+    }
+    function cancel(): void {
+      finish(new Error("native progress render wait cancelled"));
+    }
     const check = (): void => {
       if (settled || checking) return;
       checking = true;
@@ -100,6 +110,12 @@ async function waitForSourceRenderedText(
         },
       );
     };
+    if (testSignal.aborted || cleanupSignal.aborted) {
+      cancel();
+      return;
+    }
+    testSignal.addEventListener("abort", cancel, { once: true });
+    cleanupSignal.addEventListener("abort", cancel, { once: true });
     unsubscribe = workspace.source.subscribe(check);
     check();
   });
@@ -205,7 +221,7 @@ function sameExecutionIdentity(left: ExecutionIdentity, right: ExecutionIdentity
   );
 }
 
-void test("selected profiles keep original work controls", { timeout: 20_000 }, async () => {
+void test("selected profiles keep original work controls", { timeout: 20_000 }, async (t) => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-switch-native-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");
@@ -218,6 +234,7 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
 
   const provider = createPrivateProviderFixture({ holdFirstResponse: true });
   const secondRequestStarted = deferred();
+  const releaseFirstResponseDelivery = deferred();
   const releaseSecondRequest = deferred();
   const finalRequestStarted = deferred();
   const finalRequestAborted = deferred();
@@ -226,6 +243,10 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
     fetcher: (async (input, init) => {
       const requestNumber = provider.requests() + 1;
       const response = await provider.fetcher(input, init);
+      if (requestNumber === 1) {
+        await releaseFirstResponseDelivery.promise;
+        return response;
+      }
       if (requestNumber === 2) {
         secondRequestStarted.resolve();
         await releaseSecondRequest.promise;
@@ -434,6 +455,7 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           viewport: { columns: 150, rows: 48 },
           actions: actions.actions,
         });
+        const renderWaitCleanup = new AbortController();
         let stoppedByUi = false;
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -527,13 +549,22 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
           const activeAgainA = activeSubmission(workspace, previousIds);
           assert.equal(activeAgainA.submissionId, submissionA);
           assert.ok(sameExecutionIdentity(activeAgainA.execution, executionA));
+          assert.equal(
+            progressNotifications.some((notification) => notification["isReadProgress"] === true),
+            false,
+            "A read progress must remain held until the selected A view is ready",
+          );
 
           const aProgressRendered = waitForSourceRenderedText(
             workspace,
             renderer,
             "Inspecting the approved workspace file.",
+            t.signal,
+            renderWaitCleanup.signal,
           );
+          void aProgressRendered.catch(() => undefined);
           provider.releaseFirstResponse();
+          releaseFirstResponseDelivery.resolve();
           releasedFirstResponse = true;
           await firstAProgress.promise;
           await secondRequestStarted.promise;
@@ -638,6 +669,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             workspace,
             renderer,
             "result remains in that session's history",
+            t.signal,
+            renderWaitCleanup.signal,
           );
           const stop = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Stop" }),
@@ -679,8 +712,10 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
               ),
           );
         } finally {
+          renderWaitCleanup.abort(new Error("native render wait cleanup"));
           releaseSecondRequest.resolve();
           if (!releasedFirstResponse) provider.releaseFirstResponse();
+          releaseFirstResponseDelivery.resolve();
           const cleanupPeer = observerPeer;
           const shouldAbortWork =
             !stoppedByUi || (finalRequestHeld && !finalRequestAbortedObserved);
@@ -716,6 +751,7 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
     assert.equal(provider.requests(), 3, "A effects were not replayed after Stop");
   } finally {
     provider.releaseFirstResponse();
+    releaseFirstResponseDelivery.resolve();
     await observerConnection?.close().catch(() => undefined);
     rmSync(temporary, { recursive: true, force: true });
   }
