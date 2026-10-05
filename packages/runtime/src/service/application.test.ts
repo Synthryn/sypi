@@ -263,14 +263,24 @@ function responsesCall(id: string, index: number, item: ControlObject): string {
   );
 }
 
-function responsesDone(id: string, output: readonly ControlObject[]): string {
+function responsesDone(
+  id: string,
+  output: readonly ControlObject[],
+  usage?: ControlObject | null,
+): string {
   return event("response.completed", {
     response_id: id,
-    response: { id, status: "completed", output },
+    response: {
+      id,
+      status: "completed",
+      output,
+      ...(usage === undefined || usage === null ? {} : { usage }),
+    },
   });
 }
 
-function messagesStart(id: string): string {
+function messagesStart(id: string, usage?: ControlObject | null): string {
+  const actualUsage = usage === undefined ? { input_tokens: 1, output_tokens: 0 } : usage;
   return event("message_start", {
     message: {
       type: "message",
@@ -278,7 +288,7 @@ function messagesStart(id: string): string {
       model: "synthetic-model",
       role: "assistant",
       content: [],
-      usage: { input_tokens: 1, output_tokens: 0 },
+      ...(actualUsage === null ? {} : { usage: actualUsage }),
     },
   });
 }
@@ -290,20 +300,29 @@ function messagesBlock(index: number, contentBlock: ControlObject): string {
   );
 }
 
-function messagesEnd(hasTool: boolean): string {
+function messagesEnd(hasTool: boolean, usage?: ControlObject | null): string {
+  const actualUsage = usage === undefined ? { output_tokens: 2 } : usage;
   return (
     event("message_delta", {
       delta: { stop_reason: hasTool ? "tool_use" : "end_turn", stop_sequence: null },
-      usage: { output_tokens: 2 },
+      ...(actualUsage === null ? {} : { usage: actualUsage }),
     }) + event("message_stop", {})
   );
 }
 
-function messagesResponse(id: string, block: ControlObject): string {
-  return messagesStart(id) + messagesBlock(0, block) + messagesEnd(block["type"] === "tool_use");
+function messagesResponse(id: string, block: ControlObject, usage?: ControlObject | null): string {
+  return (
+    messagesStart(id, usage) +
+    messagesBlock(0, block) +
+    messagesEnd(block["type"] === "tool_use", usage)
+  );
 }
 
-function generateEvent(parts: readonly ControlObject[], finish = true): string {
+function generateEvent(
+  parts: readonly ControlObject[],
+  finish = true,
+  usageMetadata?: ControlObject | null,
+): string {
   return data({
     candidates: [
       {
@@ -312,6 +331,7 @@ function generateEvent(parts: readonly ControlObject[], finish = true): string {
         ...(finish ? { finishReason: "STOP" } : {}),
       },
     ],
+    ...(usageMetadata === undefined || usageMetadata === null ? {} : { usageMetadata }),
   });
 }
 
@@ -325,7 +345,12 @@ function toolArgs(turn: Turn, path = filePath): ControlObject {
       };
 }
 
-function providerEvents(format: Format, turn: Turn, path = filePath): readonly string[] {
+function providerEvents(
+  format: Format,
+  turn: Turn,
+  path = filePath,
+  usage?: ControlObject | null,
+): readonly string[] {
   const id = `${format}-${turn}`;
   if (format === "responses") {
     if (turn === "read") {
@@ -353,7 +378,7 @@ function providerEvents(format: Format, turn: Turn, path = filePath): readonly s
         }) +
           event("response.output_item.done", { response_id: id, output_index: 0, item: text }) +
           responsesCall(id, 1, call) +
-          responsesDone(id, [text, call]),
+          responsesDone(id, [text, call], usage),
       ];
     }
     if (turn === "edit") {
@@ -362,7 +387,7 @@ function providerEvents(format: Format, turn: Turn, path = filePath): readonly s
     }
     return [
       responsesText(id, 0, `${id}-text`, finalText) +
-        responsesDone(id, [textItem(`${id}-text`, finalText)]),
+        responsesDone(id, [textItem(`${id}-text`, finalText)], usage),
     ];
   }
   if (format === "messages") {
@@ -372,32 +397,72 @@ function providerEvents(format: Format, turn: Turn, path = filePath): readonly s
         : { type: "tool_use", id: `${id}-call`, name: turn, input: toolArgs(turn, path) };
     if (turn === "read") {
       return [
-        messagesStart(id) +
+        messagesStart(id, usage) +
           event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) +
           event("content_block_delta", {
             index: 0,
             delta: { type: "text_delta", text: progress },
           }),
-        event("content_block_stop", { index: 0 }) + messagesBlock(1, block) + messagesEnd(true),
+        event("content_block_stop", { index: 0 }) +
+          messagesBlock(1, block) +
+          messagesEnd(true, usage),
       ];
     }
-    return [messagesResponse(id, block)];
+    return [messagesResponse(id, block, usage)];
   }
   if (turn === "read") {
     return [
       generateEvent([{ text: progress }], false),
-      generateEvent([
-        { functionCall: { id: `${id}-call`, name: "read", args: toolArgs(turn, path) } },
-      ]),
+      generateEvent(
+        [{ functionCall: { id: `${id}-call`, name: "read", args: toolArgs(turn, path) } }],
+        true,
+        usage,
+      ),
     ];
   }
   return [
-    generateEvent([
-      turn === "final"
-        ? { text: finalText }
-        : { functionCall: { name: "edit", args: toolArgs(turn, path) } },
-    ]),
+    generateEvent(
+      [
+        turn === "final"
+          ? { text: finalText }
+          : { functionCall: { name: "edit", args: toolArgs(turn, path) } },
+      ],
+      true,
+      usage,
+    ),
   ];
+}
+
+function reportedProviderUsage(format: Format): ControlObject {
+  switch (format) {
+    case "responses":
+      return {
+        input_tokens: 9,
+        output_tokens: 0,
+        total_tokens: 9,
+        input_tokens_details: { cached_tokens: 0, debug_extension: "discard this field" },
+        output_tokens_details: { reasoning_tokens: -1 },
+        debug_extension: "discard this field",
+      };
+    case "messages":
+      return {
+        input_tokens: 9,
+        output_tokens: 0,
+        cache_creation_input_tokens: "malformed",
+        cache_read_input_tokens: 0,
+        debug_extension: "discard this field",
+      };
+    case "generate-content":
+      return {
+        promptTokenCount: 9,
+        candidatesTokenCount: 0,
+        totalTokenCount: 9,
+        cachedContentTokenCount: 0,
+        thoughtsTokenCount: -1,
+        toolUsePromptTokenCount: "malformed",
+        debug_extension: "discard this field",
+      };
+  }
 }
 
 function createProvider(
@@ -694,6 +759,148 @@ function valuesAt(profile: ControlObject, section: string): ControlObject {
 function provenanceAt(profile: ControlObject, section: string, path: string): ControlObject {
   return object(object(object(profile["sections"])[section])["provenance"])[path] as ControlObject;
 }
+
+it("admitted requests publish only transient reported usage", async () => {
+  for (const format of ["responses", "messages", "generate-content"] as const) {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-usage-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    const file = join(workspaceDirectory, filePath);
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+    writeFileSync(file, before);
+
+    const requests: CapturedRequest[] = [];
+    const usage = reportedProviderUsage(format);
+    const selectedFetcher: typeof fetch = async (input, init) => {
+      requests.push(captureRequest(input, init));
+      if (requests.length === 1)
+        return response(providerEvents(format, "read", filePath, usage).join(""));
+      if (requests.length === 2)
+        return response(providerEvents(format, "final", filePath, null).join(""));
+      throw new Error("provider request limit was exceeded");
+    };
+    const provider = createProvider(format, selectedFetcher, {
+      read: "Read the selected project file.",
+    });
+    let application: PrivateRuntimeApplication | undefined;
+    let client: PrivateLocalConnection | undefined;
+    let notifications: ReturnType<typeof notificationReader> | undefined;
+    try {
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [{ id: "workspace", directory: "allowed", operations: ["read"] }],
+      });
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      notifications = notificationReader(client);
+      const opened = object(result(await rpc(client, "client.runtime.open", {})));
+      const execution = executionOf(opened);
+      const submissionId = `usage-${format}`;
+      const admittedTarget = waitForAdmittedTarget(notifications, submissionId);
+      const usageNotice = notifications.wait("runtime.session.usage");
+      const terminalNotice = notifications.wait("runtime.session.terminal");
+      const submitted = client.sendFrame(
+        encodeRpcRequest("client.session.submit", `submit-${submissionId}`, {
+          sequenceId: submissionId,
+          payload: { text: "Show the selected response." },
+          execution,
+        }),
+      );
+
+      const [target, notice] = await Promise.all([admittedTarget, usageNotice]);
+      const params = object(notice.params);
+      expect(params).toMatchObject({
+        identity: target["identity"],
+        submissionId,
+        execution: target["execution"],
+      });
+      expect(params).not.toHaveProperty("debug_extension");
+      expect(JSON.stringify(params)).not.toContain("discard this field");
+      expect(JSON.stringify(params)).not.toContain(`synthetic-key-${format}`);
+      expect(params["calls"]).toHaveLength(2);
+
+      const expectedCall =
+        format === "responses"
+          ? {
+              request: 1,
+              provider: format,
+              inputTokens: 9,
+              outputTokens: 0,
+              totalTokens: 9,
+              cachedInputTokens: 0,
+              reasoningOutputTokens: null,
+            }
+          : format === "messages"
+            ? {
+                request: 1,
+                provider: format,
+                inputTokens: 9,
+                outputTokens: 0,
+                cacheCreationInputTokens: null,
+                cacheReadInputTokens: 0,
+              }
+            : {
+                request: 1,
+                provider: format,
+                promptTokens: 9,
+                candidateTokens: 0,
+                totalTokens: 9,
+                cachedContentTokens: 0,
+                thoughtTokens: null,
+                toolUsePromptTokens: null,
+              };
+      const missingCall =
+        format === "responses"
+          ? {
+              request: 2,
+              provider: format,
+              inputTokens: null,
+              outputTokens: null,
+              totalTokens: null,
+              cachedInputTokens: null,
+              reasoningOutputTokens: null,
+            }
+          : format === "messages"
+            ? {
+                request: 2,
+                provider: format,
+                inputTokens: null,
+                outputTokens: null,
+                cacheCreationInputTokens: null,
+                cacheReadInputTokens: null,
+              }
+            : {
+                request: 2,
+                provider: format,
+                promptTokens: null,
+                candidateTokens: null,
+                totalTokens: null,
+                cachedContentTokens: null,
+                thoughtTokens: null,
+                toolUsePromptTokens: null,
+              };
+      expect(params["calls"]).toEqual([expectedCall, missingCall]);
+
+      const terminal = object((await terminalNotice).params);
+      expect(terminal["status"]).toBe("completed");
+      expect(terminal["snapshot"]).not.toHaveProperty("usage");
+      expect(JSON.stringify(terminal["snapshot"])).not.toContain("discard this field");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.body).not.toHaveProperty("usage");
+      expect(JSON.stringify(requests[1]?.body)).not.toContain("inputTokens");
+      expect(JSON.stringify(requests[1]?.body)).not.toContain("debug_extension");
+      expect(result(parseRpcEnvelope(await submitted))).toMatchObject({ status: "admitted" });
+    } finally {
+      await closeRuntime(client, undefined, notifications, application);
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+});
 
 it("private runtime binds selected native provider and approved file continuation", async () => {
   for (const format of ["responses", "messages", "generate-content"] as const) {

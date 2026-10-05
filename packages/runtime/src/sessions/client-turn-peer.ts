@@ -14,9 +14,12 @@ import {
   appendAdmittedUserMessage,
   ProviderRequestContextError,
 } from "../context/request-context.ts";
-import type { ResponsesSelection } from "../providers/responses.ts";
-import type { MessagesSelection } from "../providers/messages.ts";
-import type { GenerateContentSelection } from "../providers/generate-content.ts";
+import type { ResponsesResult, ResponsesSelection } from "../providers/responses.ts";
+import type { MessagesResult, MessagesSelection } from "../providers/messages.ts";
+import type {
+  GenerateContentResult,
+  GenerateContentSelection,
+} from "../providers/generate-content.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -43,6 +46,42 @@ export type ClientTurnProgress = ClientTurnDisplayIdentity & {
   readonly text: string;
 };
 
+export type ClientTurnUsageCall =
+  | {
+      readonly request: number;
+      readonly provider: "responses";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedInputTokens: number | null;
+      readonly reasoningOutputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "messages";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly cacheCreationInputTokens: number | null;
+      readonly cacheReadInputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "generate-content";
+      readonly promptTokens: number | null;
+      readonly candidateTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedContentTokens: number | null;
+      readonly thoughtTokens: number | null;
+      readonly toolUsePromptTokens: number | null;
+    };
+
+export interface ClientTurnUsage {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly execution: ManagedFileExecution;
+  readonly calls: readonly ClientTurnUsageCall[];
+}
+
 export interface ClientAdmissionUncertainAcknowledgment {
   readonly status: "reconciliation-required";
   readonly sequenceId: string;
@@ -65,6 +104,7 @@ type ClientTurnProvider =
 
 // A terminal display is attempted once per admitted object, even if its callback fails.
 const publishedTurns = new WeakSet<object>();
+const publishedUsage = new WeakSet<object>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -81,6 +121,74 @@ function requestSequenceId(params: unknown): string | undefined {
     : undefined;
 }
 
+function reportedCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function reportedField(usage: unknown, field: string): number | null {
+  return isRecord(usage) ? reportedCount(usage[field]) : null;
+}
+
+function reportedNestedField(usage: unknown, objectField: string, field: string): number | null {
+  return isRecord(usage) && isRecord(usage[objectField])
+    ? reportedCount(usage[objectField][field])
+    : null;
+}
+
+function responsesUsageCalls(results: readonly ResponsesResult[]): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "responses" as const,
+        inputTokens: reportedField(usage, "input_tokens"),
+        outputTokens: reportedField(usage, "output_tokens"),
+        totalTokens: reportedField(usage, "total_tokens"),
+        cachedInputTokens: reportedNestedField(usage, "input_tokens_details", "cached_tokens"),
+        reasoningOutputTokens: reportedNestedField(
+          usage,
+          "output_tokens_details",
+          "reasoning_tokens",
+        ),
+      }),
+    ),
+  );
+}
+
+function messagesUsageCalls(results: readonly MessagesResult[]): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "messages" as const,
+        inputTokens: reportedField(usage, "input_tokens"),
+        outputTokens: reportedField(usage, "output_tokens"),
+        cacheCreationInputTokens: reportedField(usage, "cache_creation_input_tokens"),
+        cacheReadInputTokens: reportedField(usage, "cache_read_input_tokens"),
+      }),
+    ),
+  );
+}
+
+function generateContentUsageCalls(
+  results: readonly GenerateContentResult[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usageMetadata }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "generate-content" as const,
+        promptTokens: reportedField(usageMetadata, "promptTokenCount"),
+        candidateTokens: reportedField(usageMetadata, "candidatesTokenCount"),
+        totalTokens: reportedField(usageMetadata, "totalTokenCount"),
+        cachedContentTokens: reportedField(usageMetadata, "cachedContentTokenCount"),
+        thoughtTokens: reportedField(usageMetadata, "thoughtsTokenCount"),
+        toolUsePromptTokens: reportedField(usageMetadata, "toolUsePromptTokenCount"),
+      }),
+    ),
+  );
+}
+
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
 export function createRuntimeClientPeer(
   input: {
@@ -89,6 +197,7 @@ export function createRuntimeClientPeer(
     readonly maxModelRequests: number;
     readonly publish: (result: ClientTurnDisplayResult) => boolean;
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
+    readonly publishUsage?: (usage: ClientTurnUsage) => boolean;
     readonly fetcher?: typeof fetch;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly signal?: AbortSignal;
@@ -121,6 +230,7 @@ export function createRuntimeClientPeer(
   }
   const publish = input.publish;
   const publishProgress = input.publishProgress;
+  const publishUsage = input.publishUsage;
   const fetcher = input.fetcher;
   const signal = input.signal;
   let disposed = false;
@@ -166,6 +276,23 @@ export function createRuntimeClientPeer(
       sequence: admitted.admission.sequence,
     });
     const actualExecution = Object.freeze({ ...admitted.execution });
+    const reportUsage = (calls: readonly ClientTurnUsageCall[]): void => {
+      if (!publishUsage || calls.length === 0 || disposed || publishedUsage.has(admitted.admission))
+        return;
+      publishedUsage.add(admitted.admission);
+      try {
+        publishUsage(
+          Object.freeze({
+            identity: displayIdentity.identity,
+            submissionId: displayIdentity.submissionId,
+            execution: actualExecution,
+            calls,
+          }),
+        );
+      } catch {
+        // Usage is a transient display projection; publication cannot replay provider work.
+      }
+    };
     const onProgress = (text: string): void => {
       if (disposed || publishedTurns.has(admitted.admission) || !publishProgress) return;
       try {
@@ -198,6 +325,7 @@ export function createRuntimeClientPeer(
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
+        reportUsage(messagesUsageCalls(turn.messages));
         outcome = signal?.aborted
           ? { status: "stopped" }
           : turn.status === "completed"
@@ -219,6 +347,7 @@ export function createRuntimeClientPeer(
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });
+          reportUsage(generateContentUsageCalls(turn.responses));
           outcome = signal?.aborted
             ? { status: "stopped" }
             : turn.status === "completed"
@@ -235,6 +364,7 @@ export function createRuntimeClientPeer(
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });
+          reportUsage(responsesUsageCalls(turn.responses));
           outcome = signal?.aborted
             ? { status: "stopped" }
             : turn.status === "completed"

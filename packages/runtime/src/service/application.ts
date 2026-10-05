@@ -80,6 +80,7 @@ import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
   type ClientTurnProgress,
+  type ClientTurnUsage,
 } from "../sessions/client-turn-peer.ts";
 import {
   type ManagedFileApprovalRequest,
@@ -1623,6 +1624,13 @@ export async function startPrivateRuntimeApplication(
                   profileId: progress.profileId,
                   execution: progress.actualExecution,
                   text: progress.text,
+                }),
+              publishUsage: (usage: ClientTurnUsage) =>
+                notify(sendFrame, "runtime.session.usage", {
+                  identity: usage.identity,
+                  submissionId: usage.submissionId,
+                  execution: usage.execution,
+                  calls: usage.calls,
                 }),
               fetcher: provider.fetcher,
               toolDescriptions: provider.toolDescriptions,

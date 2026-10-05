@@ -75,6 +75,203 @@ interface StopRequest {
   readonly status: "sending" | "pending" | "unknown" | "stopped";
 }
 
+type TransientUsageCall =
+  | {
+      readonly request: number;
+      readonly provider: "responses";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedInputTokens: number | null;
+      readonly reasoningOutputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "messages";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly cacheCreationInputTokens: number | null;
+      readonly cacheReadInputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "generate-content";
+      readonly promptTokens: number | null;
+      readonly candidateTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedContentTokens: number | null;
+      readonly thoughtTokens: number | null;
+      readonly toolUsePromptTokens: number | null;
+    };
+
+interface TransientUsage {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly execution: ExecutionIdentity;
+  readonly calls: readonly TransientUsageCall[];
+}
+
+function reportedCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function parseTransientUsage(value: Record<string, unknown>): TransientUsage | undefined {
+  const identity = value["identity"];
+  const execution = value["execution"];
+  const submissionId = value["submissionId"];
+  const rawCalls = value["calls"];
+  if (
+    !record(identity) ||
+    typeof identity["runtimeId"] !== "string" ||
+    typeof identity["historyId"] !== "string" ||
+    typeof identity["sessionId"] !== "string" ||
+    !record(execution) ||
+    typeof execution["profileId"] !== "string" ||
+    typeof execution["runId"] !== "string" ||
+    typeof execution["generation"] !== "string" ||
+    typeof execution["configRevision"] !== "string" ||
+    typeof submissionId !== "string" ||
+    submissionId.length === 0 ||
+    submissionId.length > 256 ||
+    submissionId.includes("\0") ||
+    !Array.isArray(rawCalls) ||
+    rawCalls.length === 0 ||
+    rawCalls.length > 128
+  )
+    return undefined;
+
+  const calls: TransientUsageCall[] = [];
+  for (const [index, raw] of rawCalls.entries()) {
+    if (!record(raw) || raw["request"] !== index + 1) return undefined;
+    const request = index + 1;
+    switch (raw["provider"]) {
+      case "responses":
+        calls.push({
+          request,
+          provider: "responses",
+          inputTokens: reportedCount(raw["inputTokens"]),
+          outputTokens: reportedCount(raw["outputTokens"]),
+          totalTokens: reportedCount(raw["totalTokens"]),
+          cachedInputTokens: reportedCount(raw["cachedInputTokens"]),
+          reasoningOutputTokens: reportedCount(raw["reasoningOutputTokens"]),
+        });
+        break;
+      case "messages":
+        calls.push({
+          request,
+          provider: "messages",
+          inputTokens: reportedCount(raw["inputTokens"]),
+          outputTokens: reportedCount(raw["outputTokens"]),
+          cacheCreationInputTokens: reportedCount(raw["cacheCreationInputTokens"]),
+          cacheReadInputTokens: reportedCount(raw["cacheReadInputTokens"]),
+        });
+        break;
+      case "generate-content":
+        calls.push({
+          request,
+          provider: "generate-content",
+          promptTokens: reportedCount(raw["promptTokens"]),
+          candidateTokens: reportedCount(raw["candidateTokens"]),
+          totalTokens: reportedCount(raw["totalTokens"]),
+          cachedContentTokens: reportedCount(raw["cachedContentTokens"]),
+          thoughtTokens: reportedCount(raw["thoughtTokens"]),
+          toolUsePromptTokens: reportedCount(raw["toolUsePromptTokens"]),
+        });
+        break;
+      default:
+        return undefined;
+    }
+  }
+
+  return Object.freeze({
+    identity: Object.freeze({
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    }),
+    submissionId,
+    execution: Object.freeze({
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    }),
+    calls: Object.freeze(calls),
+  });
+}
+
+function currentTransientUsage(
+  usage: TransientUsage | undefined,
+  snapshot: RuntimeClientSnapshot,
+  activeStop: RemoteActiveStopTarget | undefined,
+): TransientUsage | undefined {
+  if (!usage || usage.execution.profileId !== snapshot.profile.id) return undefined;
+  const identity = snapshot.projection.identity;
+  if (
+    usage.identity.runtimeId !== identity.runtimeId ||
+    usage.identity.historyId !== identity.historyId ||
+    usage.identity.sessionId !== identity.sessionId
+  )
+    return undefined;
+  const usageTarget: StopTarget = {
+    identity: usage.identity,
+    submissionId: usage.submissionId,
+    execution: usage.execution,
+  };
+  const activeStopMatchesUsage =
+    activeStop !== undefined && sameStopTarget(activeStop, usageTarget);
+  if (activeStop && !activeStopMatchesUsage) return undefined;
+
+  const usageSubmission = snapshot.projection.submissions.find(
+    ({ submissionId }) => submissionId === usage.submissionId,
+  );
+  if (
+    !usageSubmission ||
+    usageSubmission.execution === null ||
+    !sameExecution(usageSubmission.execution, usage.execution)
+  )
+    return undefined;
+
+  const latestStartedSubmission = snapshot.projection.submissions
+    .toReversed()
+    .find(({ disposition }) => disposition === "started");
+  if (usageSubmission.terminal === null) {
+    return latestStartedSubmission?.submissionId === usage.submissionId || activeStopMatchesUsage
+      ? usage
+      : undefined;
+  }
+
+  const latestTerminalSubmission = snapshot.projection.submissions
+    .toReversed()
+    .find(({ terminal }) => terminal !== null);
+  if (
+    latestTerminalSubmission &&
+    latestTerminalSubmission.submissionId !== usage.submissionId &&
+    !activeStopMatchesUsage
+  )
+    return undefined;
+
+  const completedStream = snapshot.projection.completedStreams.some((execution) =>
+    sameExecution(execution, usage.execution),
+  );
+  return completedStream || activeStopMatchesUsage ? usage : undefined;
+}
+
+function usageCount(value: number | null): string {
+  return value === null ? "unknown" : String(value);
+}
+
+function transientUsageLine(call: TransientUsageCall): string {
+  switch (call.provider) {
+    case "responses":
+      return `Usage #${call.request} Responses · input ${usageCount(call.inputTokens)} · output ${usageCount(call.outputTokens)} · total ${usageCount(call.totalTokens)} · cached input ${usageCount(call.cachedInputTokens)} · reasoning output ${usageCount(call.reasoningOutputTokens)}`;
+    case "messages":
+      return `Usage #${call.request} Messages · input ${usageCount(call.inputTokens)} · output ${usageCount(call.outputTokens)} · cache write ${usageCount(call.cacheCreationInputTokens)} · cache read ${usageCount(call.cacheReadInputTokens)}`;
+    case "generate-content":
+      return `Usage #${call.request} Generate Content · prompt ${usageCount(call.promptTokens)} · candidate ${usageCount(call.candidateTokens)} · total ${usageCount(call.totalTokens)} · cached ${usageCount(call.cachedContentTokens)} · thought ${usageCount(call.thoughtTokens)} · tool-use prompt ${usageCount(call.toolUsePromptTokens)}`;
+  }
+}
+
 function sameExecution(left: ExecutionIdentity, right: ExecutionIdentity): boolean {
   return (
     left.profileId === right.profileId &&
@@ -233,6 +430,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
+  let transientUsage: TransientUsage | undefined;
   let editor!: ReturnType<typeof createProfileEditor>;
   let editorCreated = false;
   let editorLive = true;
@@ -461,6 +659,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     initialState: 0,
     render: (_revision, context) => {
       const viewport = context?.viewport ?? { columns: 80, rows: 24 };
+      const visibleUsage = currentTransientUsage(transientUsage, runtimeSnapshot, activeStop);
       const stopStatus =
         runtimeSnapshot.connection !== "connected"
           ? stopRequest && stopRequest.status !== "stopped"
@@ -518,11 +717,56 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : {}),
           };
-          return view === "session"
-            ? shell.source.render(shell.source.getSnapshot(), childContext)
-            : view === "profiles"
-              ? editor.source.render(editor.source.getSnapshot(), childContext)
-              : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
+          const renderView = (renderContext: typeof childContext) =>
+            view === "session"
+              ? shell.source.render(shell.source.getSnapshot(), renderContext)
+              : view === "profiles"
+                ? editor.source.render(editor.source.getSnapshot(), renderContext)
+                : approvalView.source.render(approvalView.source.getSnapshot(), renderContext);
+          if (view !== "session" || !visibleUsage) return renderView(childContext);
+
+          const usageLines = visibleUsage.calls.map((call) =>
+            displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
+          );
+          const usageRows = usageLines.reduce(
+            (rows, line) =>
+              rows + Math.max(1, Math.ceil(line.length / Math.max(1, childViewport.columns))),
+            0,
+          );
+          const sessionContext = {
+            ...childContext,
+            viewport: {
+              ...childViewport,
+              rows: Math.max(1, childViewport.rows - usageRows),
+            },
+          };
+          const palette = selectedPalette;
+          return (
+            <Stack className="col grow overflow-clip" direction="column">
+              {usageLines.map((line) => (
+                <Text
+                  {...(palette
+                    ? {
+                        style: {
+                          paint: {
+                            foreground: appearanceTextColor(
+                              palette.muted,
+                              palette.canvas,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      }
+                    : { className: "fg-muted", tone: "muted" as const })}
+                >
+                  {line}
+                </Text>
+              ))}
+              <Stack className="col grow overflow-clip" direction="column">
+                {renderView(sessionContext)}
+              </Stack>
+            </Stack>
+          );
         },
         renderToolbar: (mode: PresentationMode) => {
           const palette = selectedPalette ?? FULL_PALETTE;
@@ -701,6 +945,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      transientUsage = undefined;
       unsubscribeShell();
       stopEditor();
       appSource.dispose();
@@ -992,6 +1237,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           next,
           "User decision required · model output cannot authorize this file change",
         );
+      } else if (envelope.method === "runtime.session.usage") {
+        const next = parseTransientUsage(params);
+        if (!next || !currentTransientUsage(next, runtimeSnapshot, activeStop)) return;
+        transientUsage = next;
       }
       invalidate();
     },
