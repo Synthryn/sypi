@@ -78,6 +78,15 @@ function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function hasQwenUnsupportedStrictKeyword(value: ControlValue | undefined): boolean {
+  if (Array.isArray(value)) return value.some(hasQwenUnsupportedStrictKeyword);
+  if (!isObject(value)) return false;
+  return (
+    ["pattern", "minLength", "maxLength"].some((key) => Object.hasOwn(value, key)) ||
+    Object.values(value).some(hasQwenUnsupportedStrictKeyword)
+  );
+}
+
 async function admit(
   runtime: RuntimeFileExecutionOwner,
   sequenceId: string,
@@ -969,6 +978,215 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     expect(missingReason).toMatchObject({ status: "provider-failed", toolResults: [] });
     expect(missingReasonRequests).toBe(1);
     expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("cerebras tool turns retain provider reasoning provenance", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-cerebras-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Cerebras history stays account scoped.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "cerebras-tools", "session-cerebras-history");
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("request body was not serialized");
+      requestBodies.push(object(JSON.parse(init.body)));
+      if (requestBodies.length === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                reasoning: "Read the file, then ",
+                content: "I will inspect it.",
+                tool_calls: [toolCall(0, "cb-read-1", "read", { path: "allowed/notes.txt" })],
+              },
+              finish_reason: "tool_calls",
+            },
+            "cerebras-tool-round",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning: "The read succeeded.",
+                content: "The note is unchanged.",
+              },
+              finish_reason: "stop",
+            },
+            "cerebras-tool-final",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { reasoning: "The prior answer remains available.", content: "Later answer." },
+              finish_reason: "stop",
+            },
+            "cerebras-later-final",
+          ),
+        ]);
+      }
+      throw new Error("provider request was unexpectedly repeated");
+    };
+    const cerebras = {
+      service: "cerebras" as const,
+      cerebras: { reasoningEffort: "low" as const, clearThinking: true },
+    };
+    const cerebrasSelection = { ...selection, model: "qwen-3.8-27b" };
+
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: cerebrasSelection,
+      ...cerebras,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(turn).toMatchObject({ status: "completed", text: "The note is unchanged." });
+    expect(turn.toolResults).toMatchObject([
+      { callId: "cb-read-1", result: { status: "completed", operation: "read", text: before } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const serializedTools = requestBodies[0]?.["tools"];
+    if (!Array.isArray(serializedTools) || serializedTools.length === 0) {
+      throw new Error("Cerebras request omitted its production tool schemas");
+    }
+    for (const rawTool of serializedTools) {
+      if (!isObject(rawTool) || !isObject(rawTool["function"])) {
+        throw new Error("Cerebras request contained a malformed production tool");
+      }
+      const fn = rawTool["function"];
+      const parameters = fn["parameters"];
+      if (!isObject(parameters)) throw new Error("Cerebras tool omitted its parameters");
+      expect(fn["strict"]).toBe(true);
+      expect(hasQwenUnsupportedStrictKeyword(parameters)).toBe(false);
+    }
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    if (!continuation) throw new Error("Cerebras continuation omitted its message history");
+    const firstAssistant = continuation.find(
+      (message) => isObject(message) && message["role"] === "assistant",
+    );
+    expect(firstAssistant).toMatchObject({
+      role: "assistant",
+      content: "I will inspect it.",
+      reasoning: "Read the file, then ",
+      tool_calls: [{ id: "cb-read-1", type: "function", function: { name: "read" } }],
+    });
+    expect(requestBodies[1]).toMatchObject({ reasoning_format: "parsed", clear_thinking: true });
+    expect(requestBodies[1]).not.toHaveProperty("stream_options");
+    const toolMessages = continuation.filter(
+      (message) => isObject(message) && message["role"] === "tool",
+    );
+    expect(toolMessages).toHaveLength(1);
+    expect(JSON.parse(object(toolMessages[0])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    const history = await journal.conversation.readRequestCut(
+      scope,
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: "cerebras-chat-completions",
+      accountBindingId: cerebrasSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "cerebras-chat-completions",
+            accountBindingId: cerebrasSelection.accountId,
+            opaque: { reasoning: "Read the file, then " },
+          },
+        },
+        { kind: "tool-result", effectId: "cb-read-1" },
+      ],
+    });
+
+    const later = await admit(runtime, "cerebras-later", "session-cerebras-history");
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: later,
+      selection: cerebrasSelection,
+      ...cerebras,
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({ status: "completed", text: "Later answer." });
+    const laterMessages = requestBodies[2]?.["messages"] as readonly ControlValue[] | undefined;
+    expect(
+      laterMessages?.filter((message) => isObject(message) && message["role"] === "assistant"),
+    ).toMatchObject([{ reasoning: "Read the file, then " }, { reasoning: "The read succeeded." }]);
+
+    const crossService = await admit(runtime, "cerebras-cross-service", "session-cerebras-history");
+    let crossServiceRequests = 0;
+    const changedService = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossService,
+      selection: cerebrasSelection,
+      service: "deepseek",
+      thinking: { enabled: true, effort: "high" },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossServiceRequests++;
+        return stream([]);
+      },
+    });
+    expect(changedService).toMatchObject({ status: "context-unavailable" });
+    expect(crossServiceRequests).toBe(0);
+
+    const crossAccount = await admit(runtime, "cerebras-cross-account", "session-cerebras-history");
+    let crossAccountRequests = 0;
+    const changedAccount = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossAccount,
+      selection: { ...cerebrasSelection, accountId: "another-account" },
+      ...cerebras,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossAccountRequests++;
+        return stream([]);
+      },
+    });
+    expect(changedAccount).toMatchObject({ status: "context-unavailable" });
+    expect(crossAccountRequests).toBe(0);
+    expect(requestBodies).toHaveLength(3);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

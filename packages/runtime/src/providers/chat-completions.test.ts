@@ -400,3 +400,286 @@ it("deepseek service preserves fragmented thinking and selected origin", async (
     reasoning_effort: "high",
   });
 });
+
+it("cerebras service preserves parsed reasoning and selected origin", async () => {
+  const cerebrasBody = {
+    ...requestBody,
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const chunks = [
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          role: null,
+          reasoning: "Plan ",
+          content: "Checking ",
+          tool_calls: [
+            {
+              index: 0,
+              id: null,
+              type: "function",
+              function: { name: null, arguments: null },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          reasoning: "the file.",
+          content: "the note.",
+          tool_calls: [
+            {
+              index: 0,
+              id: "cb-read-1",
+              function: { name: "read", arguments: '{"path":"' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: null,
+              function: { name: null, arguments: 'allowed/notes.txt"}' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: null, finish_reason: "tool_calls" })),
+    event({
+      id: "chatcmpl-17",
+      object: "chat.completion.chunk",
+      created: 1_800_000_000,
+      model: "qwen-3.8-27b",
+      choices: null,
+      usage: {
+        prompt_tokens: 13,
+        completion_tokens: 9,
+        total_tokens: 22,
+        completion_tokens_details: { reasoning_tokens: 4 },
+      },
+    }),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const progress: string[] = [];
+  const cerebrasSelection = { ...selection, model: "qwen-3.8-27b" };
+  const response = await requestChatCompletions(
+    {
+      selection: cerebrasSelection,
+      body: cerebrasBody,
+      service: "cerebras",
+      cerebras: { reasoningEffort: "low", clearThinking: true },
+      onProgress: (value) => progress.push(value),
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(chunks.join(""));
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "cerebras-chat-completions",
+    accountId: selection.accountId,
+    model: "qwen-3.8-27b",
+    text: "Checking the note.",
+    reasoningContent: "Plan the file.",
+    toolCalls: [
+      {
+        itemId: "cb-read-1",
+        callId: "cb-read-1",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+    ],
+    usage: {
+      prompt_tokens: 13,
+      completion_tokens: 9,
+      total_tokens: 22,
+      completion_tokens_details: { reasoning_tokens: 4 },
+    },
+  });
+  expect(progress).toEqual(["Checking ", "Checking the note."]);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.cerebras.ai/v1/chat/completions");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).toMatchObject({
+    model: "qwen-3.8-27b",
+    stream: true,
+    reasoning_format: "parsed",
+    reasoning_effort: "low",
+    clear_thinking: true,
+    messages: requestBody.messages,
+    tools: cerebrasBody.tools,
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+
+  let unsupportedSends = 0;
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "gpt-oss-120b" },
+        body: requestBody,
+        service: "cerebras",
+        cerebras: { reasoningEffort: "none" },
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Cerebras gpt-oss-120b does not support disabling reasoning");
+  expect(unsupportedSends).toBe(0);
+
+  const missingUsage = await requestChatCompletions(
+    {
+      selection: cerebrasSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "cerebras",
+      cerebras: { reasoningEffort: "low" },
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { reasoning: "Ready is the answer.", content: "Ready." },
+              finish_reason: "stop",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(missingUsage).toMatchObject({ status: "completed", text: "Ready.", usage: null });
+
+  const malformedToolFragment = await requestChatCompletions(
+    {
+      selection: cerebrasSelection,
+      body: cerebrasBody,
+      service: "cerebras",
+      cerebras: { reasoningEffort: "low" },
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                reasoning: "The tool is read-only.",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 17,
+                    type: "function",
+                    function: { name: null, arguments: null },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(malformedToolFragment).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+
+  const incompleteNullTool = await requestChatCompletions(
+    {
+      selection: cerebrasSelection,
+      body: cerebrasBody,
+      service: "cerebras",
+      cerebras: { reasoningEffort: "low" },
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                reasoning: "The tool is read-only.",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: null,
+                    type: "function",
+                    function: { name: null, arguments: null },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(incompleteNullTool).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "incomplete-tool-call" },
+  });
+
+  const choicesBeforeFinish = await requestChatCompletions(
+    {
+      selection: cerebrasSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "cerebras",
+      cerebras: { reasoningEffort: "low" },
+    },
+    async () =>
+      streamResponse(
+        [
+          event({
+            id: "chatcmpl-17",
+            object: "chat.completion.chunk",
+            created: 1_800_000_000,
+            model: "qwen-3.8-27b",
+            choices: null,
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(choicesBeforeFinish).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "empty-choices-before-finish" },
+  });
+});

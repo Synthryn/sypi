@@ -44,11 +44,13 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
   "chat-completions": "chat-completions-file-turn",
 });
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
+const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
 
 function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
-  return provider === "chat-completions" && service === "deepseek"
-    ? DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID
-    : PROVIDER_IDS[provider];
+  if (provider !== "chat-completions") return PROVIDER_IDS[provider];
+  if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;
+  return PROVIDER_IDS[provider];
 }
 
 const REQUEST_CUT_LIMIT_MESSAGES = new Set([
@@ -406,18 +408,22 @@ function chatCompletionsHistory(
       if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
       const keys = Object.keys(opaque);
       const hasToolCalls = Object.hasOwn(opaque, "tool_calls");
-      const hasReasoning = Object.hasOwn(opaque, "reasoning_content");
+      const reasoningField =
+        service === "deepseek"
+          ? "reasoning_content"
+          : service === "cerebras"
+            ? "reasoning"
+            : undefined;
+      const hasReasoning = reasoningField !== undefined && Object.hasOwn(opaque, reasoningField);
       if (
         keys.some(
           (key) =>
-            key !== "role" &&
-            key !== "content" &&
-            key !== "tool_calls" &&
-            !(key === "reasoning_content" && service === "deepseek"),
+            key !== "role" && key !== "content" && key !== "tool_calls" && key !== reasoningField,
         ) ||
         keys.length !== 2 + Number(hasToolCalls) + Number(hasReasoning) ||
         !Object.hasOwn(opaque, "content") ||
-        (hasReasoning && typeof opaque["reasoning_content"] !== "string") ||
+        (hasReasoning &&
+          (reasoningField === undefined || typeof opaque[reasoningField] !== "string")) ||
         (opaque["content"] !== null && typeof opaque["content"] !== "string")
       ) {
         throw contextUnavailable();

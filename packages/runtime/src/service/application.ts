@@ -100,6 +100,7 @@ import type { MessagesSelection } from "../providers/messages.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
 import {
   captureChatCompletionsOptions,
+  validateChatCompletionsOptionsForModel,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
 } from "../providers/chat-completions.ts";
@@ -316,7 +317,9 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
   const kind: unknown = Reflect.get(provider, "kind");
   if (
     kind !== "chat-completions" &&
-    (Reflect.has(provider, "service") || Reflect.has(provider, "thinking"))
+    (Reflect.has(provider, "service") ||
+      Reflect.has(provider, "thinking") ||
+      Reflect.has(provider, "cerebras"))
   ) {
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
@@ -341,7 +344,9 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     const settings = captureChatCompletionsOptions({
       ...(chatProvider.service === undefined ? {} : { service: chatProvider.service }),
       ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
+      ...(chatProvider.cerebras === undefined ? {} : { cerebras: chatProvider.cerebras }),
     });
+    validateChatCompletionsOptionsForModel(selection.model, settings);
     return Object.freeze({ ...base, kind, ...settings });
   }
   throw new TypeError("private runtime provider kind is unsupported");
@@ -893,6 +898,7 @@ function selectionFor(
         selection: provider.selection,
         service: provider.service ?? "openai",
         ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
+        ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
       };
     default:
       return { provider: "responses", selection: provider.selection };

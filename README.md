@@ -270,7 +270,47 @@ beta server-side `strict` mode is not requested; SyPi still locally validates
 tool arguments and permissions before effects. Required or named tool choices
 are not sent, and DeepSeek does not support them in thinking mode.
 
-Both services support text history and function tools only in this private
+Cerebras uses only the fixed official
+`https://api.cerebras.ai/v1/chat/completions` origin and may be selected without
+changing the Chat Completions protocol family or client wire fields:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "cerebras",
+  cerebras: { reasoningEffort: "low", clearThinking: true },
+  selection: { accountId, apiKey, model: "qwen-3.8-27b" },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The private service sends parsed separate reasoning for documented model IDs;
+raw and hidden reasoning formats are not selected. Requested reasoning effort
+is sent only for documented compatible IDs: Qwen 3.8 accepts `none`, `low`,
+`medium`, and `high`; Gemma 4 accepts those values, with active values currently
+equivalent; GPT OSS accepts `low`, `medium`, and `high` but cannot disable
+reasoning; Kimi K2.7 Code ignores effort, so explicit effort is refused rather
+than reported as applied. Omitted effort leaves each model's documented server
+default unchanged. `clearThinking` is available only for Qwen 3.8; it affects
+how the provider uses earlier reasoning and does not delete canonical history.
+An explicitly requested setting for an undocumented model alias is refused.
+Kimi is documented as customer-trial-only; this integration does not qualify
+account entitlement or live model availability. Qwen 3.8's strict tool schemas
+omit provider-unsupported `pattern`, `minLength`, and `maxLength`; local
+argument validation and permissions remain authoritative. See Cerebras' [Chat
+Completions API](https://inference-docs.cerebras.ai/api-reference/chat-completions),
+[reasoning guide](https://inference-docs.cerebras.ai/capabilities/reasoning),
+the [tool-calling guide](https://inference-docs.cerebras.ai/capabilities/tool-use),
+and [streaming guide](https://inference-docs.cerebras.ai/capabilities/streaming)
+for current model-specific behavior.
+
+Cerebras assistant `reasoning` remains separate from visible text, bounded, and
+retained with Cerebras/account-bound history across tool and later-turn
+requests. Cerebras usage is reported only when present; the adapter does not
+send undocumented `stream_options` to request it. OpenAI's existing stream
+usage behavior and DeepSeek request semantics remain unchanged.
+
+All three services support text history and function tools only in this private
 slice. Unsupported media and incompatible provider/account opaque history are
 refused rather than silently dropped. There is no custom gateway/base-URL
 support, model catalog, live-account qualification, or model-specific support

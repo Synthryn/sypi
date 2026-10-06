@@ -258,6 +258,7 @@ export function createRuntimeClientPeer(
       ? captureChatCompletionsOptions({
           ...(input.service === undefined ? {} : { service: input.service }),
           ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+          ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
         })
       : undefined;
   const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
@@ -378,6 +379,9 @@ export function createRuntimeClientPeer(
                 service: chatCompletionsOptions.service,
                 ...(chatCompletionsOptions.service === "deepseek"
                   ? { thinking: chatCompletionsOptions.thinking }
+                  : {}),
+                ...(chatCompletionsOptions.service === "cerebras"
+                  ? { cerebras: chatCompletionsOptions.cerebras }
                   : {}),
               }),
           journal,

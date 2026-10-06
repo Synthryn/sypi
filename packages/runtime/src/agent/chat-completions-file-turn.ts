@@ -4,6 +4,7 @@ import { type ControlObject, type ControlValue } from "../../../protocol/src/ses
 import {
   captureChatCompletionsOptions,
   requestChatCompletions,
+  validateChatCompletionsOptionsForModel,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsOptions,
   type ChatCompletionsResult,
@@ -262,6 +263,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly selection: ChatCompletionsSelection;
   readonly service?: ChatCompletionsOptions["service"];
   readonly thinking?: ChatCompletionsOptions["thinking"];
+  readonly cerebras?: ChatCompletionsOptions["cerebras"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -281,7 +283,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   const options = captureChatCompletionsOptions({
     ...(input.service === undefined ? {} : { service: input.service }),
     ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+    ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
   });
+  validateChatCompletionsOptionsForModel(selection.model, options);
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = input.commandExecutor !== undefined;
@@ -298,7 +302,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       options.service,
       ...(options.service === "deepseek"
         ? [options.thinking.enabled, options.thinking.effort]
-        : [null, null]),
+        : options.service === "cerebras"
+          ? [options.cerebras.reasoningEffort ?? null, options.cerebras.clearThinking ?? null]
+          : [null, null]),
       descriptions.read,
       descriptions.edit,
       allowWrite,
@@ -524,9 +530,13 @@ function assistantProjection(
   response: Extract<ChatCompletionsResult, { status: "completed" }>,
 ): ControlObject {
   const reasoning =
-    response.provider === "deepseek-chat-completions" && response.reasoningContent !== undefined
-      ? { reasoning_content: response.reasoningContent }
-      : {};
+    response.reasoningContent === undefined
+      ? {}
+      : response.provider === "deepseek-chat-completions"
+        ? { reasoning_content: response.reasoningContent }
+        : response.provider === "cerebras-chat-completions"
+          ? { reasoning: response.reasoningContent }
+          : {};
   if (response.toolCalls.length === 0) {
     return { role: "assistant", content: response.text, ...reasoning };
   }
@@ -576,6 +586,7 @@ async function requestRound(input: {
       body: input.body,
       service: input.options.service,
       ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
+      ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

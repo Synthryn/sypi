@@ -8,6 +8,7 @@ import { createSafeProgress, reflectsSelectedCredential } from "./safe-progress.
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
+const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -20,8 +21,14 @@ export interface ChatCompletionsSelection {
   readonly model: string;
 }
 
-export type ChatCompletionsService = "openai" | "deepseek";
+export type ChatCompletionsService = "openai" | "deepseek" | "cerebras";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
+export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
+
+export interface CerebrasChatCompletionsSettings {
+  readonly reasoningEffort?: CerebrasReasoningEffort;
+  readonly clearThinking?: boolean;
+}
 
 export interface ChatCompletionsOptions {
   readonly service?: ChatCompletionsService;
@@ -29,6 +36,7 @@ export interface ChatCompletionsOptions {
     readonly enabled?: boolean;
     readonly effort?: DeepSeekReasoningEffort;
   };
+  readonly cerebras?: CerebrasChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -39,6 +47,10 @@ export type CapturedChatCompletionsOptions =
         readonly enabled: boolean;
         readonly effort: DeepSeekReasoningEffort;
       };
+    }
+  | {
+      readonly service: "cerebras";
+      readonly cerebras: CerebrasChatCompletionsSettings;
     };
 
 export function captureChatCompletionsOptions(
@@ -52,7 +64,7 @@ export function captureChatCompletionsOptions(
     throw new TypeError("chat completions options must be a plain object");
   }
   const optionKeys = Reflect.ownKeys(options);
-  if (optionKeys.some((key) => key !== "service" && key !== "thinking")) {
+  if (optionKeys.some((key) => key !== "service" && key !== "thinking" && key !== "cerebras")) {
     throw new TypeError("chat completions options contain an unsupported field");
   }
   for (const key of optionKeys) {
@@ -62,14 +74,65 @@ export function captureChatCompletionsOptions(
     }
   }
   const service = options.service === undefined ? "openai" : options.service;
-  if (service !== "openai" && service !== "deepseek") {
+  if (service !== "openai" && service !== "deepseek" && service !== "cerebras") {
     throw new TypeError("chat completions service is unsupported");
   }
   if (service === "openai") {
-    if (options.thinking !== undefined) {
-      throw new TypeError("thinking options are supported only by DeepSeek Chat Completions");
+    if (options.thinking !== undefined || options.cerebras !== undefined) {
+      throw new TypeError("service-specific reasoning options require their matching service");
     }
     return Object.freeze({ service });
+  }
+
+  if (service === "cerebras") {
+    if (options.thinking !== undefined) {
+      throw new TypeError("DeepSeek thinking options require the DeepSeek service");
+    }
+    const rawCerebras = options.cerebras;
+    if (
+      rawCerebras !== undefined &&
+      (rawCerebras === null ||
+        typeof rawCerebras !== "object" ||
+        (Object.getPrototypeOf(rawCerebras) !== Object.prototype &&
+          Object.getPrototypeOf(rawCerebras) !== null))
+    ) {
+      throw new TypeError("Cerebras reasoning options must be a plain object");
+    }
+    const cerebrasKeys = rawCerebras === undefined ? [] : Reflect.ownKeys(rawCerebras);
+    if (cerebrasKeys.some((key) => key !== "reasoningEffort" && key !== "clearThinking")) {
+      throw new TypeError("Cerebras reasoning options contain an unsupported field");
+    }
+    for (const key of cerebrasKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawCerebras as object, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("Cerebras reasoning options must contain data values");
+      }
+    }
+    const reasoningEffort = rawCerebras?.reasoningEffort;
+    const clearThinking = rawCerebras?.clearThinking;
+    if (
+      reasoningEffort !== undefined &&
+      reasoningEffort !== "none" &&
+      reasoningEffort !== "low" &&
+      reasoningEffort !== "medium" &&
+      reasoningEffort !== "high"
+    ) {
+      throw new TypeError("Cerebras reasoning effort must be none, low, medium, or high");
+    }
+    if (clearThinking !== undefined && typeof clearThinking !== "boolean") {
+      throw new TypeError("Cerebras clear thinking must be a boolean");
+    }
+    return Object.freeze({
+      service,
+      cerebras: Object.freeze({
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        ...(clearThinking === undefined ? {} : { clearThinking }),
+      }),
+    });
+  }
+
+  if (options.cerebras !== undefined) {
+    throw new TypeError("Cerebras reasoning options require the Cerebras service");
   }
 
   const rawThinking = options.thinking;
@@ -111,6 +174,7 @@ export interface ChatCompletionsRequest {
   readonly body: ControlObject;
   readonly service?: ChatCompletionsService;
   readonly thinking?: ChatCompletionsOptions["thinking"];
+  readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -147,7 +211,10 @@ type ChatCompletionsError =
   | { readonly kind: "cancelled-before-send" };
 
 interface ResultBase {
-  readonly provider: "openai-chat-completions" | "deepseek-chat-completions";
+  readonly provider:
+    | "openai-chat-completions"
+    | "deepseek-chat-completions"
+    | "cerebras-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -283,6 +350,92 @@ function boundedJson(value: ControlValue): string {
   return json;
 }
 
+function cerebrasDefaultReasoning(model: string): boolean | undefined {
+  switch (model) {
+    case "qwen-3.8-27b":
+    case "gpt-oss-120b":
+    case "kimi-k2.7-code":
+      return true;
+    case "gemma-4-31b":
+      return false;
+    default:
+      return undefined;
+  }
+}
+
+function cerebrasRequestSettings(
+  model: string,
+  settings: CerebrasChatCompletionsSettings,
+): ControlObject {
+  const knownModel = cerebrasDefaultReasoning(model) !== undefined;
+  const effort = settings.reasoningEffort;
+  if (effort !== undefined) {
+    if (!knownModel) {
+      throw new TypeError("Cerebras reasoning effort is unsupported for this undocumented model");
+    }
+    if (model === "gpt-oss-120b" && effort === "none") {
+      throw new TypeError("Cerebras gpt-oss-120b does not support disabling reasoning");
+    }
+    if (model === "kimi-k2.7-code") {
+      throw new TypeError("Cerebras kimi-k2.7-code ignores reasoning effort");
+    }
+  }
+  if (settings.clearThinking !== undefined && model !== "qwen-3.8-27b") {
+    throw new TypeError("Cerebras clear thinking is supported only by qwen-3.8-27b");
+  }
+  return {
+    ...(knownModel ? { reasoning_format: "parsed" } : {}),
+    ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(settings.clearThinking === undefined ? {} : { clear_thinking: settings.clearThinking }),
+  };
+}
+
+function cerebrasQwenStrictSchema(value: ControlValue): ControlValue {
+  if (!isObject(value)) return value;
+  const projected: Record<string, ControlValue | undefined> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "pattern" || key === "minLength" || key === "maxLength") continue;
+    if (key === "properties" && isObject(child)) {
+      const properties: Record<string, ControlValue | undefined> = {};
+      for (const [name, schema] of Object.entries(child)) {
+        properties[name] = schema === undefined ? undefined : cerebrasQwenStrictSchema(schema);
+      }
+      projected[key] = properties;
+    } else if (key === "items" && isObject(child)) {
+      projected[key] = cerebrasQwenStrictSchema(child);
+    } else if (key === "items" && Array.isArray(child)) {
+      projected[key] = child.map(cerebrasQwenStrictSchema);
+    } else if (key === "additionalProperties" && isObject(child)) {
+      projected[key] = cerebrasQwenStrictSchema(child);
+    } else {
+      projected[key] = child;
+    }
+  }
+  return projected;
+}
+
+function cerebrasQwenStrictTools(tools: readonly ControlValue[]): ControlValue[] {
+  return tools.map((tool) => {
+    if (!isObject(tool) || !isObject(tool["function"])) return tool;
+    const fn = tool["function"];
+    const parameters = fn["parameters"];
+    if (!isObject(parameters)) return tool;
+    return {
+      ...tool,
+      function: { ...fn, parameters: cerebrasQwenStrictSchema(parameters) },
+    };
+  });
+}
+
+export function validateChatCompletionsOptionsForModel(
+  model: string,
+  options: CapturedChatCompletionsOptions,
+): void {
+  if (options.service === "cerebras") {
+    cerebrasRequestSettings(text(model, "model"), options.cerebras);
+  }
+}
+
 function requestBody(
   body: ControlObject,
   selection: PinnedSelection,
@@ -346,21 +499,31 @@ export function serializeChatCompletionsRequestBody(
   ) {
     throw new TypeError("chat completions supports only function tools");
   }
+  const selectedModel = text(model, "model");
+  validateChatCompletionsOptionsForModel(selectedModel, options);
+  const cerebrasSettings =
+    options.service === "cerebras"
+      ? cerebrasRequestSettings(selectedModel, options.cerebras)
+      : undefined;
+  const providerTools =
+    Array.isArray(tools) && options.service === "deepseek"
+      ? tools.map((tool) => {
+          if (!isObject(tool) || !isObject(tool["function"])) return tool;
+          const fn = { ...tool["function"] };
+          Reflect.deleteProperty(fn, "strict");
+          return { ...tool, function: fn };
+        })
+      : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
+        ? cerebrasQwenStrictTools(tools)
+        : undefined;
   const request: ControlObject = {
     ...fields,
-    ...(options.service === "deepseek" && Array.isArray(tools)
-      ? {
-          tools: tools.map((tool) => {
-            if (!isObject(tool) || !isObject(tool["function"])) return tool;
-            const fn = { ...tool["function"] };
-            Reflect.deleteProperty(fn, "strict");
-            return { ...tool, function: fn };
-          }),
-        }
-      : {}),
-    model: text(model, "model"),
+    ...(providerTools === undefined ? {} : { tools: providerTools }),
+    model: selectedModel,
     stream: true,
-    stream_options: { include_usage: true },
+    ...(options.service === "cerebras"
+      ? cerebrasSettings
+      : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
@@ -379,14 +542,20 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
   }
   if (role === "assistant") {
     const keys = Object.keys(value);
-    const hasReasoning = Object.hasOwn(value, "reasoning_content");
+    const reasoningField =
+      service === "deepseek"
+        ? "reasoning_content"
+        : service === "cerebras"
+          ? "reasoning"
+          : undefined;
+    const hasReasoning = reasoningField !== undefined && Object.hasOwn(value, reasoningField);
     const supportedKeys = new Set(["role", "content", "tool_calls"]);
-    if (service === "deepseek") supportedKeys.add("reasoning_content");
+    if (reasoningField !== undefined) supportedKeys.add(reasoningField);
     if (
       !keys.includes("content") ||
       keys.some((key) => !supportedKeys.has(key)) ||
       (hasReasoning &&
-        (service !== "deepseek" || typeof value["reasoning_content"] !== "string")) ||
+        (reasoningField === undefined || typeof value[reasoningField] !== "string")) ||
       !Object.hasOwn(value, "content") ||
       (value["content"] !== null && typeof value["content"] !== "string")
     ) {
@@ -472,7 +641,9 @@ function base(
     provider:
       state.options.service === "deepseek"
         ? "deepseek-chat-completions"
-        : "openai-chat-completions",
+        : state.options.service === "cerebras"
+          ? "cerebras-chat-completions"
+          : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -516,9 +687,23 @@ function bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
+function cerebrasReasoningExpected(
+  model: string,
+  settings: CerebrasChatCompletionsSettings,
+): boolean | undefined {
+  return settings.reasoningEffort === undefined
+    ? cerebrasDefaultReasoning(model)
+    : settings.reasoningEffort !== "none";
+}
+
 function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (value === undefined || value === null) return;
-  if (state.options.service !== "deepseek" || !state.options.thinking.enabled) {
+  if (
+    (state.options.service !== "deepseek" && state.options.service !== "cerebras") ||
+    (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
+    (state.options.service === "cerebras" &&
+      cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === false)
+  ) {
     protocolError("unexpected-reasoning-content");
   }
   if (typeof value !== "string") protocolError("malformed-reasoning-content");
@@ -551,7 +736,7 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   }
 
   const id = raw["id"];
-  if (id !== undefined) {
+  if (id !== undefined && !(state.options.service === "cerebras" && id === null)) {
     const checkedId = requiredText(id, "malformed-tool-call-id");
     if (call.id !== undefined && call.id !== checkedId) protocolError("tool-call-id-mismatch");
     call.id = checkedId;
@@ -573,14 +758,14 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
     protocolError("unsupported-function-delta-field");
   }
   const name = fn["name"];
-  if (name !== undefined) {
+  if (name !== undefined && !(state.options.service === "cerebras" && name === null)) {
     if (typeof name !== "string") protocolError("malformed-tool-name-delta");
     call.nameBytes += bytes(name);
     if (call.nameBytes > 256) protocolError("tool-name-limit-exceeded");
     call.nameParts.push(name);
   }
   const args = fn["arguments"];
-  if (args !== undefined) {
+  if (args !== undefined && !(state.options.service === "cerebras" && args === null)) {
     if (typeof args !== "string") protocolError("malformed-tool-arguments-delta");
     call.argumentBytes += bytes(args);
     if (call.argumentBytes > MAX_ARGUMENT_BYTES) protocolError("tool-arguments-limit-exceeded");
@@ -634,11 +819,13 @@ function finish(state: StreamState): ChatCompletionsResult {
   if ((reason === "tool_calls") !== calls.length > 0) {
     protocolError("finish-reason-tool-call-mismatch");
   }
-  if (
-    state.options.service === "deepseek" &&
-    state.options.thinking.enabled &&
-    !state.hasReasoning
-  ) {
+  const reasoningExpected =
+    state.options.service === "deepseek"
+      ? state.options.thinking.enabled
+      : state.options.service === "cerebras"
+        ? cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === true
+        : false;
+  if (reasoningExpected && !state.hasReasoning) {
     return failure(state.selection, state, "incomplete", {
       kind: "provider-incomplete",
       reason: "missing-reasoning-content",
@@ -665,9 +852,14 @@ function processEvent(
     protocolError("completion-id-mismatch");
   }
   state.completionId = id;
-  if (!Array.isArray(chunk["choices"])) protocolError("malformed-choices");
   updateUsage(state, chunk["usage"]);
-  const choices = chunk["choices"];
+  const rawChoices = chunk["choices"];
+  if (state.options.service === "cerebras" && (rawChoices === undefined || rawChoices === null)) {
+    if (state.finishReason === undefined) protocolError("empty-choices-before-finish");
+    return undefined;
+  }
+  if (!Array.isArray(rawChoices)) protocolError("malformed-choices");
+  const choices = rawChoices;
   if (choices.length === 0) {
     if (state.finishReason === undefined) protocolError("empty-choices-before-finish");
     return undefined;
@@ -679,23 +871,35 @@ function processEvent(
   if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
     protocolError("unsupported-logprobs");
   }
-  const delta = object(choice["delta"]);
-  if (!delta) protocolError("malformed-choice-delta");
+  const reason = choice["finish_reason"];
+  const rawDelta = choice["delta"];
+  const delta = object(rawDelta);
+  const terminalWithoutDelta =
+    state.options.service === "cerebras" &&
+    (rawDelta === undefined || rawDelta === null) &&
+    typeof reason === "string";
+  if (!delta && !terminalWithoutDelta) protocolError("malformed-choice-delta");
+  const acceptedDelta = delta ?? {};
   if (
-    Reflect.ownKeys(delta).some(
+    Reflect.ownKeys(acceptedDelta).some(
       (key) =>
         key !== "role" &&
         key !== "content" &&
         key !== "tool_calls" &&
-        !(key === "reasoning_content" && state.options.service === "deepseek"),
+        !(key === "reasoning_content" && state.options.service === "deepseek") &&
+        !(key === "reasoning" && state.options.service === "cerebras"),
     )
   ) {
     protocolError("unsupported-choice-delta-field");
   }
-  if (delta["role"] !== undefined && delta["role"] !== "assistant") {
+  if (
+    acceptedDelta["role"] !== undefined &&
+    !(state.options.service === "cerebras" && acceptedDelta["role"] === null) &&
+    acceptedDelta["role"] !== "assistant"
+  ) {
     protocolError("unexpected-message-role");
   }
-  const content = delta["content"];
+  const content = acceptedDelta["content"];
   if (content !== undefined && content !== null) {
     if (typeof content !== "string") protocolError("unsupported-message-content");
     state.textBytes += bytes(content);
@@ -704,15 +908,23 @@ function processEvent(
     if (!state.projectProgress(partialText(state)))
       protocolError("credential-reflected-in-response");
   }
-  appendReasoningDelta(state, delta["reasoning_content"]);
-  const toolCalls = delta["tool_calls"];
-  if (toolCalls !== undefined) {
+  const reasoningField =
+    state.options.service === "deepseek"
+      ? "reasoning_content"
+      : state.options.service === "cerebras"
+        ? "reasoning"
+        : undefined;
+  appendReasoningDelta(
+    state,
+    reasoningField === undefined ? undefined : acceptedDelta[reasoningField],
+  );
+  const toolCalls = acceptedDelta["tool_calls"];
+  if (toolCalls !== undefined && !(state.options.service === "cerebras" && toolCalls === null)) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
       protocolError("malformed-tool-call-deltas");
     }
     for (const toolCall of toolCalls) appendToolDelta(state, toolCall);
   }
-  const reason = choice["finish_reason"];
   if (reason !== undefined && reason !== null) {
     if (typeof reason !== "string") protocolError("malformed-finish-reason");
     state.finishReason = reason;
@@ -854,6 +1066,7 @@ export async function requestChatCompletions(
   const options = captureChatCompletionsOptions({
     ...(request.service === undefined ? {} : { service: request.service }),
     ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
+    ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
   });
   const body = requestBody(request.body, selection, options);
   const signal = request.signal;
@@ -876,7 +1089,13 @@ export async function requestChatCompletions(
 
   let response: Response;
   try {
-    response = await fetcher(options.service === "deepseek" ? DEEPSEEK_ENDPOINT : OPENAI_ENDPOINT, {
+    const endpoint =
+      options.service === "deepseek"
+        ? DEEPSEEK_ENDPOINT
+        : options.service === "cerebras"
+          ? CEREBRAS_ENDPOINT
+          : OPENAI_ENDPOINT;
+    response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,
