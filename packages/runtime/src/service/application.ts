@@ -140,6 +140,12 @@ export type PrivateRuntimeProvider =
       readonly selection: ChatCompletionsSelection;
     } & ChatCompletionsOptions);
 
+export interface PrivateRuntimeProviderBindingSummary {
+  readonly label: string;
+  readonly credentialReference: string;
+  readonly modelReference: string;
+}
+
 type RuntimePeerSelection =
   | { readonly provider: "responses"; readonly selection: ResponsesSelection }
   | {
@@ -161,6 +167,7 @@ export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly provider?: PrivateRuntimeProvider;
+  readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly grants?: ManagedFileUserPolicy["grants"];
   readonly commandPolicy?: RuntimeCommandPolicy;
 }
@@ -276,6 +283,7 @@ interface ActiveTurn extends PrivateRuntimeStopTarget {
   readonly connectionId: string;
   readonly sendFrame: (frame: Uint8Array) => boolean;
   readonly session: SessionContext;
+  readonly provider: PrivateRuntimeProvider;
 }
 
 export interface PrivateRuntimeApproval {
@@ -304,8 +312,24 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 
 function captureProvider(provider: PrivateRuntimeProvider | undefined) {
   if (provider === undefined) return undefined;
+  if (
+    !identifier(provider.label) ||
+    !identifier(provider.credentialReference) ||
+    !identifier(provider.modelReference)
+  ) {
+    throw new TypeError("private runtime provider binding metadata is invalid");
+  }
 
   const selection = Object.freeze({ ...provider.selection });
+  if (
+    typeof selection.apiKey === "string" &&
+    selection.apiKey.length > 0 &&
+    [provider.label, provider.credentialReference, provider.modelReference].some((value) =>
+      value.includes(selection.apiKey),
+    )
+  ) {
+    throw new TypeError("private runtime provider metadata must not contain credential bytes");
+  }
   const base = {
     label: provider.label,
     credentialReference: provider.credentialReference,
@@ -542,14 +566,59 @@ function defaultSections(
   };
 }
 
-function defaultBindings(provider: PrivateRuntimeProvider | undefined) {
+function defaultBindings(providers: readonly PrivateRuntimeProvider[]) {
   const credential = new Set<string>();
   const model = new Set<string>();
-  if (provider) {
+  for (const provider of providers) {
     credential.add(provider.credentialReference);
     model.add(provider.modelReference);
   }
   return { credential, model };
+}
+
+function assertUniqueProviderBindings(providers: readonly PrivateRuntimeProvider[]): void {
+  const pairs = new Set<string>();
+  for (const provider of providers) {
+    const pair = JSON.stringify([provider.credentialReference, provider.modelReference]);
+    if (pairs.has(pair))
+      throw new TypeError("private runtime provider auth reference pairs must be unique");
+    pairs.add(pair);
+  }
+}
+
+function providerBindingFor(
+  profile: ResolvedProfile,
+  providers: readonly PrivateRuntimeProvider[],
+): PrivateRuntimeProvider | undefined {
+  if (profile.draftError) return undefined;
+  const references = profile.sections.authReferences.values;
+  const credentialReference = references["credentialReference"];
+  const modelReference = references["modelReference"];
+  if (typeof credentialReference !== "string" || typeof modelReference !== "string")
+    return undefined;
+  return providerBindingForReferences(credentialReference, modelReference, providers);
+}
+
+function providerBindingForReferences(
+  credentialReference: string,
+  modelReference: string,
+  providers: readonly PrivateRuntimeProvider[],
+): PrivateRuntimeProvider | undefined {
+  return providers.find(
+    (provider) =>
+      provider.credentialReference === credentialReference &&
+      provider.modelReference === modelReference,
+  );
+}
+
+function providerBindingSummaries(
+  providers: readonly PrivateRuntimeProvider[],
+): readonly PrivateRuntimeProviderBindingSummary[] {
+  return Object.freeze(
+    providers.map(({ label, credentialReference, modelReference }) =>
+      Object.freeze({ label, credentialReference, modelReference }),
+    ),
+  );
 }
 
 function builtIn(provider: PrivateRuntimeProvider | undefined) {
@@ -577,11 +646,11 @@ function resolvedView(
   catalog: ProfileDraftCatalog,
   clientId: string,
   profileId: string,
-  provider: PrivateRuntimeProvider | undefined,
+  providers: readonly PrivateRuntimeProvider[],
 ) {
   return {
     profile: catalog.resolve(clientId, profileId),
-    nextDestination: nextMessageDestination(catalog, clientId, profileId, provider),
+    nextDestination: nextMessageDestination(catalog, clientId, profileId, providers),
     draftName: catalog.getDraftName(clientId, profileId),
     authReferencesSourceKind: catalog.getAuthReferencesSourceKind(clientId, profileId) ?? "none",
     authReferencesFollowSourceId:
@@ -828,24 +897,31 @@ function snapshotFor(
   session: SessionContext,
   catalog: ReturnType<typeof openPrivateProfileCatalog>,
   views: SessionViewStore,
-  provider: PrivateRuntimeProvider | undefined,
+  providers: readonly PrivateRuntimeProvider[],
   profileDraftClientId: string,
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
+  const admission = catalog.admit(profileDraftClientId, session.profile.id);
+  const provider =
+    admission.status === "admitted"
+      ? providerBindingFor(admission.snapshot.profile, providers)
+      : undefined;
   return {
     frame: new TextDecoder().decode(currentFrame),
     profile: { id: session.profile.id, label: session.profile.displayName },
     profiles: catalog.listProfiles().map(profileSummary),
     transcript: transcript(persisted),
-    providerLabel: provider?.label ?? "No provider binding configured",
+    providerLabel:
+      provider?.label ??
+      (providers.length === 0 ? "No provider binding configured" : "Provider binding unavailable"),
     nextDestination: nextMessageDestination(
       catalog,
       profileDraftClientId,
       session.profile.id,
-      provider,
+      providers,
     ),
     ...(pendingApproval === undefined ? {} : { pendingApproval }),
     ...(activeStop === undefined ? {} : { activeStop }),
@@ -875,17 +951,9 @@ function executionOf(admitted: { readonly execution: SessionContext["execution"]
 }
 
 function selectionFor(
-  profile: ResolvedProfile,
   provider: PrivateRuntimeProvider | undefined,
 ): RuntimePeerSelection | undefined {
-  if (!provider || profile.draftError) return undefined;
-  const references = profile.sections.authReferences.values;
-  if (
-    references["credentialReference"] !== provider.credentialReference ||
-    references["modelReference"] !== provider.modelReference
-  ) {
-    return undefined;
-  }
+  if (!provider) return undefined;
   switch (provider.kind) {
     case "messages":
       return {
@@ -918,12 +986,13 @@ function nextMessageDestination(
   catalog: ProfileDraftCatalog,
   clientId: string,
   profileId: string,
-  provider: PrivateRuntimeProvider | undefined,
+  providers: readonly PrivateRuntimeProvider[],
 ): PrivateNextDestination {
   const unavailable = (): PrivateNextDestination => ({ profileId, status: "unavailable" });
   const admission = catalog.admit(clientId, profileId);
   if (admission.status !== "admitted") return unavailable();
-  const selection = selectionFor(admission.snapshot.profile, provider);
+  const provider = providerBindingFor(admission.snapshot.profile, providers);
+  const selection = selectionFor(provider);
   if (!selection) return unavailable();
   const model = selection.selection.model;
   if (!isDisplayableProviderModelIdentifier(model)) return { profileId, status: "unknown" };
@@ -940,10 +1009,19 @@ export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
   const provider = captureProvider(options.provider);
+  const providers = Object.freeze([
+    ...(provider === undefined ? [] : [provider]),
+    ...(options.additionalProviders ?? []).map((configured) => {
+      const captured = captureProvider(configured);
+      if (!captured) throw new TypeError("additional private runtime provider is unavailable");
+      return captured;
+    }),
+  ]);
+  assertUniqueProviderBindings(providers);
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
-  const refs = defaultBindings(provider);
+  const refs = defaultBindings(providers);
   const profileCatalog = openPrivateProfileCatalog({
     profiles: new Map(),
     schemas,
@@ -1004,7 +1082,10 @@ export async function startPrivateRuntimeApplication(
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
   ): Promise<ManagedFileApprovalDecision | undefined> => {
-    const principal = approvalPrincipal(provider);
+    const selectedProvider = [...activeTurns.values()].find(
+      (active) => active.execution.runId === target.execution.runId,
+    )?.provider;
+    const principal = approvalPrincipal(selectedProvider);
     if (!principal) return Promise.resolve(undefined);
     const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
     return new Promise((resolveApproval) => {
@@ -1066,7 +1147,7 @@ export async function startPrivateRuntimeApplication(
   const selectedEntry = profileCatalog.loadProfile(selectedId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
-  let session = initialSession(stateDirectory, selectedEntry.definition, provider !== undefined);
+  let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: workspaceDirectory,
     originalsDirectory: join(stateDirectory, "originals"),
@@ -1110,7 +1191,9 @@ export async function startPrivateRuntimeApplication(
     const userOnly = new Set([
       "client.runtime.open",
       "client.profile.list",
+      "client.profile.providerBindings.list",
       "client.profile.open",
+      "client.profile.authReferences.select",
       "client.profile.name.set",
       "client.profile.theme.set",
       "client.profile.appearance.settings.set",
@@ -1156,12 +1239,15 @@ export async function startPrivateRuntimeApplication(
               session,
               profileCatalog,
               views,
-              provider,
+              providers,
               connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
             ),
           );
+        case "client.profile.providerBindings.list":
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, { bindings: providerBindingSummaries(providers) });
         case "client.command.state.get": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           const activeStop = activeStopSnapshot();
@@ -1182,7 +1268,48 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           profileCatalog.openDraft(connectionId, profileId);
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+        }
+        case "client.profile.authReferences.select": {
+          const params = objectParams(call.params, [
+            "profileId",
+            "credentialReference",
+            "modelReference",
+          ]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["credentialReference"]) ||
+            !identifier(params["modelReference"])
+          )
+            return rpcError(call, -32602, "invalid provider binding selection");
+          if (
+            !providerBindingForReferences(
+              params["credentialReference"],
+              params["modelReference"],
+              providers,
+            )
+          )
+            return rpcError(call, -32004, "provider binding is unavailable");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
+          const authReferences = draft.sections.authReferences ?? {};
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            authReferences: {
+              ...authReferences,
+              local: {
+                ...authReferences.local,
+                credentialReference: params["credentialReference"],
+                modelReference: params["modelReference"],
+              },
+            },
+          });
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
         }
         case "client.profile.name.set": {
           const params = objectParams(call.params, ["profileId", "displayName"]);
@@ -1203,7 +1330,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.theme.set": {
@@ -1226,7 +1353,7 @@ export async function startPrivateRuntimeApplication(
               local: { ...appearance.local, theme: params["theme"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
         }
         case "client.profile.appearance.settings.set": {
           const patch = parseAppearanceSettingsPatch(call.params);
@@ -1281,7 +1408,7 @@ export async function startPrivateRuntimeApplication(
             ...draft.sections,
             appearance: nextAppearance,
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
         }
         case "client.profile.authReferences.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
@@ -1297,7 +1424,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.authReferences.freeze": {
@@ -1309,7 +1436,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.authReferences.detach": {
@@ -1321,7 +1448,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachAuthReferencesSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.appearance.follow": {
@@ -1338,7 +1465,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.appearance.freeze": {
@@ -1350,7 +1477,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAppearance(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.appearance.detach": {
@@ -1364,7 +1491,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.pluginConfiguration.follow": {
@@ -1381,7 +1508,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.pluginConfiguration.freeze": {
@@ -1393,7 +1520,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.pluginConfiguration.detach": {
@@ -1405,7 +1532,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.instructions.set": {
@@ -1425,7 +1552,7 @@ export async function startPrivateRuntimeApplication(
               local: { ...draft.sections.instructions?.local, text: params["text"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
         }
         case "client.profile.instructions.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
@@ -1441,7 +1568,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.instructions.freeze": {
@@ -1453,7 +1580,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedInstructions(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.instructions.detach": {
@@ -1465,7 +1592,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachInstructionsSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.theme.revert": {
@@ -1492,7 +1619,7 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             changed,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.discard": {
@@ -1504,7 +1631,7 @@ export async function startPrivateRuntimeApplication(
           if (discarded) profileCatalog.openDraft(connectionId, profileId);
           return response(call, {
             discarded,
-            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
           });
         }
         case "client.profile.save": {
@@ -1518,7 +1645,7 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
-            ...resolvedView(profileCatalog, connectionId, params["profileId"], provider),
+            ...resolvedView(profileCatalog, connectionId, params["profileId"], providers),
           });
         }
         case "client.profile.create": {
@@ -1573,7 +1700,7 @@ export async function startPrivateRuntimeApplication(
             const entry = profileCatalog.loadProfile(selectedId);
             if (entry?.status !== "available")
               return rpcError(call, -32004, "fallback profile unavailable");
-            session = initialSession(stateDirectory, entry.definition, provider !== undefined);
+            session = initialSession(stateDirectory, entry.definition, providers.length > 0);
           }
           return response(call, {
             deleted: true,
@@ -1582,7 +1709,7 @@ export async function startPrivateRuntimeApplication(
               session,
               profileCatalog,
               views,
-              provider,
+              providers,
               connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
@@ -1600,14 +1727,14 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32004, "profile is unavailable");
           selectedId = params["profileId"];
           profileCatalog.openDraft(connectionId, selectedId);
-          session = initialSession(stateDirectory, entry.definition, provider !== undefined);
+          session = initialSession(stateDirectory, entry.definition, providers.length > 0);
           return response(
             call,
             snapshotFor(
               session,
               profileCatalog,
               views,
-              provider,
+              providers,
               connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
@@ -1736,7 +1863,7 @@ export async function startPrivateRuntimeApplication(
               active.session,
               profileCatalog,
               views,
-              provider,
+              providers,
               active.connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
@@ -1750,7 +1877,7 @@ export async function startPrivateRuntimeApplication(
                 active.session,
                 profileCatalog,
                 views,
-                provider,
+                providers,
                 connectionId,
                 pendingApprovalSnapshot(),
                 activeStopSnapshot(),
@@ -1764,7 +1891,7 @@ export async function startPrivateRuntimeApplication(
           return response(call, { status: "pending", ...target });
         }
         case "client.session.submit": {
-          if (!provider)
+          if (providers.length === 0)
             return rpcError(
               call,
               -32012,
@@ -1855,8 +1982,10 @@ export async function startPrivateRuntimeApplication(
               },
               sendFrame,
             );
-            const selection = selectionFor(admitted.admission.profile.profile, provider);
-            if (!selection) {
+            const admittedProfile = admitted.admission.profile.profile;
+            const selectedProvider = providerBindingFor(admittedProfile, providers);
+            const selection = selectionFor(selectedProvider);
+            if (!selection || !selectedProvider) {
               let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
               try {
                 await appendAdmittedUserMessage(journal, admitted);
@@ -1886,6 +2015,7 @@ export async function startPrivateRuntimeApplication(
               connectionId,
               sendFrame,
               session: current,
+              provider: selectedProvider,
             };
             activeTurns.set(activeTurn.submissionId, activeTurn);
             approvalChannels.set(actualExecution.runId, {
@@ -1901,7 +2031,7 @@ export async function startPrivateRuntimeApplication(
                 current,
                 profileCatalog,
                 views,
-                provider,
+                providers,
                 connectionId,
                 pendingApprovalSnapshot(),
                 activeStopSnapshot(),
@@ -1934,8 +2064,10 @@ export async function startPrivateRuntimeApplication(
                   execution: usage.execution,
                   calls: usage.calls,
                 }),
-              fetcher: provider.fetcher,
-              toolDescriptions: provider.toolDescriptions,
+              fetcher: selectedProvider.fetcher,
+              ...(selectedProvider.toolDescriptions === undefined
+                ? {}
+                : { toolDescriptions: selectedProvider.toolDescriptions }),
               ...(commandExecutor === undefined ? {} : { commandExecutor }),
               signal: activeTurn.controller.signal,
             };
@@ -2113,7 +2245,7 @@ export async function startPrivateRuntimeApplication(
         current,
         profileCatalog,
         views,
-        provider,
+        providers,
         connectionId,
         pendingApprovalSnapshot(),
         activeStopSnapshot(),

@@ -15,6 +15,7 @@ import type {
   PrivateRuntimeCommandApprovalTarget,
   PrivateRuntimeCommandState,
   PrivateRuntimeProfileSummary,
+  PrivateRuntimeProviderBindingSummary,
 } from "../../runtime/src/service/application.ts";
 import type {
   CommandApprovalMode,
@@ -164,6 +165,15 @@ export interface RemoteProfilePeer {
   ): Promise<void>;
 }
 
+export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer {
+  listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]>;
+  selectProviderBinding(
+    profileId: string,
+    credentialReference: string,
+    modelReference: string,
+  ): Promise<ResolvedProfile>;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -234,6 +244,29 @@ function profileSummaries(value: unknown): readonly PrivateRuntimeProfileSummary
   if (!Array.isArray(value) || value.length > 128)
     throw new Error("private runtime returned an invalid profile list");
   return Object.freeze(value.map(profileSummary));
+}
+
+function providerBindingSummaries(value: unknown): readonly PrivateRuntimeProviderBindingSummary[] {
+  if (!Array.isArray(value) || value.length > 128)
+    throw new Error("private runtime returned an invalid provider binding list");
+  return Object.freeze(
+    value.map((candidate) => {
+      if (
+        !record(candidate) ||
+        Object.keys(candidate).length !== 3 ||
+        !text(candidate["label"]) ||
+        !text(candidate["credentialReference"]) ||
+        !text(candidate["modelReference"])
+      ) {
+        throw new Error("private runtime returned an invalid provider binding");
+      }
+      return Object.freeze({
+        label: candidate["label"],
+        credentialReference: candidate["credentialReference"],
+        modelReference: candidate["modelReference"],
+      });
+    }),
+  );
 }
 
 function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] {
@@ -787,7 +820,9 @@ function stopAcknowledged(
   );
 }
 
-export function createRemoteProfilePeer(connection: PrivateLocalConnection): RemoteProfilePeer {
+export function createRemoteProfilePeer(
+  connection: PrivateLocalConnection,
+): RemoteProfilePeerWithProviderBindings {
   const views = new Map<string, CachedProfileView>();
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
@@ -914,6 +949,23 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     },
     async selectProfile(profileId): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.profile.select", { profileId }));
+    },
+    async listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]> {
+      const result = resultObject(await call("client.profile.providerBindings.list", {}));
+      return providerBindingSummaries(result["bindings"]);
+    },
+    async selectProviderBinding(
+      profileId,
+      credentialReference,
+      modelReference,
+    ): Promise<ResolvedProfile> {
+      return cacheView(
+        await call("client.profile.authReferences.select", {
+          profileId,
+          credentialReference,
+          modelReference,
+        }),
+      ).resolved;
     },
     listProfiles: () => profiles,
     getNextDestination: (profileId) => views.get(profileId)?.nextDestination,

@@ -15,6 +15,7 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -80,6 +81,12 @@ function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected an object");
   return value as ControlObject;
+}
+
+function requestRecordIndex(history: unknown, expected: ControlObject): number {
+  if (!Array.isArray(history)) return -1;
+  const expectedJson = JSON.stringify(expected);
+  return history.findIndex((record) => JSON.stringify(record) === expectedJson);
 }
 
 function event(type: string, fields: ControlObject): string {
@@ -3250,6 +3257,427 @@ it("next message destination matches configured admission without hidden request
     if (application) {
       await application.waitForActiveDispatches();
       await application.close();
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it("private profile binding selection preserves admitted requests and saved choices", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-provider-selection-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const duplicateStateDirectory = join(temporary, "duplicate-state");
+  const duplicateWorkspaceDirectory = join(temporary, "duplicate-workspace");
+  const alternateReply = "Alternate binding answer.";
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const firstRequests: CapturedRequest[] = [];
+  const alternateRequests: CapturedRequest[] = [];
+  const firstBody = providerEvents("responses", "final").join("");
+  const split = Math.max(1, Math.floor(firstBody.length / 2));
+  const held = hold(firstBody.slice(0, split), firstBody.slice(split));
+  let markFirstRequestStarted!: () => void;
+  const firstRequestStarted = new Promise<void>((resolve) => {
+    markFirstRequestStarted = resolve;
+  });
+  const firstProvider = createProvider(
+    "responses",
+    async (input, init) => {
+      firstRequests.push(captureRequest(input, init));
+      if (firstRequests.length === 1) {
+        markFirstRequestStarted();
+        return held.response;
+      }
+      return response(providerEvents("responses", "final").join(""));
+    },
+    {},
+  );
+  const alternateProvider = createProvider(
+    "messages",
+    async (input, init) => {
+      alternateRequests.push(captureRequest(input, init));
+      return response(messagesResponse("binding-b-final", { type: "text", text: alternateReply }));
+    },
+    {},
+  );
+
+  let application: PrivateRuntimeApplication | undefined;
+  let userConnection: PrivateLocalConnection | undefined;
+  let profileConnection: PrivateLocalConnection | undefined;
+  let modelConnection: PrivateLocalConnection | undefined;
+  let pluginConnection: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let profileNotifications: ReturnType<typeof notificationReader> | undefined;
+  let pendingFirstSubmission: Promise<Uint8Array> | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let reopenedConnection: PrivateLocalConnection | undefined;
+  let reopenedNotifications: ReturnType<typeof notificationReader> | undefined;
+
+  try {
+    await expect(
+      startPrivateRuntimeApplication({
+        stateDirectory: duplicateStateDirectory,
+        workspaceDirectory: duplicateWorkspaceDirectory,
+        provider: firstProvider,
+        additionalProviders: [firstProvider],
+      }),
+    ).rejects.toThrow("private runtime provider auth reference pairs must be unique");
+    expect(existsSync(duplicateStateDirectory)).toBe(false);
+    expect(existsSync(duplicateWorkspaceDirectory)).toBe(false);
+
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: firstProvider,
+      additionalProviders: [alternateProvider],
+    });
+    const user = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    userConnection = user;
+    const profileClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    profileConnection = profileClient;
+    const model = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    modelConnection = model;
+    const plugin = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+    pluginConnection = plugin;
+    const userNotifications = notificationReader(user);
+    notifications = userNotifications;
+    const profileClientNotifications = notificationReader(profileClient);
+    profileNotifications = profileClientNotifications;
+    const peer = createRemoteProfilePeer(profileClient);
+
+    const opened = object(result(await rpc(user, "client.runtime.open", {})));
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("runtime snapshot omitted its profile id");
+    const bindings = await peer.listProviderBindings();
+    expect(bindings).toEqual([
+      {
+        label: "Synthetic responses",
+        credentialReference: "credential-responses",
+        modelReference: "model-responses",
+      },
+      {
+        label: "Synthetic messages",
+        credentialReference: "credential-messages",
+        modelReference: "model-messages",
+      },
+    ]);
+    const savedProfile = await peer.loadDraft(profileId);
+    expect(savedProfile.sections.authReferences.values).toMatchObject({
+      credentialReference: "credential-responses",
+      modelReference: "model-responses",
+    });
+    expect(JSON.stringify({ bindings, savedProfile })).not.toContain(
+      firstProvider.selection.apiKey,
+    );
+    expect(JSON.stringify({ bindings, savedProfile })).not.toContain(
+      alternateProvider.selection.apiKey,
+    );
+
+    for (const nonUser of [model, plugin]) {
+      expect(await rpc(nonUser, "client.profile.providerBindings.list", {})).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+      expect(
+        await rpc(nonUser, "client.profile.authReferences.select", {
+          profileId,
+          credentialReference: "credential-messages",
+          modelReference: "model-messages",
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    }
+
+    for (const [credentialReference, modelReference] of [
+      ["credential-responses", "model-messages"],
+      ["credential-unknown", "model-responses"],
+    ]) {
+      expect(
+        await rpc(user, "client.profile.authReferences.select", {
+          profileId,
+          credentialReference,
+          modelReference,
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    }
+    const unchangedProfile = await peer.loadDraft(profileId);
+    expect(unchangedProfile.sections.authReferences.values).toEqual(
+      savedProfile.sections.authReferences.values,
+    );
+    expect(peer.hasUnsavedChanges(profileId)).toBe(false);
+    expect(peer.getNextDestination(profileId)).toMatchObject({
+      status: "configured",
+      family: "responses",
+      model: "model-responses",
+    });
+    expect(firstRequests).toHaveLength(0);
+    expect(alternateRequests).toHaveLength(0);
+
+    const firstSubmissionId = "private-binding-admitted-a";
+    const firstTerminal = userNotifications.wait("runtime.session.terminal");
+    const acceptedA = waitForAdmittedTarget(userNotifications, firstSubmissionId);
+    pendingFirstSubmission = user.sendFrame(
+      encodeRpcRequest("client.session.submit", firstSubmissionId, {
+        sequenceId: firstSubmissionId,
+        payload: { text: "Use the saved provider binding." },
+        execution: executionOf(opened),
+      }),
+    );
+    const admittedTargetA = await acceptedA;
+    await firstRequestStarted;
+    expect(object(admittedTargetA["execution"])["profileId"]).toBe(profileId);
+    expect(firstRequests).toHaveLength(1);
+    expect(alternateRequests).toHaveLength(0);
+
+    const selectedAlternate = await peer.selectProviderBinding(
+      profileId,
+      "credential-messages",
+      "model-messages",
+    );
+    expect(selectedAlternate.sections.authReferences.values).toMatchObject({
+      credentialReference: "credential-messages",
+      modelReference: "model-messages",
+    });
+    expect(peer.hasUnsavedChanges(profileId)).toBe(true);
+    expect(peer.getNextDestination(profileId)).toMatchObject({
+      status: "configured",
+      family: "messages",
+      model: "model-messages",
+    });
+    const pendingSnapshot = object(result(await rpc(profileClient, "client.runtime.open", {})));
+    expect(pendingSnapshot["providerLabel"]).toBe("Synthetic messages");
+    expect(pendingSnapshot["nextDestination"]).toMatchObject({
+      status: "configured",
+      family: "messages",
+      model: "model-messages",
+    });
+    expect(JSON.stringify(selectedAlternate)).not.toContain(firstProvider.selection.apiKey);
+    expect(JSON.stringify(selectedAlternate)).not.toContain(alternateProvider.selection.apiKey);
+
+    held.release();
+    const [firstResponse, firstTerminalNotice] = await Promise.all([
+      pendingFirstSubmission,
+      firstTerminal,
+    ]);
+    expect(result(parseRpcEnvelope(firstResponse))).toMatchObject({ status: "admitted" });
+    expect(firstTerminalNotice.params).toMatchObject({
+      submissionId: firstSubmissionId,
+      status: "completed",
+    });
+    expect(JSON.stringify(firstTerminalNotice.params)).not.toContain(
+      firstProvider.selection.apiKey,
+    );
+    expect(JSON.stringify(firstTerminalNotice.params)).not.toContain(
+      alternateProvider.selection.apiKey,
+    );
+    expect(firstRequests[0]?.url).toBe("https://api.openai.com/v1/responses");
+    expect(firstRequests[0]?.headers.get("authorization")).toBe("Bearer synthetic-key-responses");
+    expect(firstRequests[0]?.body["model"]).toBe("model-responses");
+    expect(alternateRequests).toHaveLength(0);
+
+    const submitAndWait = async (
+      connection: PrivateLocalConnection,
+      reader: ReturnType<typeof notificationReader>,
+      submissionId: string,
+      message: string,
+    ): Promise<void> => {
+      const ready = object(result(await rpc(connection, "client.runtime.open", {})));
+      const terminal = reader.wait("runtime.session.terminal");
+      const pending = connection.sendFrame(
+        encodeRpcRequest("client.session.submit", submissionId, {
+          sequenceId: submissionId,
+          payload: { text: message },
+          execution: executionOf(ready),
+        }),
+      );
+      const [frame, notice] = await Promise.all([pending, terminal]);
+      expect(result(parseRpcEnvelope(frame))).toMatchObject({ status: "admitted" });
+      const terminalParams = object(notice.params);
+      const status = terminalParams["status"];
+      const terminalStatus =
+        status === "completed" || status === "failed" || status === "stopped" ? status : "other";
+      const terminalSnapshot = terminalParams["snapshot"];
+      const terminalTranscript =
+        terminalSnapshot !== null &&
+        typeof terminalSnapshot === "object" &&
+        !Array.isArray(terminalSnapshot)
+          ? Reflect.get(terminalSnapshot, "transcript")
+          : undefined;
+      const lastEntry = Array.isArray(terminalTranscript) ? terminalTranscript.at(-1) : undefined;
+      const lastContent =
+        lastEntry !== null && typeof lastEntry === "object" && !Array.isArray(lastEntry)
+          ? Reflect.get(lastEntry, "content")
+          : undefined;
+      const expectedRefusal =
+        "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.";
+      expect(
+        notice.params,
+        JSON.stringify({
+          terminalStatus,
+          firstRequestCount: firstRequests.length,
+          alternateRequestCount: alternateRequests.length,
+          providerHistoryRefusalDisplayed:
+            terminalParams["text"] === expectedRefusal || lastContent === expectedRefusal,
+        }),
+      ).toMatchObject({ submissionId, status: "completed" });
+      expect(JSON.stringify(terminalParams)).not.toContain(firstProvider.selection.apiKey);
+      expect(JSON.stringify(terminalParams)).not.toContain(alternateProvider.selection.apiKey);
+    };
+
+    await submitAndWait(
+      profileClient,
+      profileClientNotifications,
+      "private-binding-next-b",
+      "Question under alternate binding.",
+    );
+    expect(alternateRequests).toHaveLength(1);
+    expect(alternateRequests[0]?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(alternateRequests[0]?.headers.get("x-api-key")).toBe("synthetic-key-messages");
+    expect(alternateRequests[0]?.body["model"]).toBe("model-messages");
+    expect(alternateRequests[0]?.body["messages"]).toEqual([
+      { role: "user", content: "Use the saved provider binding." },
+      { role: "assistant", content: [{ type: "text", text: finalText }] },
+      { role: "user", content: "Question under alternate binding." },
+    ]);
+
+    expect(await peer.discardDraft(profileId)).toBe(true);
+    expect(peer.resolveDraft(profileId).sections.authReferences.values).toMatchObject({
+      credentialReference: "credential-responses",
+      modelReference: "model-responses",
+    });
+    expect(peer.getNextDestination(profileId)).toMatchObject({
+      status: "configured",
+      family: "responses",
+      model: "model-responses",
+    });
+    await submitAndWait(
+      profileClient,
+      profileClientNotifications,
+      "private-binding-discard-a",
+      "Question after discarding alternate binding.",
+    );
+    expect(firstRequests).toHaveLength(2);
+    expect(firstRequests[1]?.headers.get("authorization")).toBe("Bearer synthetic-key-responses");
+    expect(firstRequests[1]?.body["model"]).toBe("model-responses");
+    const inputAfterDiscard = firstRequests[1]?.body["input"];
+    const alternateUserIndex = requestRecordIndex(inputAfterDiscard, {
+      role: "user",
+      content: "Question under alternate binding.",
+    });
+    const alternateAssistantIndex = requestRecordIndex(inputAfterDiscard, {
+      role: "assistant",
+      content: alternateReply,
+    });
+    const discardedUserIndex = requestRecordIndex(inputAfterDiscard, {
+      role: "user",
+      content: "Question after discarding alternate binding.",
+    });
+    expect(alternateUserIndex).toBeGreaterThanOrEqual(0);
+    expect(alternateAssistantIndex).toBeGreaterThan(alternateUserIndex);
+    expect(discardedUserIndex).toBeGreaterThan(alternateAssistantIndex);
+
+    await peer.selectProviderBinding(profileId, "credential-messages", "model-messages");
+    expect((await peer.saveDraft(profileId)).status).toBe("saved");
+    expect(peer.hasUnsavedChanges(profileId)).toBe(false);
+    const requestCountBeforeRestart = firstRequests.length + alternateRequests.length;
+
+    userNotifications.close();
+    notifications = undefined;
+    await user.close();
+    userConnection = undefined;
+    profileClientNotifications.close();
+    profileNotifications = undefined;
+    await profileClient.close();
+    profileConnection = undefined;
+    await model.close();
+    modelConnection = undefined;
+    await plugin.close();
+    pluginConnection = undefined;
+    await application.waitForActiveDispatches();
+    await application.close();
+    application = undefined;
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: firstProvider,
+      additionalProviders: [alternateProvider],
+    });
+    const reopened = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    reopenedConnection = reopened;
+    const reopenedReader = notificationReader(reopened);
+    reopenedNotifications = reopenedReader;
+    const reopenedPeer = createRemoteProfilePeer(reopened);
+    const reopenedWorkspace = await reopenedPeer.openWorkspace();
+    expect(reopenedWorkspace.nextDestination).toMatchObject({
+      status: "configured",
+      family: "messages",
+      model: "model-messages",
+    });
+    const reopenedProfile = await reopenedPeer.loadDraft(profileId);
+    expect(reopenedProfile.sections.authReferences.values).toMatchObject({
+      credentialReference: "credential-messages",
+      modelReference: "model-messages",
+    });
+    expect(firstRequests.length + alternateRequests.length).toBe(requestCountBeforeRestart);
+
+    await submitAndWait(
+      reopened,
+      reopenedReader,
+      "private-binding-reopened-b",
+      "Question after reopening alternate binding.",
+    );
+    expect(alternateRequests).toHaveLength(2);
+    expect(alternateRequests[1]?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(alternateRequests[1]?.headers.get("x-api-key")).toBe("synthetic-key-messages");
+    expect(alternateRequests[1]?.body["model"]).toBe("model-messages");
+    expect(alternateRequests[1]?.body["messages"]).toEqual([
+      { role: "user", content: "Use the saved provider binding." },
+      { role: "assistant", content: [{ type: "text", text: finalText }] },
+      { role: "user", content: "Question under alternate binding." },
+      { role: "assistant", content: [{ type: "text", text: alternateReply }] },
+      { role: "user", content: "Question after reopening alternate binding." },
+    ]);
+  } finally {
+    held.release();
+    if (pendingFirstSubmission)
+      await Promise.race([
+        pendingFirstSubmission.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+      ]);
+    notifications?.close();
+    profileNotifications?.close();
+    reopenedNotifications?.close();
+    await Promise.all(
+      [userConnection, profileConnection, modelConnection, pluginConnection, reopenedConnection]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close().catch(() => undefined)),
+    );
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+    if (reopenedApplication) {
+      await reopenedApplication.waitForActiveDispatches();
+      await reopenedApplication.close();
     }
     rmSync(temporary, { recursive: true, force: true });
   }
