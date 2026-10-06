@@ -2623,3 +2623,238 @@ it("together tool turns preserve permissions and history", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("mistral tool turns preserve permissions and history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-mistral-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Mistral may read this note.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let editApprovals = 0;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        editApprovals++;
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const mistralSelection = {
+      accountId: "mistral-account-31",
+      apiKey: "private-mistral-key-31",
+      model: "synthetic-mistral-model",
+    } as const;
+    const admitted = await admit(runtime, "mistral-tool-turn", "session-mistral-tool-turn");
+    const calls = [
+      toolCall(0, "mistral-read-call", "read", { path: "allowed/notes.txt" }),
+      toolCall(1, "mistral-edit-call", "edit", {
+        path: "allowed/notes.txt",
+        expectedRevision: revision(before),
+        replacement: "the read-only grant must not allow this edit\n",
+      }),
+    ];
+    const requestBodies: ControlObject[] = [];
+    const requestUrls: string[] = [];
+    let requestCount = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+      requestCount++;
+      const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
+      requestBodies.push(parsedBody);
+      requestUrls.push(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      if (requestCount === 1) {
+        return stream([
+          chatChunk(
+            { index: 0, delta: { tool_calls: calls }, finish_reason: "tool_calls" },
+            "mistral-tools",
+          ),
+        ]);
+      }
+      if (requestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The note was read; the ungranted edit was refused." },
+              finish_reason: "stop",
+            },
+            "mistral-final",
+          ),
+        ]);
+      }
+      if (requestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The saved read and refusal remain in history." },
+              finish_reason: "stop",
+            },
+            "mistral-followup",
+          ),
+        ]);
+      }
+      throw new Error("Mistral tool turn issued an unexpected provider request");
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: mistralSelection,
+      service: "mistral",
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read; the ungranted edit was refused.",
+      toolResults: [
+        {
+          callId: "mistral-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "mistral-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(requestCount).toBe(2);
+    expect(requestUrls).toEqual([
+      "https://api.mistral.ai/v1/chat/completions",
+      "https://api.mistral.ai/v1/chat/completions",
+    ]);
+    expect(requestBodies.map((body) => body["model"])).toEqual([
+      mistralSelection.model,
+      mistralSelection.model,
+    ]);
+    expect(requestBodies.every((body) => !Object.hasOwn(body, "stream_options"))).toBe(true);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const tools = requestBodies[0]?.["tools"];
+    if (!Array.isArray(tools)) throw new Error("Mistral request omitted function tools");
+    expect(
+      tools.map((tool) =>
+        isObject(tool) && isObject(tool["function"]) ? tool["function"]["strict"] : null,
+      ),
+    ).toEqual([undefined, undefined, undefined]);
+    const continuation = requestBodies[1]?.["messages"];
+    if (!Array.isArray(continuation)) throw new Error("Mistral continuation omitted history");
+    expect(record(continuation[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "mistral-read-call", function: { name: "read" } },
+        { id: "mistral-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    expect(
+      await journal.conversation.readRequestCut(
+        scope,
+        "__sypi_chat_completions_file_loop_round_2__",
+      ),
+    ).toMatchObject({
+      providerId: "mistral-chat-completions",
+      accountBindingId: mistralSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "mistral-chat-completions",
+            accountBindingId: mistralSelection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "mistral-read-call" },
+        { kind: "tool-result", effectId: "mistral-edit-call" },
+      ],
+    });
+
+    const followup = await admitControlMessage(
+      runtime,
+      "mistral-followup",
+      "session-mistral-tool-turn",
+      { text: "Report the saved tool results." },
+    );
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: followup,
+      selection: mistralSelection,
+      service: "mistral",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({
+      status: "completed",
+      text: "The saved read and refusal remain in history.",
+    });
+    expect(requestCount).toBe(3);
+    const laterMessages = requestBodies[2]?.["messages"];
+    if (!Array.isArray(laterMessages)) throw new Error("later Mistral turn omitted history");
+    expect(record(laterMessages[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "mistral-read-call", function: { name: "read" } },
+        { id: "mistral-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(laterMessages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "mistral-read-call",
+    });
+    expect(record(laterMessages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "mistral-edit-call",
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const foreignProvider = await admitControlMessage(
+      runtime,
+      "mistral-foreign-provider",
+      "session-mistral-tool-turn",
+      { text: "Do not reinterpret Mistral-native history." },
+    );
+    const foreignTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignProvider,
+      selection: mistralSelection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requestCount).toBe(3);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

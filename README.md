@@ -455,6 +455,31 @@ or qualify account entitlement, live model access, cost, or every model/tool
 combination. See Together's [Chat Completions API](https://docs.together.ai/reference/chat-completions)
 and [function-calling overview](https://docs.together.ai/docs/inference/function-calling/overview).
 
+Mistral uses only the fixed official
+`https://api.mistral.ai/v1/chat/completions` endpoint through the same private
+boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "mistral",
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The service uses the captured account, key, and model, never follows redirects,
+and omits unsupported tool `strict` and stream `stream_options` fields. This
+slice supports streamed text and function calls with string arguments; local
+JSON-object validation and existing file permissions remain authoritative.
+Structured message content, object-valued tool arguments, and non-null
+reasoning or other unsupported response fields are refused. Null-only optional
+stream fields are treated as absent for Mistral only. Usage remains unknown
+unless Mistral returns it. This synthetic compatibility path does not qualify
+live access, billing, account entitlement, model availability, or remote
+reasoning behavior. See Mistral's [Chat Completions API](https://docs.mistral.ai/api/endpoint/chat)
+and [streaming chat completion documentation](https://docs.mistral.ai/studio/conversations/chat-completion).
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,

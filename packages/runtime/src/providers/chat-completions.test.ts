@@ -1987,3 +1987,277 @@ it("together fragments preserve selected identity and finalized tools", async ()
   ).rejects.toThrow("chat completions supports only text messages and function-tool history");
   expect(requestCount).toBe(4);
 });
+
+it("mistral fragments preserve selected identity and finalized tools", async () => {
+  const mistralSelection = {
+    ...selection,
+    accountId: "mistral-account-17",
+    model: "selected-mistral-model",
+  };
+  const mistralBody = {
+    messages: [{ role: "user", content: "Read the note and find its title." }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+          strict: true,
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "search",
+          description: "Search an admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const frames = [
+    event({
+      ...chunk(
+        {
+          index: 0,
+          delta: {
+            role: null,
+            content: "Read ",
+            tool_call_id: null,
+            index: null,
+            metadata: null,
+            tool_calls: [
+              {
+                id: "mistral-read-17",
+                type: "function",
+                function: { name: "re", arguments: '{"path":"allowed/' },
+              },
+              {
+                index: 1,
+                id: "mistral-search-17",
+                type: "function",
+                function: {
+                  name: "sea",
+                  arguments: '{"path":"allowed/notes.txt","query":"ti',
+                },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+        "mistral-completion-17",
+      ),
+    }),
+    event(
+      chunk(
+        {
+          index: 0,
+          delta: {
+            content: "both.",
+            tool_calls: [
+              { index: 0, function: { name: "ad", arguments: 'notes.txt"}' } },
+              { index: 1, function: { name: "rch", arguments: 'tle"}' } },
+            ],
+          },
+          finish_reason: null,
+        },
+        "mistral-completion-17",
+      ),
+    ),
+    event(
+      chunk(
+        { index: 0, delta: { content: null, tool_calls: null }, finish_reason: "tool_calls" },
+        "mistral-completion-17",
+      ),
+    ),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const response = await requestChatCompletions(
+    { selection: mistralSelection, body: mistralBody, service: "mistral" },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(frames.join(""));
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "mistral-chat-completions",
+    accountId: "mistral-account-17",
+    model: "selected-mistral-model",
+    text: "Read both.",
+    toolCalls: [
+      {
+        itemId: "mistral-read-17",
+        callId: "mistral-read-17",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+      {
+        itemId: "mistral-search-17",
+        callId: "mistral-search-17",
+        name: "search",
+        arguments: '{"path":"allowed/notes.txt","query":"title"}',
+      },
+    ],
+    usage: null,
+  });
+  expect(response.events.map(({ raw }) => raw)).toEqual(frames);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.mistral.ai/v1/chat/completions");
+  expect(requests[0]?.method).toBe("POST");
+  expect(requests[0]?.redirect).toBe("manual");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).toMatchObject({
+    model: mistralSelection.model,
+    stream: true,
+    messages: mistralBody.messages,
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  const requestTools = requests[0]?.body["tools"];
+  if (!Array.isArray(requestTools)) throw new Error("Mistral request omitted function tools");
+  expect(requestTools.map((tool) => object(object(tool)["function"])["strict"])).toEqual([
+    undefined,
+    undefined,
+  ]);
+
+  const malformedDeltas: ControlObject[] = [
+    { reasoning: "unsupported private reasoning" },
+    { refusal: "unsupported refusal semantics" },
+    { refusal: null },
+    { tool_call_id: "unsupported tool identity semantics" },
+    { index: 0 },
+    { metadata: { source: "unsupported semantics" } },
+    {
+      tool_calls: [
+        { index: 0, id: null, type: "function", function: { name: "read", arguments: "{}" } },
+      ],
+    },
+    {
+      tool_calls: [
+        { index: 0, id: "null-type", type: null, function: { name: "read", arguments: "{}" } },
+      ],
+    },
+    {
+      tool_calls: [
+        { index: 0, id: "null-name", type: "function", function: { name: null, arguments: "{}" } },
+      ],
+    },
+    {
+      tool_calls: [{ index: 0, type: "function", function: { name: "read", arguments: "{}" } }],
+    },
+    {
+      tool_calls: [
+        {
+          index: 0,
+          id: "object-arguments",
+          type: "function",
+          function: { name: "read", arguments: { path: "allowed/notes.txt" } },
+        },
+      ],
+    },
+  ];
+  for (const delta of malformedDeltas) {
+    const malformed = await requestChatCompletions(
+      {
+        selection: mistralSelection,
+        body: { messages: [{ role: "user", content: "Reject unsupported output." }] },
+        service: "mistral",
+      },
+      async () =>
+        streamResponse(
+          [
+            event(chunk({ index: 0, delta, finish_reason: "tool_calls" }, "mistral-malformed-17")),
+            "data: [DONE]\n\n",
+          ].join(""),
+        ),
+    );
+    expect(malformed.status).toBe("unknown");
+  }
+  const ambiguousArray = await requestChatCompletions(
+    {
+      selection: mistralSelection,
+      body: { messages: [{ role: "user", content: "Reject ambiguous tool fragments." }] },
+      service: "mistral",
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk(
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      id: "call-a",
+                      type: "function",
+                      function: { name: "re", arguments: '{"path":"allowed/' },
+                    },
+                    { function: { name: "ad", arguments: 'notes.txt"}' } },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+              "mistral-ambiguous-array",
+            ),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(ambiguousArray).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+
+  const usage = { prompt_tokens: 17, completion_tokens: 9, total_tokens: 26 };
+  let usageRequest: ReturnType<typeof requestCapture> | undefined;
+  const reportedUsage = await requestChatCompletions(
+    {
+      selection: mistralSelection,
+      body: { messages: [{ role: "user", content: "Report available usage." }] },
+      service: "mistral",
+    },
+    async (input, init) => {
+      usageRequest = requestCapture(input, init);
+      return streamResponse(
+        [
+          event(
+            chunk(
+              { index: 0, delta: { content: "Ready." }, finish_reason: "stop" },
+              "mistral-usage",
+            ),
+          ),
+          event({
+            id: "mistral-usage",
+            object: "chat.completion.chunk",
+            created: 1_800_000_000,
+            model: mistralSelection.model,
+            choices: [],
+            usage,
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(reportedUsage).toMatchObject({ status: "completed", usage });
+  expect(usageRequest?.body).not.toHaveProperty("stream_options");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: mistralSelection,
+        body: { messages: [{ role: "user", content: "Do not send reasoning controls." }] },
+        service: "mistral",
+        thinking: { enabled: true },
+      },
+      async () => {
+        throw new Error("unsupported Mistral reasoning controls reached the provider");
+      },
+    ),
+  ).rejects.toThrow("Mistral reasoning controls are unsupported");
+});

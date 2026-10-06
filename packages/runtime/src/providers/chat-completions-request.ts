@@ -14,6 +14,7 @@ export interface ChatCompletionsSelection {
 
 export type ChatCompletionsService =
   | "openai"
+  | "mistral"
   | "deepinfra"
   | "together"
   | "deepseek"
@@ -65,6 +66,7 @@ export interface ChatCompletionsOptions {
 
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
+  | { readonly service: "mistral" }
   | { readonly service: "deepinfra" }
   | { readonly service: "together" }
   | {
@@ -120,6 +122,7 @@ export function captureChatCompletionsOptions(
   const service = options.service === undefined ? "openai" : options.service;
   if (
     service !== "openai" &&
+    service !== "mistral" &&
     service !== "deepinfra" &&
     service !== "together" &&
     service !== "deepseek" &&
@@ -129,7 +132,7 @@ export function captureChatCompletionsOptions(
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
-  if (service === "openai" || service === "together") {
+  if (service === "openai" || service === "together" || service === "mistral") {
     if (
       options.thinking !== undefined ||
       options.cerebras !== undefined ||
@@ -139,7 +142,9 @@ export function captureChatCompletionsOptions(
       throw new TypeError(
         service === "together"
           ? "Together reasoning controls are unsupported"
-          : "service-specific reasoning options require their matching service",
+          : service === "mistral"
+            ? "Mistral reasoning controls are unsupported"
+            : "service-specific reasoning options require their matching service",
       );
     }
     return Object.freeze({ service });
@@ -615,6 +620,7 @@ export function serializeChatCompletionsRequestBody(
     Array.isArray(tools) &&
     (options.service === "deepseek" ||
       options.service === "deepinfra" ||
+      options.service === "mistral" ||
       options.service === "together" ||
       options.service === "groq")
       ? toolsWithoutStrict(tools)
@@ -640,7 +646,9 @@ export function serializeChatCompletionsRequestBody(
                 ? {}
                 : { reasoning_history: options.fireworks.reasoningHistory }),
             }
-          : options.service === "deepinfra" || options.service === "together"
+          : options.service === "deepinfra" ||
+              options.service === "mistral" ||
+              options.service === "together"
             ? {}
             : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"

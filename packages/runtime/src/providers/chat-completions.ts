@@ -45,6 +45,7 @@ export type {
 } from "./chat-completions-request.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
 const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
 const TOGETHER_ENDPOINT = "https://api.together.ai/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
@@ -102,6 +103,7 @@ type ChatCompletionsError =
 interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
+    | "mistral-chat-completions"
     | "deepinfra-chat-completions"
     | "together-chat-completions"
     | "deepseek-chat-completions"
@@ -268,17 +270,19 @@ function base(
     provider:
       state.options.service === "deepseek"
         ? "deepseek-chat-completions"
-        : state.options.service === "deepinfra"
-          ? "deepinfra-chat-completions"
-          : state.options.service === "together"
-            ? "together-chat-completions"
-            : state.options.service === "cerebras"
-              ? "cerebras-chat-completions"
-              : state.options.service === "groq"
-                ? "groq-chat-completions"
-                : state.options.service === "fireworks"
-                  ? "fireworks-chat-completions"
-                  : "openai-chat-completions",
+        : state.options.service === "mistral"
+          ? "mistral-chat-completions"
+          : state.options.service === "deepinfra"
+            ? "deepinfra-chat-completions"
+            : state.options.service === "together"
+              ? "together-chat-completions"
+              : state.options.service === "cerebras"
+                ? "cerebras-chat-completions"
+                : state.options.service === "groq"
+                  ? "groq-chat-completions"
+                  : state.options.service === "fireworks"
+                    ? "fireworks-chat-completions"
+                    : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -320,6 +324,25 @@ function boundedIndex(value: unknown): number {
     protocolError("invalid-tool-call-index");
   }
   return value as number;
+}
+
+function toolCallIndex(state: StreamState, raw: Record<string, unknown>): number {
+  if (raw["index"] !== undefined) return boundedIndex(raw["index"]);
+  if (state.options.service !== "mistral") return boundedIndex(undefined);
+
+  const id = raw["id"];
+  const checkedId = requiredText(id, "malformed-tool-call-id");
+  for (const call of state.calls.values()) {
+    if (call.id === checkedId) return call.index;
+  }
+  return boundedIndex(state.calls.size);
+}
+
+function hasUnsupportedFields(
+  value: Record<string, unknown>,
+  supported: readonly string[],
+): boolean {
+  return Reflect.ownKeys(value).some((key) => typeof key !== "string" || !supported.includes(key));
 }
 
 function bytes(value: string): number {
@@ -381,9 +404,13 @@ function updateUsage(state: StreamState, ...values: readonly (ControlValue | und
   if (usage !== undefined) state.usage = freezeTree(usage);
 }
 
-function appendToolDelta(state: StreamState, raw: ControlValue): void {
+function appendToolDelta(state: StreamState, raw: ControlValue, indexesInDelta: Set<number>): void {
   if (!isObject(raw)) protocolError("malformed-tool-call-delta");
-  const index = boundedIndex(raw["index"]);
+  const index = toolCallIndex(state, raw);
+  if (state.options.service === "mistral") {
+    if (indexesInDelta.has(index)) protocolError("duplicate-tool-call-index");
+    indexesInDelta.add(index);
+  }
   const continuation = state.calls.has(index);
   const acceptsNullContinuationMetadata =
     continuation && (state.options.service === "deepinfra" || state.options.service === "openai");
@@ -410,17 +437,13 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   ) {
     protocolError("unsupported-tool-call-type");
   }
-  if (
-    Reflect.ownKeys(raw).some(
-      (key) => key !== "index" && key !== "id" && key !== "type" && key !== "function",
-    )
-  ) {
+  if (hasUnsupportedFields(raw, ["index", "id", "type", "function"])) {
     protocolError("unsupported-tool-call-field");
   }
   if (raw["function"] === undefined) return;
   const fn = object(raw["function"]);
   if (!fn) protocolError("malformed-function-delta");
-  if (Reflect.ownKeys(fn).some((key) => key !== "name" && key !== "arguments")) {
+  if (hasUnsupportedFields(fn, ["name", "arguments"])) {
     protocolError("unsupported-function-delta-field");
   }
   const name = fn["name"];
@@ -512,6 +535,12 @@ function processEvent(
   state.events.push(freezeTree(event));
   if (event.payload === null) return finish(state);
   const chunk = event.payload;
+  if (
+    state.options.service === "mistral" &&
+    hasUnsupportedFields(chunk, ["id", "object", "created", "model", "choices", "usage", "error"])
+  ) {
+    protocolError("unsupported-mistral-chunk-field");
+  }
   if (chunk["error"] !== undefined) {
     return failure(state.selection, state, "failed", providerError(chunk["error"]));
   }
@@ -557,6 +586,12 @@ function processEvent(
   const choice = object(choices[0]);
   if (!choice || choice["index"] !== 0) protocolError("unsupported-choice-index");
   if (
+    state.options.service === "mistral" &&
+    hasUnsupportedFields(choice, ["index", "delta", "finish_reason", "logprobs"])
+  ) {
+    protocolError("unsupported-choice-field");
+  }
+  if (
     state.options.service === "together" &&
     (Object.hasOwn(choice, "reasoning") || Object.hasOwn(choice, "reasoning_content"))
   ) {
@@ -587,6 +622,12 @@ function processEvent(
         !(
           key === "reasoning" &&
           (state.options.service === "cerebras" || state.options.service === "groq")
+        ) &&
+        !(
+          state.options.service === "mistral" &&
+          typeof key === "string" &&
+          (key === "tool_call_id" || key === "index" || key === "metadata") &&
+          acceptedDelta[key] === null
         ),
     )
   ) {
@@ -594,7 +635,10 @@ function processEvent(
   }
   if (
     acceptedDelta["role"] !== undefined &&
-    !(state.options.service === "cerebras" && acceptedDelta["role"] === null) &&
+    !(
+      (state.options.service === "cerebras" || state.options.service === "mistral") &&
+      acceptedDelta["role"] === null
+    ) &&
     acceptedDelta["role"] !== "assistant"
   ) {
     protocolError("unexpected-message-role");
@@ -619,11 +663,18 @@ function processEvent(
     reasoningField === undefined ? undefined : acceptedDelta[reasoningField],
   );
   const toolCalls = acceptedDelta["tool_calls"];
-  if (toolCalls !== undefined && !(state.options.service === "cerebras" && toolCalls === null)) {
+  if (
+    toolCalls !== undefined &&
+    !(
+      (state.options.service === "cerebras" || state.options.service === "mistral") &&
+      toolCalls === null
+    )
+  ) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
       protocolError("malformed-tool-call-deltas");
     }
-    for (const toolCall of toolCalls) appendToolDelta(state, toolCall);
+    const indexesInDelta = new Set<number>();
+    for (const toolCall of toolCalls) appendToolDelta(state, toolCall, indexesInDelta);
   }
   if (reason !== undefined && reason !== null) {
     if (typeof reason !== "string") protocolError("malformed-finish-reason");
@@ -798,17 +849,19 @@ export async function requestChatCompletions(
     const endpoint =
       options.service === "deepseek"
         ? DEEPSEEK_ENDPOINT
-        : options.service === "deepinfra"
-          ? DEEPINFRA_ENDPOINT
-          : options.service === "together"
-            ? TOGETHER_ENDPOINT
-            : options.service === "cerebras"
-              ? CEREBRAS_ENDPOINT
-              : options.service === "groq"
-                ? GROQ_ENDPOINT
-                : options.service === "fireworks"
-                  ? FIREWORKS_ENDPOINT
-                  : OPENAI_ENDPOINT;
+        : options.service === "mistral"
+          ? MISTRAL_ENDPOINT
+          : options.service === "deepinfra"
+            ? DEEPINFRA_ENDPOINT
+            : options.service === "together"
+              ? TOGETHER_ENDPOINT
+              : options.service === "cerebras"
+                ? CEREBRAS_ENDPOINT
+                : options.service === "groq"
+                  ? GROQ_ENDPOINT
+                  : options.service === "fireworks"
+                    ? FIREWORKS_ENDPOINT
+                    : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
