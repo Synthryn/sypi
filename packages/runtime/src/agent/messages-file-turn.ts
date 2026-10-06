@@ -146,6 +146,9 @@ function toolDefinitionsWithDescriptions(
   if (
     descriptions.read === undefined &&
     descriptions.edit === undefined &&
+    descriptions.write === undefined &&
+    descriptions.search === undefined &&
+    descriptions.command === undefined &&
     allowWrite &&
     allowCommand
   ) {
@@ -160,7 +163,17 @@ function toolDefinitionsWithDescriptions(
       if (!isObject(tool)) return tool;
       const name = tool["name"];
       const description =
-        name === "read" ? descriptions.read : name === "edit" ? descriptions.edit : undefined;
+        name === "read"
+          ? descriptions.read
+          : name === "edit"
+            ? descriptions.edit
+            : name === "write"
+              ? descriptions.write
+              : name === "search"
+                ? descriptions.search
+                : name === "command"
+                  ? descriptions.command
+                  : undefined;
       return description === undefined ? tool : { ...tool, description };
     }),
   );
@@ -247,6 +260,9 @@ export function runAdmittedMessagesFileLoop(input: {
       selection.model,
       descriptions.read,
       descriptions.edit,
+      descriptions.write,
+      descriptions.search,
+      descriptions.command,
       allowWrite,
       commandExecutor,
       maxModelRequests,

@@ -1,6 +1,8 @@
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 
-export type FileToolDescriptions = Readonly<Partial<Record<"read" | "edit", string>>>;
+type FileToolName = "read" | "edit" | "write" | "search" | "command";
+
+export type FileToolDescriptions = Readonly<Partial<Record<FileToolName, string>>>;
 
 const MAX_DESCRIPTION_LENGTH = 4_096;
 
@@ -17,9 +19,15 @@ export function captureFileToolDescriptions(value: unknown, apiKey: string): Fil
   if (!isPlainRecord(value))
     throw new TypeError("runtime tool descriptions must be a plain object");
 
-  const descriptions = Object.create(null) as Partial<Record<"read" | "edit", string>>;
+  const descriptions = Object.create(null) as Partial<Record<FileToolName, string>>;
   for (const key of Reflect.ownKeys(value)) {
-    if (key !== "read" && key !== "edit") {
+    if (
+      key !== "read" &&
+      key !== "edit" &&
+      key !== "write" &&
+      key !== "search" &&
+      key !== "command"
+    ) {
       throw new TypeError("runtime tool descriptions contain an unsupported file tool");
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key);

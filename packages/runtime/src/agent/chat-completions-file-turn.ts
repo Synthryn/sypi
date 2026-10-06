@@ -204,6 +204,9 @@ function toolDefinitionsWithDescriptions(
   if (
     descriptions.read === undefined &&
     descriptions.edit === undefined &&
+    descriptions.write === undefined &&
+    descriptions.search === undefined &&
+    descriptions.command === undefined &&
     allowWrite &&
     allowCommand
   ) {
@@ -224,7 +227,13 @@ function toolDefinitionsWithDescriptions(
           ? descriptions.read
           : fn["name"] === "edit"
             ? descriptions.edit
-            : undefined;
+            : fn["name"] === "write"
+              ? descriptions.write
+              : fn["name"] === "search"
+                ? descriptions.search
+                : fn["name"] === "command"
+                  ? descriptions.command
+                  : undefined;
       return description === undefined ? tool : { ...tool, function: { ...fn, description } };
     }),
   );
@@ -327,6 +336,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
               : [null, null]),
       descriptions.read,
       descriptions.edit,
+      descriptions.write,
+      descriptions.search,
+      descriptions.command,
       allowWrite,
       input.commandExecutor,
       input.maxModelRequests,
