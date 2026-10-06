@@ -386,6 +386,34 @@ See Fireworks' [Chat Completions API](https://docs.fireworks.ai/api-reference/po
 [reasoning guide](https://docs.fireworks.ai/guides/reasoning) for the current
 provider contract.
 
+DeepInfra uses only the fixed official
+`https://api.deepinfra.com/v1/openai/chat/completions` origin and may be
+selected through the same private Chat Completions boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "deepinfra",
+  selection: { accountId, apiKey, model: "tencent/Hy4-preview" },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The DeepInfra API page documents this bearer-authenticated endpoint and SSE
+responses ending with `[DONE]`; its tool-calling guide documents function tools,
+tool results, and streaming/parallel tool calling. SyPi removes the optional
+tool `strict` flag and does not request usage with `stream_options`; usage stays
+unknown unless the provider returns it. The path exposes no reasoning controls
+or native reasoning-history round-trip, and it does not claim remote reasoning
+is disabled. Unknown reasoning fields and incompatible saved history are
+refused rather than silently dropped. The `tencent/Hy4-preview` example is a
+documented text/tool fixture, not a model default, live-availability promise,
+or account-entitlement claim. SyPi's compatibility qualification uses synthetic
+streams; it has not observed a live Hy4 tool response. See DeepInfra's [Hy4-preview API
+page](https://deepinfra.com/tencent/Hy4-preview/api), [tool-calling
+guide](https://docs.deepinfra.com/chat/tool-calling), and
+[streaming guide](https://docs.deepinfra.com/chat/streaming).
+
 The private adapters send text history and local function tools only in this
 slice; actual model support remains provider-dependent. Unsupported media and
 incompatible provider/account opaque history are refused rather than silently

@@ -12,7 +12,13 @@ export interface ChatCompletionsSelection {
   readonly model: string;
 }
 
-export type ChatCompletionsService = "openai" | "deepseek" | "cerebras" | "groq" | "fireworks";
+export type ChatCompletionsService =
+  | "openai"
+  | "deepinfra"
+  | "deepseek"
+  | "cerebras"
+  | "groq"
+  | "fireworks";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
@@ -58,6 +64,7 @@ export interface ChatCompletionsOptions {
 
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
+  | { readonly service: "deepinfra" }
   | {
       readonly service: "deepseek";
       readonly thinking: {
@@ -111,6 +118,7 @@ export function captureChatCompletionsOptions(
   const service = options.service === undefined ? "openai" : options.service;
   if (
     service !== "openai" &&
+    service !== "deepinfra" &&
     service !== "deepseek" &&
     service !== "cerebras" &&
     service !== "groq" &&
@@ -126,6 +134,18 @@ export function captureChatCompletionsOptions(
       options.fireworks !== undefined
     ) {
       throw new TypeError("service-specific reasoning options require their matching service");
+    }
+    return Object.freeze({ service });
+  }
+
+  if (service === "deepinfra") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("DeepInfra reasoning controls are unsupported");
     }
     return Object.freeze({ service });
   }
@@ -585,18 +605,14 @@ export function serializeChatCompletionsRequestBody(
   const groqSettings =
     options.service === "groq" ? groqRequestSettings(selectedModel, options.groq) : undefined;
   const providerTools =
-    Array.isArray(tools) && options.service === "deepseek"
-      ? tools.map((tool) => {
-          if (!isObject(tool) || !isObject(tool["function"])) return tool;
-          const fn = { ...tool["function"] };
-          Reflect.deleteProperty(fn, "strict");
-          return { ...tool, function: fn };
-        })
+    Array.isArray(tools) &&
+    (options.service === "deepseek" ||
+      options.service === "deepinfra" ||
+      options.service === "groq")
+      ? toolsWithoutStrict(tools)
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
         ? cerebrasQwenStrictTools(tools)
-        : Array.isArray(tools) && options.service === "groq"
-          ? groqTools(tools)
-          : undefined;
+        : undefined;
   const request: ControlObject = {
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
@@ -616,7 +632,9 @@ export function serializeChatCompletionsRequestBody(
                 ? {}
                 : { reasoning_history: options.fireworks.reasoningHistory }),
             }
-          : { stream_options: { include_usage: true } }),
+          : options.service === "deepinfra"
+            ? {}
+            : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
@@ -627,8 +645,8 @@ export function serializeChatCompletionsRequestBody(
   return boundedJson(request);
 }
 
-function groqTools(tools: readonly ControlValue[]): ControlValue[] {
-  // Keep the complete schema for runtime validation without claiming a strict streamed-tool contract.
+function toolsWithoutStrict(tools: readonly ControlValue[]): ControlValue[] {
+  // Local argument checks remain authoritative; these adapters do not request strict tool mode.
   return tools.map((tool) => {
     if (!isObject(tool) || !isObject(tool["function"])) return tool;
     const fn = { ...tool["function"] };

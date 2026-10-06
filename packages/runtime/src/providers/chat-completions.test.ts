@@ -222,6 +222,311 @@ it("fragmented chat completions preserve selected identity and finalized tools",
   expect(partialTool).toMatchObject({ status: "unknown", toolCalls: [], usage: null });
 });
 
+it("deepinfra service preserves selected identity and bounded tool output", async () => {
+  const deepinfraSelection = { ...selection, model: "tencent/Hy4-preview" };
+  const deepinfraBody = {
+    ...requestBody,
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read an admitted workspace file.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const selectedRequest = {
+    selection: deepinfraSelection,
+    body: deepinfraBody,
+    service: "deepinfra" as const,
+  };
+  const frames = [
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: "deepinfra-read-0",
+              type: "function",
+              function: { name: "rea", arguments: '{"path":"allowed/notes.' },
+            },
+            {
+              index: 1,
+              id: "deepinfra-read-1",
+              type: "function",
+              function: {
+                name: "se",
+                arguments: '{"path":"allowed/notes.txt","query":"before","range":{"offset":0,',
+              },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 1,
+              id: null,
+              type: null,
+              function: { name: null, arguments: '"length":64},' },
+            },
+            {
+              index: 0,
+              id: null,
+              type: null,
+              function: { name: null, arguments: 'txt"}' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            { index: 1, function: { name: "arch", arguments: '"maxResults":2}' } },
+            { index: 0, function: { name: "d" } },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
+    "data: [DONE]\r\n\r\n",
+  ];
+  let captured:
+    | (ReturnType<typeof requestCapture> & {
+        readonly method: RequestInit["method"];
+        readonly redirect: RequestInit["redirect"];
+      })
+    | undefined;
+  const responsePromise = requestChatCompletions(selectedRequest, async (input, init) => {
+    const request = requestCapture(input, init);
+    captured = { ...request, method: init?.method, redirect: init?.redirect };
+    Reflect.set(deepinfraSelection, "accountId", "mutated-account");
+    Reflect.set(deepinfraSelection, "apiKey", "mutated-key");
+    Reflect.set(deepinfraSelection, "model", "mutated-model");
+    Reflect.set(selectedRequest, "service", "openai");
+    return streamResponse(frames.join(""));
+  });
+  const response = await responsePromise;
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "deepinfra-chat-completions",
+    accountId: selection.accountId,
+    model: "tencent/Hy4-preview",
+    toolCalls: [
+      {
+        callId: "deepinfra-read-0",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+      {
+        callId: "deepinfra-read-1",
+        name: "search",
+        arguments:
+          '{"path":"allowed/notes.txt","query":"before","range":{"offset":0,"length":64},"maxResults":2}',
+      },
+    ],
+    usage: null,
+  });
+  expect(captured?.url).toBe("https://api.deepinfra.com/v1/openai/chat/completions");
+  expect(captured?.method).toBe("POST");
+  expect(captured?.redirect).toBe("manual");
+  expect(captured?.body).toMatchObject({
+    model: "tencent/Hy4-preview",
+    stream: true,
+    messages: requestBody.messages,
+  });
+  expect(captured?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(captured?.body).not.toHaveProperty("stream_options");
+  const sentTools = captured?.body["tools"];
+  if (!Array.isArray(sentTools)) throw new Error("DeepInfra request omitted its local tool");
+  expect(object(sentTools[0])["function"]).not.toHaveProperty("strict");
+
+  let unsupportedCalls = 0;
+  await expect(
+    requestChatCompletions(
+      { selection, body: requestBody, service: "deepinfra", thinking: { enabled: false } },
+      async () => {
+        unsupportedCalls++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("DeepInfra reasoning controls are unsupported");
+  expect(unsupportedCalls).toBe(0);
+
+  const unsupportedReasoning = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepinfra" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { reasoning_content: "not part of this contract" },
+              finish_reason: "stop",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(unsupportedReasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-choice-delta-field" },
+  });
+
+  const overLimit = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepinfra" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: Array.from({ length: 129 }, (_, index) => ({
+                  index,
+                  id: `bounded-${index}`,
+                  type: "function",
+                  function: { name: "read", arguments: "{}" },
+                })),
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(overLimit).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-deltas" },
+  });
+
+  const malformedNonNull = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepinfra" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "malformed-name-call",
+                    type: "function",
+                    function: { name: 42, arguments: "{}" },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(malformedNonNull).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-name-delta" },
+  });
+
+  const initialNull = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepinfra" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: null,
+                    type: null,
+                    function: { name: null, arguments: "{}" },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(initialNull).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+
+  const otherServiceNull = await requestChatCompletions(
+    { selection, body: requestBody, service: "openai" },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "openai-null-call",
+                    type: "function",
+                    function: { name: "read", arguments: "{}" },
+                  },
+                ],
+              },
+              finish_reason: null,
+            }),
+          ),
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [{ index: 0, id: null, type: null, function: { name: null } }],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(otherServiceNull).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+});
+
 it("deepseek service preserves fragmented thinking and selected origin", async () => {
   const deepseekBody = {
     ...requestBody,

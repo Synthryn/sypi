@@ -45,6 +45,7 @@ export type {
 } from "./chat-completions-request.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
@@ -100,6 +101,7 @@ type ChatCompletionsError =
 interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
+    | "deepinfra-chat-completions"
     | "deepseek-chat-completions"
     | "cerebras-chat-completions"
     | "groq-chat-completions"
@@ -264,13 +266,15 @@ function base(
     provider:
       state.options.service === "deepseek"
         ? "deepseek-chat-completions"
-        : state.options.service === "cerebras"
-          ? "cerebras-chat-completions"
-          : state.options.service === "groq"
-            ? "groq-chat-completions"
-            : state.options.service === "fireworks"
-              ? "fireworks-chat-completions"
-              : "openai-chat-completions",
+        : state.options.service === "deepinfra"
+          ? "deepinfra-chat-completions"
+          : state.options.service === "cerebras"
+            ? "cerebras-chat-completions"
+            : state.options.service === "groq"
+              ? "groq-chat-completions"
+              : state.options.service === "fireworks"
+                ? "fireworks-chat-completions"
+                : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -376,6 +380,7 @@ function updateUsage(state: StreamState, ...values: readonly (ControlValue | und
 function appendToolDelta(state: StreamState, raw: ControlValue): void {
   if (!isObject(raw)) protocolError("malformed-tool-call-delta");
   const index = boundedIndex(raw["index"]);
+  const continuation = state.calls.has(index);
   let call = state.calls.get(index);
   if (!call) {
     if (state.calls.size >= MAX_TOOL_CALLS) protocolError("tool-call-count-limit-exceeded");
@@ -384,12 +389,23 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   }
 
   const id = raw["id"];
-  if (id !== undefined && !(state.options.service === "cerebras" && id === null)) {
+  if (
+    id !== undefined &&
+    !(
+      (state.options.service === "cerebras" ||
+        (state.options.service === "deepinfra" && continuation)) &&
+      id === null
+    )
+  ) {
     const checkedId = requiredText(id, "malformed-tool-call-id");
     if (call.id !== undefined && call.id !== checkedId) protocolError("tool-call-id-mismatch");
     call.id = checkedId;
   }
-  if (raw["type"] !== undefined && raw["type"] !== "function") {
+  if (
+    raw["type"] !== undefined &&
+    !(state.options.service === "deepinfra" && continuation && raw["type"] === null) &&
+    raw["type"] !== "function"
+  ) {
     protocolError("unsupported-tool-call-type");
   }
   if (
@@ -406,7 +422,14 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
     protocolError("unsupported-function-delta-field");
   }
   const name = fn["name"];
-  if (name !== undefined && !(state.options.service === "cerebras" && name === null)) {
+  if (
+    name !== undefined &&
+    !(
+      (state.options.service === "cerebras" ||
+        (state.options.service === "deepinfra" && continuation)) &&
+      name === null
+    )
+  ) {
     if (typeof name !== "string") protocolError("malformed-tool-name-delta");
     call.nameBytes += bytes(name);
     if (call.nameBytes > 256) protocolError("tool-name-limit-exceeded");
@@ -765,13 +788,15 @@ export async function requestChatCompletions(
     const endpoint =
       options.service === "deepseek"
         ? DEEPSEEK_ENDPOINT
-        : options.service === "cerebras"
-          ? CEREBRAS_ENDPOINT
-          : options.service === "groq"
-            ? GROQ_ENDPOINT
-            : options.service === "fireworks"
-              ? FIREWORKS_ENDPOINT
-              : OPENAI_ENDPOINT;
+        : options.service === "deepinfra"
+          ? DEEPINFRA_ENDPOINT
+          : options.service === "cerebras"
+            ? CEREBRAS_ENDPOINT
+            : options.service === "groq"
+              ? GROQ_ENDPOINT
+              : options.service === "fireworks"
+                ? FIREWORKS_ENDPOINT
+                : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {

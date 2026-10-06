@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
@@ -1947,6 +1951,427 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     expect(await journal.readSubmission(capacityAdmission.admission.scope)).toEqual(
       capacityReceipt,
     );
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("deepinfra tool turns preserve admitted authority and history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-deepinfra-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "DeepInfra may read this note.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let editApprovals = 0;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        editApprovals++;
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "deepinfra-tool-turn", "session-deepinfra-tool-turn");
+    const deepinfraSelection = { ...selection, model: "tencent/Hy4-preview" };
+    const editArguments = JSON.stringify({
+      path: "allowed/notes.txt",
+      expectedRevision: revision(before),
+      replacement: "the read-only grant must not allow this edit\n",
+    });
+    const argumentSplit = Math.floor(editArguments.length / 2);
+    const requestBodies: ControlObject[] = [];
+    const requestUrls: string[] = [];
+    let requestCount = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+      requestCount++;
+      const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
+      requestBodies.push(parsedBody);
+      requestUrls.push(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      if (requestCount === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "deepinfra-read-call",
+                    type: "function",
+                    function: { name: "re", arguments: '{"path":"allowed/' },
+                  },
+                  {
+                    index: 1,
+                    id: "deepinfra-edit-call",
+                    type: "function",
+                    function: {
+                      name: "ed",
+                      arguments: editArguments.slice(0, argumentSplit),
+                    },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+            "deepinfra-tools-1",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 1,
+                    id: null,
+                    type: null,
+                    function: {
+                      name: null,
+                      arguments: editArguments.slice(argumentSplit, argumentSplit + 12),
+                    },
+                  },
+                  {
+                    index: 0,
+                    id: null,
+                    type: null,
+                    function: { name: null, arguments: "notes." },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+            "deepinfra-tools-1",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 1,
+                    function: {
+                      name: "it",
+                      arguments: editArguments.slice(argumentSplit + 12),
+                    },
+                  },
+                  { index: 0, function: { name: "ad", arguments: 'txt"}' } },
+                ],
+              },
+              finish_reason: null,
+            },
+            "deepinfra-tools-1",
+          ),
+          chatChunk({ index: 0, delta: {}, finish_reason: "tool_calls" }, "deepinfra-tools-1"),
+        ]);
+      }
+      if (requestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The note was read; the ungranted edit was refused." },
+              finish_reason: "stop",
+            },
+            "deepinfra-tools-2",
+          ),
+        ]);
+      }
+      if (requestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The saved read and denial remain in this history." },
+              finish_reason: "stop",
+            },
+            "deepinfra-followup-1",
+          ),
+        ]);
+      }
+      if (requestCount === 4) {
+        const largeContent = "r".repeat(524_288);
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: largeContent },
+              finish_reason: null,
+            },
+            "deepinfra-capacity-1",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: largeContent },
+              finish_reason: null,
+            },
+            "deepinfra-capacity-1",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  toolCall(0, "deepinfra-capacity-edit", "edit", {
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "full-record capacity must refuse this edit\n",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "deepinfra-capacity-1",
+          ),
+        ]);
+      }
+      throw new Error("DeepInfra tool turn issued an unexpected provider request");
+    };
+    const toolDescriptions = {
+      read: "Read the granted workspace file.",
+      edit: "Attempt an edit through the existing permission gate.",
+    };
+    const turnInput = {
+      admitted,
+      selection: deepinfraSelection,
+      service: "deepinfra" as const,
+      journal,
+      maxModelRequests: 2,
+      toolDescriptions,
+      fetcher,
+    };
+    const firstPromise = runAdmittedChatCompletionsFileLoop(turnInput);
+    const turn = await firstPromise;
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read; the ungranted edit was refused.",
+      toolResults: [
+        {
+          callId: "deepinfra-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "deepinfra-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(runAdmittedChatCompletionsFileLoop(turnInput)).toBe(firstPromise);
+    expect(requestCount).toBe(2);
+    expect(requestUrls).toEqual([
+      "https://api.deepinfra.com/v1/openai/chat/completions",
+      "https://api.deepinfra.com/v1/openai/chat/completions",
+    ]);
+    expect(requestBodies.map((body) => body["model"])).toEqual([
+      deepinfraSelection.model,
+      deepinfraSelection.model,
+    ]);
+    expect(requestBodies.map((body) => body["stream_options"])).toEqual([undefined, undefined]);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const firstContinuation = requestBodies[1]?.["messages"];
+    if (!Array.isArray(firstContinuation))
+      throw new Error("DeepInfra continuation omitted history");
+    expect(firstContinuation).toHaveLength(4);
+    expect(record(firstContinuation[1])).toEqual({
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "deepinfra-read-call",
+          type: "function",
+          function: { name: "read", arguments: '{"path":"allowed/notes.txt"}' },
+        },
+        {
+          id: "deepinfra-edit-call",
+          type: "function",
+          function: { name: "edit", arguments: editArguments },
+        },
+      ],
+    });
+    expect(record(firstContinuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "deepinfra-read-call",
+    });
+    expect(JSON.parse(record(firstContinuation[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(firstContinuation[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "deepinfra-edit-call",
+    });
+    expect(JSON.parse(record(firstContinuation[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    const firstHistory = await journal.conversation.readRequestCut(
+      {
+        ...admitted.admission.scope,
+        profileId: admitted.admission.profileId,
+      },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(firstHistory).toMatchObject({
+      providerId: "deepinfra-chat-completions",
+      accountBindingId: deepinfraSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "deepinfra-chat-completions",
+            accountBindingId: deepinfraSelection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "deepinfra-read-call" },
+        { kind: "tool-result", effectId: "deepinfra-edit-call" },
+      ],
+    });
+
+    const followup = await admitControlMessage(
+      runtime,
+      "deepinfra-followup",
+      "session-deepinfra-tool-turn",
+      { text: "Report the saved tool results." },
+    );
+    const followupTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: followup,
+      selection: deepinfraSelection,
+      service: "deepinfra",
+      journal,
+      maxModelRequests: 1,
+      toolDescriptions,
+      fetcher,
+    });
+    expect(followupTurn).toMatchObject({
+      status: "completed",
+      text: "The saved read and denial remain in this history.",
+    });
+    expect(requestCount).toBe(3);
+    const laterMessages = requestBodies[2]?.["messages"];
+    if (!Array.isArray(laterMessages)) throw new Error("later DeepInfra turn omitted history");
+    expect(laterMessages).toHaveLength(6);
+    expect(record(laterMessages[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "deepinfra-read-call", function: { name: "read" } },
+        { id: "deepinfra-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(laterMessages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "deepinfra-read-call",
+    });
+    expect(record(laterMessages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "deepinfra-edit-call",
+    });
+    expect(JSON.parse(record(laterMessages[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    expect(record(laterMessages[5])).toEqual({
+      role: "user",
+      content: "Report the saved tool results.",
+    });
+
+    const foreignProviderAdmission = await admitControlMessage(
+      runtime,
+      "deepinfra-foreign-provider",
+      "session-deepinfra-tool-turn",
+      { text: "Do not reinterpret DeepInfra-native history." },
+    );
+    const beforeForeignProvider = requestCount;
+    const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignProviderAdmission,
+      selection: deepinfraSelection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignProviderTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requestCount).toBe(beforeForeignProvider);
+
+    const foreignAccountAdmission = await admitControlMessage(
+      runtime,
+      "deepinfra-foreign-account",
+      "session-deepinfra-tool-turn",
+      { text: "Do not reuse another account's DeepInfra history." },
+    );
+    const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignAccountAdmission,
+      selection: { ...deepinfraSelection, accountId: "different-deepinfra-account" },
+      service: "deepinfra",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignAccountTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requestCount).toBe(beforeForeignProvider);
+
+    const capacityAdmission = await admit(
+      runtime,
+      "deepinfra-capacity",
+      "session-deepinfra-capacity",
+    );
+    const capacityInput = {
+      admitted: capacityAdmission,
+      selection: deepinfraSelection,
+      service: "deepinfra" as const,
+      journal,
+      maxModelRequests: 1,
+      toolDescriptions,
+      fetcher,
+    };
+    const capacityPromise = runAdmittedChatCompletionsFileLoop(capacityInput);
+    const capacity = await capacityPromise;
+    expect(capacity).toMatchObject({
+      status: "provider-failed",
+      toolResults: [],
+      responses: [
+        {
+          status: "incomplete",
+          error: { kind: "provider-incomplete", reason: "assistant-record-capacity-exceeded" },
+        },
+      ],
+    });
+    expect(requestCount).toBe(4);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const capacityReceipt = await journal.readSubmission(capacityAdmission.admission.scope);
+    expect(capacityReceipt?.effects).toHaveLength(1);
+    expect(capacityReceipt?.effects).toMatchObject([
+      { effectId: "__sypi_chat_completions_file_loop_round_1__", outcome: "failed" },
+    ]);
+    const capacitySequence = await journal.lastSequence();
+    expect(runAdmittedChatCompletionsFileLoop(capacityInput)).toBe(capacityPromise);
+    expect(requestCount).toBe(4);
+    expect(await journal.lastSequence()).toBe(capacitySequence);
+    expect(await journal.readSubmission(capacityAdmission.admission.scope)).toEqual(
+      capacityReceipt,
+    );
+    expect(editApprovals).toBe(0);
     expect(readFileSync(file, "utf8")).toBe(before);
   } finally {
     await journal?.close();
