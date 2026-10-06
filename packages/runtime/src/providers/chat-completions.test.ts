@@ -109,9 +109,27 @@ it("fragmented chat completions preserve selected identity and finalized tools",
           tool_calls: [
             {
               index: 0,
-              function: { name: "ad", arguments: 'txt"}' },
+              function: { arguments: "txt" },
             },
           ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, function: { name: "ad", arguments: '"}' } }],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, id: null, type: null, function: { name: null } }],
         },
         finish_reason: null,
       }),
@@ -220,6 +238,53 @@ it("fragmented chat completions preserve selected identity and finalized tools",
     ),
   );
   expect(partialTool).toMatchObject({ status: "unknown", toolCalls: [], usage: null });
+
+  const openaiToolStream = (toolCalls: readonly ControlObject[]) =>
+    requestChatCompletions({ selection, body: requestBody, service: "openai" }, async () =>
+      streamResponse(
+        [
+          ...toolCalls.map((toolCall, position) =>
+            event(
+              chunk({
+                index: 0,
+                delta: { tool_calls: [toolCall] },
+                finish_reason: position === toolCalls.length - 1 ? "tool_calls" : null,
+              }),
+            ),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+    );
+
+  const initialNullTool = await openaiToolStream([
+    {
+      index: 0,
+      id: null,
+      type: "function",
+      function: { name: "read", arguments: "{}" },
+    },
+  ]);
+  expect(initialNullTool).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+
+  const malformedContinuation = await openaiToolStream([
+    {
+      index: 0,
+      id: "openai-call-17",
+      type: "function",
+      function: { name: "read", arguments: "{}" },
+    },
+    { index: 0, id: 17 },
+  ]);
+  expect(malformedContinuation).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
 });
 
 it("deepinfra service preserves selected identity and bounded tool output", async () => {
@@ -486,7 +551,7 @@ it("deepinfra service preserves selected identity and bounded tool output", asyn
     error: { kind: "protocol", reason: "malformed-tool-call-id" },
   });
 
-  const otherServiceNull = await requestChatCompletions(
+  const openaiNullContinuation = await requestChatCompletions(
     { selection, body: requestBody, service: "openai" },
     async () =>
       streamResponse(
@@ -520,10 +585,20 @@ it("deepinfra service preserves selected identity and bounded tool output", asyn
         ].join(""),
       ),
   );
-  expect(otherServiceNull).toMatchObject({
-    status: "unknown",
-    toolCalls: [],
-    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  expect(openaiNullContinuation).toMatchObject({
+    status: "completed",
+    provider: "openai-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    toolCalls: [
+      {
+        itemId: "openai-null-call",
+        callId: "openai-null-call",
+        name: "read",
+        arguments: "{}",
+      },
+    ],
+    usage: null,
   });
 });
 

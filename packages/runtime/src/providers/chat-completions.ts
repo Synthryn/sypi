@@ -381,6 +381,8 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   if (!isObject(raw)) protocolError("malformed-tool-call-delta");
   const index = boundedIndex(raw["index"]);
   const continuation = state.calls.has(index);
+  const acceptsNullContinuationMetadata =
+    continuation && (state.options.service === "deepinfra" || state.options.service === "openai");
   let call = state.calls.get(index);
   if (!call) {
     if (state.calls.size >= MAX_TOOL_CALLS) protocolError("tool-call-count-limit-exceeded");
@@ -391,11 +393,7 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   const id = raw["id"];
   if (
     id !== undefined &&
-    !(
-      (state.options.service === "cerebras" ||
-        (state.options.service === "deepinfra" && continuation)) &&
-      id === null
-    )
+    !((state.options.service === "cerebras" || acceptsNullContinuationMetadata) && id === null)
   ) {
     const checkedId = requiredText(id, "malformed-tool-call-id");
     if (call.id !== undefined && call.id !== checkedId) protocolError("tool-call-id-mismatch");
@@ -403,7 +401,7 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   }
   if (
     raw["type"] !== undefined &&
-    !(state.options.service === "deepinfra" && continuation && raw["type"] === null) &&
+    !(acceptsNullContinuationMetadata && raw["type"] === null) &&
     raw["type"] !== "function"
   ) {
     protocolError("unsupported-tool-call-type");
@@ -424,11 +422,7 @@ function appendToolDelta(state: StreamState, raw: ControlValue): void {
   const name = fn["name"];
   if (
     name !== undefined &&
-    !(
-      (state.options.service === "cerebras" ||
-        (state.options.service === "deepinfra" && continuation)) &&
-      name === null
-    )
+    !((state.options.service === "cerebras" || acceptsNullContinuationMetadata) && name === null)
   ) {
     if (typeof name !== "string") protocolError("malformed-tool-name-delta");
     call.nameBytes += bytes(name);
