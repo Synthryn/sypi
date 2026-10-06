@@ -265,6 +265,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: ChatCompletionsOptions["cerebras"];
   readonly groq?: ChatCompletionsOptions["groq"];
+  readonly fireworks?: ChatCompletionsOptions["fireworks"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -287,6 +288,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
       ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
       ...(input.groq === undefined ? {} : { groq: input.groq }),
+      ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
     },
     selection.model,
   );
@@ -315,7 +317,14 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                 options.groq.reasoningFormat ?? null,
                 options.groq.includeReasoning ?? null,
               ]
-            : [null, null]),
+            : options.service === "fireworks"
+              ? [
+                  options.fireworks.reasoningEffort ?? null,
+                  options.fireworks.reasoningHistory === undefined
+                    ? "omitted"
+                    : options.fireworks.reasoningHistory,
+                ]
+              : [null, null]),
       descriptions.read,
       descriptions.edit,
       allowWrite,
@@ -549,7 +558,9 @@ function assistantProjection(
           ? { reasoning: response.reasoningContent }
           : response.provider === "groq-chat-completions"
             ? { reasoning: response.reasoningContent }
-            : {};
+            : response.provider === "fireworks-chat-completions"
+              ? { reasoning_content: response.reasoningContent }
+              : {};
   if (response.toolCalls.length === 0) {
     return { role: "assistant", content: response.text, ...reasoning };
   }
@@ -601,6 +612,7 @@ async function requestRound(input: {
       ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
       ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
       ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),
+      ...(input.options.service === "fireworks" ? { fireworks: input.options.fireworks } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

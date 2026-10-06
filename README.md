@@ -352,10 +352,45 @@ See Groq's [Chat Completions API](https://console.groq.com/docs/api-reference),
 [tool-use guide](https://console.groq.com/docs/tool-use) for the current
 provider contract.
 
-All four services support text history and function tools only in this private
-slice. Unsupported media and incompatible provider/account opaque history are
-refused rather than silently dropped. There is no custom gateway/base-URL
-support, model catalog, live-account qualification, or claim that documented
+Fireworks uses only the fixed official
+`https://api.fireworks.ai/inference/v1/chat/completions` origin and may be
+selected without changing the Chat Completions protocol family or client wire
+fields:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "fireworks",
+  fireworks: { reasoningEffort: 2048, reasoningHistory: "preserved" },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+Fireworks settings are sent only when explicitly selected, without mapping,
+promotion, or a SyPi model-default table. `reasoningEffort` accepts the
+documented names, booleans, or positive safe integers; each model may apply,
+reject, or interpret them differently, so a request is not proof of actual
+effort. `reasoningHistory` accepts `disabled`, `interleaved`, `preserved`, or
+explicit `null`; omission stays omitted and `null` leaves the backend to choose
+its model/template default. The documented `thinking` parameter is an
+alternative to `reasoning_effort` and is not exposed here. Returned
+`reasoning_content` is separately bounded from visible text and retained in
+Fireworks/account-bound canonical history, including tool turns and later
+requests. `reasoning_history` controls only backend prompt formatting; it does
+not erase SyPi's canonical record. Optional usage is reported only when the
+provider returns it. This selection does not qualify model availability,
+account entitlement, or every combination of tools and reasoning settings.
+See Fireworks' [Chat Completions API](https://docs.fireworks.ai/api-reference/post-chatcompletions),
+[function-calling guide](https://docs.fireworks.ai/guides/function-calling), and
+[reasoning guide](https://docs.fireworks.ai/guides/reasoning) for the current
+provider contract.
+
+The private adapters send text history and local function tools only in this
+slice; actual model support remains provider-dependent. Unsupported media and
+incompatible provider/account opaque history are refused rather than silently
+dropped. There is no custom gateway/base-URL support, model catalog,
+live-account qualification, or claim that documented
 model IDs are enabled for a given account. Synthetic stream tests do not
 establish live access, cost, or compatibility for every model. A configured
 provider label may identify the service, while the TUI destination preview

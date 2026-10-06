@@ -46,12 +46,14 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
 const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
+const FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID = "fireworks-chat-completions";
 
 function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "groq") return GROQ_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "fireworks") return FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID;
   return PROVIDER_IDS[provider];
 }
 
@@ -411,7 +413,7 @@ function chatCompletionsHistory(
       const keys = Object.keys(opaque);
       const hasToolCalls = Object.hasOwn(opaque, "tool_calls");
       const reasoningField =
-        service === "deepseek"
+        service === "deepseek" || service === "fireworks"
           ? "reasoning_content"
           : service === "cerebras" || service === "groq"
             ? "reasoning"

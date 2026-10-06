@@ -12,11 +12,22 @@ export interface ChatCompletionsSelection {
   readonly model: string;
 }
 
-export type ChatCompletionsService = "openai" | "deepseek" | "cerebras" | "groq";
+export type ChatCompletionsService = "openai" | "deepseek" | "cerebras" | "groq" | "fireworks";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
 export type GroqReasoningFormat = "parsed" | "hidden";
+export type FireworksReasoningEffort =
+  | "none"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "adaptive"
+  | boolean
+  | number;
+export type FireworksReasoningHistory = "disabled" | "interleaved" | "preserved";
 
 export interface CerebrasChatCompletionsSettings {
   readonly reasoningEffort?: CerebrasReasoningEffort;
@@ -29,6 +40,11 @@ export interface GroqChatCompletionsSettings {
   readonly includeReasoning?: boolean;
 }
 
+export interface FireworksChatCompletionsSettings {
+  readonly reasoningEffort?: FireworksReasoningEffort;
+  readonly reasoningHistory?: FireworksReasoningHistory | null;
+}
+
 export interface ChatCompletionsOptions {
   readonly service?: ChatCompletionsService;
   readonly thinking?: {
@@ -37,6 +53,7 @@ export interface ChatCompletionsOptions {
   };
   readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly groq?: GroqChatCompletionsSettings;
+  readonly fireworks?: FireworksChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -55,6 +72,10 @@ export type CapturedChatCompletionsOptions =
   | {
       readonly service: "groq";
       readonly groq: GroqChatCompletionsSettings;
+    }
+  | {
+      readonly service: "fireworks";
+      readonly fireworks: FireworksChatCompletionsSettings;
     };
 
 export function captureChatCompletionsOptions(
@@ -71,7 +92,12 @@ export function captureChatCompletionsOptions(
   const optionKeys = Reflect.ownKeys(options);
   if (
     optionKeys.some(
-      (key) => key !== "service" && key !== "thinking" && key !== "cerebras" && key !== "groq",
+      (key) =>
+        key !== "service" &&
+        key !== "thinking" &&
+        key !== "cerebras" &&
+        key !== "groq" &&
+        key !== "fireworks",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -87,7 +113,8 @@ export function captureChatCompletionsOptions(
     service !== "openai" &&
     service !== "deepseek" &&
     service !== "cerebras" &&
-    service !== "groq"
+    service !== "groq" &&
+    service !== "fireworks"
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
@@ -95,15 +122,89 @@ export function captureChatCompletionsOptions(
     if (
       options.thinking !== undefined ||
       options.cerebras !== undefined ||
-      options.groq !== undefined
+      options.groq !== undefined ||
+      options.fireworks !== undefined
     ) {
       throw new TypeError("service-specific reasoning options require their matching service");
     }
     return Object.freeze({ service });
   }
 
+  if (service === "fireworks") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined
+    ) {
+      throw new TypeError("Fireworks reasoning options require the Fireworks service");
+    }
+    const rawFireworks = options.fireworks;
+    if (
+      rawFireworks !== undefined &&
+      (rawFireworks === null ||
+        typeof rawFireworks !== "object" ||
+        (Object.getPrototypeOf(rawFireworks) !== Object.prototype &&
+          Object.getPrototypeOf(rawFireworks) !== null))
+    ) {
+      throw new TypeError("Fireworks reasoning options must be a plain object");
+    }
+    const fireworksKeys = rawFireworks === undefined ? [] : Reflect.ownKeys(rawFireworks);
+    if (fireworksKeys.some((key) => key !== "reasoningEffort" && key !== "reasoningHistory")) {
+      throw new TypeError("Fireworks reasoning options contain an unsupported field");
+    }
+    for (const key of fireworksKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawFireworks as object, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("Fireworks reasoning options must contain data values");
+      }
+    }
+    const reasoningEffort = rawFireworks?.reasoningEffort;
+    const reasoningHistory = rawFireworks?.reasoningHistory;
+    if (
+      reasoningEffort !== undefined &&
+      reasoningEffort !== true &&
+      reasoningEffort !== false &&
+      reasoningEffort !== "none" &&
+      reasoningEffort !== "low" &&
+      reasoningEffort !== "medium" &&
+      reasoningEffort !== "high" &&
+      reasoningEffort !== "xhigh" &&
+      reasoningEffort !== "max" &&
+      reasoningEffort !== "adaptive" &&
+      !(
+        typeof reasoningEffort === "number" &&
+        Number.isSafeInteger(reasoningEffort) &&
+        reasoningEffort > 0
+      )
+    ) {
+      throw new TypeError("Fireworks reasoning effort must be a documented value");
+    }
+    if (
+      reasoningHistory !== undefined &&
+      reasoningHistory !== null &&
+      reasoningHistory !== "disabled" &&
+      reasoningHistory !== "interleaved" &&
+      reasoningHistory !== "preserved"
+    ) {
+      throw new TypeError(
+        "Fireworks reasoning history must be disabled, interleaved, or preserved",
+      );
+    }
+    return Object.freeze({
+      service,
+      fireworks: Object.freeze({
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        ...(reasoningHistory === undefined ? {} : { reasoningHistory }),
+      }),
+    });
+  }
+
   if (service === "cerebras") {
-    if (options.thinking !== undefined || options.groq !== undefined) {
+    if (
+      options.thinking !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
       throw new TypeError("service-specific reasoning options require their matching service");
     }
     const rawCerebras = options.cerebras;
@@ -150,7 +251,11 @@ export function captureChatCompletionsOptions(
   }
 
   if (service === "groq") {
-    if (options.thinking !== undefined || options.cerebras !== undefined) {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.fireworks !== undefined
+    ) {
       throw new TypeError("Groq reasoning options require the Groq service");
     }
     const rawGroq = options.groq;
@@ -220,6 +325,9 @@ export function captureChatCompletionsOptions(
   }
   if (options.groq !== undefined) {
     throw new TypeError("Groq reasoning options require the Groq service");
+  }
+  if (options.fireworks !== undefined) {
+    throw new TypeError("Fireworks reasoning options require the Fireworks service");
   }
 
   const rawThinking = options.thinking;
@@ -498,7 +606,17 @@ export function serializeChatCompletionsRequestBody(
       ? cerebrasSettings
       : options.service === "groq"
         ? groqSettings
-        : { stream_options: { include_usage: true } }),
+        : options.service === "fireworks"
+          ? {
+              stream_options: { include_usage: true },
+              ...(options.fireworks.reasoningEffort === undefined
+                ? {}
+                : { reasoning_effort: options.fireworks.reasoningEffort }),
+              ...(options.fireworks.reasoningHistory === undefined
+                ? {}
+                : { reasoning_history: options.fireworks.reasoningHistory }),
+            }
+          : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
@@ -528,7 +646,7 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
   if (role === "assistant") {
     const keys = Object.keys(value);
     const reasoningField =
-      service === "deepseek"
+      service === "deepseek" || service === "fireworks"
         ? "reasoning_content"
         : service === "cerebras" || service === "groq"
           ? "reasoning"

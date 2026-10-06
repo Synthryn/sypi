@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { requestChatCompletions, type GroqChatCompletionsSettings } from "./chat-completions.ts";
+import {
+  requestChatCompletions,
+  type FireworksChatCompletionsSettings,
+  type GroqChatCompletionsSettings,
+} from "./chat-completions.ts";
 
 const selection = {
   accountId: "chat-account-17",
@@ -1078,4 +1082,305 @@ it("groq service preserves selected reasoning and fragmented tool identity", asy
     ),
   ).rejects.toThrow("Groq model is unsupported by the documented reasoning contract");
   expect(unsupportedSends).toBe(0);
+});
+
+it("fireworks service preserves selected reasoning and fragmented tool identity", async () => {
+  const fireworksSelection = {
+    ...selection,
+    accountId: "fireworks-account-17",
+    model: "selected-fireworks-model",
+  };
+  const fireworksBody = {
+    messages: [{ role: "user", content: "Read the note and find its title." }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "search",
+          description: "Search an admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const settings = { reasoningEffort: 2048, reasoningHistory: "preserved" } as const;
+  const usage = { prompt_tokens: 15, completion_tokens: 8, total_tokens: 23 };
+  const frames = [
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          role: "assistant",
+          reasoning_content: "Inspect the note, ",
+          content: "Reading the note. ",
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          reasoning_content: "then find the title.",
+          content: "I will search it.",
+          tool_calls: [
+            {
+              index: 0,
+              id: "fireworks-read-17",
+              type: "function",
+              function: { name: "re", arguments: '{"path":"allowed/' },
+            },
+            {
+              index: 1,
+              id: "fireworks-search-17",
+              type: "function",
+              function: {
+                name: "se",
+                arguments: '{"path":"allowed/notes.txt","query":"ti',
+              },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              function: { name: "ad", arguments: 'notes.txt"}' },
+            },
+            {
+              index: 1,
+              function: {
+                name: "arch",
+                arguments: 'tle","range":{"offset":0,"length":64},"maxResults":3}',
+              },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
+    event({
+      id: "chatcmpl-17",
+      object: "chat.completion.chunk",
+      created: 1_800_000_000,
+      model: fireworksSelection.model,
+      choices: [],
+      usage,
+    }),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const response = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: fireworksBody,
+      service: "fireworks",
+      fireworks: settings,
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      Reflect.set(settings, "reasoningEffort", "max");
+      return streamResponse(frames.join(""));
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "fireworks-chat-completions",
+    accountId: "fireworks-account-17",
+    model: "selected-fireworks-model",
+    text: "Reading the note. I will search it.",
+    reasoningContent: "Inspect the note, then find the title.",
+    toolCalls: [
+      {
+        itemId: "fireworks-read-17",
+        callId: "fireworks-read-17",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+      {
+        itemId: "fireworks-search-17",
+        callId: "fireworks-search-17",
+        name: "search",
+        arguments:
+          '{"path":"allowed/notes.txt","query":"title","range":{"offset":0,"length":64},"maxResults":3}',
+      },
+    ],
+    usage,
+  });
+  expect(response.events.map(({ raw }) => raw)).toEqual(frames);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.fireworks.ai/inference/v1/chat/completions");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).toMatchObject({
+    model: fireworksSelection.model,
+    stream: true,
+    stream_options: { include_usage: true },
+    reasoning_effort: 2048,
+    reasoning_history: "preserved",
+    messages: fireworksBody.messages,
+  });
+
+  let defaultBody: Record<string, unknown> | undefined;
+  const defaultResult = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "fireworks",
+    },
+    async (input, init) => {
+      defaultBody = requestCapture(input, init).body;
+      return streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(defaultResult).toMatchObject({ status: "completed", text: "Ready.", usage: null });
+  expect(defaultBody).not.toHaveProperty("reasoning_effort");
+  expect(defaultBody).not.toHaveProperty("reasoning_history");
+
+  const usageConflict = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "fireworks",
+    },
+    async () =>
+      streamResponse(
+        [
+          event({
+            ...chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" }),
+            usage,
+          }),
+          event({
+            id: "chatcmpl-17",
+            object: "chat.completion.chunk",
+            created: 1_800_000_000,
+            model: fireworksSelection.model,
+            choices: [],
+            usage: { ...usage, total_tokens: 24 },
+          }),
+        ].join(""),
+      ),
+  );
+  expect(usageConflict).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "usage-mismatch" },
+  });
+
+  const incomplete = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: { messages: [{ role: "user", content: "Continue." }] },
+      service: "fireworks",
+    },
+    async () =>
+      streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "partial" }, finish_reason: "length" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(incomplete).toMatchObject({
+    status: "incomplete",
+    error: { kind: "provider-incomplete", reason: "length" },
+    toolCalls: [],
+  });
+
+  const unauthorized = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "fireworks",
+    },
+    async () => new Response(null, { status: 401 }),
+  );
+  expect(unauthorized).toMatchObject({
+    status: "rejected",
+    error: { kind: "unauthorized", status: 401 },
+  });
+
+  const controller = new AbortController();
+  controller.abort();
+  let sends = 0;
+  const cancelled = await requestChatCompletions(
+    {
+      selection: fireworksSelection,
+      body: { messages: [{ role: "user", content: "Do not send." }] },
+      service: "fireworks",
+      signal: controller.signal,
+    },
+    async () => {
+      sends++;
+      return streamResponse("");
+    },
+  );
+  expect(cancelled).toMatchObject({
+    status: "cancelled",
+    error: { kind: "cancelled-before-send" },
+  });
+
+  let rejectedSends = 0;
+  const unsupportedSettings = async (
+    fireworks: FireworksChatCompletionsSettings,
+    message: string,
+  ): Promise<void> => {
+    await expect(
+      requestChatCompletions(
+        {
+          selection: fireworksSelection,
+          body: { messages: [{ role: "user", content: "Must not send." }] },
+          service: "fireworks",
+          fireworks,
+        },
+        async () => {
+          rejectedSends++;
+          return streamResponse("");
+        },
+      ),
+    ).rejects.toThrow(message);
+  };
+  await unsupportedSettings(
+    { reasoningEffort: 0 },
+    "Fireworks reasoning effort must be a documented value",
+  );
+  await unsupportedSettings(
+    { reasoningHistory: "removed" } as unknown as FireworksChatCompletionsSettings,
+    "Fireworks reasoning history must be disabled, interleaved, or preserved",
+  );
+  await expect(
+    requestChatCompletions(
+      {
+        selection: fireworksSelection,
+        body: { messages: [{ role: "user", content: "Must not send." }] },
+        service: "fireworks",
+        thinking: { enabled: true },
+      } as Parameters<typeof requestChatCompletions>[0],
+      async () => {
+        rejectedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Fireworks reasoning options require the Fireworks service");
+  expect(sends).toBe(0);
+  expect(rejectedSends).toBe(0);
 });

@@ -19,6 +19,7 @@ import {
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
   type ChatCompletionsService,
+  type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
@@ -35,6 +36,9 @@ export type {
   ChatCompletionsSelection,
   ChatCompletionsService,
   DeepSeekReasoningEffort,
+  FireworksChatCompletionsSettings,
+  FireworksReasoningEffort,
+  FireworksReasoningHistory,
   GroqChatCompletionsSettings,
   GroqReasoningEffort,
   GroqReasoningFormat,
@@ -44,6 +48,7 @@ const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -56,6 +61,7 @@ export interface ChatCompletionsRequest {
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly groq?: GroqChatCompletionsSettings;
+  readonly fireworks?: FireworksChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -96,7 +102,8 @@ interface ResultBase {
     | "openai-chat-completions"
     | "deepseek-chat-completions"
     | "cerebras-chat-completions"
-    | "groq-chat-completions";
+    | "groq-chat-completions"
+    | "fireworks-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -261,7 +268,9 @@ function base(
           ? "cerebras-chat-completions"
           : state.options.service === "groq"
             ? "groq-chat-completions"
-            : "openai-chat-completions",
+            : state.options.service === "fireworks"
+              ? "fireworks-chat-completions"
+              : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -327,7 +336,8 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (
     (state.options.service !== "deepseek" &&
       state.options.service !== "cerebras" &&
-      state.options.service !== "groq") ||
+      state.options.service !== "groq" &&
+      state.options.service !== "fireworks") ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
     (state.options.service === "cerebras" &&
       cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === false) ||
@@ -537,7 +547,10 @@ function processEvent(
         key !== "role" &&
         key !== "content" &&
         key !== "tool_calls" &&
-        !(key === "reasoning_content" && state.options.service === "deepseek") &&
+        !(
+          key === "reasoning_content" &&
+          (state.options.service === "deepseek" || state.options.service === "fireworks")
+        ) &&
         !(
           key === "reasoning" &&
           (state.options.service === "cerebras" || state.options.service === "groq")
@@ -563,7 +576,7 @@ function processEvent(
       protocolError("credential-reflected-in-response");
   }
   const reasoningField =
-    state.options.service === "deepseek"
+    state.options.service === "deepseek" || state.options.service === "fireworks"
       ? "reasoning_content"
       : state.options.service === "cerebras" || state.options.service === "groq"
         ? "reasoning"
@@ -723,6 +736,7 @@ export async function requestChatCompletions(
       ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
       ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
       ...(request.groq === undefined ? {} : { groq: request.groq }),
+      ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
     },
     selection.model,
   );
@@ -755,7 +769,9 @@ export async function requestChatCompletions(
           ? CEREBRAS_ENDPOINT
           : options.service === "groq"
             ? GROQ_ENDPOINT
-            : OPENAI_ENDPOINT;
+            : options.service === "fireworks"
+              ? FIREWORKS_ENDPOINT
+              : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {

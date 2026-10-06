@@ -1557,3 +1557,399 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("fireworks tool turns retain model and reasoning provenance", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-fireworks-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Fireworks history stays account scoped.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const fireworksSelection = { ...selection, model: "selected-fireworks-model" };
+    const fireworks = {
+      service: "fireworks" as const,
+      fireworks: { reasoningEffort: 4096, reasoningHistory: "interleaved" as const },
+    };
+    const admitted = await admit(runtime, "fireworks-tools", "session-fireworks-history");
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("request body was not serialized");
+      requestBodies.push(object(JSON.parse(init.body)));
+      if (requestBodies.length === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                reasoning_content: "Read the file, then ",
+                content: "I will inspect it.",
+                tool_calls: [
+                  toolCall(0, "fireworks-read-1", "read", { path: "allowed/notes.txt" }),
+                  toolCall(1, "fireworks-edit-1", "edit", {
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "must remain unchanged\n",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "fireworks-tool-round",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "The read succeeded and the edit was refused.",
+                content: "The note is unchanged.",
+              },
+              finish_reason: "stop",
+            },
+            "fireworks-tool-final",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "Earlier reasoning remains provider-bound.",
+                content: "Later answer.",
+              },
+              finish_reason: "stop",
+            },
+            "fireworks-later-final",
+          ),
+        ]);
+      }
+      throw new Error("Fireworks provider request was unexpectedly repeated");
+    };
+
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(turn).toMatchObject({ status: "completed", text: "The note is unchanged." });
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "fireworks-read-1",
+        result: { status: "completed", operation: "read", text: before },
+      },
+      { callId: "fireworks-edit-1", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requestBodies[0]).toMatchObject({
+      model: fireworksSelection.model,
+      reasoning_effort: 4096,
+      reasoning_history: "interleaved",
+      stream_options: { include_usage: true },
+    });
+    const tools = requestBodies[0]?.["tools"];
+    if (!Array.isArray(tools) || tools.length === 0) {
+      throw new Error("Fireworks request omitted its production tool schemas");
+    }
+    const toolNames = tools.map((rawTool) => {
+      if (!isObject(rawTool) || !isObject(rawTool["function"])) {
+        throw new Error("Fireworks request contained a malformed production tool");
+      }
+      const name = rawTool["function"]["name"];
+      if (typeof name !== "string") throw new Error("Fireworks tool omitted its name");
+      return name;
+    });
+    expect(toolNames).toContain("read");
+    expect(toolNames).toContain("edit");
+    expect(toolNames).not.toContain("command");
+
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    if (!continuation) throw new Error("Fireworks continuation omitted its message history");
+    const assistantMessages = continuation.filter(
+      (message) => isObject(message) && message["role"] === "assistant",
+    );
+    expect(assistantMessages).toMatchObject([
+      {
+        role: "assistant",
+        content: "I will inspect it.",
+        reasoning_content: "Read the file, then ",
+        tool_calls: [
+          { id: "fireworks-read-1", type: "function", function: { name: "read" } },
+          { id: "fireworks-edit-1", type: "function", function: { name: "edit" } },
+        ],
+      },
+    ]);
+    expect(
+      continuation.filter((message) => isObject(message) && message["role"] === "tool"),
+    ).toHaveLength(2);
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    const history = await journal.conversation.readRequestCut(
+      scope,
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: "fireworks-chat-completions",
+      accountBindingId: fireworksSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "fireworks-chat-completions",
+            accountBindingId: fireworksSelection.accountId,
+            opaque: {
+              role: "assistant",
+              content: "I will inspect it.",
+              reasoning_content: "Read the file, then ",
+            },
+          },
+        },
+        { kind: "tool-result", effectId: "fireworks-read-1" },
+        { kind: "tool-result", effectId: "fireworks-edit-1" },
+      ],
+    });
+
+    const later = await admit(runtime, "fireworks-later", "session-fireworks-history");
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: later,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({ status: "completed", text: "Later answer." });
+    const laterMessages = requestBodies[2]?.["messages"] as readonly ControlValue[] | undefined;
+    expect(
+      laterMessages?.filter((message) => isObject(message) && message["role"] === "assistant"),
+    ).toMatchObject([
+      { reasoning_content: "Read the file, then " },
+      { reasoning_content: "The read succeeded and the edit was refused." },
+    ]);
+
+    const crossServiceAdmission = await admit(
+      runtime,
+      "fireworks-cross-service",
+      "session-fireworks-history",
+    );
+    let crossServiceRequests = 0;
+    const crossService = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossServiceAdmission,
+      selection: fireworksSelection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossServiceRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossService).toMatchObject({ status: "context-unavailable" });
+    expect(crossServiceRequests).toBe(0);
+
+    const crossAccountAdmission = await admit(
+      runtime,
+      "fireworks-cross-account",
+      "session-fireworks-history",
+    );
+    let crossAccountRequests = 0;
+    const crossAccount = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossAccountAdmission,
+      selection: { ...fireworksSelection, accountId: "another-account" },
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossAccountRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossAccount).toMatchObject({ status: "context-unavailable" });
+    expect(crossAccountRequests).toBe(0);
+
+    const unknownHistoryAdmission = await admit(
+      runtime,
+      "fireworks-unknown-history",
+      "session-fireworks-history",
+    );
+    await journal.conversation.appendRecord({
+      ...unknownHistoryAdmission.admission.scope,
+      profileId: unknownHistoryAdmission.admission.profileId,
+      recordId: "assistant:fireworks-unknown-history",
+      kind: "assistant-message",
+      content: { text: "Stored opaque history has an unknown field." },
+      provider: {
+        providerId: "fireworks-chat-completions",
+        accountBindingId: fireworksSelection.accountId,
+        opaque: {
+          role: "assistant",
+          content: "Stored opaque history has an unknown field.",
+          reasoning_content: "kept separate",
+          unknown: "must be refused",
+        },
+      },
+    });
+    let unknownHistoryRequests = 0;
+    const unknownHistory = await runAdmittedChatCompletionsFileLoop({
+      admitted: unknownHistoryAdmission,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        unknownHistoryRequests++;
+        return stream([]);
+      },
+    });
+    expect(unknownHistory).toMatchObject({ status: "context-unavailable" });
+    expect(unknownHistoryRequests).toBe(0);
+
+    const stoppedAdmission = await admit(runtime, "fireworks-stopped", "session-fireworks-stopped");
+    let stoppedRequests = 0;
+    const stoppedFetcher: typeof fetch = async () => {
+      stoppedRequests++;
+      const stoppedChunk = chatChunk(
+        {
+          index: 0,
+          delta: { reasoning_content: "Partial reasoning without a terminal result." },
+          finish_reason: null,
+        },
+        "fireworks-stopped-stream",
+      );
+      return new Response(sse(stoppedChunk), { headers: { "content-type": "text/event-stream" } });
+    };
+    const stopped = await runAdmittedChatCompletionsFileLoop({
+      admitted: stoppedAdmission,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: stoppedFetcher,
+    });
+    expect(stopped).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      responses: [{ status: "unknown", error: { kind: "transport", phase: "stream" } }],
+      toolResults: [],
+    });
+    await runAdmittedChatCompletionsFileLoop({
+      admitted: stoppedAdmission,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: stoppedFetcher,
+    });
+    expect(stoppedRequests).toBe(1);
+
+    const capacityAdmission = await admit(
+      runtime,
+      "fireworks-capacity",
+      "session-fireworks-capacity",
+    );
+    const largeReasoning = "r".repeat(524_288);
+    let capacityRequests = 0;
+    const capacity = await runAdmittedChatCompletionsFileLoop({
+      admitted: capacityAdmission,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        capacityRequests++;
+        return stream([
+          chatChunk(
+            { index: 0, delta: { reasoning_content: largeReasoning }, finish_reason: null },
+            "fireworks-capacity-1",
+          ),
+          chatChunk(
+            { index: 0, delta: { reasoning_content: largeReasoning }, finish_reason: null },
+            "fireworks-capacity-1",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  toolCall(0, "fireworks-capacity-edit", "edit", {
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "must not be written\n",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "fireworks-capacity-1",
+          ),
+        ]);
+      },
+    });
+    expect(capacity).toMatchObject({
+      status: "provider-failed",
+      responses: [
+        {
+          status: "incomplete",
+          error: { kind: "provider-incomplete", reason: "assistant-record-capacity-exceeded" },
+        },
+      ],
+      toolResults: [],
+    });
+    expect(capacityRequests).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const capacityReceipt = await journal.readSubmission(capacityAdmission.admission.scope);
+    expect(capacityReceipt?.effects).toHaveLength(1);
+    expect(capacityReceipt?.effects).toMatchObject([
+      { effectId: "__sypi_chat_completions_file_loop_round_1__", outcome: "failed" },
+    ]);
+    const capacitySequence = await journal.lastSequence();
+    await runAdmittedChatCompletionsFileLoop({
+      admitted: capacityAdmission,
+      selection: fireworksSelection,
+      ...fireworks,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        capacityRequests++;
+        return stream([]);
+      },
+    });
+    expect(capacityRequests).toBe(1);
+    expect(await journal.lastSequence()).toBe(capacitySequence);
+    expect(await journal.readSubmission(capacityAdmission.admission.scope)).toEqual(
+      capacityReceipt,
+    );
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

@@ -320,7 +320,8 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     (Reflect.has(provider, "service") ||
       Reflect.has(provider, "thinking") ||
       Reflect.has(provider, "cerebras") ||
-      Reflect.has(provider, "groq"))
+      Reflect.has(provider, "groq") ||
+      Reflect.has(provider, "fireworks"))
   ) {
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
@@ -348,6 +349,7 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
         ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
         ...(chatProvider.cerebras === undefined ? {} : { cerebras: chatProvider.cerebras }),
         ...(chatProvider.groq === undefined ? {} : { groq: chatProvider.groq }),
+        ...(chatProvider.fireworks === undefined ? {} : { fireworks: chatProvider.fireworks }),
       },
       selection.model,
     );
@@ -905,6 +907,7 @@ function selectionFor(
         ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
         ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
         ...(provider.groq === undefined ? {} : { groq: provider.groq }),
+        ...(provider.fireworks === undefined ? {} : { fireworks: provider.fireworks }),
       };
     default:
       return { provider: "responses", selection: provider.selection };

@@ -256,6 +256,7 @@ export function createRuntimeClientPeer(
             ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
             ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
             ...(input.groq === undefined ? {} : { groq: input.groq }),
+            ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
           },
           selection.model,
         )
@@ -384,6 +385,9 @@ export function createRuntimeClientPeer(
                   : {}),
                 ...(chatCompletionsOptions.service === "groq"
                   ? { groq: chatCompletionsOptions.groq }
+                  : {}),
+                ...(chatCompletionsOptions.service === "fireworks"
+                  ? { fireworks: chatCompletionsOptions.fireworks }
                   : {}),
               }),
           journal,
