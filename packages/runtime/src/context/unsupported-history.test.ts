@@ -264,6 +264,31 @@ function providerId(family: ProviderFamily): string {
       : "google-generate-content";
 }
 
+async function appendAssistantHistory(
+  journal: OpenJournal,
+  admitted: Awaited<ReturnType<typeof admit>>,
+  family: ProviderFamily,
+  text: string,
+  opaque: ControlValue,
+): Promise<void> {
+  const scope = scopeOf(admitted);
+  await appendAdmittedUserMessage(journal, admitted);
+  await journal.conversation.appendRecord({
+    ...scope,
+    recordId: `${family}-assistant-history`,
+    kind: "assistant-message",
+    content: { text },
+    provider: {
+      providerId: providerId(family),
+      accountBindingId: selectionFor(family).accountId,
+      opaque,
+    },
+  });
+  if (!(await journal.conversation.completeSubmission(scope))) {
+    throw new Error("seed assistant history submission did not complete");
+  }
+}
+
 function credentialHeader(family: ProviderFamily): string {
   return family === "responses"
     ? "authorization"
@@ -426,6 +451,170 @@ it("existing provider families refuse lossy historical content", async () => {
         providerId: providerId(family),
         accountBindingId: selection.accountId,
       });
+    }
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("plain native assistant history crosses configured provider bindings without retagging records", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-plaintext-history-"));
+  const workspaceRoot = join(temporary, "workspace");
+  mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const runtime = createRuntime(journal, workspaceRoot);
+    const priorText = "Earlier question.";
+    const assistantText = "Earlier answer.";
+    const nextText = "Continue this conversation.";
+    const successCases = [
+      {
+        source: "responses",
+        target: "messages",
+        opaque: [
+          {
+            id: "responses-plain-message",
+            type: "message",
+            status: "completed",
+            role: "assistant",
+            content: [{ type: "output_text", text: assistantText, annotations: [] }],
+          },
+        ],
+        assistant: {
+          role: "assistant",
+          content: [{ type: "text", text: assistantText }],
+        },
+      },
+      {
+        source: "messages",
+        target: "responses",
+        opaque: [{ type: "text", text: assistantText }],
+        assistant: { role: "assistant", content: assistantText },
+      },
+    ] as const satisfies readonly {
+      readonly source: "responses" | "messages";
+      readonly target: "responses" | "messages";
+      readonly opaque: ControlValue;
+      readonly assistant: ControlValue;
+    }[];
+
+    for (const [index, scenario] of successCases.entries()) {
+      const sessionId = `plaintext-history-${index}`;
+      const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
+        text: priorText,
+      });
+      await appendAssistantHistory(journal, prior, scenario.source, assistantText, scenario.opaque);
+
+      const next = await admit(runtime, scenario.target, sessionId, `${sessionId}-continue`, {
+        text: nextText,
+      });
+      const requests: CapturedRequest[] = [];
+      const turn = await runLoop(
+        scenario.target,
+        next,
+        journal,
+        captureFetcher(scenario.target, requests),
+      );
+      expect(turn).toMatchObject({ status: "completed" });
+      expect(requests).toHaveLength(1);
+      const request = requests[0];
+      if (!request) throw new Error("plaintext continuation did not reach the destination");
+      expect(request.body[historyField(scenario.target)]).toEqual([
+        { role: "user", content: priorText },
+        scenario.assistant,
+        { role: "user", content: nextText },
+      ]);
+
+      const cut = await journal.conversation.readRequestCut(
+        scopeOf(next),
+        requestIdFor(scenario.target),
+      );
+      const assistant = cut?.records.find((record) => record.kind === "assistant-message");
+      expect(assistant && { content: assistant.content, provider: assistant.provider }).toEqual({
+        content: { text: assistantText },
+        provider: {
+          providerId: providerId(scenario.source),
+          accountBindingId: selectionFor(scenario.source).accountId,
+          opaque: scenario.opaque,
+        },
+      });
+    }
+
+    const refusedCases = [
+      {
+        source: "responses",
+        target: "messages",
+        text: assistantText,
+        opaque: [
+          {
+            id: "responses-tool-message",
+            type: "message",
+            status: "completed",
+            role: "assistant",
+            content: [{ type: "output_text", text: assistantText, annotations: [] }],
+          },
+          {
+            id: "responses-tool-call",
+            type: "function_call",
+            call_id: "responses-tool-call-id",
+            name: "read",
+            arguments: "{}",
+          },
+        ],
+      },
+      {
+        source: "messages",
+        target: "responses",
+        text: "Different canonical text.",
+        opaque: [{ type: "text", text: assistantText }],
+      },
+      {
+        source: "responses",
+        target: "messages",
+        text: assistantText,
+        opaque: [
+          {
+            id: "responses-extended-message",
+            type: "message",
+            status: "completed",
+            role: "assistant",
+            content: [
+              {
+                type: "output_text",
+                text: assistantText,
+                annotations: [],
+                provider_extension: "unclassified output",
+              },
+            ],
+          },
+        ],
+      },
+    ] as const satisfies readonly {
+      readonly source: "responses" | "messages";
+      readonly target: "responses" | "messages";
+      readonly text: string;
+      readonly opaque: ControlValue;
+    }[];
+
+    for (const [index, scenario] of refusedCases.entries()) {
+      const sessionId = `refused-plaintext-history-${index}`;
+      const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
+        text: priorText,
+      });
+      await appendAssistantHistory(journal, prior, scenario.source, scenario.text, scenario.opaque);
+      const next = await admit(runtime, scenario.target, sessionId, `${sessionId}-continue`, {
+        text: nextText,
+      });
+      let fetches = 0;
+      const turn = await runLoop(scenario.target, next, journal, async () => {
+        fetches++;
+        throw new Error("unverified native history must not reach the provider");
+      });
+      expect(turn).toMatchObject({ status: "context-unavailable" });
+      expect(fetches).toBe(0);
+      expect((await journal.readSubmission(scopeOf(next)))?.effects).toEqual([]);
     }
   } finally {
     await journal?.close();
