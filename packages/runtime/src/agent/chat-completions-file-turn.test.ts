@@ -74,6 +74,10 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function isObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 async function admit(
   runtime: RuntimeFileExecutionOwner,
   sequenceId: string,
@@ -531,6 +535,440 @@ it("chat completions keeps admitted file and command history", async () => {
         content: { text: "Continue with a text-only request." },
       },
     ]);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("deepseek tool turns retain provider thinking provenance", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-deepseek-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "DeepSeek history stays account scoped.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "deepseek-tools", "session-deepseek-history");
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("request body was not serialized");
+      requestBodies.push(object(JSON.parse(init.body)));
+      if (requestBodies.length === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                reasoning_content: "Read the file, then ",
+                content: "I will check permissions.",
+                tool_calls: [
+                  toolCall(0, "ds-read-1", "read", { path: "allowed/notes.txt" }),
+                  toolCall(1, "ds-edit-1", "edit", {
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "must remain unchanged\n",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "deepseek-tool-round",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "The read succeeded; the edit was denied.",
+                content: "The note is unchanged.",
+              },
+              finish_reason: "stop",
+            },
+            "deepseek-tool-final",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "This later answer has no tool call.",
+                content: "Later answer.",
+              },
+              finish_reason: "stop",
+            },
+            "deepseek-later-final",
+          ),
+        ]);
+      }
+      throw new Error("provider request was unexpectedly repeated");
+    };
+    const deepseek = {
+      service: "deepseek" as const,
+      thinking: { enabled: true, effort: "high" as const },
+    };
+
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(turn).toMatchObject({ status: "completed", text: "The note is unchanged." });
+    expect(turn.toolResults).toMatchObject([
+      { callId: "ds-read-1", result: { status: "completed", operation: "read", text: before } },
+      { callId: "ds-edit-1", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    if (!continuation) throw new Error("DeepSeek continuation omitted its message history");
+    const firstAssistant = continuation.find(
+      (message) => isObject(message) && message["role"] === "assistant",
+    );
+    expect(firstAssistant).toMatchObject({
+      role: "assistant",
+      content: "I will check permissions.",
+      reasoning_content: "Read the file, then ",
+      tool_calls: [
+        { id: "ds-read-1", type: "function", function: { name: "read" } },
+        { id: "ds-edit-1", type: "function", function: { name: "edit" } },
+      ],
+    });
+    const toolMessages = continuation.filter(
+      (message) => isObject(message) && message["role"] === "tool",
+    );
+    expect(toolMessages).toHaveLength(2);
+    expect(JSON.parse(record(toolMessages[0])?.["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(JSON.parse(record(toolMessages[1])?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    expect(requestBodies[1]).toMatchObject({
+      thinking: { type: "enabled" },
+      reasoning_effort: "high",
+    });
+
+    const later = await admit(runtime, "deepseek-later", "session-deepseek-history");
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: later,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({ status: "completed", text: "Later answer." });
+    const laterMessages = requestBodies[2]?.["messages"] as readonly ControlValue[] | undefined;
+    expect(
+      laterMessages?.filter((message) => isObject(message) && message["role"] === "assistant"),
+    ).toMatchObject([
+      { reasoning_content: "Read the file, then " },
+      { reasoning_content: "The read succeeded; the edit was denied." },
+    ]);
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    const history = await journal.conversation.readRequestCut(
+      scope,
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: "deepseek-chat-completions",
+      accountBindingId: selection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "deepseek-chat-completions",
+            accountBindingId: selection.accountId,
+            opaque: { reasoning_content: "Read the file, then " },
+          },
+        },
+        { kind: "tool-result", effectId: "ds-read-1" },
+        { kind: "tool-result", effectId: "ds-edit-1" },
+      ],
+    });
+
+    const retainedReasoning = "Small reasoning remains available.";
+    const retainedText = "Small visible answer.";
+    const oversizedReasoning = "r".repeat(900 * 1024);
+    const oversizedText = "v".repeat(100 * 1024);
+    const capacityRequests: Record<string, unknown>[] = [];
+    const commandCallIds: string[] = [];
+    let capacityRequestCount = 0;
+    const capacityCommandExecutor: CommandToolExecutor = {
+      execute: async ({ call }) => {
+        commandCallIds.push(call.callId);
+        return { status: "denied", reason: "policy" };
+      },
+    };
+    const capacityFetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("request body was not serialized");
+      capacityRequests.push(object(JSON.parse(init.body)));
+      capacityRequestCount++;
+      if (capacityRequestCount === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                reasoning_content: retainedReasoning,
+                content: retainedText,
+              },
+              finish_reason: "stop",
+            },
+            "deepseek-capacity-control",
+          ),
+        ]);
+      }
+      if (capacityRequestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { role: "assistant", reasoning_content: oversizedReasoning },
+              finish_reason: null,
+            },
+            "deepseek-capacity-oversized",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                content: oversizedText,
+                tool_calls: [
+                  toolCall(0, "ds-capacity-command", "command", {
+                    executable: "/usr/bin/true",
+                    argv: [],
+                    cwd: ".",
+                    why: "Do not run when assistant history cannot be retained.",
+                  }),
+                ],
+              },
+              finish_reason: null,
+            },
+            "deepseek-capacity-oversized",
+          ),
+          chatChunk(
+            { index: 0, delta: {}, finish_reason: "tool_calls" },
+            "deepseek-capacity-oversized",
+          ),
+        ]);
+      }
+      if (capacityRequestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { reasoning_content: "Follow-up reasoning.", content: "Follow-up answer." },
+              finish_reason: "stop",
+            },
+            "deepseek-capacity-follow-up",
+          ),
+        ]);
+      }
+      throw new Error("capacity fixture provider request was unexpectedly repeated");
+    };
+
+    const capacityControlAdmission = await admit(
+      runtime,
+      "deepseek-capacity-control",
+      "session-deepseek-capacity",
+    );
+    const capacityControl = await runAdmittedChatCompletionsFileLoop({
+      admitted: capacityControlAdmission,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: capacityFetcher,
+      commandExecutor: capacityCommandExecutor,
+    });
+    expect(capacityControl).toMatchObject({ status: "completed", text: retainedText });
+
+    const oversizedAdmission = await admit(
+      runtime,
+      "deepseek-capacity-oversized",
+      "session-deepseek-capacity",
+    );
+    const oversizedTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: oversizedAdmission,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: capacityFetcher,
+      commandExecutor: capacityCommandExecutor,
+    });
+    expect(oversizedTurn).toMatchObject({
+      status: "provider-failed",
+      toolResults: [],
+      responses: [
+        {
+          status: "incomplete",
+          error: {
+            kind: "provider-incomplete",
+            reason: "assistant-record-capacity-exceeded",
+          },
+        },
+      ],
+    });
+    expect(commandCallIds).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const capacityReceipt = await journal.readSubmission(oversizedAdmission.admission.scope);
+    expect(capacityReceipt?.effects).toMatchObject([
+      { effectId: "__sypi_chat_completions_file_loop_round_1__", outcome: "failed" },
+    ]);
+    await runAdmittedChatCompletionsFileLoop({
+      admitted: oversizedAdmission,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: capacityFetcher,
+      commandExecutor: capacityCommandExecutor,
+    });
+    expect(capacityRequestCount).toBe(2);
+    expect(commandCallIds).toEqual([]);
+
+    const afterCapacityAdmission = await admit(
+      runtime,
+      "deepseek-after-capacity",
+      "session-deepseek-capacity",
+    );
+    const afterCapacity = await runAdmittedChatCompletionsFileLoop({
+      admitted: afterCapacityAdmission,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: capacityFetcher,
+      commandExecutor: capacityCommandExecutor,
+    });
+    expect(afterCapacity).toMatchObject({ status: "completed", text: "Follow-up answer." });
+    const afterCapacityMessages = capacityRequests[2]?.["messages"] as
+      | readonly ControlValue[]
+      | undefined;
+    if (!afterCapacityMessages) throw new Error("follow-up request omitted history");
+    const retainedAssistantHistory = afterCapacityMessages.filter(
+      (entry) => isObject(entry) && entry["role"] === "assistant",
+    );
+    expect(retainedAssistantHistory).toMatchObject([
+      { content: retainedText, reasoning_content: retainedReasoning },
+    ]);
+    expect(JSON.stringify(retainedAssistantHistory)).not.toContain(oversizedReasoning);
+    expect(JSON.stringify(retainedAssistantHistory)).not.toContain(oversizedText);
+    expect(capacityRequestCount).toBe(3);
+    expect(commandCallIds).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const changedService = await admit(
+      runtime,
+      "deepseek-cross-service",
+      "session-deepseek-history",
+    );
+    let crossServiceRequests = 0;
+    const crossService = await runAdmittedChatCompletionsFileLoop({
+      admitted: changedService,
+      selection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossServiceRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossService).toMatchObject({ status: "context-unavailable" });
+    expect(crossServiceRequests).toBe(0);
+
+    const changedAccount = await admit(
+      runtime,
+      "deepseek-cross-account",
+      "session-deepseek-history",
+    );
+    let crossAccountRequests = 0;
+    const crossAccount = await runAdmittedChatCompletionsFileLoop({
+      admitted: changedAccount,
+      selection: { ...selection, accountId: "another-account" },
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossAccountRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossAccount).toMatchObject({ status: "context-unavailable" });
+    expect(crossAccountRequests).toBe(0);
+
+    const missingReasonAdmission = await admit(
+      runtime,
+      "deepseek-missing-reasoning",
+      "session-deepseek-missing-reasoning",
+    );
+    let missingReasonRequests = 0;
+    const missingReason = await runAdmittedChatCompletionsFileLoop({
+      admitted: missingReasonAdmission,
+      selection,
+      ...deepseek,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        missingReasonRequests++;
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  toolCall(0, "ds-missing-reason-read", "read", { path: "allowed/notes.txt" }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "deepseek-missing-reasoning",
+          ),
+        ]);
+      },
+    });
+    expect(missingReason).toMatchObject({ status: "provider-failed", toolResults: [] });
+    expect(missingReasonRequests).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe(before);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

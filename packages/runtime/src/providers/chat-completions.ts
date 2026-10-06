@@ -6,7 +6,8 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { createSafeProgress, reflectsSelectedCredential } from "./safe-progress.ts";
 
-const ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -19,9 +20,97 @@ export interface ChatCompletionsSelection {
   readonly model: string;
 }
 
+export type ChatCompletionsService = "openai" | "deepseek";
+export type DeepSeekReasoningEffort = "low" | "high" | "max";
+
+export interface ChatCompletionsOptions {
+  readonly service?: ChatCompletionsService;
+  readonly thinking?: {
+    readonly enabled?: boolean;
+    readonly effort?: DeepSeekReasoningEffort;
+  };
+}
+
+export type CapturedChatCompletionsOptions =
+  | { readonly service: "openai" }
+  | {
+      readonly service: "deepseek";
+      readonly thinking: {
+        readonly enabled: boolean;
+        readonly effort: DeepSeekReasoningEffort;
+      };
+    };
+
+export function captureChatCompletionsOptions(
+  options: ChatCompletionsOptions = {},
+): CapturedChatCompletionsOptions {
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
+  ) {
+    throw new TypeError("chat completions options must be a plain object");
+  }
+  const optionKeys = Reflect.ownKeys(options);
+  if (optionKeys.some((key) => key !== "service" && key !== "thinking")) {
+    throw new TypeError("chat completions options contain an unsupported field");
+  }
+  for (const key of optionKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("chat completions options must contain data values");
+    }
+  }
+  const service = options.service === undefined ? "openai" : options.service;
+  if (service !== "openai" && service !== "deepseek") {
+    throw new TypeError("chat completions service is unsupported");
+  }
+  if (service === "openai") {
+    if (options.thinking !== undefined) {
+      throw new TypeError("thinking options are supported only by DeepSeek Chat Completions");
+    }
+    return Object.freeze({ service });
+  }
+
+  const rawThinking = options.thinking;
+  if (
+    rawThinking !== undefined &&
+    (rawThinking === null ||
+      typeof rawThinking !== "object" ||
+      (Object.getPrototypeOf(rawThinking) !== Object.prototype &&
+        Object.getPrototypeOf(rawThinking) !== null))
+  ) {
+    throw new TypeError("DeepSeek thinking options must be a plain object");
+  }
+  const thinkingKeys = rawThinking === undefined ? [] : Reflect.ownKeys(rawThinking);
+  if (thinkingKeys.some((key) => key !== "enabled" && key !== "effort")) {
+    throw new TypeError("DeepSeek thinking options contain an unsupported field");
+  }
+  for (const key of thinkingKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(rawThinking as object, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("DeepSeek thinking options must contain data values");
+    }
+  }
+  const enabled = rawThinking?.enabled === undefined ? true : rawThinking.enabled;
+  const effort = rawThinking?.effort === undefined ? "high" : rawThinking.effort;
+  if (typeof enabled !== "boolean") {
+    throw new TypeError("DeepSeek thinking enabled must be a boolean");
+  }
+  if (effort !== "low" && effort !== "high" && effort !== "max") {
+    throw new TypeError("DeepSeek reasoning effort must be low, high, or max");
+  }
+  return Object.freeze({
+    service,
+    thinking: Object.freeze({ enabled, effort }),
+  });
+}
+
 export interface ChatCompletionsRequest {
   readonly selection: ChatCompletionsSelection;
   readonly body: ControlObject;
+  readonly service?: ChatCompletionsService;
+  readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -58,10 +147,11 @@ type ChatCompletionsError =
   | { readonly kind: "cancelled-before-send" };
 
 interface ResultBase {
-  readonly provider: "openai-chat-completions";
+  readonly provider: "openai-chat-completions" | "deepseek-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
+  readonly reasoningContent?: string;
   readonly toolCalls: readonly ChatCompletionsToolCall[];
   readonly usage: ControlObject | null;
   readonly events: readonly ChatCompletionsRawEvent[];
@@ -193,7 +283,23 @@ function boundedJson(value: ControlValue): string {
   return json;
 }
 
-function requestBody(body: ControlObject, selection: PinnedSelection): string {
+function requestBody(
+  body: ControlObject,
+  selection: PinnedSelection,
+  options: CapturedChatCompletionsOptions,
+): string {
+  const serialized = serializeChatCompletionsRequestBody(body, selection.model, options);
+  if (reflectsSelectedCredential(serialized, selection.apiKey)) {
+    throw new TypeError("chat completions request context contains the selected credential");
+  }
+  return serialized;
+}
+
+export function serializeChatCompletionsRequestBody(
+  body: ControlObject,
+  model: string,
+  options: CapturedChatCompletionsOptions,
+): string {
   if (
     body === null ||
     typeof body !== "object" ||
@@ -214,24 +320,20 @@ function requestBody(body: ControlObject, selection: PinnedSelection): string {
       throw new TypeError("chat completions request body must contain data values");
     }
   }
-
   const serialized = JSON.stringify(body);
   if (serialized === undefined) throw new TypeError("chat completions request body is not JSON");
-  if (reflectsSelectedCredential(serialized, selection.apiKey)) {
-    throw new TypeError("chat completions request context contains the selected credential");
-  }
   const snapshot = parseControlFrame(new TextEncoder().encode(`${serialized}\n`)).value;
   const fields = object(snapshot);
   if (!fields || !Array.isArray(fields["messages"]) || fields["messages"].length === 0) {
     throw new TypeError("chat completions request requires messages");
   }
-  if (!fields["messages"].every(supportedMessage)) {
+  if (!fields["messages"].every((message) => supportedMessage(message, options.service))) {
     throw new TypeError("chat completions supports only text messages and function-tool history");
   }
   const tools = fields["tools"];
-  if (tools !== undefined) {
-    if (
-      !Array.isArray(tools) ||
+  if (
+    tools !== undefined &&
+    (!Array.isArray(tools) ||
       tools.length > MAX_TOOL_CALLS ||
       tools.some((tool) => {
         if (!isObject(tool) || tool["type"] !== "function" || !isObject(tool["function"])) {
@@ -240,20 +342,36 @@ function requestBody(body: ControlObject, selection: PinnedSelection): string {
         return (
           typeof tool["function"]["name"] !== "string" || !isObject(tool["function"]["parameters"])
         );
-      })
-    ) {
-      throw new TypeError("chat completions supports only function tools");
-    }
+      }))
+  ) {
+    throw new TypeError("chat completions supports only function tools");
   }
-  return boundedJson({
+  const request: ControlObject = {
     ...fields,
-    model: selection.model,
+    ...(options.service === "deepseek" && Array.isArray(tools)
+      ? {
+          tools: tools.map((tool) => {
+            if (!isObject(tool) || !isObject(tool["function"])) return tool;
+            const fn = { ...tool["function"] };
+            Reflect.deleteProperty(fn, "strict");
+            return { ...tool, function: fn };
+          }),
+        }
+      : {}),
+    model: text(model, "model"),
     stream: true,
     stream_options: { include_usage: true },
-  });
+    ...(options.service === "deepseek"
+      ? {
+          thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
+          reasoning_effort: options.thinking.enabled ? options.thinking.effort : "none",
+        }
+      : {}),
+  };
+  return boundedJson(request);
 }
 
-function supportedMessage(value: ControlValue): boolean {
+function supportedMessage(value: ControlValue, service: ChatCompletionsService): boolean {
   if (!isObject(value)) return false;
   const role = value["role"];
   if (role === "system" || role === "user") {
@@ -261,17 +379,25 @@ function supportedMessage(value: ControlValue): boolean {
   }
   if (role === "assistant") {
     const keys = Object.keys(value);
+    const hasReasoning = Object.hasOwn(value, "reasoning_content");
+    const supportedKeys = new Set(["role", "content", "tool_calls"]);
+    if (service === "deepseek") supportedKeys.add("reasoning_content");
     if (
-      (keys.length !== 2 && keys.length !== 3) ||
+      !keys.includes("content") ||
+      keys.some((key) => !supportedKeys.has(key)) ||
+      (hasReasoning &&
+        (service !== "deepseek" || typeof value["reasoning_content"] !== "string")) ||
       !Object.hasOwn(value, "content") ||
       (value["content"] !== null && typeof value["content"] !== "string")
     ) {
       return false;
     }
     const toolCalls = value["tool_calls"];
+    const baseKeys = 2 + (hasReasoning ? 1 : 0);
     return (
-      (keys.length === 2 && toolCalls === undefined) ||
-      (keys.length === 3 &&
+      (keys.length === baseKeys && toolCalls === undefined) ||
+      (keys.length === baseKeys + 1 &&
+        Object.hasOwn(value, "tool_calls") &&
         Array.isArray(toolCalls) &&
         toolCalls.every((call) => {
           if (!isObject(call) || call["type"] !== "function" || !isObject(call["function"])) {
@@ -306,11 +432,15 @@ function freezeTree<T>(value: T): T {
 
 interface StreamState {
   readonly selection: PinnedSelection;
+  readonly options: CapturedChatCompletionsOptions;
   readonly projectProgress: (value: string, complete?: boolean) => boolean;
   readonly events: ChatCompletionsRawEvent[];
   readonly textParts: string[];
+  readonly reasoningParts: string[];
   readonly calls: Map<number, MutableToolCall>;
   textBytes: number;
+  reasoningBytes: number;
+  hasReasoning: boolean;
   completionId?: string;
   finishReason?: string;
   usage: ControlObject | null;
@@ -339,10 +469,14 @@ function base(
   toolCalls: readonly ChatCompletionsToolCall[] = [],
 ): ResultBase {
   return {
-    provider: "openai-chat-completions",
+    provider:
+      state.options.service === "deepseek"
+        ? "deepseek-chat-completions"
+        : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
+    ...(state.hasReasoning ? { reasoningContent: state.reasoningParts.join("") } : {}),
     toolCalls: Object.freeze([...toolCalls]),
     usage: state.usage,
     events: Object.freeze([...state.events]),
@@ -380,6 +514,21 @@ function boundedIndex(value: unknown): number {
 
 function bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
+}
+
+function appendReasoningDelta(state: StreamState, value: unknown): void {
+  if (value === undefined || value === null) return;
+  if (state.options.service !== "deepseek" || !state.options.thinking.enabled) {
+    protocolError("unexpected-reasoning-content");
+  }
+  if (typeof value !== "string") protocolError("malformed-reasoning-content");
+  state.reasoningBytes += bytes(value);
+  if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
+  state.reasoningParts.push(value);
+  state.hasReasoning = true;
+  if (reflectsSelectedCredential(state.reasoningParts.join(""), state.selection.apiKey)) {
+    protocolError("credential-reflected-in-response");
+  }
 }
 
 function updateUsage(state: StreamState, value: ControlValue | undefined): void {
@@ -485,6 +634,16 @@ function finish(state: StreamState): ChatCompletionsResult {
   if ((reason === "tool_calls") !== calls.length > 0) {
     protocolError("finish-reason-tool-call-mismatch");
   }
+  if (
+    state.options.service === "deepseek" &&
+    state.options.thinking.enabled &&
+    !state.hasReasoning
+  ) {
+    return failure(state.selection, state, "incomplete", {
+      kind: "provider-incomplete",
+      reason: "missing-reasoning-content",
+    });
+  }
   const result = base(state.selection, state, calls);
   if (!state.projectProgress(result.text, true)) protocolError("credential-reflected-in-response");
   return Object.freeze({ ...result, status: "completed" });
@@ -524,7 +683,11 @@ function processEvent(
   if (!delta) protocolError("malformed-choice-delta");
   if (
     Reflect.ownKeys(delta).some(
-      (key) => key !== "role" && key !== "content" && key !== "tool_calls",
+      (key) =>
+        key !== "role" &&
+        key !== "content" &&
+        key !== "tool_calls" &&
+        !(key === "reasoning_content" && state.options.service === "deepseek"),
     )
   ) {
     protocolError("unsupported-choice-delta-field");
@@ -541,6 +704,7 @@ function processEvent(
     if (!state.projectProgress(partialText(state)))
       protocolError("credential-reflected-in-response");
   }
+  appendReasoningDelta(state, delta["reasoning_content"]);
   const toolCalls = delta["tool_calls"];
   if (toolCalls !== undefined) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
@@ -681,21 +845,29 @@ async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined);
 }
 
-/** Internal OpenAI Chat Completions boundary; it never executes, stores, retries, or falls back. */
+/** Internal Chat Completions boundary; it never executes, stores, retries, or falls back. */
 export async function requestChatCompletions(
   request: ChatCompletionsRequest,
   fetcher: typeof fetch = fetch,
 ): Promise<ChatCompletionsResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection);
+  const options = captureChatCompletionsOptions({
+    ...(request.service === undefined ? {} : { service: request.service }),
+    ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
+  });
+  const body = requestBody(request.body, selection, options);
   const signal = request.signal;
   const state: StreamState = {
     selection,
+    options,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
     events: [],
     textParts: [],
+    reasoningParts: [],
     calls: new Map(),
     textBytes: 0,
+    reasoningBytes: 0,
+    hasReasoning: false,
     usage: null,
   };
   if (signal?.aborted) {
@@ -704,7 +876,7 @@ export async function requestChatCompletions(
 
   let response: Response;
   try {
-    response = await fetcher(ENDPOINT, {
+    response = await fetcher(options.service === "deepseek" ? DEEPSEEK_ENDPOINT : OPENAI_ENDPOINT, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,

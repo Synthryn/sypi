@@ -98,7 +98,11 @@ import {
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
-import type { ChatCompletionsSelection } from "../providers/chat-completions.ts";
+import {
+  captureChatCompletionsOptions,
+  type ChatCompletionsOptions,
+  type ChatCompletionsSelection,
+} from "../providers/chat-completions.ts";
 
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
@@ -133,7 +137,7 @@ export type PrivateRuntimeProvider =
   | (PrivateRuntimeProviderBase & {
       readonly kind: "chat-completions";
       readonly selection: ChatCompletionsSelection;
-    });
+    } & ChatCompletionsOptions);
 
 type RuntimePeerSelection =
   | { readonly provider: "responses"; readonly selection: ResponsesSelection }
@@ -147,10 +151,10 @@ type RuntimePeerSelection =
       readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
     }
-  | {
+  | ({
       readonly provider: "chat-completions";
       readonly selection: ChatCompletionsSelection;
-    };
+    } & ChatCompletionsOptions);
 
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
@@ -310,6 +314,12 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     toolDescriptions: captureFileToolDescriptions(provider.toolDescriptions, selection.apiKey),
   };
   const kind: unknown = Reflect.get(provider, "kind");
+  if (
+    kind !== "chat-completions" &&
+    (Reflect.has(provider, "service") || Reflect.has(provider, "thinking"))
+  ) {
+    throw new TypeError("chat completions settings require the chat-completions provider kind");
+  }
   if (kind === undefined) return Object.freeze(base);
   if (kind === "responses") return Object.freeze({ ...base, kind });
   if (kind === "messages" || kind === "generate-content") {
@@ -323,7 +333,17 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     }
     return Object.freeze({ ...base, kind, maxOutputTokens });
   }
-  if (kind === "chat-completions") return Object.freeze({ ...base, kind });
+  if (kind === "chat-completions") {
+    const chatProvider = provider as Extract<
+      PrivateRuntimeProvider,
+      { readonly kind: "chat-completions" }
+    >;
+    const settings = captureChatCompletionsOptions({
+      ...(chatProvider.service === undefined ? {} : { service: chatProvider.service }),
+      ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
+    });
+    return Object.freeze({ ...base, kind, ...settings });
+  }
   throw new TypeError("private runtime provider kind is unsupported");
 }
 
@@ -868,7 +888,12 @@ function selectionFor(
         maxOutputTokens: provider.maxOutputTokens,
       };
     case "chat-completions":
-      return { provider: "chat-completions", selection: provider.selection };
+      return {
+        provider: "chat-completions",
+        selection: provider.selection,
+        service: provider.service ?? "openai",
+        ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
+      };
     default:
       return { provider: "responses", selection: provider.selection };
   }

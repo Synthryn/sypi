@@ -4,8 +4,15 @@ import {
   type ConversationRequestCut,
   type OpenJournal,
 } from "../storage/journal.ts";
+import { prepareConversationWrite, type ConversationRecordInput } from "../storage/conversation.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { FileTurnToolResult } from "../agent/file-turn-core.ts";
+import {
+  captureChatCompletionsOptions,
+  serializeChatCompletionsRequestBody,
+  type CapturedChatCompletionsOptions,
+  type ChatCompletionsService,
+} from "../providers/chat-completions.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 import {
@@ -36,6 +43,13 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
   "generate-content": "generate-content-file-turn",
   "chat-completions": "chat-completions-file-turn",
 });
+const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
+
+function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
+  return provider === "chat-completions" && service === "deepseek"
+    ? DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID
+    : PROVIDER_IDS[provider];
+}
 
 const REQUEST_CUT_LIMIT_MESSAGES = new Set([
   "conversation request cut exceeds its record limit",
@@ -374,6 +388,7 @@ function chatCompletionsHistory(
   records: readonly ConversationRecord[],
   providerId: string,
   accountBindingId: string,
+  service: ChatCompletionsService,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -390,10 +405,19 @@ function chatCompletionsHistory(
       }
       if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
       const keys = Object.keys(opaque);
+      const hasToolCalls = Object.hasOwn(opaque, "tool_calls");
+      const hasReasoning = Object.hasOwn(opaque, "reasoning_content");
       if (
-        !(keys.length === 2 || keys.length === 3) ||
+        keys.some(
+          (key) =>
+            key !== "role" &&
+            key !== "content" &&
+            key !== "tool_calls" &&
+            !(key === "reasoning_content" && service === "deepseek"),
+        ) ||
+        keys.length !== 2 + Number(hasToolCalls) + Number(hasReasoning) ||
         !Object.hasOwn(opaque, "content") ||
-        (keys.length === 3 && !Object.hasOwn(opaque, "tool_calls")) ||
+        (hasReasoning && typeof opaque["reasoning_content"] !== "string") ||
         (opaque["content"] !== null && typeof opaque["content"] !== "string")
       ) {
         throw contextUnavailable();
@@ -475,11 +499,13 @@ export async function captureProviderRequestContext(input: {
   readonly provider: NativeProviderFamily;
   readonly accountBindingId: string;
   readonly apiKey: string;
+  readonly service?: ChatCompletionsService;
 }): Promise<{
   readonly providerId: string;
   readonly fields: ControlObject;
 }> {
-  const providerId = PROVIDER_IDS[input.provider];
+  const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
+  const providerId = providerIdFor(input.provider, service);
   let cut: ConversationRequestCut;
   try {
     cut = await input.journal.conversation.captureRequestCut({
@@ -518,7 +544,12 @@ export async function captureProviderRequestContext(input: {
         ? messagesHistory(cut.records, providerId, input.accountBindingId)
         : input.provider === "generate-content"
           ? generateContentHistory(cut.records, providerId, input.accountBindingId)
-          : chatCompletionsHistory(cut.records, providerId, input.accountBindingId);
+          : chatCompletionsHistory(
+              cut.records,
+              providerId,
+              input.accountBindingId,
+              service ?? "openai",
+            );
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
     input.provider === "responses"
@@ -555,6 +586,7 @@ export function validateProviderRequestCapacity(input: {
   readonly body: ControlObject;
   readonly model: string;
   readonly intent: ControlObject;
+  readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): void {
   try {
     if (input.provider === "responses") {
@@ -572,14 +604,8 @@ export function validateProviderRequestCapacity(input: {
     } else if (input.provider === "generate-content") {
       encodeRpcNotification("provider.generate-content.snapshot", input.body);
     } else {
-      const json = JSON.stringify({
-        ...input.body,
-        model: input.model,
-        stream: true,
-        stream_options: { include_usage: true },
-      });
-      if (json === undefined) throw new TypeError("request is not JSON-compatible");
-      parseControlFrame(new TextEncoder().encode(`${json}\n`));
+      const options = input.chatCompletionsOptions ?? captureChatCompletionsOptions();
+      serializeChatCompletionsRequestBody(input.body, input.model, options);
     }
     const intentJson = JSON.stringify(input.intent);
     if (intentJson === undefined) throw new TypeError("journal intent is not JSON-compatible");
@@ -591,28 +617,60 @@ export function validateProviderRequestCapacity(input: {
   }
 }
 
-export async function appendAssistantMessage(input: {
-  readonly journal: OpenJournal;
+interface AssistantMessageInput {
   readonly admitted: AdmittedSubmission;
   readonly requestId: string;
   readonly provider: NativeProviderFamily;
+  readonly service?: ChatCompletionsService;
   readonly accountBindingId: string;
   readonly apiKey: string;
   readonly text: string;
   readonly opaque: ControlValue;
-}): Promise<void> {
-  checkCredential(input.opaque, input.apiKey);
-  await input.journal.conversation.appendRecord({
+}
+
+function assistantMessageRecord(input: AssistantMessageInput): ConversationRecordInput {
+  return {
     ...scopeOf(input.admitted),
     recordId: `assistant:${input.requestId}`,
     kind: "assistant-message",
     content: { text: input.text },
     provider: {
-      providerId: PROVIDER_IDS[input.provider],
+      providerId: providerIdFor(input.provider, input.service),
       accountBindingId: input.accountBindingId,
       opaque: input.opaque,
     },
-  });
+  };
+}
+
+/** Validates the exact assistant projection before a provider request is receipted as complete. */
+export function preflightAssistantMessage(
+  input: AssistantMessageInput,
+): "ready" | "capacity-exceeded" | "credential-reflected" {
+  try {
+    checkCredential(input.opaque, input.apiKey);
+  } catch (error) {
+    if (error instanceof ProviderRequestContextError) return "credential-reflected";
+    throw error;
+  }
+  try {
+    prepareConversationWrite(assistantMessageRecord(input));
+  } catch (error) {
+    if (
+      error instanceof RangeError ||
+      (error instanceof TypeError && error.message.endsWith("must be a bounded JSON value"))
+    ) {
+      return "capacity-exceeded";
+    }
+    throw error;
+  }
+  return "ready";
+}
+
+export async function appendAssistantMessage(
+  input: AssistantMessageInput & { readonly journal: OpenJournal },
+): Promise<void> {
+  checkCredential(input.opaque, input.apiKey);
+  await input.journal.conversation.appendRecord(assistantMessageRecord(input));
 }
 
 export async function appendToolResults(input: {
@@ -620,6 +678,7 @@ export async function appendToolResults(input: {
   readonly admitted: AdmittedSubmission;
   readonly results: readonly FileTurnToolResult[];
   readonly provider: NativeProviderFamily;
+  readonly service?: ChatCompletionsService;
   readonly accountBindingId: string;
   readonly callOpaque?: ReadonlyMap<string, ControlValue>;
 }): Promise<void> {
@@ -633,7 +692,7 @@ export async function appendToolResults(input: {
       effectId: callId,
       content: result as unknown as ControlObject,
       provider: {
-        providerId: PROVIDER_IDS[input.provider],
+        providerId: providerIdFor(input.provider, input.service),
         accountBindingId: input.accountBindingId,
         ...(opaque === undefined ? {} : { opaque }),
       },

@@ -2,7 +2,10 @@ import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
+  captureChatCompletionsOptions,
   requestChatCompletions,
+  type CapturedChatCompletionsOptions,
+  type ChatCompletionsOptions,
   type ChatCompletionsResult,
   type ChatCompletionsSelection,
 } from "../providers/chat-completions.ts";
@@ -18,6 +21,7 @@ import {
   captureProviderRequestContext,
   completeConversationSubmission,
   completeRefusedConversationIfSafe,
+  preflightAssistantMessage,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
@@ -256,6 +260,8 @@ function suspendedResult(): AdmittedChatCompletionsFileTurnResult {
 export function runAdmittedChatCompletionsFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ChatCompletionsSelection;
+  readonly service?: ChatCompletionsOptions["service"];
+  readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -272,6 +278,10 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  const options = captureChatCompletionsOptions({
+    ...(input.service === undefined ? {} : { service: input.service }),
+    ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+  });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = input.commandExecutor !== undefined;
@@ -285,13 +295,17 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       selection.accountId,
       selection.apiKey,
       selection.model,
+      options.service,
+      ...(options.service === "deepseek"
+        ? [options.thinking.enabled, options.thinking.effort]
+        : [null, null]),
       descriptions.read,
       descriptions.edit,
       allowWrite,
       input.commandExecutor,
       input.maxModelRequests,
     ],
-    execute: (scope) => executeTurn(input, selection, scope, toolDefinitions, allowWrite),
+    execute: (scope) => executeTurn(input, selection, options, scope, toolDefinitions, allowWrite),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
@@ -317,6 +331,7 @@ async function executeTurn(
     readonly commandExecutor?: CommandToolExecutor;
   },
   selection: ChatCompletionsSelection,
+  options: CapturedChatCompletionsOptions,
   scope: JournalScope,
   toolDefinitions: readonly ControlValue[],
   allowWrite: boolean,
@@ -362,6 +377,7 @@ async function executeTurn(
         admitted,
         requestId,
         provider: "chat-completions",
+        service: options.service,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
@@ -378,6 +394,7 @@ async function executeTurn(
         body,
         model: selection.model,
         intent,
+        chatCompletionsOptions: options,
       });
     } catch (error) {
       if (error instanceof ProviderRequestContextError) return refuseContext();
@@ -387,9 +404,11 @@ async function executeTurn(
     const round = await requestRound({
       journal,
       scope,
+      admitted,
       requestId,
       intent,
       selection,
+      options,
       body,
       ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
@@ -428,6 +447,7 @@ async function executeTurn(
         admitted,
         requestId,
         provider: "chat-completions",
+        service: options.service,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         text: response.text,
@@ -476,6 +496,7 @@ async function executeTurn(
       admitted,
       results: execution.toolResults,
       provider: "chat-completions",
+      service: options.service,
       accountBindingId: selection.accountId,
     });
     if (execution.status === "reconcile") {
@@ -502,12 +523,17 @@ async function executeTurn(
 function assistantProjection(
   response: Extract<ChatCompletionsResult, { status: "completed" }>,
 ): ControlObject {
+  const reasoning =
+    response.provider === "deepseek-chat-completions" && response.reasoningContent !== undefined
+      ? { reasoning_content: response.reasoningContent }
+      : {};
   if (response.toolCalls.length === 0) {
-    return { role: "assistant", content: response.text };
+    return { role: "assistant", content: response.text, ...reasoning };
   }
   return {
     role: "assistant",
     content: response.text.length === 0 ? null : response.text,
+    ...reasoning,
     tool_calls: response.toolCalls.map(({ callId, name, arguments: args }) => ({
       id: callId,
       type: "function",
@@ -519,9 +545,11 @@ function assistantProjection(
 async function requestRound(input: {
   readonly journal: Journal;
   readonly scope: AdmittedSubmission["admission"]["scope"];
+  readonly admitted: AdmittedSubmission;
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly selection: ChatCompletionsSelection;
+  readonly options: CapturedChatCompletionsOptions;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
@@ -546,6 +574,8 @@ async function requestRound(input: {
     const request = {
       selection: input.selection,
       body: input.body,
+      service: input.options.service,
+      ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
@@ -557,6 +587,32 @@ async function requestRound(input: {
   }
   if (response.status === "unknown") {
     return { status: "reconcile", reason: "provider-outcome", response };
+  }
+
+  if (response.status === "completed") {
+    const preflight = preflightAssistantMessage({
+      admitted: input.admitted,
+      requestId: input.requestId,
+      provider: "chat-completions",
+      service: input.options.service,
+      accountBindingId: input.selection.accountId,
+      apiKey: input.selection.apiKey,
+      text: response.text,
+      opaque: assistantProjection(response),
+    });
+    if (preflight !== "ready") {
+      response = Object.freeze({
+        ...response,
+        status: "incomplete" as const,
+        error: {
+          kind: "provider-incomplete" as const,
+          reason:
+            preflight === "capacity-exceeded"
+              ? ("assistant-record-capacity-exceeded" as const)
+              : ("assistant-record-credential-reflected" as const),
+        },
+      });
+    }
   }
 
   try {

@@ -217,3 +217,186 @@ it("fragmented chat completions preserve selected identity and finalized tools",
   );
   expect(partialTool).toMatchObject({ status: "unknown", toolCalls: [], usage: null });
 });
+
+it("deepseek service preserves fragmented thinking and selected origin", async () => {
+  const deepseekBody = {
+    ...requestBody,
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const chunks = [
+    event(
+      chunk({
+        index: 0,
+        delta: { role: "assistant", reasoning_content: "Plan ", content: "Checking " },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          reasoning_content: "the file.",
+          content: "the note.",
+          tool_calls: [
+            {
+              index: 0,
+              id: "ds-read-1",
+              type: "function",
+              function: { name: "read", arguments: '{"path":"' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: { tool_calls: [{ index: 0, function: { arguments: 'allowed/notes.txt"}' } }] },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
+    event({
+      id: "chatcmpl-17",
+      object: "chat.completion.chunk",
+      created: 1_800_000_000,
+      model: "provider-reported-alias",
+      choices: [],
+      usage: {
+        prompt_tokens: 13,
+        completion_tokens: 9,
+        total_tokens: 22,
+        completion_tokens_details: { reasoning_tokens: 4 },
+      },
+    }),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const progress: string[] = [];
+  const response = await requestChatCompletions(
+    {
+      selection,
+      body: deepseekBody,
+      service: "deepseek",
+      thinking: { enabled: true, effort: "max" },
+      onProgress: (value) => progress.push(value),
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(chunks.join(""));
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "deepseek-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    text: "Checking the note.",
+    reasoningContent: "Plan the file.",
+    toolCalls: [
+      {
+        itemId: "ds-read-1",
+        callId: "ds-read-1",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+    ],
+    usage: {
+      prompt_tokens: 13,
+      completion_tokens: 9,
+      total_tokens: 22,
+      completion_tokens_details: { reasoning_tokens: 4 },
+    },
+  });
+  expect(progress).toEqual(["Checking ", "Checking the note."]);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.deepseek.com/chat/completions");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).toMatchObject({
+    model: selection.model,
+    stream: true,
+    stream_options: { include_usage: true },
+    thinking: { type: "enabled" },
+    reasoning_effort: "max",
+    messages: requestBody.messages,
+  });
+  expect(requests[0]?.body["tools"]).toEqual([
+    {
+      type: "function",
+      function: {
+        name: "read",
+        description: "Read one admitted workspace file.",
+        parameters: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+          additionalProperties: false,
+        },
+      },
+    },
+  ]);
+
+  const openaiRequests: ReturnType<typeof requestCapture>[] = [];
+  const openai = await requestChatCompletions(
+    { selection, body: deepseekBody },
+    async (input, init) => {
+      openaiRequests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "OpenAI control." }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(openai).toMatchObject({ status: "completed", provider: "openai-chat-completions" });
+  expect(openaiRequests[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
+  expect(openaiRequests[0]?.body).not.toHaveProperty("thinking");
+  expect(openaiRequests[0]?.body).not.toHaveProperty("reasoning_effort");
+  expect(openaiRequests[0]?.body["tools"]).toMatchObject([{ function: { strict: true } }]);
+
+  const defaultRequests: ReturnType<typeof requestCapture>[] = [];
+  const defaultThinking = await requestChatCompletions(
+    { selection, body: requestBody, service: "deepseek" },
+    async (input, init) => {
+      defaultRequests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { reasoning_content: "Default reasoning.", content: "Default answer." },
+              finish_reason: "stop",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(defaultThinking).toMatchObject({
+    status: "completed",
+    reasoningContent: "Default reasoning.",
+  });
+  expect(defaultRequests[0]?.body).toMatchObject({
+    thinking: { type: "enabled" },
+    reasoning_effort: "high",
+  });
+});

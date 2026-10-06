@@ -21,9 +21,11 @@ import type {
   GenerateContentResult,
   GenerateContentSelection,
 } from "../providers/generate-content.ts";
-import type {
-  ChatCompletionsResult,
-  ChatCompletionsSelection,
+import {
+  captureChatCompletionsOptions,
+  type ChatCompletionsOptions,
+  type ChatCompletionsResult,
+  type ChatCompletionsSelection,
 } from "../providers/chat-completions.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
@@ -115,10 +117,10 @@ type ClientTurnProvider =
       readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
     }
-  | {
+  | ({
       readonly provider: "chat-completions";
       readonly selection: ChatCompletionsSelection;
-    };
+    } & ChatCompletionsOptions);
 
 // A terminal display is attempted once per admitted object, even if its callback fails.
 const publishedTurns = new WeakSet<object>();
@@ -251,6 +253,13 @@ export function createRuntimeClientPeer(
   const journal = input.journal;
   const provider = input.provider ?? "responses";
   const selection = Object.freeze({ ...input.selection });
+  const chatCompletionsOptions =
+    input.provider === "chat-completions"
+      ? captureChatCompletionsOptions({
+          ...(input.service === undefined ? {} : { service: input.service }),
+          ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+        })
+      : undefined;
   const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const commandExecutor = input.commandExecutor;
   const maxModelRequests = input.maxModelRequests;
@@ -363,6 +372,14 @@ export function createRuntimeClientPeer(
         const turn = await runAdmittedChatCompletionsFileLoop({
           admitted,
           selection,
+          ...(chatCompletionsOptions === undefined
+            ? {}
+            : {
+                service: chatCompletionsOptions.service,
+                ...(chatCompletionsOptions.service === "deepseek"
+                  ? { thinking: chatCompletionsOptions.thinking }
+                  : {}),
+              }),
           journal,
           maxModelRequests,
           toolDescriptions,

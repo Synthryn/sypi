@@ -244,14 +244,40 @@ flags. A trusted in-process caller can supply the private
 `PrivateRuntimeProvider` option in `packages/runtime/src/service/application.ts`;
 its explicit account, key, and model are captured for the runtime rather than
 discovered, inherited from the command reviewer, or substituted. The private
-`chat-completions` family sends only to OpenAI's
-`https://api.openai.com/v1/chat/completions` endpoint. It supports text history
-and function tools; unsupported media, effort controls, or provider/account
-opaque history are refused instead of silently dropped. There is no custom
-gateway/base-URL support, model catalog, or live-account qualification here.
-Synthetic stream tests do not establish live access or compatibility for every
-model. The TUI destination preview labels the explicitly selected model as
-Chat Completions.
+`chat-completions` family keeps OpenAI as the default and may explicitly select
+DeepSeek without changing the protocol family or client wire fields:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "deepseek",
+  thinking: { enabled: true, effort: "high" },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+DeepSeek requests use only the fixed official
+`https://api.deepseek.com/chat/completions` origin. If `service` is omitted,
+the existing OpenAI origin and request behavior remain in effect. DeepSeek
+thinking defaults to enabled with `high` effort; a trusted caller may disable
+thinking or select `low`, `high`, or `max`. Disabled mode sends `none` effort.
+When thinking is enabled, bounded raw `reasoning_content` stays separate from
+visible answer text and is retained with its DeepSeek/account-bound assistant
+history; it is replayed in later tools-bearing requests. A thinking response
+missing that content is incomplete and cannot authorize a tool call. DeepSeek's
+beta server-side `strict` mode is not requested; SyPi still locally validates
+tool arguments and permissions before effects. Required or named tool choices
+are not sent, and DeepSeek does not support them in thinking mode.
+
+Both services support text history and function tools only in this private
+slice. Unsupported media and incompatible provider/account opaque history are
+refused rather than silently dropped. There is no custom gateway/base-URL
+support, model catalog, live-account qualification, or model-specific support
+claim here. Synthetic stream tests do not establish live access, cost, or
+compatibility for every model. A configured provider label may identify the
+service, while the TUI destination preview truthfully remains Chat Completions
+plus the explicitly selected model.
 
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
