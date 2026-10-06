@@ -249,6 +249,14 @@ flags. A trusted in-process caller can supply the private
 `PrivateRuntimeProvider` option in `packages/runtime/src/service/application.ts`;
 its explicit account, key, and model are captured for the runtime rather than
 discovered, inherited from the command reviewer, or substituted. The private
+provider option also accepts `toolDescriptions`, a partial map of `read`, `edit`,
+`search`, `write`, and `command` to non-empty text (at most 4,096 characters each).
+These captured overrides change only descriptions of tools already available
+to that provider; they cannot enable tools, change schemas, or grant permission.
+Credential-bearing text is refused. The CLI and profile editor do not yet expose
+these overrides.
+
+The private
 `chat-completions` family keeps OpenAI as the default and may explicitly select
 DeepSeek without changing the protocol family or client wire fields:
 
