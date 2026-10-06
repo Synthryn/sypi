@@ -45,6 +45,7 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
 });
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID = "deepinfra-chat-completions";
+const TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID = "together-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
 const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
 const FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID = "fireworks-chat-completions";
@@ -53,6 +54,7 @@ function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletions
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepinfra") return DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "together") return TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "groq") return GROQ_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "fireworks") return FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID;

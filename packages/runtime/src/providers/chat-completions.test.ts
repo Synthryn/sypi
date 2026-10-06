@@ -68,10 +68,18 @@ function object(value: unknown): Record<string, unknown> {
 function requestCapture(
   input: Parameters<typeof fetch>[0],
   init: Parameters<typeof fetch>[1],
-): { readonly url: string; readonly headers: Headers; readonly body: Record<string, unknown> } {
+): {
+  readonly url: string;
+  readonly method: string | undefined;
+  readonly redirect: RequestInit["redirect"];
+  readonly headers: Headers;
+  readonly body: Record<string, unknown>;
+} {
   if (typeof init?.body !== "string") throw new Error("provider body was not serialized");
   return {
     url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    method: init.method,
+    redirect: init.redirect,
     headers: new Headers(init.headers),
     body: object(JSON.parse(init.body)),
   };
@@ -1763,4 +1771,219 @@ it("fireworks service preserves selected reasoning and fragmented tool identity"
   ).rejects.toThrow("Fireworks reasoning options require the Fireworks service");
   expect(sends).toBe(0);
   expect(rejectedSends).toBe(0);
+});
+
+it("together fragments preserve selected identity and finalized tools", async () => {
+  const togetherBody = {
+    messages: [{ role: "user", content: "Read the note." }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const frames = [
+    event(chunk({ index: 0, delta: { content: "Reading " }, finish_reason: null })),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: "together-read-17",
+              type: "function",
+              function: { name: "re", arguments: '{"path":"allowed/notes.' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          content: "the note.",
+          tool_calls: [{ index: 0, function: { name: "ad", arguments: 'txt"}' } }],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
+    "data: [DONE]\n\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  let requestCount = 0;
+  const result = await requestChatCompletions(
+    { selection, body: togetherBody, service: "together" },
+    async (input, init) => {
+      requestCount++;
+      requests.push(requestCapture(input, init));
+      return streamResponse(frames.join(""));
+    },
+  );
+
+  expect(result).toMatchObject({
+    status: "completed",
+    provider: "together-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    text: "Reading the note.",
+    toolCalls: [
+      {
+        itemId: "together-read-17",
+        callId: "together-read-17",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+    ],
+    usage: null,
+  });
+  expect(result.events.map(({ raw }) => raw)).toEqual(frames);
+  expect(requestCount).toBe(1);
+  expect(requests[0]).toMatchObject({
+    url: "https://api.together.ai/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+    headers: expect.any(Headers),
+    body: {
+      model: selection.model,
+      stream: true,
+      messages: togetherBody.messages,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "read",
+            description: "Read one admitted workspace file.",
+            parameters: { type: "object", properties: { path: { type: "string" } } },
+          },
+        },
+      ],
+    },
+  });
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  const tools = requests[0]?.body["tools"];
+  if (!Array.isArray(tools)) throw new Error("Together request omitted its local tools");
+  expect(object(object(tools[0])["function"])).not.toHaveProperty("strict");
+
+  const unexpectedReasoning = await requestChatCompletions(
+    { selection, body: requestBody, service: "together" },
+    async (input, init) => {
+      requestCount++;
+      requests.push(requestCapture(input, init));
+      return streamResponse(
+        event(
+          chunk({
+            index: 0,
+            delta: { reasoning_content: "not a supported Together projection" },
+            finish_reason: "stop",
+          }),
+        ),
+      );
+    },
+  );
+  expect(unexpectedReasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-choice-delta-field" },
+  });
+  expect(unexpectedReasoning).not.toHaveProperty("reasoningContent");
+
+  const topLevelReasoning = await requestChatCompletions(
+    { selection, body: requestBody, service: "together" },
+    async (input, init) => {
+      requestCount++;
+      requests.push(requestCapture(input, init));
+      return streamResponse(
+        event({
+          ...chunk({ index: 0, delta: {}, finish_reason: "stop" }),
+          reasoning: "not a supported Together projection",
+        }),
+      );
+    },
+  );
+  expect(topLevelReasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-field" },
+  });
+
+  const unsupportedNullContinuation = await requestChatCompletions(
+    { selection, body: requestBody, service: "together" },
+    async (input, init) => {
+      requestCount++;
+      requests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "together-call-18",
+                    type: "function",
+                    function: { name: "read", arguments: "{}" },
+                  },
+                ],
+              },
+              finish_reason: null,
+            }),
+          ),
+          event(
+            chunk({
+              index: 0,
+              delta: { tool_calls: [{ index: 0, id: null, type: null }] },
+              finish_reason: null,
+            }),
+          ),
+        ].join(""),
+      );
+    },
+  );
+  expect(unsupportedNullContinuation).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "malformed-tool-call-id" },
+  });
+
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "together",
+        thinking: { enabled: true },
+      },
+      async () => {
+        requestCount++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Together reasoning controls are unsupported");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: {
+          messages: [
+            { role: "assistant", content: null, reasoning_content: "unavailable history" },
+          ],
+        },
+        service: "together",
+      },
+      async () => {
+        requestCount++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("chat completions supports only text messages and function-tool history");
+  expect(requestCount).toBe(4);
 });

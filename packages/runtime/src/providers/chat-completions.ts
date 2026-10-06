@@ -46,6 +46,7 @@ export type {
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
+const TOGETHER_ENDPOINT = "https://api.together.ai/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
@@ -102,6 +103,7 @@ interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
     | "deepinfra-chat-completions"
+    | "together-chat-completions"
     | "deepseek-chat-completions"
     | "cerebras-chat-completions"
     | "groq-chat-completions"
@@ -268,13 +270,15 @@ function base(
         ? "deepseek-chat-completions"
         : state.options.service === "deepinfra"
           ? "deepinfra-chat-completions"
-          : state.options.service === "cerebras"
-            ? "cerebras-chat-completions"
-            : state.options.service === "groq"
-              ? "groq-chat-completions"
-              : state.options.service === "fireworks"
-                ? "fireworks-chat-completions"
-                : "openai-chat-completions",
+          : state.options.service === "together"
+            ? "together-chat-completions"
+            : state.options.service === "cerebras"
+              ? "cerebras-chat-completions"
+              : state.options.service === "groq"
+                ? "groq-chat-completions"
+                : state.options.service === "fireworks"
+                  ? "fireworks-chat-completions"
+                  : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -511,6 +515,12 @@ function processEvent(
   if (chunk["error"] !== undefined) {
     return failure(state.selection, state, "failed", providerError(chunk["error"]));
   }
+  if (
+    state.options.service === "together" &&
+    (Object.hasOwn(chunk, "reasoning") || Object.hasOwn(chunk, "reasoning_content"))
+  ) {
+    protocolError("unsupported-reasoning-field");
+  }
   let groqMetadata: ControlObject | undefined;
   if (state.options.service === "groq") {
     const rawGroqMetadata = chunk["x_groq"];
@@ -546,6 +556,12 @@ function processEvent(
   if (state.finishReason !== undefined) protocolError("choice-after-finish");
   const choice = object(choices[0]);
   if (!choice || choice["index"] !== 0) protocolError("unsupported-choice-index");
+  if (
+    state.options.service === "together" &&
+    (Object.hasOwn(choice, "reasoning") || Object.hasOwn(choice, "reasoning_content"))
+  ) {
+    protocolError("unsupported-reasoning-field");
+  }
   if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
     protocolError("unsupported-logprobs");
   }
@@ -784,13 +800,15 @@ export async function requestChatCompletions(
         ? DEEPSEEK_ENDPOINT
         : options.service === "deepinfra"
           ? DEEPINFRA_ENDPOINT
-          : options.service === "cerebras"
-            ? CEREBRAS_ENDPOINT
-            : options.service === "groq"
-              ? GROQ_ENDPOINT
-              : options.service === "fireworks"
-                ? FIREWORKS_ENDPOINT
-                : OPENAI_ENDPOINT;
+          : options.service === "together"
+            ? TOGETHER_ENDPOINT
+            : options.service === "cerebras"
+              ? CEREBRAS_ENDPOINT
+              : options.service === "groq"
+                ? GROQ_ENDPOINT
+                : options.service === "fireworks"
+                  ? FIREWORKS_ENDPOINT
+                  : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {

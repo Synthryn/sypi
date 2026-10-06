@@ -15,6 +15,7 @@ export interface ChatCompletionsSelection {
 export type ChatCompletionsService =
   | "openai"
   | "deepinfra"
+  | "together"
   | "deepseek"
   | "cerebras"
   | "groq"
@@ -65,6 +66,7 @@ export interface ChatCompletionsOptions {
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
   | { readonly service: "deepinfra" }
+  | { readonly service: "together" }
   | {
       readonly service: "deepseek";
       readonly thinking: {
@@ -119,6 +121,7 @@ export function captureChatCompletionsOptions(
   if (
     service !== "openai" &&
     service !== "deepinfra" &&
+    service !== "together" &&
     service !== "deepseek" &&
     service !== "cerebras" &&
     service !== "groq" &&
@@ -126,14 +129,18 @@ export function captureChatCompletionsOptions(
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
-  if (service === "openai") {
+  if (service === "openai" || service === "together") {
     if (
       options.thinking !== undefined ||
       options.cerebras !== undefined ||
       options.groq !== undefined ||
       options.fireworks !== undefined
     ) {
-      throw new TypeError("service-specific reasoning options require their matching service");
+      throw new TypeError(
+        service === "together"
+          ? "Together reasoning controls are unsupported"
+          : "service-specific reasoning options require their matching service",
+      );
     }
     return Object.freeze({ service });
   }
@@ -608,6 +615,7 @@ export function serializeChatCompletionsRequestBody(
     Array.isArray(tools) &&
     (options.service === "deepseek" ||
       options.service === "deepinfra" ||
+      options.service === "together" ||
       options.service === "groq")
       ? toolsWithoutStrict(tools)
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
@@ -632,7 +640,7 @@ export function serializeChatCompletionsRequestBody(
                 ? {}
                 : { reasoning_history: options.fireworks.reasoningHistory }),
             }
-          : options.service === "deepinfra"
+          : options.service === "deepinfra" || options.service === "together"
             ? {}
             : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"

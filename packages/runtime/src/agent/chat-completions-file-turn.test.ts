@@ -2378,3 +2378,248 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("together tool turns preserve permissions and history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-together-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Together may read this note.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let editApprovals = 0;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        editApprovals++;
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const togetherSelection = {
+      accountId: "together-account-31",
+      apiKey: "private-together-key-31",
+      model: "synthetic-together-model",
+    } as const;
+    const admitted = await admit(runtime, "together-tool-turn", "session-together-tool-turn");
+    const calls = [
+      toolCall(0, "together-read-call", "read", { path: "allowed/notes.txt" }),
+      toolCall(1, "together-edit-call", "edit", {
+        path: "allowed/notes.txt",
+        expectedRevision: revision(before),
+        replacement: "the read-only grant must not allow this edit\n",
+      }),
+    ];
+    const requestBodies: ControlObject[] = [];
+    const requestUrls: string[] = [];
+    let requestCount = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+      requestCount++;
+      const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
+      requestBodies.push(parsedBody);
+      requestUrls.push(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      if (requestCount === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { tool_calls: calls },
+              finish_reason: "tool_calls",
+            },
+            "together-tools",
+          ),
+        ]);
+      }
+      if (requestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The note was read; the ungranted edit was refused." },
+              finish_reason: "stop",
+            },
+            "together-final",
+          ),
+        ]);
+      }
+      if (requestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The saved read and refusal remain in this history." },
+              finish_reason: "stop",
+            },
+            "together-followup",
+          ),
+        ]);
+      }
+      throw new Error("Together tool turn issued an unexpected provider request");
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: togetherSelection,
+      service: "together",
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read; the ungranted edit was refused.",
+      toolResults: [
+        {
+          callId: "together-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "together-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(requestCount).toBe(2);
+    expect(requestUrls).toEqual([
+      "https://api.together.ai/v1/chat/completions",
+      "https://api.together.ai/v1/chat/completions",
+    ]);
+    expect(requestBodies.map((body) => body["model"])).toEqual([
+      togetherSelection.model,
+      togetherSelection.model,
+    ]);
+    expect(requestBodies.every((body) => !Object.hasOwn(body, "stream_options"))).toBe(true);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const continuation = requestBodies[1]?.["messages"];
+    if (!Array.isArray(continuation)) throw new Error("Together continuation omitted history");
+    expect(record(continuation[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "together-read-call", function: { name: "read" } },
+        { id: "together-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(continuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "together-read-call",
+    });
+    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(continuation[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "together-edit-call",
+    });
+    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    expect(
+      await journal.conversation.readRequestCut(
+        scope,
+        "__sypi_chat_completions_file_loop_round_2__",
+      ),
+    ).toMatchObject({
+      providerId: "together-chat-completions",
+      accountBindingId: togetherSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "together-chat-completions",
+            accountBindingId: togetherSelection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "together-read-call" },
+        { kind: "tool-result", effectId: "together-edit-call" },
+      ],
+    });
+
+    const followup = await admitControlMessage(
+      runtime,
+      "together-followup",
+      "session-together-tool-turn",
+      { text: "Report the saved tool results." },
+    );
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: followup,
+      selection: togetherSelection,
+      service: "together",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({
+      status: "completed",
+      text: "The saved read and refusal remain in this history.",
+    });
+    expect(requestCount).toBe(3);
+    const laterMessages = requestBodies[2]?.["messages"];
+    if (!Array.isArray(laterMessages)) throw new Error("later Together turn omitted history");
+    expect(laterMessages).toHaveLength(6);
+    expect(record(laterMessages[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "together-read-call", function: { name: "read" } },
+        { id: "together-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(laterMessages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "together-read-call",
+    });
+    expect(record(laterMessages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "together-edit-call",
+    });
+    expect(record(laterMessages[5])).toEqual({
+      role: "user",
+      content: "Report the saved tool results.",
+    });
+
+    const foreignProvider = await admitControlMessage(
+      runtime,
+      "together-foreign-provider",
+      "session-together-tool-turn",
+      { text: "Do not reinterpret Together-native history." },
+    );
+    const beforeForeignProvider = requestCount;
+    const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignProvider,
+      selection: togetherSelection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignProviderTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requestCount).toBe(beforeForeignProvider);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

@@ -432,6 +432,29 @@ establish live access, cost, or compatibility for every model. A configured
 provider label may identify the service, while the TUI destination preview
 truthfully remains Chat Completions plus the explicitly selected model.
 
+Together uses only the fixed official
+`https://api.together.ai/v1/chat/completions` endpoint through that same private
+boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "together",
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The request uses the explicitly captured account, key, and model, and redirects
+are not followed. This text/tool slice does not send the optional tool `strict`
+flag or `stream_options`; usage remains unknown when Together does not return it.
+There are no Together reasoning controls or reasoning-history projection here:
+unsupported reasoning fields and incompatible saved history are refused, not
+silently dropped or normalized. This does not claim remote reasoning is disabled
+or qualify account entitlement, live model access, cost, or every model/tool
+combination. See Together's [Chat Completions API](https://docs.together.ai/reference/chat-completions)
+and [function-calling overview](https://docs.together.ai/docs/inference/function-calling/overview).
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,
