@@ -1058,6 +1058,27 @@ export function approvalDisplayAction(action: CommandAction): Readonly<Record<st
   });
 }
 
+/** Bounds, redacts and control-escapes command output before persistence or projection. */
+export function sanitizeCommandOutput(value: string): {
+  readonly text: string;
+  readonly redacted: boolean;
+  readonly transformed: boolean;
+  readonly truncated: boolean;
+} {
+  const maximumDecodedBytes = 3 * 1024 * 1024;
+  if (Buffer.byteLength(value, "utf8") > maximumDecodedBytes) {
+    throw new RangeError("command output exceeds the supported byte limit");
+  }
+  const safeInput = value.replaceAll("\0", "\\u0000");
+  const displayed = boundedText(safeInput, "command output", 384 * 1024);
+  return Object.freeze({
+    text: displayed.value,
+    redacted: displayed.redacted,
+    transformed: displayed.value !== value,
+    truncated: displayed.truncated,
+  });
+}
+
 export function reviewFailureReason(
   value: unknown,
   signal: AbortSignal,

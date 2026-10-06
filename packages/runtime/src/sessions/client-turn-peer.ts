@@ -4,6 +4,7 @@ import {
   runAdmittedResponsesFileLoop,
   type AdmittedResponsesFileTurnResult,
 } from "../agent/file-turn.ts";
+import type { CommandToolExecutor } from "../agent/file-turn-core.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import {
@@ -200,6 +201,7 @@ export function createRuntimeClientPeer(
     readonly publishUsage?: (usage: ClientTurnUsage) => boolean;
     readonly fetcher?: typeof fetch;
     readonly toolDescriptions?: FileToolDescriptions;
+    readonly commandExecutor?: CommandToolExecutor;
     readonly signal?: AbortSignal;
   } & ClientTurnProvider,
 ): {
@@ -211,6 +213,7 @@ export function createRuntimeClientPeer(
   const provider = input.provider ?? "responses";
   const selection = Object.freeze({ ...input.selection });
   const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const commandExecutor = input.commandExecutor;
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens =
     input.provider === "messages" || input.provider === "generate-content"
@@ -321,6 +324,7 @@ export function createRuntimeClientPeer(
           maxModelRequests,
           maxOutputTokens,
           toolDescriptions,
+          ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
@@ -343,6 +347,7 @@ export function createRuntimeClientPeer(
             maxModelRequests,
             maxOutputTokens,
             toolDescriptions,
+            ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
@@ -360,6 +365,7 @@ export function createRuntimeClientPeer(
             journal,
             maxModelRequests,
             toolDescriptions,
+            ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),

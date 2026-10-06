@@ -8,16 +8,29 @@ import {
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeProvider,
 } from "./service/application.ts";
+import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
+import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
 
 export {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeApproval,
+  type PrivateRuntimeCommandApproval,
+  type PrivateRuntimeCommandApprovalTarget,
+  type PrivateRuntimeCommandState,
   type PrivateRuntimeProfileSummary,
   type PrivateRuntimeProvider,
   type PrivateRuntimeSnapshot,
 } from "./service/application.ts";
+export type {
+  RuntimeCommandApprovalOptions,
+  RuntimeCommandApprovalPrompt,
+  RuntimeCommandGrant,
+  RuntimeCommandLimits,
+  RuntimeCommandPolicy,
+  RuntimeCommandSettingsSummary,
+} from "./sessions/command-execution.ts";
 
 interface RuntimeCommandOptions {
   readonly stateDirectory: string;
@@ -25,6 +38,7 @@ interface RuntimeCommandOptions {
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
   readonly fixtureProvider: boolean;
+  readonly commandPolicy?: RuntimeCommandPolicy;
 }
 
 function fixtureSourceUrl(): URL {
@@ -67,6 +81,12 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
   let fixtureProvider = false;
+  const commandExecutables: string[] = [];
+  let commandMode: CommandApprovalMode | undefined;
+  let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
+  let reviewerModel: string | undefined;
+  let reviewerCredential: string | undefined;
+  let reviewMaximumRisk: CommandRisk | undefined;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     const value = args[index + 1];
@@ -86,11 +106,42 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         throw new Error("--allow-file-writes must be a relative workspace directory");
       writeDirectory = value;
       index++;
+    } else if (option === "--allow-command" && value && !value.startsWith("--")) {
+      if (!isAbsolute(value) || value.includes("\0"))
+        throw new Error("--allow-command must be an absolute executable path");
+      commandExecutables.push(realpathSync(value));
+      index++;
+    } else if (option === "--command-approval" && value && !value.startsWith("--")) {
+      if (value !== "always-ask" && value !== "auto-approve" && value !== "approve-all")
+        throw new Error("--command-approval must be always-ask, auto-approve, or approve-all");
+      commandMode = value;
+      index++;
+    } else if (option === "--command-reviewer-provider" && value && !value.startsWith("--")) {
+      if (
+        value !== "anthropic-messages" &&
+        value !== "google-generate-content" &&
+        value !== "openai-responses"
+      ) {
+        throw new Error("--command-reviewer-provider is unsupported");
+      }
+      reviewerProvider = value;
+      index++;
+    } else if (option === "--command-reviewer-model" && value && !value.startsWith("--")) {
+      reviewerModel = value;
+      index++;
+    } else if (option === "--command-reviewer-credential" && value && !value.startsWith("--")) {
+      reviewerCredential = value;
+      index++;
+    } else if (option === "--command-reviewer-maximum-risk" && value && !value.startsWith("--")) {
+      if (value !== "low" && value !== "moderate" && value !== "high" && value !== "critical")
+        throw new Error("--command-reviewer-maximum-risk is unsupported");
+      reviewMaximumRisk = value;
+      index++;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--fixture-provider]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider]",
       );
     }
   }
@@ -98,12 +149,59 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     throw new Error(
       "--state-directory is required; create it with mode 0700 outside the workspace",
     );
+  const anyReviewerSetting =
+    reviewerProvider !== undefined ||
+    reviewerModel !== undefined ||
+    reviewerCredential !== undefined;
+  if (
+    anyReviewerSetting &&
+    (!reviewerProvider ||
+      !reviewerModel ||
+      !reviewerCredential ||
+      reviewerModel.includes("\0") ||
+      reviewerCredential.includes("\0"))
+  ) {
+    throw new Error(
+      "command reviewer configuration requires provider, model, and credential reference",
+    );
+  }
+  const commandPolicy: RuntimeCommandPolicy | undefined =
+    commandExecutables.length === 0 &&
+    commandMode === undefined &&
+    !anyReviewerSetting &&
+    reviewMaximumRisk === undefined
+      ? undefined
+      : {
+          grants: commandExecutables.map((executable, index) => ({
+            id: `command-${index + 1}`,
+            executable,
+            directory: ".",
+          })),
+          approval: {
+            ...(commandMode === undefined ? {} : { mode: commandMode }),
+            ...(anyReviewerSetting
+              ? {
+                  reviewer: {
+                    backend: "chat-judge" as const,
+                    providerReference:
+                      reviewerProvider as CommandReviewerSelection["providerReference"],
+                    credentialReference: reviewerCredential as string,
+                    modelReference: reviewerModel as string,
+                  },
+                }
+              : {}),
+            ...(reviewMaximumRisk === undefined && !anyReviewerSetting
+              ? {}
+              : { criteria: { maximumRisk: reviewMaximumRisk ?? "moderate" } }),
+          },
+        };
   return {
     stateDirectory,
     workspaceDirectory,
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
     fixtureProvider,
+    ...(commandPolicy === undefined ? {} : { commandPolicy }),
   };
 }
 
@@ -184,6 +282,7 @@ async function main(): Promise<void> {
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
     ...(provider === undefined ? {} : { provider }),
+    ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}
       : {

@@ -67,6 +67,13 @@ import {
   type SessionViewStore,
 } from "../storage/session-views.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import {
+  projectRuntimeCommandResult,
+  RuntimeCommandExecutionOwner,
+  type RuntimeCommandApprovalPrompt,
+  type RuntimeCommandPolicy,
+  type RuntimeCommandSettingsSummary,
+} from "../sessions/command-execution.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import {
   captureFileToolDescriptions,
@@ -141,6 +148,7 @@ export interface PrivateRuntimeApplicationOptions {
   readonly workspaceDirectory: string;
   readonly provider?: PrivateRuntimeProvider;
   readonly grants?: ManagedFileUserPolicy["grants"];
+  readonly commandPolicy?: RuntimeCommandPolicy;
 }
 
 export interface PrivateRuntimeProfileSummary {
@@ -171,6 +179,23 @@ export interface PrivateRuntimeSnapshot {
   };
 }
 
+export interface PrivateRuntimeCommandState {
+  readonly settings: RuntimeCommandSettingsSummary;
+  readonly pendingApproval?: PrivateRuntimeCommandApproval;
+  readonly activeStop?: PrivateRuntimeSnapshot["activeStop"];
+}
+
+export interface PrivateRuntimeCommandApproval extends RuntimeCommandApprovalPrompt {
+  readonly approvalId: string;
+}
+
+export interface PrivateRuntimeCommandApprovalTarget {
+  readonly approvalId: string;
+  readonly callId: string;
+  readonly execution: PrivateRuntimeCommandApproval["execution"];
+  readonly binding: string;
+}
+
 export interface PrivateRuntimeApplication {
   readonly socketPath: string;
   readonly credentialPaths: PrivateLocalService["credentialPaths"];
@@ -197,6 +222,14 @@ interface PendingApproval {
   readonly request: RuntimeApprovalRequest;
   readonly replacementDigest: string;
   readonly resolve: (value: ManagedFileApprovalDecision | undefined) => void;
+}
+
+interface PendingCommandApproval {
+  readonly request: PrivateRuntimeCommandApproval;
+  readonly resolve: (value: {
+    readonly status: "approved" | "denied";
+    readonly binding: string;
+  }) => void;
 }
 
 interface RuntimeApprovalRequest {
@@ -619,6 +652,39 @@ function sameApproval(left: PrivateRuntimeApproval, right: PrivateRuntimeApprova
   );
 }
 
+function commandApprovalTarget(value: unknown): PrivateRuntimeCommandApprovalTarget | undefined {
+  if (!isRecord(value) || !exactKeys(value, ["approvalId", "callId", "execution", "binding"])) {
+    return undefined;
+  }
+  const execution = value["execution"];
+  if (
+    !identifier(value["approvalId"]) ||
+    !identifier(value["callId"]) ||
+    !identifier(value["binding"]) ||
+    !isRecord(execution) ||
+    !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
+    !identifier(execution["profileId"]) ||
+    !identifier(execution["runId"]) ||
+    !identifier(execution["generation"]) ||
+    !identifier(execution["configRevision"])
+  ) {
+    return undefined;
+  }
+  return value as unknown as PrivateRuntimeCommandApprovalTarget;
+}
+
+function matchesCommandApprovalTarget(
+  pending: PrivateRuntimeCommandApproval,
+  target: PrivateRuntimeCommandApprovalTarget,
+): boolean {
+  return (
+    pending.approvalId === target.approvalId &&
+    pending.callId === target.callId &&
+    pending.bindings.decision === target.binding &&
+    sameExecution(pending.execution, target.execution)
+  );
+}
+
 function transcript(views: readonly SavedSessionView[]) {
   return views.slice(-MAX_HISTORY_ENTRIES).map((view) => ({
     id: `assistant-${view.submissionId}`,
@@ -854,14 +920,31 @@ export async function startPrivateRuntimeApplication(
   const activeDispatches = new Set<Promise<void>>();
   const activeTurns = new Map<string, ActiveTurn>();
   const pendingApprovals = new Map<string, PendingApproval>();
+  const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const approvalChannels = new Map<
     string,
     { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
   >();
+  const commandApprovalChannels = new Map<
+    string,
+    { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
+  >();
+  const commandExecution = new RuntimeCommandExecutionOwner({
+    workspaceRoot: workspaceDirectory,
+    originalsDirectory: join(stateDirectory, "originals"),
+    ...(options.commandPolicy === undefined ? {} : { policy: options.commandPolicy }),
+  });
+  let commandApprovalOptions = commandExecution.approvalOptions(options.commandPolicy?.approval);
+  const commandApprovalSettingsSnapshot = (): RuntimeCommandSettingsSummary =>
+    commandExecution.settingsSummary(commandApprovalOptions);
   const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
     for (const [approvalId, pending] of pendingApprovals) {
       return publicApproval(approvalId, pending.request);
     }
+    return undefined;
+  };
+  const pendingCommandApprovalSnapshot = (): PrivateRuntimeCommandApproval | undefined => {
+    for (const pending of pendingCommandApprovals.values()) return pending.request;
     return undefined;
   };
   const requestApproval = (
@@ -890,6 +973,29 @@ export async function startPrivateRuntimeApplication(
       }
     });
   };
+  const requestCommandApproval = (
+    prompt: RuntimeCommandApprovalPrompt,
+  ): Promise<{ readonly status: "approved" | "denied"; readonly binding: string }> =>
+    new Promise((resolveDecision) => {
+      const channel = commandApprovalChannels.get(prompt.execution.runId);
+      const denied = { status: "denied" as const, binding: prompt.bindings.decision };
+      if (!channel || channel.signal.aborted) {
+        resolveDecision(denied);
+        return;
+      }
+      const request: PrivateRuntimeCommandApproval = Object.freeze({
+        ...prompt,
+        approvalId: randomUUID(),
+      });
+      pendingCommandApprovals.set(request.approvalId, {
+        request,
+        resolve: resolveDecision,
+      });
+      if (!notify(channel.sendFrame, "runtime.command.approval.pending", request)) {
+        pendingCommandApprovals.delete(request.approvalId);
+        resolveDecision(denied);
+      }
+    });
   const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
     for (const active of activeTurns.values()) {
       return {
@@ -944,6 +1050,7 @@ export async function startPrivateRuntimeApplication(
     if (
       closing &&
       call.method !== "client.approval.decide" &&
+      call.method !== "client.command.approval.decide" &&
       call.method !== "client.session.stop"
     )
       return rpcError(call, -32011, "runtime is draining admitted work");
@@ -977,6 +1084,10 @@ export async function startPrivateRuntimeApplication(
       "client.session.submit",
       "client.session.stop",
       "client.approval.decide",
+      "client.command.approval.decide",
+      "client.command.approval.mode.set",
+      "client.command.grant.revoke",
+      "client.command.state.get",
     ]);
     if (userOnly.has(call.method) && principal !== "user")
       return rpcError(call, -32001, "user principal required");
@@ -998,6 +1109,17 @@ export async function startPrivateRuntimeApplication(
               activeStopSnapshot(),
             ),
           );
+        case "client.command.state.get": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          const activeStop = activeStopSnapshot();
+          return response(call, {
+            settings: commandApprovalSettingsSnapshot(),
+            ...(pendingCommandApprovalSnapshot() === undefined
+              ? {}
+              : { pendingApproval: pendingCommandApprovalSnapshot() }),
+            ...(activeStop === undefined ? {} : { activeStop }),
+          });
+        }
         case "client.profile.open": {
           const params = objectParams(call.params, ["profileId"]);
           if (!params || !identifier(params["profileId"]))
@@ -1439,6 +1561,45 @@ export async function startPrivateRuntimeApplication(
             ),
           );
         }
+        case "client.command.approval.mode.set": {
+          const params = objectParams(call.params, ["mode"]);
+          const mode = params?.["mode"];
+          if (
+            !params ||
+            (mode !== "always-ask" && mode !== "auto-approve" && mode !== "approve-all")
+          ) {
+            return rpcError(call, -32602, "invalid command approval mode");
+          }
+          commandApprovalOptions = commandExecution.approvalOptions({
+            ...commandApprovalOptions,
+            mode,
+          });
+          const settings = commandApprovalSettingsSnapshot();
+          notify(sendFrame, "runtime.command.settings.changed", { settings });
+          return response(call, { settings });
+        }
+        case "client.command.grant.revoke": {
+          const params = objectParams(call.params, ["grantId"]);
+          const grantId = params?.["grantId"];
+          if (!params || !identifier(grantId)) {
+            return rpcError(call, -32602, "invalid command grant identity");
+          }
+          const before = commandApprovalSettingsSnapshot();
+          const grant = before.grants.find((candidate) => candidate.id === grantId);
+          if (!grant) return rpcError(call, -32004, "command grant is unavailable");
+          if (!grant.revoked) commandExecution.revokeGrant(grantId);
+          for (const [approvalId, pending] of pendingCommandApprovals) {
+            if (pending.request.grantId !== grantId) continue;
+            pendingCommandApprovals.delete(approvalId);
+            pending.resolve({
+              status: "denied",
+              binding: pending.request.bindings.decision,
+            });
+          }
+          const settings = commandApprovalSettingsSnapshot();
+          notify(sendFrame, "runtime.command.settings.changed", { settings });
+          return response(call, { revoked: true, settings });
+        }
         case "client.approval.decide": {
           const params = objectParams(call.params, ["approval", "decision"]);
           const supplied = params && encodeApprovalBinding(params["approval"]);
@@ -1462,6 +1623,25 @@ export async function startPrivateRuntimeApplication(
                 }
               : undefined,
           );
+          return response(call, { decision, approvalId: supplied.approvalId });
+        }
+        case "client.command.approval.decide": {
+          const params = objectParams(call.params, ["target", "decision"]);
+          const supplied = params && commandApprovalTarget(params["target"]);
+          const decision = params?.["decision"];
+          if (!params || !supplied || (decision !== "approve" && decision !== "deny")) {
+            return rpcError(call, -32602, "invalid command approval decision");
+          }
+          const pending = pendingCommandApprovals.get(supplied.approvalId);
+          if (!pending) return rpcError(call, -32004, "command approval is not pending");
+          if (!matchesCommandApprovalTarget(pending.request, supplied)) {
+            return rpcError(call, -32007, "command approval target changed");
+          }
+          pendingCommandApprovals.delete(supplied.approvalId);
+          pending.resolve({
+            status: decision === "approve" ? "approved" : "denied",
+            binding: pending.request.bindings.decision,
+          });
           return response(call, { decision, approvalId: supplied.approvalId });
         }
         case "client.session.stop": {
@@ -1490,6 +1670,14 @@ export async function startPrivateRuntimeApplication(
             pendingApprovals.delete(approvalId);
             pending.resolve(undefined);
           }
+          for (const [approvalId, pending] of pendingCommandApprovals) {
+            if (!sameExecution(active.execution, pending.request.execution)) continue;
+            pendingCommandApprovals.delete(approvalId);
+            pending.resolve({
+              status: "denied",
+              binding: pending.request.bindings.decision,
+            });
+          }
           if (startedStopping) {
             const activeSnapshot = snapshotFor(
               active.session,
@@ -1501,6 +1689,9 @@ export async function startPrivateRuntimeApplication(
               activeStopSnapshot(),
             );
             notify(active.sendFrame, "runtime.session.stop.state", { snapshot: activeSnapshot });
+            notify(active.sendFrame, "runtime.command.stop.state", {
+              activeStop: activeStopSnapshot() ?? null,
+            });
             if (active.connectionId !== connectionId) {
               const callerSnapshot = snapshotFor(
                 active.session,
@@ -1512,6 +1703,9 @@ export async function startPrivateRuntimeApplication(
                 activeStopSnapshot(),
               );
               notify(sendFrame, "runtime.session.stop.state", { snapshot: callerSnapshot });
+              notify(sendFrame, "runtime.command.stop.state", {
+                activeStop: activeStopSnapshot() ?? null,
+              });
             }
           }
           return response(call, { status: "pending", ...target });
@@ -1531,6 +1725,8 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32008, "stale runtime execution");
           const selectionFrame = current.execution;
           const scopeKey = current.identity.sessionId;
+          const approvalSettingsForRequest =
+            commandExecution.approvalOptions(commandApprovalOptions);
           activeSessions.add(scopeKey);
           try {
             const submit = createClientSubmitHandler({
@@ -1550,6 +1746,41 @@ export async function startPrivateRuntimeApplication(
               return admittedResult.response;
             const admitted = admittedResult.admitted;
             const actualExecution = executionOf(admitted);
+            const commandGrantAvailable = commandApprovalSettingsSnapshot().grants.some(
+              (grant) => !grant.revoked,
+            );
+            const commandExecutor = commandGrantAvailable
+              ? (() => {
+                  const owned = commandExecution.createTurnExecutor({
+                    admitted,
+                    journal,
+                    approval: approvalSettingsForRequest,
+                    requestUserApproval: requestCommandApproval,
+                  });
+                  return Object.freeze({
+                    execute: async (input: Parameters<typeof owned.execute>[0]) => {
+                      const result = await owned.execute(input);
+                      try {
+                        notify(
+                          sendFrame,
+                          "runtime.command.result",
+                          projectRuntimeCommandResult({
+                            identity: current.identity,
+                            submissionId: admitted.admission.scope.submissionId,
+                            call: input.call,
+                            execution: actualExecution,
+                            result,
+                            workspaceRoot: workspaceDirectory,
+                          }),
+                        );
+                      } catch {
+                        // A result presentation failure cannot change the recorded command outcome.
+                      }
+                      return result;
+                    },
+                  });
+                })()
+              : undefined;
             appendEvent(
               current,
               {
@@ -1597,6 +1828,10 @@ export async function startPrivateRuntimeApplication(
               sendFrame,
               signal: activeTurn.controller.signal,
             });
+            commandApprovalChannels.set(actualExecution.runId, {
+              sendFrame,
+              signal: activeTurn.controller.signal,
+            });
             notify(sendFrame, "runtime.session.stop.state", {
               snapshot: snapshotFor(
                 current,
@@ -1607,6 +1842,9 @@ export async function startPrivateRuntimeApplication(
                 pendingApprovalSnapshot(),
                 activeStopSnapshot(),
               ),
+            });
+            notify(sendFrame, "runtime.command.stop.state", {
+              activeStop: activeStopSnapshot() ?? null,
             });
             let outcome: ClientTurnDisplayResult | undefined;
             const peerOptions = {
@@ -1634,6 +1872,7 @@ export async function startPrivateRuntimeApplication(
                 }),
               fetcher: provider.fetcher,
               toolDescriptions: provider.toolDescriptions,
+              ...(commandExecutor === undefined ? {} : { commandExecutor }),
               signal: activeTurn.controller.signal,
             };
             const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
@@ -1651,8 +1890,12 @@ export async function startPrivateRuntimeApplication(
             } finally {
               turnPeer.dispose();
               approvalChannels.delete(actualExecution.runId);
+              commandApprovalChannels.delete(actualExecution.runId);
               if (activeTurns.get(activeTurn.submissionId) === activeTurn)
                 activeTurns.delete(activeTurn.submissionId);
+              notify(sendFrame, "runtime.command.stop.state", {
+                activeStop: activeStopSnapshot() ?? null,
+              });
             }
             const result = outcome;
             const stopped = activeTurn.controller.signal.aborted || result?.status === "stopped";

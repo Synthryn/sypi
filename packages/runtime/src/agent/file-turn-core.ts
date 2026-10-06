@@ -16,12 +16,160 @@ import {
   validateManagedFileReplacement,
   type ManagedFileToolResult,
 } from "../tools/managed-files.ts";
+import type { OwnedCommandCleanup } from "../commands/process-runner.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 export interface FileTurnToolResult {
   readonly callId: string;
-  readonly result: ManagedFileToolResult;
+  readonly result: ManagedFileToolResult | CommandToolResult;
+}
+
+export interface CommandToolCall {
+  readonly kind: "command";
+  readonly callId: string;
+  readonly executable: string;
+  readonly argv: readonly string[];
+  /** Workspace-relative directory; the runtime resolves and checks it against trusted grants. */
+  readonly cwd: string;
+  readonly why: string;
+}
+
+export type CommandToolResult =
+  | {
+      readonly status: "completed";
+      readonly operation: "command";
+      readonly exitCode: number | null;
+      readonly signal: NodeJS.Signals | null;
+      readonly stdout: string;
+      readonly stderr: string;
+      readonly stdoutRedacted: boolean;
+      readonly stderrRedacted: boolean;
+      readonly stdoutTransformed: boolean;
+      readonly stderrTransformed: boolean;
+      readonly stdoutTruncated: boolean;
+      readonly stderrTruncated: boolean;
+      readonly cleanup: {
+        readonly status: "complete";
+        readonly scope: "posix-process-group-only";
+        readonly groupEmpty: true;
+        readonly stdioClosed: true;
+        readonly detachedDescendants: "not_certified";
+        readonly signalSent: "SIGTERM" | "SIGKILL" | null;
+      };
+      readonly decision: {
+        readonly mode: "always-ask" | "auto-approve" | "approve-all";
+        readonly source: "mode" | "user" | "review";
+        readonly binding: string;
+        readonly actionBinding: string;
+        readonly contextBinding: string;
+        readonly policyBinding: string;
+        readonly reviewer?: {
+          readonly provider: string;
+          readonly model: string;
+          readonly decision: "allow" | "deny";
+        };
+      };
+    }
+  | {
+      readonly status: "failed";
+      readonly operation: "command";
+      readonly reason: "spawn-error" | "runner-rejected";
+      readonly stdout: string;
+      readonly stderr: string;
+      readonly stdoutRedacted: boolean;
+      readonly stderrRedacted: boolean;
+      readonly stdoutTransformed: boolean;
+      readonly stderrTransformed: boolean;
+      readonly stdoutTruncated: boolean;
+      readonly stderrTruncated: boolean;
+      readonly cleanup: { readonly status: "not_started"; readonly scope: "none" };
+      readonly decision: {
+        readonly mode: "always-ask" | "auto-approve" | "approve-all";
+        readonly source: "mode" | "user" | "review";
+      };
+    }
+  | {
+      readonly status: "denied";
+      readonly reason: "policy" | "revoked";
+    }
+  | {
+      readonly status: "reconcile";
+      readonly operation: "command";
+      readonly reason: "result-unavailable" | "prior-effect" | "outcome-unknown";
+      readonly partial?: {
+        readonly stdout: string;
+        readonly stderr: string;
+        readonly stdoutRedacted: boolean;
+        readonly stderrRedacted: boolean;
+        readonly stdoutTransformed: boolean;
+        readonly stderrTransformed: boolean;
+        readonly stdoutTruncated: boolean;
+        readonly stderrTruncated: boolean;
+        readonly cleanup: OwnedCommandCleanup;
+      };
+    };
+
+export interface CommandToolExecutor {
+  execute(input: {
+    readonly call: CommandToolCall;
+    readonly requestId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<CommandToolResult>;
+}
+
+function capturedCommandCall(value: unknown): CommandToolCall | undefined {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !hasExactKeys(value as ControlObject, ["kind", "callId", "executable", "argv", "cwd", "why"])
+  ) {
+    return undefined;
+  }
+  const call = value as ControlObject;
+  const callId = call["callId"];
+  const executable = call["executable"];
+  const argv = call["argv"];
+  const cwd = call["cwd"];
+  const why = call["why"];
+  if (
+    call["kind"] !== "command" ||
+    typeof callId !== "string" ||
+    callId.length === 0 ||
+    callId.length > 256 ||
+    callId.includes("\0") ||
+    typeof executable !== "string" ||
+    executable.length === 0 ||
+    executable.length > 8 * 1024 ||
+    executable.includes("\0") ||
+    !Array.isArray(argv) ||
+    argv.length > 256 ||
+    Reflect.ownKeys(argv).length !== argv.length + 1 ||
+    argv.some(
+      (argument) =>
+        typeof argument !== "string" ||
+        Buffer.byteLength(argument, "utf8") > 8 * 1024 ||
+        argument.includes("\0"),
+    ) ||
+    typeof cwd !== "string" ||
+    cwd.length === 0 ||
+    cwd.length > 8 * 1024 ||
+    cwd.includes("\0") ||
+    typeof why !== "string" ||
+    Buffer.byteLength(why, "utf8") > 4 * 1024 ||
+    why.includes("\0")
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    kind: "command",
+    callId,
+    executable,
+    argv: Object.freeze([...argv]) as readonly string[],
+    cwd,
+    why,
+  });
 }
 
 export type FileToolCall =
@@ -48,7 +196,8 @@ export type FileToolCall =
       readonly mode: "create" | "replace";
       readonly expectedRevision: string | null;
       readonly content: string;
-    };
+    }
+  | CommandToolCall;
 
 export interface ProviderFileToolCall {
   readonly callId: string;
@@ -125,6 +274,7 @@ export function prepareFileToolBatch(
   completedCallIds: ReadonlySet<string> = new Set(),
   allowSearch = false,
   allowWrite = false,
+  allowCommand = false,
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -154,6 +304,50 @@ export function prepareFileToolBatch(
 
     const value = argumentsObject(call.arguments);
     if (!value) return { status: "invalid", reason: "malformed-call" };
+    if (call.name === "command") {
+      if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
+      if (!hasExactKeys(value, ["executable", "argv", "cwd", "why"])) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      const executable = value["executable"];
+      const argv = value["argv"];
+      const cwd = value["cwd"];
+      const why = value["why"];
+      if (
+        typeof executable !== "string" ||
+        executable.length === 0 ||
+        executable.length > 8 * 1024 ||
+        executable.includes("\0") ||
+        !Array.isArray(argv) ||
+        argv.length > 256 ||
+        argv.some(
+          (argument) =>
+            typeof argument !== "string" ||
+            Buffer.byteLength(argument, "utf8") > 8 * 1024 ||
+            argument.includes("\0"),
+        ) ||
+        typeof cwd !== "string" ||
+        cwd.length === 0 ||
+        cwd.length > 8 * 1024 ||
+        cwd.includes("\0") ||
+        typeof why !== "string" ||
+        Buffer.byteLength(why, "utf8") > 4 * 1024 ||
+        why.includes("\0")
+      ) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({
+          kind: "command",
+          callId: call.callId,
+          executable,
+          argv: Object.freeze([...argv]),
+          cwd,
+          why,
+        }),
+      );
+      continue;
+    }
     const path = value["path"];
     if (typeof path !== "string") return { status: "invalid", reason: "malformed-call" };
     if (call.name === "read" && hasExactKeys(value, ["path"])) {
@@ -298,13 +492,29 @@ export async function executeFileToolBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
   signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
   for (const call of calls) {
     if (signal?.aborted) return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-    let toolResult: ManagedFileToolResult;
+    let toolResult: ManagedFileToolResult | CommandToolResult;
     try {
-      if (call.kind === "read") {
+      if (call.kind === "command") {
+        if (!commandExecutor || !requestId) {
+          toolResult = { status: "denied", reason: "policy" };
+        } else {
+          const checkedCall = capturedCommandCall(call);
+          if (!checkedCall) {
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
+          toolResult = await commandExecutor.execute({
+            call: checkedCall,
+            requestId,
+            ...(signal ? { signal } : {}),
+          });
+        }
+      } else if (call.kind === "read") {
         toolResult = await admitted.tools.read({ callId: call.callId, path: call.path });
       } else if (call.kind === "search") {
         toolResult = await admitted.tools.search({

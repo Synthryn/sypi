@@ -2,8 +2,9 @@
 
 SyPi is under development. This checkout now has a private compiled native TUI
 entry point and local runtime for profile editing, authenticated local-socket
-requests, workspace reads and edits, and separately granted user-approved file
-creation and replacement. It has no installer or release package, does not
+requests, managed file operations, and separately granted bounded POSIX
+commands. Command execution is absent by default and is not an OS sandbox. It
+has no installer or release package, does not
 adopt existing user data, and does not claim protected-service operation or
 full security support.
 
@@ -11,12 +12,12 @@ full security support.
 
 - `packages/runtime/src/` owns profile resolution and private profile/session
   views, submission admission, the SQLite journal, local socket dispatch, and
-  managed file tools.
+  managed file and direct-command tools.
 - `packages/client/src/` authenticates to the local runtime and projects its
   event and profile views for the client.
 - `apps/tui/src/main.tsx` launches the compiled SyTUI client against that
   runtime; `apps/tui/src/` also contains the session shell, profile editor,
-  and explicit file-approval view.
+  and separate file/command approval views.
 - `packages/protocol/src/` defines event, handshake, RPC-envelope, and session
   contracts.
 - `apps/tui/src/**/*.native-test.ts` contains native-backed TUI cases;
@@ -157,6 +158,66 @@ target. Replacement requires explicit overwrite approval for the exact target
 and unchanged expected contents or revision; a stale replacement is refused.
 These are managed-file checks, not an OS boundary against other software
 running as the same account.
+
+### Configure direct command execution
+
+Commands are absent and denied by default; file grants do not grant command
+authority. To expose the command tool, explicitly allow an absolute executable
+path. Each `--allow-command <absolute-executable>` grant permits that exact
+executable with arguments supplied by the model, from within the selected
+workspace directory. You can repeat the flag for separately selected executables. The
+runtime does not invoke a shell and passes an empty environment; it does not
+provide `PATH`, inherited credentials, environment overrides, an OS sandbox,
+or filesystem rollback. Commands can still modify external state, so treat each
+grant as authority to run that executable with arbitrary arguments.
+
+The default mode is `always-ask`, which requires a human decision for every
+command. The native **Commands** view lets the trusted user select a mode for
+future submissions:
+
+- `always-ask` — per-command human approval.
+- `auto-approve` — a separately selected, tool-less reviewer checks the exact
+  action and bounded task context. A missing/unavailable backend, malformed or
+  uncertain result, timeout, abort, or hard human gate falls back to approval
+  of that exact command.
+- `approve-all (danger)` — skips only per-command human/model review; it does
+  not override command grants, revocation, resource bounds, per-grant human
+  gates, or hard denials (including known privilege-elevation executables).
+
+The selected reviewer provider, credential reference, model, and maximum risk
+are configured independently of the coding model. For command-mode and
+reviewer selection at startup, both the combined TUI and headless runtime
+accept:
+
+```text
+--command-approval always-ask|auto-approve|approve-all
+--command-reviewer-provider anthropic-messages|google-generate-content|openai-responses
+--command-reviewer-model <model-id>
+--command-reviewer-credential <credential-reference>
+--command-reviewer-maximum-risk low|moderate|high|critical
+```
+
+Reviewer options require all three provider, model, and credential-reference
+values. The CLI selects a reviewer but does not configure a credential resolver
+or live reviewer backend; without a separately configured trusted backend,
+Auto-approve safely falls back to human approval. Programmatic runtime startup
+can supply `commandPolicy.reviewBackends` and `commandPolicy.limits`; the latter
+defaults to a 30-second command deadline, 32 KiB per output stream, and bounded
+POSIX process-group cleanup. These limits are not a sandbox. Stop/cancellation
+may leave partial external effects, and incomplete/unknown outcomes are not
+reported as successful tool results or replayed. Windows and detached-descendant
+cleanup are not qualified; only the owned POSIX process group can be reported.
+The user can revoke a command grant from the native Commands view; revocation
+applies immediately to pending and active command effects.
+
+The Commands view also shows the latest command result: separate stdout and
+stderr previews (up to 256 bytes each), exit/signal status, truncation, and the
+owned process-group cleanup result. Recognized credential patterns and control
+characters are sanitized before command output is journaled, sent back to the
+model, or shown in the TUI; this is a bounded heuristic, not universal secret
+detection. The sanitized model result is capped at 384 KiB per stream. Partial
+or unknown outcomes are labeled for reconciliation and are never presented as
+successful results or replayed.
 
 ### Choose the terminal presentation
 

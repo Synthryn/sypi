@@ -28,6 +28,7 @@ import {
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
+  type CommandToolExecutor,
   type FileTurnToolResult,
 } from "./file-turn-core.ts";
 
@@ -164,6 +165,24 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
     },
     strict: true,
   },
+  {
+    type: "function",
+    name: "command",
+    description:
+      "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.",
+    parameters: {
+      type: "object",
+      properties: {
+        executable: { type: "string", minLength: 1 },
+        argv: { type: "array", items: { type: "string" }, maxItems: 256 },
+        cwd: { type: "string", minLength: 1 },
+        why: { type: "string", maxLength: 4096 },
+      },
+      required: ["executable", "argv", "cwd", "why"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
 ] satisfies ControlValue[]);
 
 type FileTurnMode = "bounded" | "loop";
@@ -171,13 +190,21 @@ type FileTurnMode = "bounded" | "loop";
 function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
+  allowCommand: boolean,
 ): readonly ControlValue[] {
-  if (descriptions.read === undefined && descriptions.edit === undefined && allowWrite) {
+  if (
+    descriptions.read === undefined &&
+    descriptions.edit === undefined &&
+    allowWrite &&
+    allowCommand
+  ) {
     return TOOL_DEFINITIONS;
   }
   return freezeFileTurnValue(
     TOOL_DEFINITIONS.filter(
-      (tool) => allowWrite || !isObject(tool) || tool["name"] !== "write",
+      (tool) =>
+        !isObject(tool) ||
+        ((allowWrite || tool["name"] !== "write") && (allowCommand || tool["name"] !== "command")),
     ).map((tool) => {
       if (!isObject(tool)) return tool;
       const name = tool["name"];
@@ -241,6 +268,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
+  readonly commandExecutor?: CommandToolExecutor;
 }): Promise<AdmittedResponsesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
@@ -258,6 +286,7 @@ function runFileTurn(
     readonly fetcher?: typeof fetch;
     readonly onProgress?: (text: string) => void;
     readonly signal?: AbortSignal;
+    readonly commandExecutor?: CommandToolExecutor;
   },
   mode: FileTurnMode,
   maxModelRequests: number,
@@ -267,6 +296,7 @@ function runFileTurn(
   const fetcher = input.fetcher;
   const onProgress = input.onProgress;
   const signal = input.signal;
+  const commandExecutor = input.commandExecutor;
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
@@ -274,7 +304,8 @@ function runFileTurn(
   });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
-  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite);
+  const allowCommand = commandExecutor !== undefined;
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
   return runSharedFileTurn({
     admitted,
     journal,
@@ -287,6 +318,7 @@ function runFileTurn(
       descriptions.read,
       descriptions.edit,
       allowWrite,
+      commandExecutor,
       mode,
       maxModelRequests,
     ],
@@ -302,6 +334,7 @@ function runFileTurn(
         onProgress,
         toolDefinitions,
         allowWrite,
+        commandExecutor,
         signal,
       ),
     shouldSuspend: (turn) =>
@@ -329,6 +362,7 @@ async function executeTurn(
   onProgress: ((text: string) => void) | undefined,
   toolDefinitions: readonly ControlValue[],
   allowWrite: boolean,
+  commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
@@ -475,7 +509,13 @@ async function executeTurn(
       });
     }
 
-    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds, true, allowWrite);
+    const batch = prepareFileToolBatch(
+      response.toolCalls,
+      completedCallIds,
+      true,
+      allowWrite,
+      commandExecutor !== undefined,
+    );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {
@@ -486,7 +526,13 @@ async function executeTurn(
     }
     for (const call of batch.calls) completedCallIds.add(call.callId);
 
-    const execution = await executeFileToolBatch(admitted, batch.calls, signal);
+    const execution = await executeFileToolBatch(
+      admitted,
+      batch.calls,
+      signal,
+      commandExecutor,
+      requestId,
+    );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
       journal,

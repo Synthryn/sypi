@@ -1,10 +1,15 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, type AppSource } from "sytui";
+import { createAppSource, type AppSource, type UIActionContext } from "sytui";
 import { Button, Stack, Text, cx } from "sytui/ui";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
+import {
+  createCommandApprovalView,
+  type CommandApprovalDecisionTarget,
+  type CommandApprovalViewState,
+} from "../approvals/command-approval.tsx";
 import {
   createProfileEditor,
   type ProfileAppearancePreview,
@@ -33,10 +38,21 @@ import {
   NAMED_APPEARANCE_PRESETS,
   paletteForAppearance,
 } from "../presentation/full.tsx";
-import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+  PrivateRuntimeCommandState,
+} from "../../../../packages/runtime/src/service/application.ts";
+import type {
+  RuntimeCommandResultProjection,
+  RuntimeCommandSettingsSummary,
+} from "../../../../packages/runtime/src/sessions/command-execution.ts";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
   privateRuntimeActiveStop,
+  privateRuntimeCommandApproval,
+  privateRuntimeCommandResult,
+  privateRuntimeCommandSettings,
   type RemoteActiveStopTarget,
   type RemoteProfilePeer,
   type RemoteWorkspaceSnapshot,
@@ -47,6 +63,7 @@ export interface ClientWorkspaceOptions {
   readonly initialSnapshotFrame: Uint8Array;
   readonly profilePeer: ProfileEditorPeer;
   readonly requestResync: (reason: string) => void;
+  readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
   readonly providerLabel?: string;
   readonly nextDestination?: PrivateNextDestination;
@@ -54,8 +71,13 @@ export interface ClientWorkspaceOptions {
     profileId: string,
   ) => PrivateNextDestination | null | undefined;
   readonly initialApproval?: PrivateRuntimeApproval;
+  readonly initialCommandState?: PrivateRuntimeCommandState;
   readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
+  readonly commandPeer?: Pick<
+    RemoteProfilePeer,
+    "decideCommandApproval" | "setCommandApprovalMode" | "revokeCommandGrant"
+  >;
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
 }
@@ -74,6 +96,18 @@ interface StopRequest {
   readonly target: StopTarget;
   readonly status: "sending" | "pending" | "unknown" | "stopped";
 }
+
+type CommandRecoveryTarget =
+  | { readonly kind: "decision"; readonly target: CommandApprovalDecisionTarget }
+  | {
+      readonly kind: "mode";
+      readonly from: RuntimeCommandSettingsSummary["mode"];
+      readonly to: RuntimeCommandSettingsSummary["mode"];
+    }
+  | {
+      readonly kind: "grant";
+      readonly grant: RuntimeCommandSettingsSummary["grants"][number];
+    };
 
 type TransientUsageCall =
   | {
@@ -281,6 +315,93 @@ function sameExecution(left: ExecutionIdentity, right: ExecutionIdentity): boole
   );
 }
 
+function sameHistoryIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
+  return (
+    left.runtimeId === right.runtimeId &&
+    left.historyId === right.historyId &&
+    left.sessionId === right.sessionId
+  );
+}
+
+function boundedActionLabel(value: unknown): string {
+  if (typeof value !== "string") return "unavailable";
+  return value.length <= 96 ? value : `${value.slice(0, 96)}…`;
+}
+
+function commandResultStatus(result: RuntimeCommandResultProjection): string {
+  const action = result.action;
+  const status =
+    result.status === "completed"
+      ? `Completed · exit ${result.exitCode ?? "unknown"}`
+      : result.status === "failed"
+        ? `Failed · ${result.reason ?? "execution error"}`
+        : result.status === "denied"
+          ? `Denied · ${result.reason ?? "policy"}`
+          : `Outcome unknown · reconcile (${result.reason ?? "unknown"})`;
+  const rows = [
+    `Command ${result.callId} · ${boundedActionLabel(action["executable"])} · ${boundedActionLabel(action["cwd"])}`,
+    `Profile ${result.execution.profileId} · run ${result.execution.runId} · ${status}`,
+  ];
+  if (result.decision)
+    rows.push(`Decision mode ${result.decision.mode} · ${result.decision.source}`);
+  if (result.stdout) {
+    rows.push(
+      `stdout${result.stdout.redacted ? " · sensitive values redacted" : result.stdout.transformed ? " · sanitized" : ""}${result.stdout.truncated ? " · preview truncated" : ""}: ${result.stdout.text || "(empty)"}`,
+    );
+  }
+  if (result.stderr) {
+    rows.push(
+      `stderr${result.stderr.redacted ? " · sensitive values redacted" : result.stderr.transformed ? " · sanitized" : ""}${result.stderr.truncated ? " · preview truncated" : ""}: ${result.stderr.text || "(empty)"}`,
+    );
+  }
+  if (result.cleanup) {
+    const group =
+      "groupEmpty" in result.cleanup
+        ? result.cleanup.groupEmpty === true
+          ? "empty"
+          : result.cleanup.groupEmpty === false
+            ? "not empty"
+            : "unknown"
+        : "not started";
+    const detached =
+      "detachedDescendants" in result.cleanup ? " · detached descendants not certified" : "";
+    rows.push(
+      `Cleanup ${result.cleanup.status} · ${result.cleanup.scope} · group ${group}${detached}`,
+    );
+  }
+  if (result.action["redacted"] === true)
+    rows.push("Sensitive command values were redacted in this preview.");
+  if (result.status === "reconcile")
+    rows.push(
+      "Partial output is diagnostic only; the effect is unresolved and will not be replayed.",
+    );
+  return rows.join("\n");
+}
+
+function currentCommandResult(
+  result: RuntimeCommandResultProjection | null,
+  snapshot: RuntimeClientSnapshot,
+): RuntimeCommandResultProjection | null {
+  return result &&
+    result.execution.profileId === snapshot.profile.id &&
+    sameHistoryIdentity(result.identity, snapshot.projection.identity)
+    ? result
+    : null;
+}
+
+function sameCommandTarget(
+  approval: PrivateRuntimeCommandApproval | null,
+  target: CommandApprovalDecisionTarget,
+): boolean {
+  return (
+    approval !== null &&
+    approval.approvalId === target.approvalId &&
+    approval.callId === target.callId &&
+    sameExecution(approval.execution, target.execution) &&
+    approval.bindings.decision === target.binding
+  );
+}
+
 function sameStopTarget(left: StopTarget, right: StopTarget): boolean {
   return (
     left.identity.runtimeId === right.identity.runtimeId &&
@@ -428,7 +549,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation = options.presentation ?? selectPresentation("full");
   let disposed = false;
   let transportAvailable = options.initialSnapshot.connection === "connected";
-  let view: WorkspaceView = options.initialApproval ? "approval" : "session";
+  let view: WorkspaceView =
+    options.initialApproval || options.initialCommandState?.pendingApproval
+      ? "approval"
+      : "session";
+  let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let runtimeSnapshot = options.initialSnapshot;
   let transientUsage: TransientUsage | undefined;
   let editor!: ReturnType<typeof createProfileEditor>;
@@ -444,8 +569,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   };
   let nextDestination = options.nextDestination;
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
+  let commandApproval: PrivateRuntimeCommandApproval | null =
+    options.initialCommandState?.pendingApproval ?? null;
+  let commandApprovalSettings: RuntimeCommandSettingsSummary = options.initialCommandState
+    ?.settings ?? { mode: "always-ask", grants: Object.freeze([]) };
+  let commandActiveStop = options.initialCommandState?.activeStop;
+  let commandResult: RuntimeCommandResultProjection | null = null;
   let approvalStatus = approval ? "User decision required" : "";
   let approvalPending = false;
+  let commandApprovalStatus = commandApproval ? "User decision required" : "";
+  let commandApprovalPending = false;
+  let commandModeRequest = 0;
+  const grantRevocationRequests = new Map<string, number>();
+  let commandRecoveryTarget: CommandRecoveryTarget | undefined;
+  let refreshingCommandView = false;
+  let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
   let stopRequest: StopRequest | undefined;
   const shell = createRuntimeClientShell(
@@ -473,7 +611,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   let editorClosed = false;
   let unsubscribeEditor: (() => void) | undefined;
-  const actions: Record<string, () => void | Promise<void>> = {};
+  const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
   const approvalView = createFileApprovalView(
     { approval, status: approvalStatus, pendingDecision: approvalPending },
     {
@@ -482,9 +620,27 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
   );
   const unsubscribeApproval = approvalView.source.subscribe(invalidate);
+  const commandApprovalView = createCommandApprovalView(
+    {
+      approval: commandApproval,
+      settings: commandApprovalSettings,
+      status: commandApprovalStatus,
+      pendingDecision: commandApprovalPending,
+      stopStatus: commandStopStatus(),
+    },
+    {
+      approve: (target) => decideCommandApproval("approve", target),
+      deny: (target) => decideCommandApproval("deny", target),
+      selectMode: (mode) => setCommandApprovalMode(mode),
+      revokeGrant: (grantId) => revokeCommandGrant(grantId),
+    },
+  );
+  const unsubscribeCommandApproval = commandApprovalView.source.subscribe(invalidate);
 
   function invalidate(): void {
-    if (!disposed) appSource.updateState((revision) => revision + 1);
+    if (disposed) return;
+    if (!refreshingCommandView) refreshCommandApprovalView();
+    appSource.updateState((revision) => revision + 1);
   }
 
   function stopEditor(): void {
@@ -530,6 +686,177 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       status: displayAppearanceText(approvalStatus, currentPalette()?.textDisplay),
       pendingDecision: approvalPending || !transportAvailable,
     });
+  }
+
+  function commandStopStatus(): string {
+    if (runtimeSnapshot.connection !== "connected")
+      return commandActiveStop ? "Offline · Stop unconfirmed" : "Offline · no active command run";
+    if (commandActiveStop?.status === "stopping") return "Stop pending";
+    if (!commandActiveStop) return "No active command run";
+    if (stopRequest?.status === "unknown") return "Stop unconfirmed";
+    if (stopRequest?.status === "sending") return "Requesting stop";
+    if (stopRequest?.status === "pending") return "Stop pending";
+    if (stopRequest?.status === "stopped") return "Stopped · reconcile";
+    if (options.approvalPeer) return "Run active · Stop available";
+    return "No active run";
+  }
+
+  function refreshCommandApprovalView(reconciled = false): void {
+    const displayedResult = currentCommandResult(commandResult, runtimeSnapshot);
+    const next = {
+      approval: commandApproval,
+      settings: commandApprovalSettings,
+      status: displayAppearanceText(
+        displayedResult ? commandResultStatus(displayedResult) : commandApprovalStatus,
+        currentPalette()?.textDisplay,
+      ),
+      pendingDecision: commandApprovalPending || !transportAvailable,
+      stopStatus: commandStopStatus(),
+    } satisfies CommandApprovalViewState;
+    const key = JSON.stringify(next);
+    if (!reconciled && key === lastCommandApprovalViewKey) return;
+    lastCommandApprovalViewKey = key;
+    refreshingCommandView = true;
+    try {
+      if (reconciled) commandApprovalView.update(next, { reconciled: true });
+      else commandApprovalView.update(next);
+    } finally {
+      refreshingCommandView = false;
+    }
+  }
+
+  function setCommandApproval(next: PrivateRuntimeCommandApproval | null, status: string): void {
+    commandApproval = next;
+    commandApprovalPending = false;
+    commandApprovalStatus =
+      !transportAvailable && next ? "Disconnected · approval unavailable" : status;
+    refreshCommandApprovalView();
+    invalidate();
+  }
+
+  function sameCommandDecisionTarget(target: CommandApprovalDecisionTarget): boolean {
+    return sameCommandTarget(commandApproval, target);
+  }
+
+  function commandStateReconciles(next: PrivateRuntimeCommandState): boolean {
+    const pending = commandRecoveryTarget;
+    if (!pending) return false;
+    if (pending.kind === "decision")
+      return sameCommandTarget(next.pendingApproval ?? null, pending.target);
+    if (pending.kind === "mode")
+      return next.settings.mode === pending.from || next.settings.mode === pending.to;
+    const current = next.settings.grants.find((grant) => grant.id === pending.grant.id);
+    return (
+      current !== undefined &&
+      !current.revoked &&
+      current.executable === pending.grant.executable &&
+      current.directory === pending.grant.directory &&
+      current.requireUserApproval === pending.grant.requireUserApproval
+    );
+  }
+
+  async function decideCommandApproval(
+    decision: "approve" | "deny",
+    target: CommandApprovalDecisionTarget,
+  ): Promise<void> {
+    const peer = options.commandPeer;
+    if (disposed) return;
+    if (!transportAvailable || !peer || !sameCommandDecisionTarget(target)) {
+      commandRecoveryTarget = { kind: "decision", target };
+      options.requestCommandResync?.("stale-command-decision-target");
+      throw new Error("command decision target is no longer current");
+    }
+    if (commandApprovalPending) return;
+    commandApprovalPending = true;
+    commandApprovalStatus =
+      decision === "approve" ? "Sending command approval" : "Sending command denial";
+    refreshCommandApprovalView();
+    try {
+      await peer.decideCommandApproval(target, decision);
+      if (disposed || !sameCommandDecisionTarget(target)) return;
+      commandRecoveryTarget = undefined;
+      setCommandApproval(
+        null,
+        decision === "approve"
+          ? "Runtime accepted this exact command approval"
+          : "Command denied · no effect authorized",
+      );
+    } catch (error) {
+      if (!disposed && sameCommandDecisionTarget(target)) {
+        commandApprovalPending = false;
+        commandApprovalStatus = "Command decision outcome unknown · resynchronize";
+        commandRecoveryTarget = { kind: "decision", target };
+        refreshCommandApprovalView();
+        options.requestCommandResync?.("command-decision-outcome-unknown");
+      }
+      throw error;
+    }
+  }
+
+  async function setCommandApprovalMode(
+    mode: RuntimeCommandSettingsSummary["mode"],
+  ): Promise<void> {
+    const peer = options.commandPeer;
+    if (disposed) return;
+    if (!transportAvailable || !peer || commandApprovalSettings.mode === mode) {
+      throw new Error("command mode change is unavailable");
+    }
+    const from = commandApprovalSettings.mode;
+    const request = ++commandModeRequest;
+    commandApprovalStatus = "Updating command mode for future work";
+    refreshCommandApprovalView();
+    try {
+      const settings = await peer.setCommandApprovalMode(mode);
+      if (disposed || request !== commandModeRequest) return;
+      commandRecoveryTarget = undefined;
+      commandApprovalSettings = settings;
+      commandApprovalStatus = "Command mode applies to future work only";
+      refreshCommandApprovalView();
+      invalidate();
+    } catch (error) {
+      if (!disposed && request === commandModeRequest) {
+        commandApprovalStatus = "Command mode outcome unknown · resynchronize";
+        commandRecoveryTarget = { kind: "mode", from, to: mode };
+        refreshCommandApprovalView();
+        options.requestCommandResync?.("command-mode-update-outcome-unknown");
+        invalidate();
+      }
+      throw error;
+    }
+  }
+
+  async function revokeCommandGrant(grantId: string): Promise<void> {
+    const peer = options.commandPeer;
+    if (disposed) return;
+    if (!transportAvailable || !peer) throw new Error("command grant revocation is unavailable");
+    const grant = commandApprovalSettings.grants.find((candidate) => candidate.id === grantId);
+    if (!grant || grant.revoked) throw new Error("command grant is no longer current");
+    const request = (grantRevocationRequests.get(grantId) ?? 0) + 1;
+    grantRevocationRequests.set(grantId, request);
+    commandApprovalStatus = "Revoking command grant";
+    refreshCommandApprovalView();
+    try {
+      const settings = await peer.revokeCommandGrant(grantId);
+      if (disposed || grantRevocationRequests.get(grantId) !== request) return;
+      commandRecoveryTarget = undefined;
+      commandApprovalSettings = settings;
+      commandApprovalStatus = "Command grant revoked · future effects denied";
+      if (commandApproval?.grantId === grantId) {
+        setCommandApproval(null, commandApprovalStatus);
+      } else {
+        refreshCommandApprovalView();
+        invalidate();
+      }
+    } catch (error) {
+      if (!disposed && grantRevocationRequests.get(grantId) === request) {
+        commandApprovalStatus = "Grant revocation outcome unknown · resynchronize";
+        commandRecoveryTarget = { kind: "grant", grant };
+        refreshCommandApprovalView();
+        options.requestCommandResync?.("command-grant-revocation-outcome-unknown");
+        invalidate();
+      }
+      throw error;
+    }
   }
 
   function applyProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): void {
@@ -686,6 +1013,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !options.approvalPeer ||
         (stopRequest !== undefined &&
           (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
+      const commandViewSelected =
+        view === "approval" && approval === null && commandApprovalViewSelected;
+      const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
       const currentDestination = options.nextDestinationForProfile
         ? cachedDestination === undefined
@@ -722,7 +1052,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               ? shell.source.render(shell.source.getSnapshot(), renderContext)
               : view === "profiles"
                 ? editor.source.render(editor.source.getSnapshot(), renderContext)
-                : approvalView.source.render(approvalView.source.getSnapshot(), renderContext);
+                : commandViewSelected
+                  ? commandApprovalView.source.render(
+                      commandApprovalView.source.getSnapshot(),
+                      renderContext,
+                    )
+                  : approvalView.source.render(approvalView.source.getSnapshot(), renderContext);
           if (view !== "session" || !visibleUsage) return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
@@ -864,12 +1199,23 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Button
                 label="Approvals"
                 commandId="workspace.approvals"
-                disabled={view === "approval"}
-                {...buttonProps(view === "approval")}
+                disabled={fileApprovalViewSelected}
+                {...buttonProps(fileApprovalViewSelected)}
               >
-                {showSelectionMarker && view === "approval" ? selection : null}
+                {showSelectionMarker && fileApprovalViewSelected ? selection : null}
                 Approvals
               </Button>
+              {options.commandPeer || commandApproval ? (
+                <Button
+                  label="Commands"
+                  commandId="workspace.commands"
+                  disabled={fileApprovalViewSelected || commandViewSelected}
+                  {...buttonProps(commandViewSelected)}
+                >
+                  {showSelectionMarker && commandViewSelected ? selection : null}
+                  Commands
+                </Button>
+              ) : null}
               <Button
                 label="Stop"
                 commandId="workspace.stop"
@@ -952,6 +1298,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       shell.dispose();
       unsubscribeApproval();
       approvalView.dispose();
+      unsubscribeCommandApproval();
+      commandApprovalView.dispose();
     },
   };
 
@@ -970,7 +1318,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function showApprovals(): void {
     if (disposed) return;
+    commandApprovalViewSelected = false;
     view = "approval";
+    invalidate();
+  }
+
+  function showCommands(): void {
+    if (disposed) return;
+    commandApprovalViewSelected = true;
+    view = "approval";
+    refreshCommandApprovalView();
     invalidate();
   }
 
@@ -985,12 +1342,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       approvalPending = false;
     }
     refreshApprovalView();
+    if (commandApproval) {
+      commandApprovalStatus = commandApprovalPending
+        ? "Connection lost · command decision outcome unknown"
+        : "Disconnected · command approval unavailable";
+    }
+    refreshCommandApprovalView();
   }
 
   Object.assign(actions, {
     "workspace.session": showSession,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
+    "workspace.commands": showCommands,
     "workspace.stop": requestStop,
     "message.submit": () => {
       if (!disposed) shell.submit();
@@ -1106,6 +1470,34 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "approval.approve": () => decideApproval("approve"),
     "approval.deny": () => decideApproval("deny"),
     "approval.scroll": approvalView.actions["approval.scroll"],
+    "command-approval.approve": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.approve"](context)
+        : undefined,
+    "command-approval.deny": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.deny"](context)
+        : undefined,
+    "command-approval.scroll": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.scroll"](context)
+        : undefined,
+    "command-approval.mode.always-ask": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.mode.always-ask"](context)
+        : undefined,
+    "command-approval.mode.auto-approve": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.mode.auto-approve"](context)
+        : undefined,
+    "command-approval.mode.approve-all": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.mode.approve-all"](context)
+        : undefined,
+    "command-approval.grant.revoke": (context?: UIActionContext) =>
+      !disposed && context
+        ? commandApprovalView.actions["command-approval.grant.revoke"](context)
+        : undefined,
   });
 
   for (const preset of NAMED_APPEARANCE_PRESETS) {
@@ -1233,15 +1625,127 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const next = approvalProjection(params);
         if (!next) return;
         view = "approval";
+        commandApprovalViewSelected = false;
         setApproval(
           next,
           "User decision required · model output cannot authorize this file change",
         );
+      } else if (envelope.method === "runtime.command.approval.pending") {
+        let next: PrivateRuntimeCommandApproval | undefined;
+        try {
+          next = privateRuntimeCommandApproval(params);
+        } catch {
+          options.requestCommandResync?.("invalid-command-approval-notification");
+          return;
+        }
+        if (!next) return;
+        view = "approval";
+        commandApprovalViewSelected = true;
+        setCommandApproval(next, "User decision required for this exact command");
+      } else if (envelope.method === "runtime.command.stop.state") {
+        const previous = commandActiveStop;
+        let next: RemoteActiveStopTarget | undefined;
+        try {
+          const raw = params["activeStop"];
+          next = raw === null ? undefined : privateRuntimeActiveStop(raw);
+        } catch {
+          options.requestCommandResync?.("invalid-command-stop-state");
+          return;
+        }
+        commandActiveStop = next;
+        if (
+          next &&
+          commandResult &&
+          (next.submissionId !== commandResult.submissionId ||
+            !sameExecution(next.execution, commandResult.execution))
+        ) {
+          commandResult = null;
+        }
+        if (
+          !next &&
+          previous &&
+          commandApproval &&
+          sameExecution(previous.execution, commandApproval.execution)
+        ) {
+          setCommandApproval(null, "Command run stopped · reconcile status");
+        } else {
+          refreshCommandApprovalView();
+        }
+      } else if (envelope.method === "runtime.command.result") {
+        let next: RuntimeCommandResultProjection;
+        try {
+          next = privateRuntimeCommandResult(params);
+        } catch {
+          options.requestCommandResync?.("invalid-command-result-notification");
+          return;
+        }
+        const currentIdentity = runtimeSnapshot.projection.identity;
+        if (
+          !sameHistoryIdentity(next.identity, currentIdentity) ||
+          next.execution.profileId !== runtimeSnapshot.profile.id ||
+          !commandActiveStop ||
+          commandActiveStop.submissionId !== next.submissionId ||
+          !sameExecution(commandActiveStop.execution, next.execution)
+        ) {
+          options.requestCommandResync?.("stale-command-result-target");
+          return;
+        }
+        commandResult = next;
+        if (
+          commandApproval?.callId === next.callId &&
+          sameExecution(commandApproval.execution, next.execution)
+        ) {
+          commandApproval = null;
+          commandApprovalPending = false;
+        }
+        commandApprovalStatus = "Command result is bound to the current execution";
+        commandApprovalViewSelected = true;
+        view = "approval";
+        refreshCommandApprovalView();
+      } else if (envelope.method === "runtime.command.settings.changed") {
+        try {
+          commandApprovalSettings = privateRuntimeCommandSettings(params["settings"]);
+        } catch {
+          options.requestCommandResync?.("invalid-command-settings-notification");
+          return;
+        }
+        refreshCommandApprovalView();
       } else if (envelope.method === "runtime.session.usage") {
         const next = parseTransientUsage(params);
         if (!next || !currentTransientUsage(next, runtimeSnapshot, activeStop)) return;
         transientUsage = next;
       }
+      invalidate();
+    },
+    updateCommandState(
+      next: PrivateRuntimeCommandState,
+      updateOptions: { readonly reconciled?: boolean } = {},
+    ): void {
+      if (disposed) return;
+      const reconciled = updateOptions.reconciled === true && commandStateReconciles(next);
+      if (updateOptions.reconciled === true) commandRecoveryTarget = undefined;
+      commandApprovalSettings = next.settings;
+      if (
+        next.activeStop &&
+        commandResult &&
+        (next.activeStop.submissionId !== commandResult.submissionId ||
+          !sameExecution(next.activeStop.execution, commandResult.execution))
+      ) {
+        commandResult = null;
+      }
+      commandActiveStop = next.activeStop;
+      if (next.pendingApproval) {
+        commandApproval = next.pendingApproval;
+        commandApprovalPending = false;
+        commandApprovalStatus = "Command decision state confirmed by runtime";
+        commandApprovalViewSelected = true;
+        view = "approval";
+      } else if (commandApproval) {
+        commandApproval = null;
+        commandApprovalPending = false;
+        commandApprovalStatus = "No command approval is pending";
+      }
+      refreshCommandApprovalView(reconciled);
       invalidate();
     },
     updateSnapshot(

@@ -19,8 +19,18 @@ import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
   type PrivateRuntimeProvider,
+  type RuntimeCommandPolicy,
 } from "../../../packages/runtime/src/main.ts";
-import type { PrivateRuntimeApproval } from "../../../packages/runtime/src/service/application.ts";
+import type { CommandApprovalMode } from "../../../packages/runtime/src/commands/command-approval.ts";
+import type {
+  CommandRisk,
+  CommandReviewerSelection,
+} from "../../../packages/runtime/src/commands/command-review.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+  PrivateRuntimeCommandApprovalTarget,
+} from "../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/managed-files.ts";
 import { createClientWorkspace } from "./app/client-app.tsx";
 import {
@@ -46,7 +56,10 @@ function trackPrivateRequests(
       let isApprovalDecision = false;
       try {
         const call = parseRpcEnvelope(frame);
-        isApprovalDecision = call.kind === "request" && call.method === "client.approval.decide";
+        isApprovalDecision =
+          call.kind === "request" &&
+          (call.method === "client.approval.decide" ||
+            call.method === "client.command.approval.decide");
       } catch {
         // The original connection path reports malformed request frames.
       }
@@ -64,6 +77,11 @@ function trackPrivateRequests(
     close: () => connection.close(),
   };
 }
+
+type CommandApprovalNotice = Pick<
+  PrivateRuntimeCommandApproval,
+  "approvalId" | "callId" | "grantId" | "execution" | "bindings"
+>;
 
 type ApprovalNotice = Pick<PrivateRuntimeApproval, "approvalId" | "approvalBinding" | "execution">;
 
@@ -117,6 +135,73 @@ function sameApprovalNotice(notice: ApprovalNotice, approval: PrivateRuntimeAppr
   );
 }
 
+function commandApprovalNotice(frame: Uint8Array): CommandApprovalNotice | undefined {
+  try {
+    const envelope = parseRpcEnvelope(frame);
+    if (envelope.kind !== "notification" || envelope.method !== "runtime.command.approval.pending")
+      return undefined;
+    const params = envelope.params;
+    if (!params || !isControlObject(params)) return undefined;
+    const execution = params["execution"];
+    const bindings = params["bindings"];
+    const { approvalId, callId, grantId } = params;
+    if (
+      !identifier(approvalId) ||
+      !identifier(callId) ||
+      !identifier(grantId) ||
+      execution === undefined ||
+      !isControlObject(execution) ||
+      bindings === undefined ||
+      !isControlObject(bindings)
+    )
+      return undefined;
+    const profileId = execution["profileId"];
+    const runId = execution["runId"];
+    const generation = execution["generation"];
+    const configRevision = execution["configRevision"];
+    const action = bindings["action"];
+    const context = bindings["context"];
+    const policy = bindings["policy"];
+    const decision = bindings["decision"];
+    if (
+      !identifier(profileId) ||
+      !identifier(runId) ||
+      !identifier(generation) ||
+      !identifier(configRevision) ||
+      !identifier(action) ||
+      !identifier(context) ||
+      !identifier(policy) ||
+      !identifier(decision)
+    )
+      return undefined;
+    return {
+      approvalId,
+      callId,
+      grantId,
+      execution: { profileId, runId, generation, configRevision },
+      bindings: { action, context, policy, decision },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function sameCommandApprovalNotice(
+  notice: CommandApprovalNotice,
+  approval: PrivateRuntimeCommandApproval,
+): boolean {
+  return (
+    notice.approvalId === approval.approvalId &&
+    notice.callId === approval.callId &&
+    notice.grantId === approval.grantId &&
+    notice.execution.profileId === approval.execution.profileId &&
+    notice.execution.runId === approval.execution.runId &&
+    notice.execution.generation === approval.execution.generation &&
+    notice.execution.configRevision === approval.execution.configRevision &&
+    notice.bindings.decision === approval.bindings.decision
+  );
+}
+
 function createApprovalNotificationSignal(): {
   notify(notice: ApprovalNotice): void;
   hasQueued(): boolean;
@@ -148,6 +233,48 @@ function createApprovalNotificationSignal(): {
       }
       let resolveWait!: (notice: ApprovalNotice) => void;
       const promise = new Promise<ApprovalNotice>((deliver) => {
+        resolveWait = deliver;
+      });
+      resolveNext = resolveWait;
+      return {
+        promise,
+        cancel() {
+          if (resolveNext === resolveWait) resolveNext = undefined;
+        },
+      };
+    },
+  };
+}
+
+function createCommandApprovalNotificationSignal(): {
+  notify(notice: CommandApprovalNotice): void;
+  hasQueued(): boolean;
+  take(): CommandApprovalNotice | undefined;
+  wait(): { readonly promise: Promise<CommandApprovalNotice>; cancel(): void };
+} {
+  const queued: CommandApprovalNotice[] = [];
+  let resolveNext: ((notice: CommandApprovalNotice) => void) | undefined;
+  return {
+    notify(notice) {
+      const deliver = resolveNext;
+      if (deliver) {
+        resolveNext = undefined;
+        deliver(notice);
+      } else {
+        queued.push(notice);
+      }
+    },
+    hasQueued() {
+      return queued.length > 0;
+    },
+    take() {
+      return queued.shift();
+    },
+    wait() {
+      const existing = queued.shift();
+      if (existing) return { promise: Promise.resolve(existing), cancel() {} };
+      let resolveWait!: (notice: CommandApprovalNotice) => void;
+      const promise = new Promise<CommandApprovalNotice>((deliver) => {
         resolveWait = deliver;
       });
       resolveNext = resolveWait;
@@ -197,6 +324,49 @@ async function settlePendingApprovalsBeforeQuit(
   }
 }
 
+async function settlePendingCommandApprovalsBeforeQuit(
+  approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined,
+  pendingRequests: Set<Promise<Uint8Array>>,
+  pendingApprovalDecisions: Set<Promise<Uint8Array>>,
+  approvalNotifications: ReturnType<typeof createCommandApprovalNotificationSignal>,
+): Promise<void> {
+  if (!approvalPeer) return;
+  let observedNotice: CommandApprovalNotice | undefined;
+  while (observedNotice || approvalNotifications.hasQueued() || pendingRequests.size > 0) {
+    if (pendingApprovalDecisions.size > 0) {
+      await Promise.allSettled(pendingApprovalDecisions);
+      continue;
+    }
+    const notice = observedNotice ?? approvalNotifications.take();
+    observedNotice = undefined;
+    if (notice) {
+      const recovered = await approvalPeer.getCommandState();
+      const pending = recovered.pendingApproval;
+      if (pending && sameCommandApprovalNotice(notice, pending)) {
+        const target: PrivateRuntimeCommandApprovalTarget = {
+          approvalId: pending.approvalId,
+          callId: pending.callId,
+          execution: pending.execution,
+          binding: pending.bindings.decision,
+        };
+        await approvalPeer.decideCommandApproval(target, "deny");
+      }
+      continue;
+    }
+    if (pendingRequests.size === 0) break;
+    const signal = approvalNotifications.wait();
+    try {
+      const wake = await Promise.race([
+        signal.promise.then((value) => ({ kind: "approval" as const, value })),
+        Promise.allSettled(pendingRequests).then(() => ({ kind: "settled" as const })),
+      ]);
+      if (wake.kind === "approval") observedNotice = wake.value;
+    } finally {
+      signal.cancel();
+    }
+  }
+}
+
 export type PrivateNativeWorkspace = ReturnType<typeof createClientWorkspace>;
 
 export interface PrivateNativeApplicationOptions {
@@ -204,6 +374,7 @@ export interface PrivateNativeApplicationOptions {
   readonly workspaceDirectory?: string;
   readonly provider?: PrivateRuntimeProvider;
   readonly grants?: ManagedFileUserPolicy["grants"];
+  readonly commandPolicy?: RuntimeCommandPolicy;
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
   readonly presentation?: PresentationMode;
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
@@ -220,6 +391,7 @@ interface ParsedApplicationCommand {
         readonly stateDirectory: string;
         readonly workspaceDirectory: string;
         readonly grants?: ManagedFileUserPolicy["grants"];
+        readonly commandPolicy?: RuntimeCommandPolicy;
       }
     | { readonly socketPath: string; readonly userCredentialPath: string };
   readonly fixtureProvider: boolean;
@@ -240,6 +412,12 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let socketPath: string | undefined;
   let userCredentialPath: string | undefined;
   let fixtureProvider = false;
+  const commandExecutables: string[] = [];
+  let commandMode: CommandApprovalMode | undefined;
+  let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
+  let reviewerModel: string | undefined;
+  let reviewerCredential: string | undefined;
+  let reviewMaximumRisk: CommandRisk | undefined;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     const value = args[index + 1];
@@ -261,6 +439,37 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
         throw new Error("--allow-file-writes must be a relative workspace directory");
       writeDirectory = value;
       index++;
+    } else if (option === "--allow-command" && value && !value.startsWith("--")) {
+      if (!isAbsolute(value) || value.includes("\0"))
+        throw new Error("--allow-command must be an absolute executable path");
+      commandExecutables.push(realpathSync(value));
+      index++;
+    } else if (option === "--command-approval" && value && !value.startsWith("--")) {
+      if (value !== "always-ask" && value !== "auto-approve" && value !== "approve-all")
+        throw new Error("--command-approval must be always-ask, auto-approve, or approve-all");
+      commandMode = value;
+      index++;
+    } else if (option === "--command-reviewer-provider" && value && !value.startsWith("--")) {
+      if (
+        value !== "anthropic-messages" &&
+        value !== "google-generate-content" &&
+        value !== "openai-responses"
+      ) {
+        throw new Error("--command-reviewer-provider is unsupported");
+      }
+      reviewerProvider = value;
+      index++;
+    } else if (option === "--command-reviewer-model" && value && !value.startsWith("--")) {
+      reviewerModel = value;
+      index++;
+    } else if (option === "--command-reviewer-credential" && value && !value.startsWith("--")) {
+      reviewerCredential = value;
+      index++;
+    } else if (option === "--command-reviewer-maximum-risk" && value && !value.startsWith("--")) {
+      if (value !== "low" && value !== "moderate" && value !== "high" && value !== "critical")
+        throw new Error("--command-reviewer-maximum-risk is unsupported");
+      reviewMaximumRisk = value;
+      index++;
     } else if (option === "--socket-path" && value) {
       socketPath = resolve(value);
       index++;
@@ -271,7 +480,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
       );
     }
   }
@@ -282,6 +491,12 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       stateDirectory ||
       grantDirectory ||
       writeDirectory ||
+      commandExecutables.length > 0 ||
+      commandMode !== undefined ||
+      reviewerProvider !== undefined ||
+      reviewerModel !== undefined ||
+      reviewerCredential !== undefined ||
+      reviewMaximumRisk !== undefined ||
       fixtureProvider
     )
       throw new Error(
@@ -313,12 +528,59 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
           },
         ]),
   ];
+  const anyReviewerSetting =
+    reviewerProvider !== undefined ||
+    reviewerModel !== undefined ||
+    reviewerCredential !== undefined;
+  if (
+    anyReviewerSetting &&
+    (!reviewerProvider ||
+      !reviewerModel ||
+      !reviewerCredential ||
+      reviewerModel.includes("\0") ||
+      reviewerCredential.includes("\0"))
+  ) {
+    throw new Error(
+      "command reviewer configuration requires provider, model, and credential reference",
+    );
+  }
+  const commandPolicy: RuntimeCommandPolicy | undefined =
+    commandExecutables.length === 0 &&
+    commandMode === undefined &&
+    !anyReviewerSetting &&
+    reviewMaximumRisk === undefined
+      ? undefined
+      : {
+          grants: commandExecutables.map((executable, index) => ({
+            id: `command-${index + 1}`,
+            executable,
+            directory: ".",
+          })),
+          approval: {
+            ...(commandMode === undefined ? {} : { mode: commandMode }),
+            ...(anyReviewerSetting
+              ? {
+                  reviewer: {
+                    backend: "chat-judge" as const,
+                    providerReference:
+                      reviewerProvider as CommandReviewerSelection["providerReference"],
+                    credentialReference: reviewerCredential as string,
+                    modelReference: reviewerModel as string,
+                  },
+                }
+              : {}),
+            ...(reviewMaximumRisk === undefined && !anyReviewerSetting
+              ? {}
+              : { criteria: { maximumRisk: reviewMaximumRisk ?? "moderate" } }),
+          },
+        };
   return {
     presentation,
     runtime: {
       stateDirectory,
       workspaceDirectory,
       ...(grants.length === 0 ? {} : { grants }),
+      ...(commandPolicy === undefined ? {} : { commandPolicy }),
     },
     fixtureProvider,
   };
@@ -344,6 +606,7 @@ export async function runPrivateNativeApplication(
       workspaceDirectory: options.workspaceDirectory,
       ...(options.provider === undefined ? {} : { provider: options.provider }),
       ...(options.grants === undefined ? {} : { grants: options.grants }),
+      ...(options.commandPolicy === undefined ? {} : { commandPolicy: options.commandPolicy }),
     });
     socketPath = runtime.socketPath;
     userCredentialPath = runtime.credentialPaths.user;
@@ -359,6 +622,7 @@ export async function runPrivateNativeApplication(
   const pendingRequests = new Set<Promise<Uint8Array>>();
   const pendingApprovalDecisions = new Set<Promise<Uint8Array>>();
   const approvalNotifications = createApprovalNotificationSignal();
+  const commandApprovalNotifications = createCommandApprovalNotificationSignal();
   let result: unknown;
   let runFailure: unknown;
   let runFailed = false;
@@ -392,9 +656,12 @@ export async function runPrivateNativeApplication(
       () => transportAvailable,
     );
     const profilePeer = createRemoteProfilePeer(trackedClientConnection);
-    approvalPeer = createRemoteProfilePeer(trackedApprovalConnection);
+    const commandPeer = createRemoteProfilePeer(trackedApprovalConnection);
+    approvalPeer = commandPeer;
     const initial = await profilePeer.openWorkspace();
+    const initialCommandState = await commandPeer.getCommandState();
     let resyncing = false;
+    let commandResyncing = false;
     workspace = createClientWorkspace({
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
@@ -405,6 +672,8 @@ export async function runPrivateNativeApplication(
         : { nextDestination: initial.nextDestination }),
       nextDestinationForProfile: (profileId) => profilePeer.getNextDestination(profileId),
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
+      initialCommandState,
+      commandPeer: approvalPeer,
       requestResync: (reason) => {
         if (resyncing || !transportAvailable) return;
         resyncing = true;
@@ -428,6 +697,25 @@ export async function runPrivateNativeApplication(
           )
           .finally(() => {
             resyncing = false;
+          });
+      },
+      requestCommandResync: (reason) => {
+        if (commandResyncing || !transportAvailable) return;
+        commandResyncing = true;
+        void commandPeer
+          .getCommandState()
+          .then(
+            (state) => {
+              workspace?.updateCommandState(state, { reconciled: true });
+              return null;
+            },
+            () => {
+              process.stderr.write(`private runtime command resynchronization failed: ${reason}\n`);
+              return null;
+            },
+          )
+          .finally(() => {
+            commandResyncing = false;
           });
       },
       sendFrame: (frame) => {
@@ -479,6 +767,8 @@ export async function runPrivateNativeApplication(
         if (!transportAvailable) return;
         const notice = approvalNotice(frame);
         if (notice) approvalNotifications.notify(notice);
+        const commandNotice = commandApprovalNotice(frame);
+        if (commandNotice) commandApprovalNotifications.notify(commandNotice);
         workspace?.receiveNotification(frame);
       });
     }
@@ -493,12 +783,20 @@ export async function runPrivateNativeApplication(
   let drainFailure: unknown;
   const cleanupFailures: unknown[] = [];
   try {
-    await settlePendingApprovalsBeforeQuit(
-      approvalPeer,
-      pendingRequests,
-      pendingApprovalDecisions,
-      approvalNotifications,
-    );
+    await Promise.all([
+      settlePendingApprovalsBeforeQuit(
+        approvalPeer,
+        pendingRequests,
+        pendingApprovalDecisions,
+        approvalNotifications,
+      ),
+      settlePendingCommandApprovalsBeforeQuit(
+        approvalPeer,
+        pendingRequests,
+        pendingApprovalDecisions,
+        commandApprovalNotifications,
+      ),
+    ]);
     unsubscribe?.();
     unsubscribeClientDisconnect?.();
     unsubscribeApprovalDisconnect?.();
@@ -567,6 +865,9 @@ async function main(): Promise<void> {
     presentation: parsed.presentation,
     ...(provider === undefined ? {} : { provider }),
     ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
+    ...(parsed.runtime.commandPolicy === undefined
+      ? {}
+      : { commandPolicy: parsed.runtime.commandPolicy }),
   });
 }
 
