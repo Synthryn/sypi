@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { requestChatCompletions } from "./chat-completions.ts";
+import { requestChatCompletions, type GroqChatCompletionsSettings } from "./chat-completions.ts";
 
 const selection = {
   accountId: "chat-account-17",
@@ -682,4 +682,400 @@ it("cerebras service preserves parsed reasoning and selected origin", async () =
     status: "unknown",
     error: { kind: "protocol", reason: "empty-choices-before-finish" },
   });
+});
+
+it("groq service preserves selected reasoning and fragmented tool identity", async () => {
+  const groqBody = {
+    ...requestBody,
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+  const groqSelection = { ...selection, model: "qwen/qwen3.8-27b" };
+  const frames = [
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          role: "assistant",
+          reasoning: "Inspect ",
+          content: "Checking ",
+          tool_calls: [
+            {
+              index: 0,
+              id: "groq-read-1",
+              type: "function",
+              function: { name: "re", arguments: '{"path":"allowed/notes.' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(
+      chunk({
+        index: 0,
+        delta: {
+          reasoning: "the note.",
+          content: "the note.",
+          tool_calls: [
+            {
+              index: 0,
+              function: { name: "ad", arguments: 'txt"}' },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ),
+    event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
+    event({
+      id: "chatcmpl-17",
+      object: "chat.completion.chunk",
+      created: 1_800_000_000,
+      model: groqSelection.model,
+      choices: [],
+      x_groq: { id: "req_fixture_17" },
+    }),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const response = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: groqBody,
+      service: "groq",
+      groq: { reasoningFormat: "parsed", reasoningEffort: "low" },
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(frames.join(""));
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "groq-chat-completions",
+    accountId: selection.accountId,
+    model: groqSelection.model,
+    text: "Checking the note.",
+    reasoningContent: "Inspect the note.",
+    toolCalls: [
+      {
+        itemId: "groq-read-1",
+        callId: "groq-read-1",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+    ],
+    usage: null,
+  });
+  expect(response.events.map(({ raw }) => raw)).toEqual(frames);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.groq.com/openai/v1/chat/completions");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.body).toMatchObject({
+    model: groqSelection.model,
+    stream: true,
+    reasoning_format: "parsed",
+    reasoning_effort: "low",
+    messages: requestBody.messages,
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  const tools = requests[0]?.body["tools"];
+  if (!Array.isArray(tools) || tools[0] === undefined) {
+    throw new Error("Groq request omitted its local function schema");
+  }
+  const originalTool = groqBody.tools[0];
+  if (originalTool === undefined) throw new Error("Groq fixture omitted its source tool");
+  const groqFunction = object(object(tools[0])["function"]);
+  expect(groqFunction).not.toHaveProperty("strict");
+  expect(groqFunction["parameters"]).toEqual(originalTool.function.parameters);
+
+  const defaultQwenRequests: ReturnType<typeof requestCapture>[] = [];
+  await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "groq",
+    },
+    async (input, init) => {
+      defaultQwenRequests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(defaultQwenRequests[0]?.body).toMatchObject({ reasoning_format: "parsed" });
+  expect(defaultQwenRequests[0]?.body).not.toHaveProperty("reasoning_effort");
+
+  const groqUsage = { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 };
+  const reorderedGroqUsage = { total_tokens: 10, completion_tokens: 3, prompt_tokens: 7 };
+  const nestedUsage = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "groq",
+    },
+    async () =>
+      streamResponse(
+        [
+          event({
+            ...chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" }),
+            usage: groqUsage,
+            x_groq: { usage: reorderedGroqUsage },
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(nestedUsage).toMatchObject({ status: "completed", usage: groqUsage });
+
+  const inconsistentUsage = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "groq",
+    },
+    async () =>
+      streamResponse(
+        [
+          event({
+            ...chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" }),
+            usage: groqUsage,
+            x_groq: { usage: { ...groqUsage, total_tokens: 11 } },
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(inconsistentUsage).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "usage-mismatch" },
+  });
+
+  const stoppedAfterTool = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: groqBody,
+      service: "groq",
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "groq-stopped-call",
+                    type: "function",
+                    function: { name: "read", arguments: '{"path":"allowed/notes.txt"}' },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            }),
+          ),
+          event({
+            id: "chatcmpl-17",
+            object: "chat.completion.chunk",
+            created: 1_800_000_000,
+            model: groqSelection.model,
+            choices: [],
+            x_groq: { error: "stream stopped early" },
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(stoppedAfterTool).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "groq-stream-stopped-early" },
+  });
+
+  const hiddenRequests: ReturnType<typeof requestCapture>[] = [];
+  const hidden = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: groqBody,
+      service: "groq",
+      groq: { reasoningFormat: "hidden" },
+    },
+    async (input, init) => {
+      hiddenRequests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(
+            chunk({ index: 0, delta: { content: "Hidden format answer." }, finish_reason: "stop" }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(hidden).toMatchObject({
+    status: "completed",
+    text: "Hidden format answer.",
+    provider: "groq-chat-completions",
+  });
+  expect(hidden).not.toHaveProperty("reasoningContent");
+  expect(hiddenRequests[0]?.body).toMatchObject({ reasoning_format: "hidden" });
+  const unexpectedHiddenReasoning = await requestChatCompletions(
+    {
+      selection: groqSelection,
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "groq",
+      groq: { reasoningFormat: "hidden" },
+    },
+    async () =>
+      streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { reasoning: "Must stay hidden.", content: "Ready." },
+              finish_reason: "stop",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+      ),
+  );
+  expect(unexpectedHiddenReasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unexpected-reasoning-content" },
+  });
+
+  const gptOssRequests: ReturnType<typeof requestCapture>[] = [];
+  const gptOss = await requestChatCompletions(
+    {
+      selection: { ...selection, model: "openai/gpt-oss-20b" },
+      body: { messages: [{ role: "user", content: "Say ready." }] },
+      service: "groq",
+      groq: { reasoningEffort: "medium", includeReasoning: false },
+    },
+    async (input, init) => {
+      gptOssRequests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event(chunk({ index: 0, delta: { content: "Ready." }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+  expect(gptOss).toMatchObject({ status: "completed", provider: "groq-chat-completions" });
+  expect(gptOssRequests[0]?.body).toMatchObject({
+    model: "openai/gpt-oss-20b",
+    reasoning_effort: "medium",
+    include_reasoning: false,
+  });
+  expect(gptOssRequests[0]?.body).not.toHaveProperty("reasoning_format");
+  expect(gptOssRequests[0]?.body).not.toHaveProperty("stream_options");
+
+  let unsupportedSends = 0;
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "openai/gpt-oss-20b" },
+        body: { messages: [{ role: "user", content: "Say ready." }] },
+        service: "groq",
+        groq: { reasoningFormat: "parsed" },
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq reasoningFormat is supported only by qwen/qwen3.8-27b");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "openai/gpt-oss-120b" },
+        body: { messages: [{ role: "user", content: "Say ready." }] },
+        service: "groq",
+        groq: { reasoningEffort: "none" },
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq GPT-OSS reasoning effort must be low, medium, or high");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: groqSelection,
+        body: groqBody,
+        service: "groq",
+        groq: { reasoningFormat: "raw" } as unknown as GroqChatCompletionsSettings,
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq reasoning format must be parsed or hidden");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: groqSelection,
+        body: groqBody,
+        service: "groq",
+        groq: { reasoningFormat: null } as unknown as GroqChatCompletionsSettings,
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq reasoning format must be parsed or hidden");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: groqSelection,
+        body: groqBody,
+        service: "groq",
+        groq: { includeReasoning: false },
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq includeReasoning is supported only by GPT-OSS models");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "undocumented-model" },
+        body: { messages: [{ role: "user", content: "Say ready." }] },
+        service: "groq",
+      },
+      async () => {
+        unsupportedSends++;
+        return streamResponse("");
+      },
+    ),
+  ).rejects.toThrow("Groq model is unsupported by the documented reasoning contract");
+  expect(unsupportedSends).toBe(0);
 });

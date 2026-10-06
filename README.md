@@ -315,14 +315,51 @@ requests. Cerebras usage is reported only when present; the adapter does not
 send undocumented `stream_options` to request it. OpenAI's existing stream
 usage behavior and DeepSeek request semantics remain unchanged.
 
-All three services support text history and function tools only in this private
+Groq uses only the fixed official
+`https://api.groq.com/openai/v1/chat/completions` origin and may be selected
+without changing the Chat Completions protocol family or client wire fields:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "groq",
+  groq: { reasoningEffort: "low", reasoningFormat: "parsed" },
+  selection: { accountId, apiKey, model: "qwen/qwen3.8-27b" },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The private Groq service accepts only the documented reasoning models
+`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, and `openai/gpt-oss-120b`; this is a
+request-contract boundary, not an availability, entitlement, or account claim.
+Qwen accepts `none`, `default`, `low`, `medium`, or `high` effort and optional
+`parsed` or `hidden` reasoning format; SyPi explicitly defaults Qwen to `parsed`
+so tool-bearing requests do not depend on Groq's format default. `raw` is not
+exposed because SyPi sends local function tools. GPT-OSS accepts `low`,
+`medium`, or `high` effort and an optional `includeReasoning` boolean; it never
+receives `reasoning_format`. Omitted effort and GPT-OSS output preference stay
+omitted to preserve Groq's documented defaults. Model-incompatible and unknown
+settings or models are rejected before a request is sent.
+
+Groq's bounded `reasoning` stream is kept separate from visible answer text and
+retained only in Groq/account-bound opaque assistant history for later Groq
+tool and turn requests. The adapter omits `stream_options`; usage remains
+unknown when Groq does not report it. Groq's optional tool `strict` flag is not
+requested for this streamed local-tool path; SyPi retains the complete local
+tool schemas and authoritative argument, permission, and effect checks.
+See Groq's [Chat Completions API](https://console.groq.com/docs/api-reference),
+[reasoning guide](https://console.groq.com/docs/reasoning), and
+[tool-use guide](https://console.groq.com/docs/tool-use) for the current
+provider contract.
+
+All four services support text history and function tools only in this private
 slice. Unsupported media and incompatible provider/account opaque history are
 refused rather than silently dropped. There is no custom gateway/base-URL
-support, model catalog, live-account qualification, or model-specific support
-claim here. Synthetic stream tests do not establish live access, cost, or
-compatibility for every model. A configured provider label may identify the
-service, while the TUI destination preview truthfully remains Chat Completions
-plus the explicitly selected model.
+support, model catalog, live-account qualification, or claim that documented
+model IDs are enabled for a given account. Synthetic stream tests do not
+establish live access, cost, or compatibility for every model. A configured
+provider label may identify the service, while the TUI destination preview
+truthfully remains Chat Completions plus the explicitly selected model.
 
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a

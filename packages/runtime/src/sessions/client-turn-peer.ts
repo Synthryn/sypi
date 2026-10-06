@@ -250,11 +250,15 @@ export function createRuntimeClientPeer(
   const selection = Object.freeze({ ...input.selection });
   const chatCompletionsOptions =
     input.provider === "chat-completions"
-      ? captureChatCompletionsOptions({
-          ...(input.service === undefined ? {} : { service: input.service }),
-          ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
-          ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
-        })
+      ? captureChatCompletionsOptions(
+          {
+            ...(input.service === undefined ? {} : { service: input.service }),
+            ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+            ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
+            ...(input.groq === undefined ? {} : { groq: input.groq }),
+          },
+          selection.model,
+        )
       : undefined;
   const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const commandExecutor = input.commandExecutor;
@@ -377,6 +381,9 @@ export function createRuntimeClientPeer(
                   : {}),
                 ...(chatCompletionsOptions.service === "cerebras"
                   ? { cerebras: chatCompletionsOptions.cerebras }
+                  : {}),
+                ...(chatCompletionsOptions.service === "groq"
+                  ? { groq: chatCompletionsOptions.groq }
                   : {}),
               }),
           journal,

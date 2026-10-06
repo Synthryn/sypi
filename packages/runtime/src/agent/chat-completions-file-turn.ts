@@ -264,6 +264,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly service?: ChatCompletionsOptions["service"];
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: ChatCompletionsOptions["cerebras"];
+  readonly groq?: ChatCompletionsOptions["groq"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -280,11 +281,15 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
-  const options = captureChatCompletionsOptions({
-    ...(input.service === undefined ? {} : { service: input.service }),
-    ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
-    ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
-  });
+  const options = captureChatCompletionsOptions(
+    {
+      ...(input.service === undefined ? {} : { service: input.service }),
+      ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+      ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
+      ...(input.groq === undefined ? {} : { groq: input.groq }),
+    },
+    selection.model,
+  );
   validateChatCompletionsOptionsForModel(selection.model, options);
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
@@ -304,7 +309,13 @@ export function runAdmittedChatCompletionsFileLoop(input: {
         ? [options.thinking.enabled, options.thinking.effort]
         : options.service === "cerebras"
           ? [options.cerebras.reasoningEffort ?? null, options.cerebras.clearThinking ?? null]
-          : [null, null]),
+          : options.service === "groq"
+            ? [
+                options.groq.reasoningEffort ?? null,
+                options.groq.reasoningFormat ?? null,
+                options.groq.includeReasoning ?? null,
+              ]
+            : [null, null]),
       descriptions.read,
       descriptions.edit,
       allowWrite,
@@ -536,7 +547,9 @@ function assistantProjection(
         ? { reasoning_content: response.reasoningContent }
         : response.provider === "cerebras-chat-completions"
           ? { reasoning: response.reasoningContent }
-          : {};
+          : response.provider === "groq-chat-completions"
+            ? { reasoning: response.reasoningContent }
+            : {};
   if (response.toolCalls.length === 0) {
     return { role: "assistant", content: response.text, ...reasoning };
   }
@@ -587,6 +600,7 @@ async function requestRound(input: {
       service: input.options.service,
       ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
       ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
+      ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

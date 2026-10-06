@@ -319,7 +319,8 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     kind !== "chat-completions" &&
     (Reflect.has(provider, "service") ||
       Reflect.has(provider, "thinking") ||
-      Reflect.has(provider, "cerebras"))
+      Reflect.has(provider, "cerebras") ||
+      Reflect.has(provider, "groq"))
   ) {
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
@@ -341,11 +342,15 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
       PrivateRuntimeProvider,
       { readonly kind: "chat-completions" }
     >;
-    const settings = captureChatCompletionsOptions({
-      ...(chatProvider.service === undefined ? {} : { service: chatProvider.service }),
-      ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
-      ...(chatProvider.cerebras === undefined ? {} : { cerebras: chatProvider.cerebras }),
-    });
+    const settings = captureChatCompletionsOptions(
+      {
+        ...(chatProvider.service === undefined ? {} : { service: chatProvider.service }),
+        ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
+        ...(chatProvider.cerebras === undefined ? {} : { cerebras: chatProvider.cerebras }),
+        ...(chatProvider.groq === undefined ? {} : { groq: chatProvider.groq }),
+      },
+      selection.model,
+    );
     validateChatCompletionsOptionsForModel(selection.model, settings);
     return Object.freeze({ ...base, kind, ...settings });
   }
@@ -899,6 +904,7 @@ function selectionFor(
         service: provider.service ?? "openai",
         ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
         ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
+        ...(provider.groq === undefined ? {} : { groq: provider.groq }),
       };
     default:
       return { provider: "responses", selection: provider.selection };

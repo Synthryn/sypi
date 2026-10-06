@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   MAX_CONTROL_FRAME_BYTES,
   parseControlFrame,
@@ -18,6 +19,7 @@ import {
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
   type ChatCompletionsService,
+  type GroqChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
 export {
@@ -33,11 +35,15 @@ export type {
   ChatCompletionsSelection,
   ChatCompletionsService,
   DeepSeekReasoningEffort,
+  GroqChatCompletionsSettings,
+  GroqReasoningEffort,
+  GroqReasoningFormat,
 } from "./chat-completions-request.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
+const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -49,6 +55,7 @@ export interface ChatCompletionsRequest {
   readonly service?: ChatCompletionsService;
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: CerebrasChatCompletionsSettings;
+  readonly groq?: GroqChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -88,11 +95,12 @@ interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
     | "deepseek-chat-completions"
-    | "cerebras-chat-completions";
+    | "cerebras-chat-completions"
+    | "groq-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
-  readonly reasoningContent?: string;
+  readonly reasoningContent?: string | null;
   readonly toolCalls: readonly ChatCompletionsToolCall[];
   readonly usage: ControlObject | null;
   readonly events: readonly ChatCompletionsRawEvent[];
@@ -217,6 +225,7 @@ interface StreamState {
   textBytes: number;
   reasoningBytes: number;
   hasReasoning: boolean;
+  hasNullReasoning: boolean;
   completionId?: string;
   finishReason?: string;
   usage: ControlObject | null;
@@ -250,11 +259,17 @@ function base(
         ? "deepseek-chat-completions"
         : state.options.service === "cerebras"
           ? "cerebras-chat-completions"
-          : "openai-chat-completions",
+          : state.options.service === "groq"
+            ? "groq-chat-completions"
+            : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
-    ...(state.hasReasoning ? { reasoningContent: state.reasoningParts.join("") } : {}),
+    ...(state.hasReasoning
+      ? { reasoningContent: state.reasoningParts.join("") }
+      : state.hasNullReasoning
+        ? { reasoningContent: null }
+        : {}),
     toolCalls: Object.freeze([...toolCalls]),
     usage: state.usage,
     events: Object.freeze([...state.events]),
@@ -304,12 +319,21 @@ function cerebrasReasoningExpected(
 }
 
 function appendReasoningDelta(state: StreamState, value: unknown): void {
-  if (value === undefined || value === null) return;
+  if (value === undefined) return;
+  if (value === null) {
+    if (state.options.service === "groq") state.hasNullReasoning = true;
+    return;
+  }
   if (
-    (state.options.service !== "deepseek" && state.options.service !== "cerebras") ||
+    (state.options.service !== "deepseek" &&
+      state.options.service !== "cerebras" &&
+      state.options.service !== "groq") ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
     (state.options.service === "cerebras" &&
-      cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === false)
+      cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === false) ||
+    (state.options.service === "groq" &&
+      (state.options.groq.reasoningFormat === "hidden" ||
+        state.options.groq.includeReasoning === false))
   ) {
     protocolError("unexpected-reasoning-content");
   }
@@ -323,13 +347,20 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   }
 }
 
-function updateUsage(state: StreamState, value: ControlValue | undefined): void {
-  if (value === undefined || value === null) return;
-  if (!isObject(value)) protocolError("malformed-usage");
-  if (state.usage !== null && JSON.stringify(state.usage) !== JSON.stringify(value)) {
-    protocolError("usage-mismatch");
+function updateUsage(state: StreamState, ...values: readonly (ControlValue | undefined)[]): void {
+  let usage: ControlObject | undefined;
+  for (const value of values) {
+    if (value === undefined || value === null) continue;
+    if (!isObject(value)) protocolError("malformed-usage");
+    if (
+      (usage !== undefined && !isDeepStrictEqual(usage, value)) ||
+      (state.usage !== null && !isDeepStrictEqual(state.usage, value))
+    ) {
+      protocolError("usage-mismatch");
+    }
+    usage = value;
   }
-  state.usage = freezeTree(value);
+  if (usage !== undefined) state.usage = freezeTree(usage);
 }
 
 function appendToolDelta(state: StreamState, raw: ControlValue): void {
@@ -453,13 +484,26 @@ function processEvent(
   if (chunk["error"] !== undefined) {
     return failure(state.selection, state, "failed", providerError(chunk["error"]));
   }
+  let groqMetadata: ControlObject | undefined;
+  if (state.options.service === "groq") {
+    const rawGroqMetadata = chunk["x_groq"];
+    if (rawGroqMetadata !== undefined) {
+      if (!isObject(rawGroqMetadata)) protocolError("malformed-groq-metadata");
+      groqMetadata = rawGroqMetadata;
+      const error = groqMetadata["error"];
+      if (error !== undefined && error !== null) {
+        if (typeof error !== "string") protocolError("malformed-groq-stream-error");
+        protocolError("groq-stream-stopped-early");
+      }
+    }
+  }
   if (chunk["object"] !== "chat.completion.chunk") protocolError("unexpected-chunk-object");
   const id = requiredText(chunk["id"], "malformed-completion-id");
   if (state.completionId !== undefined && state.completionId !== id) {
     protocolError("completion-id-mismatch");
   }
   state.completionId = id;
-  updateUsage(state, chunk["usage"]);
+  updateUsage(state, chunk["usage"], groqMetadata?.["usage"]);
   const rawChoices = chunk["choices"];
   if (state.options.service === "cerebras" && (rawChoices === undefined || rawChoices === null)) {
     if (state.finishReason === undefined) protocolError("empty-choices-before-finish");
@@ -494,7 +538,10 @@ function processEvent(
         key !== "content" &&
         key !== "tool_calls" &&
         !(key === "reasoning_content" && state.options.service === "deepseek") &&
-        !(key === "reasoning" && state.options.service === "cerebras"),
+        !(
+          key === "reasoning" &&
+          (state.options.service === "cerebras" || state.options.service === "groq")
+        ),
     )
   ) {
     protocolError("unsupported-choice-delta-field");
@@ -518,7 +565,7 @@ function processEvent(
   const reasoningField =
     state.options.service === "deepseek"
       ? "reasoning_content"
-      : state.options.service === "cerebras"
+      : state.options.service === "cerebras" || state.options.service === "groq"
         ? "reasoning"
         : undefined;
   appendReasoningDelta(
@@ -670,11 +717,15 @@ export async function requestChatCompletions(
   fetcher: typeof fetch = fetch,
 ): Promise<ChatCompletionsResult> {
   const selection = pinSelection(request.selection);
-  const options = captureChatCompletionsOptions({
-    ...(request.service === undefined ? {} : { service: request.service }),
-    ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
-    ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
-  });
+  const options = captureChatCompletionsOptions(
+    {
+      ...(request.service === undefined ? {} : { service: request.service }),
+      ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
+      ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
+      ...(request.groq === undefined ? {} : { groq: request.groq }),
+    },
+    selection.model,
+  );
   const body = requestBody(request.body, selection, options);
   const signal = request.signal;
   const state: StreamState = {
@@ -688,6 +739,7 @@ export async function requestChatCompletions(
     textBytes: 0,
     reasoningBytes: 0,
     hasReasoning: false,
+    hasNullReasoning: false,
     usage: null,
   };
   if (signal?.aborted) {
@@ -701,7 +753,9 @@ export async function requestChatCompletions(
         ? DEEPSEEK_ENDPOINT
         : options.service === "cerebras"
           ? CEREBRAS_ENDPOINT
-          : OPENAI_ENDPOINT;
+          : options.service === "groq"
+            ? GROQ_ENDPOINT
+            : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {

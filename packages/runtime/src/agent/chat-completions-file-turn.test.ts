@@ -1192,3 +1192,368 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("groq tool turns retain model and reasoning provenance", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-groq-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Groq history stays account scoped.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const groqSelection = { ...selection, model: "openai/gpt-oss-20b" };
+    const groq = {
+      service: "groq" as const,
+      groq: { reasoningEffort: "high" as const, includeReasoning: true },
+    };
+    const nullReasoningAdmission = await admit(
+      runtime,
+      "groq-null-reasoning",
+      "session-groq-history",
+    );
+    const nullReasoningTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: nullReasoningAdmission,
+      selection: groqSelection,
+      ...groq,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () =>
+        stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { role: "assistant", reasoning: null, content: "Earlier answer." },
+              finish_reason: "stop",
+            },
+            "groq-null-reasoning",
+          ),
+        ]),
+    });
+    expect(nullReasoningTurn).toMatchObject({ status: "completed", text: "Earlier answer." });
+    expect(nullReasoningTurn.responses[0]?.reasoningContent).toBeNull();
+
+    const admitted = await admit(runtime, "groq-tools", "session-groq-history");
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("request body was not serialized");
+      requestBodies.push(object(JSON.parse(init.body)));
+      if (requestBodies.length === 1) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                reasoning: "Read the file, then ",
+                content: "I will inspect it.",
+                tool_calls: [
+                  toolCall(0, "groq-read-1", "read", { path: "allowed/notes.txt" }),
+                  toolCall(1, "groq-edit-1", "edit", {
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "must remain unchanged\n",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "groq-tool-round",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning: "The read succeeded and the edit was refused.",
+                content: "The note is unchanged.",
+              },
+              finish_reason: "stop",
+            },
+            "groq-tool-final",
+          ),
+        ]);
+      }
+      if (requestBodies.length === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning: "Earlier reasoning remains provider-bound.",
+                content: "Later answer.",
+              },
+              finish_reason: "stop",
+            },
+            "groq-later-final",
+          ),
+        ]);
+      }
+      throw new Error("Groq provider request was unexpectedly repeated");
+    };
+
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: groqSelection,
+      ...groq,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(turn).toMatchObject({ status: "completed", text: "The note is unchanged." });
+    expect(turn.toolResults).toMatchObject([
+      { callId: "groq-read-1", result: { status: "completed", operation: "read", text: before } },
+      { callId: "groq-edit-1", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requestBodies[0]).toMatchObject({
+      model: "openai/gpt-oss-20b",
+      reasoning_effort: "high",
+      include_reasoning: true,
+    });
+    expect(requestBodies[0]).not.toHaveProperty("reasoning_format");
+    expect(requestBodies[0]).not.toHaveProperty("stream_options");
+    const tools = requestBodies[0]?.["tools"];
+    if (!Array.isArray(tools) || tools.length === 0) {
+      throw new Error("Groq request omitted its production tool schemas");
+    }
+    const toolNames: string[] = [];
+    let editRevisionSchema: ControlObject | undefined;
+    for (const rawTool of tools) {
+      if (!isObject(rawTool) || !isObject(rawTool["function"])) {
+        throw new Error("Groq request contained a malformed production tool");
+      }
+      const fn = rawTool["function"];
+      const name = fn["name"];
+      if (typeof name !== "string") throw new Error("Groq tool omitted its function name");
+      toolNames.push(name);
+      expect(fn).not.toHaveProperty("strict");
+      if (name === "edit") {
+        const parameters = fn["parameters"];
+        if (!isObject(parameters)) throw new Error("edit schema omitted its object parameters");
+        const properties = parameters["properties"];
+        if (!isObject(properties) || !isObject(properties["expectedRevision"])) {
+          throw new Error("Groq edit schema omitted its revision constraint");
+        }
+        editRevisionSchema = properties["expectedRevision"];
+      }
+    }
+    expect(toolNames).toContain("read");
+    expect(toolNames).toContain("edit");
+    expect(toolNames).not.toContain("command");
+    if (!editRevisionSchema) throw new Error("Groq edit schema omitted its revision constraint");
+    expect(editRevisionSchema).toHaveProperty("pattern");
+
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    if (!continuation) throw new Error("Groq continuation omitted its message history");
+    const assistantMessages = continuation.filter(
+      (message) => isObject(message) && message["role"] === "assistant",
+    );
+    expect(assistantMessages).toMatchObject([
+      { role: "assistant", content: "Earlier answer.", reasoning: null },
+      {
+        role: "assistant",
+        content: "I will inspect it.",
+        reasoning: "Read the file, then ",
+        tool_calls: [
+          { id: "groq-read-1", type: "function", function: { name: "read" } },
+          { id: "groq-edit-1", type: "function", function: { name: "edit" } },
+        ],
+      },
+    ]);
+    expect(requestBodies[1]).toMatchObject({
+      model: "openai/gpt-oss-20b",
+      include_reasoning: true,
+      reasoning_effort: "high",
+    });
+    const toolMessages = continuation.filter(
+      (message) => isObject(message) && message["role"] === "tool",
+    );
+    expect(toolMessages).toHaveLength(2);
+    expect(JSON.parse(object(toolMessages[0])?.["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(JSON.parse(object(toolMessages[1])?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    const history = await journal.conversation.readRequestCut(
+      scope,
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: "groq-chat-completions",
+      accountBindingId: groqSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "groq-chat-completions",
+            accountBindingId: groqSelection.accountId,
+            opaque: { role: "assistant", content: "Earlier answer.", reasoning: null },
+          },
+        },
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "groq-chat-completions",
+            accountBindingId: groqSelection.accountId,
+            opaque: { reasoning: "Read the file, then " },
+          },
+        },
+        { kind: "tool-result", effectId: "groq-read-1" },
+        { kind: "tool-result", effectId: "groq-edit-1" },
+      ],
+    });
+
+    const later = await admit(runtime, "groq-later", "session-groq-history");
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: later,
+      selection: groqSelection,
+      ...groq,
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({ status: "completed", text: "Later answer." });
+    const laterMessages = requestBodies[2]?.["messages"] as readonly ControlValue[] | undefined;
+    expect(
+      laterMessages?.filter((message) => isObject(message) && message["role"] === "assistant"),
+    ).toMatchObject([
+      { reasoning: null },
+      { reasoning: "Read the file, then " },
+      { reasoning: "The read succeeded and the edit was refused." },
+    ]);
+
+    const crossServiceAdmission = await admit(
+      runtime,
+      "groq-cross-service",
+      "session-groq-history",
+    );
+    let crossServiceRequests = 0;
+    const crossService = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossServiceAdmission,
+      selection: groqSelection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossServiceRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossService).toMatchObject({ status: "context-unavailable" });
+    expect(crossServiceRequests).toBe(0);
+
+    const crossAccountAdmission = await admit(
+      runtime,
+      "groq-cross-account",
+      "session-groq-history",
+    );
+    let crossAccountRequests = 0;
+    const crossAccount = await runAdmittedChatCompletionsFileLoop({
+      admitted: crossAccountAdmission,
+      selection: { ...groqSelection, accountId: "another-account" },
+      ...groq,
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        crossAccountRequests++;
+        return stream([]);
+      },
+    });
+    expect(crossAccount).toMatchObject({ status: "context-unavailable" });
+    expect(crossAccountRequests).toBe(0);
+
+    const stoppedAdmission = await admit(
+      runtime,
+      "groq-stream-stopped",
+      "session-groq-stream-stopped",
+    );
+    let stoppedRequests = 0;
+    const stoppedFetcher: typeof fetch = async () => {
+      stoppedRequests++;
+      return stream([
+        chatChunk(
+          {
+            index: 0,
+            delta: {
+              tool_calls: [toolCall(0, "groq-stopped-read", "read", { path: "allowed/notes.txt" })],
+            },
+            finish_reason: "tool_calls",
+          },
+          "groq-stopped-tool",
+        ),
+        {
+          id: "groq-stopped-tool",
+          object: "chat.completion.chunk",
+          created: 1_800_000_000,
+          model: groqSelection.model,
+          choices: [],
+          x_groq: { error: "stream stopped early" },
+        },
+      ]);
+    };
+    const stopped = await runAdmittedChatCompletionsFileLoop({
+      admitted: stoppedAdmission,
+      selection: groqSelection,
+      ...groq,
+      journal,
+      maxModelRequests: 1,
+      fetcher: stoppedFetcher,
+    });
+    expect(stopped).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      responses: [
+        {
+          status: "unknown",
+          toolCalls: [],
+          error: { kind: "protocol", reason: "groq-stream-stopped-early" },
+        },
+      ],
+      toolResults: [],
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    await runAdmittedChatCompletionsFileLoop({
+      admitted: stoppedAdmission,
+      selection: groqSelection,
+      ...groq,
+      journal,
+      maxModelRequests: 1,
+      fetcher: stoppedFetcher,
+    });
+    expect(stoppedRequests).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requestBodies).toHaveLength(3);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

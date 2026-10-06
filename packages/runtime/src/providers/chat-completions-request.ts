@@ -12,13 +12,21 @@ export interface ChatCompletionsSelection {
   readonly model: string;
 }
 
-export type ChatCompletionsService = "openai" | "deepseek" | "cerebras";
+export type ChatCompletionsService = "openai" | "deepseek" | "cerebras" | "groq";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
+export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
+export type GroqReasoningFormat = "parsed" | "hidden";
 
 export interface CerebrasChatCompletionsSettings {
   readonly reasoningEffort?: CerebrasReasoningEffort;
   readonly clearThinking?: boolean;
+}
+
+export interface GroqChatCompletionsSettings {
+  readonly reasoningEffort?: GroqReasoningEffort;
+  readonly reasoningFormat?: GroqReasoningFormat;
+  readonly includeReasoning?: boolean;
 }
 
 export interface ChatCompletionsOptions {
@@ -28,6 +36,7 @@ export interface ChatCompletionsOptions {
     readonly effort?: DeepSeekReasoningEffort;
   };
   readonly cerebras?: CerebrasChatCompletionsSettings;
+  readonly groq?: GroqChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -42,10 +51,15 @@ export type CapturedChatCompletionsOptions =
   | {
       readonly service: "cerebras";
       readonly cerebras: CerebrasChatCompletionsSettings;
+    }
+  | {
+      readonly service: "groq";
+      readonly groq: GroqChatCompletionsSettings;
     };
 
 export function captureChatCompletionsOptions(
   options: ChatCompletionsOptions = {},
+  model?: string,
 ): CapturedChatCompletionsOptions {
   if (
     options === null ||
@@ -55,7 +69,11 @@ export function captureChatCompletionsOptions(
     throw new TypeError("chat completions options must be a plain object");
   }
   const optionKeys = Reflect.ownKeys(options);
-  if (optionKeys.some((key) => key !== "service" && key !== "thinking" && key !== "cerebras")) {
+  if (
+    optionKeys.some(
+      (key) => key !== "service" && key !== "thinking" && key !== "cerebras" && key !== "groq",
+    )
+  ) {
     throw new TypeError("chat completions options contain an unsupported field");
   }
   for (const key of optionKeys) {
@@ -65,19 +83,28 @@ export function captureChatCompletionsOptions(
     }
   }
   const service = options.service === undefined ? "openai" : options.service;
-  if (service !== "openai" && service !== "deepseek" && service !== "cerebras") {
+  if (
+    service !== "openai" &&
+    service !== "deepseek" &&
+    service !== "cerebras" &&
+    service !== "groq"
+  ) {
     throw new TypeError("chat completions service is unsupported");
   }
   if (service === "openai") {
-    if (options.thinking !== undefined || options.cerebras !== undefined) {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined
+    ) {
       throw new TypeError("service-specific reasoning options require their matching service");
     }
     return Object.freeze({ service });
   }
 
   if (service === "cerebras") {
-    if (options.thinking !== undefined) {
-      throw new TypeError("DeepSeek thinking options require the DeepSeek service");
+    if (options.thinking !== undefined || options.groq !== undefined) {
+      throw new TypeError("service-specific reasoning options require their matching service");
     }
     const rawCerebras = options.cerebras;
     if (
@@ -122,8 +149,77 @@ export function captureChatCompletionsOptions(
     });
   }
 
+  if (service === "groq") {
+    if (options.thinking !== undefined || options.cerebras !== undefined) {
+      throw new TypeError("Groq reasoning options require the Groq service");
+    }
+    const rawGroq = options.groq;
+    if (
+      rawGroq !== undefined &&
+      (rawGroq === null ||
+        typeof rawGroq !== "object" ||
+        (Object.getPrototypeOf(rawGroq) !== Object.prototype &&
+          Object.getPrototypeOf(rawGroq) !== null))
+    ) {
+      throw new TypeError("Groq reasoning options must be a plain object");
+    }
+    const groqKeys = rawGroq === undefined ? [] : Reflect.ownKeys(rawGroq);
+    if (
+      groqKeys.some(
+        (key) =>
+          key !== "reasoningEffort" && key !== "reasoningFormat" && key !== "includeReasoning",
+      )
+    ) {
+      throw new TypeError("Groq reasoning options contain an unsupported field");
+    }
+    for (const key of groqKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawGroq as object, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("Groq reasoning options must contain data values");
+      }
+    }
+    const reasoningEffort = rawGroq?.reasoningEffort;
+    const requestedReasoningFormat = rawGroq?.reasoningFormat;
+    const includeReasoning = rawGroq?.includeReasoning;
+    if (
+      reasoningEffort !== undefined &&
+      reasoningEffort !== "none" &&
+      reasoningEffort !== "default" &&
+      reasoningEffort !== "low" &&
+      reasoningEffort !== "medium" &&
+      reasoningEffort !== "high"
+    ) {
+      throw new TypeError("Groq reasoning effort is unsupported");
+    }
+    if (
+      requestedReasoningFormat !== undefined &&
+      requestedReasoningFormat !== "parsed" &&
+      requestedReasoningFormat !== "hidden"
+    ) {
+      throw new TypeError("Groq reasoning format must be parsed or hidden");
+    }
+    if (includeReasoning !== undefined && typeof includeReasoning !== "boolean") {
+      throw new TypeError("Groq include reasoning must be a boolean");
+    }
+    const reasoningFormat =
+      requestedReasoningFormat === undefined && model === "qwen/qwen3.8-27b"
+        ? "parsed"
+        : requestedReasoningFormat;
+    return Object.freeze({
+      service,
+      groq: Object.freeze({
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        ...(reasoningFormat === undefined ? {} : { reasoningFormat }),
+        ...(includeReasoning === undefined ? {} : { includeReasoning }),
+      }),
+    });
+  }
+
   if (options.cerebras !== undefined) {
     throw new TypeError("Cerebras reasoning options require the Cerebras service");
+  }
+  if (options.groq !== undefined) {
+    throw new TypeError("Groq reasoning options require the Groq service");
   }
 
   const rawThinking = options.thinking;
@@ -282,6 +378,43 @@ export function validateChatCompletionsOptionsForModel(
   if (options.service === "cerebras") {
     cerebrasRequestSettings(text(model, "model"), options.cerebras);
   }
+  if (options.service === "groq") groqRequestSettings(text(model, "model"), options.groq);
+}
+
+function groqRequestSettings(model: string, settings: GroqChatCompletionsSettings): ControlObject {
+  const effort = settings.reasoningEffort;
+  if (model === "qwen/qwen3.8-27b") {
+    if (settings.includeReasoning !== undefined) {
+      throw new TypeError("Groq includeReasoning is supported only by GPT-OSS models");
+    }
+    if (
+      settings.reasoningFormat !== undefined &&
+      settings.reasoningFormat !== "parsed" &&
+      settings.reasoningFormat !== "hidden"
+    ) {
+      throw new TypeError("Groq reasoning format must be parsed or hidden");
+    }
+    return {
+      reasoning_format:
+        settings.reasoningFormat === undefined ? "parsed" : settings.reasoningFormat,
+      ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    };
+  }
+  if (model === "openai/gpt-oss-20b" || model === "openai/gpt-oss-120b") {
+    if (settings.reasoningFormat !== undefined) {
+      throw new TypeError("Groq reasoningFormat is supported only by qwen/qwen3.8-27b");
+    }
+    if (effort === "none" || effort === "default") {
+      throw new TypeError("Groq GPT-OSS reasoning effort must be low, medium, or high");
+    }
+    return {
+      ...(settings.includeReasoning === undefined
+        ? {}
+        : { include_reasoning: settings.includeReasoning }),
+      ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    };
+  }
+  throw new TypeError("Groq model is unsupported by the documented reasoning contract");
 }
 
 export function serializeChatCompletionsRequestBody(
@@ -341,6 +474,8 @@ export function serializeChatCompletionsRequestBody(
     options.service === "cerebras"
       ? cerebrasRequestSettings(selectedModel, options.cerebras)
       : undefined;
+  const groqSettings =
+    options.service === "groq" ? groqRequestSettings(selectedModel, options.groq) : undefined;
   const providerTools =
     Array.isArray(tools) && options.service === "deepseek"
       ? tools.map((tool) => {
@@ -351,7 +486,9 @@ export function serializeChatCompletionsRequestBody(
         })
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
         ? cerebrasQwenStrictTools(tools)
-        : undefined;
+        : Array.isArray(tools) && options.service === "groq"
+          ? groqTools(tools)
+          : undefined;
   const request: ControlObject = {
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
@@ -359,7 +496,9 @@ export function serializeChatCompletionsRequestBody(
     stream: true,
     ...(options.service === "cerebras"
       ? cerebrasSettings
-      : { stream_options: { include_usage: true } }),
+      : options.service === "groq"
+        ? groqSettings
+        : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
@@ -368,6 +507,16 @@ export function serializeChatCompletionsRequestBody(
       : {}),
   };
   return boundedJson(request);
+}
+
+function groqTools(tools: readonly ControlValue[]): ControlValue[] {
+  // Keep the complete schema for runtime validation without claiming a strict streamed-tool contract.
+  return tools.map((tool) => {
+    if (!isObject(tool) || !isObject(tool["function"])) return tool;
+    const fn = { ...tool["function"] };
+    Reflect.deleteProperty(fn, "strict");
+    return { ...tool, function: fn };
+  });
 }
 
 function supportedMessage(value: ControlValue, service: ChatCompletionsService): boolean {
@@ -381,7 +530,7 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
     const reasoningField =
       service === "deepseek"
         ? "reasoning_content"
-        : service === "cerebras"
+        : service === "cerebras" || service === "groq"
           ? "reasoning"
           : undefined;
     const hasReasoning = reasoningField !== undefined && Object.hasOwn(value, reasoningField);
@@ -391,7 +540,9 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
       !keys.includes("content") ||
       keys.some((key) => !supportedKeys.has(key)) ||
       (hasReasoning &&
-        (reasoningField === undefined || typeof value[reasoningField] !== "string")) ||
+        (reasoningField === undefined ||
+          (typeof value[reasoningField] !== "string" &&
+            !(service === "groq" && value[reasoningField] === null)))) ||
       !Object.hasOwn(value, "content") ||
       (value["content"] !== null && typeof value["content"] !== "string")
     ) {

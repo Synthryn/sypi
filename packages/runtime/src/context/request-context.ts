@@ -45,11 +45,13 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
 });
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
+const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
 
 function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "groq") return GROQ_CHAT_COMPLETIONS_PROVIDER_ID;
   return PROVIDER_IDS[provider];
 }
 
@@ -411,7 +413,7 @@ function chatCompletionsHistory(
       const reasoningField =
         service === "deepseek"
           ? "reasoning_content"
-          : service === "cerebras"
+          : service === "cerebras" || service === "groq"
             ? "reasoning"
             : undefined;
       const hasReasoning = reasoningField !== undefined && Object.hasOwn(opaque, reasoningField);
@@ -423,7 +425,9 @@ function chatCompletionsHistory(
         keys.length !== 2 + Number(hasToolCalls) + Number(hasReasoning) ||
         !Object.hasOwn(opaque, "content") ||
         (hasReasoning &&
-          (reasoningField === undefined || typeof opaque[reasoningField] !== "string")) ||
+          (reasoningField === undefined ||
+            (typeof opaque[reasoningField] !== "string" &&
+              !(service === "groq" && opaque[reasoningField] === null)))) ||
         (opaque["content"] !== null && typeof opaque["content"] !== "string")
       ) {
         throw contextUnavailable();
@@ -610,7 +614,8 @@ export function validateProviderRequestCapacity(input: {
     } else if (input.provider === "generate-content") {
       encodeRpcNotification("provider.generate-content.snapshot", input.body);
     } else {
-      const options = input.chatCompletionsOptions ?? captureChatCompletionsOptions();
+      const options =
+        input.chatCompletionsOptions ?? captureChatCompletionsOptions({}, input.model);
       serializeChatCompletionsRequestBody(input.body, input.model, options);
     }
     const intentJson = JSON.stringify(input.intent);
