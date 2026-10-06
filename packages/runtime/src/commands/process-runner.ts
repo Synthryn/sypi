@@ -1,0 +1,540 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { constants as bufferConstants } from "node:buffer";
+import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
+
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const DEFAULT_TERM_GRACE_MS = 150;
+const DEFAULT_CLEANUP_BUDGET_MS = 1_000;
+const GROUP_POLL_MS = 20;
+const ERROR_TEXT_LIMIT = 512;
+
+export interface OwnedCommandInput {
+  readonly executable: string;
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+  // Whole invocation ceiling; cleanupBudgetMs is reserved within this deadline.
+  readonly deadlineMs: number;
+  readonly maxStdoutBytes: number;
+  readonly maxStderrBytes: number;
+  // Trusted runtime tuning only; defaults to at most 150ms.
+  readonly terminationGraceMs?: number;
+  // Trusted runtime tuning only; defaults to min(1000ms, floor(deadlineMs / 4)).
+  readonly cleanupBudgetMs?: number;
+  // Synchronous observers receive every byte; retained output remains separately capped.
+  readonly onStdout?: (chunk: Buffer) => void;
+  readonly onStderr?: (chunk: Buffer) => void;
+}
+
+export interface OwnedCommandOutput {
+  readonly stdout: Buffer;
+  readonly stderr: Buffer;
+  readonly stdoutTruncated: boolean;
+  readonly stderrTruncated: boolean;
+}
+
+export type OwnedCommandCleanup =
+  | {
+      readonly status: "not_started";
+      readonly scope: "none";
+      readonly groupEmpty: null;
+      readonly stdioClosed: true;
+      readonly detachedDescendants: "not_certified";
+      readonly signalSent: null;
+    }
+  | {
+      readonly status: "complete";
+      readonly scope: "posix-process-group-only";
+      readonly groupEmpty: true;
+      readonly stdioClosed: true;
+      readonly detachedDescendants: "not_certified";
+      readonly signalSent: "SIGTERM" | "SIGKILL" | null;
+    }
+  | {
+      readonly status: "incomplete";
+      readonly scope: "posix-process-group-only";
+      readonly groupEmpty: boolean;
+      readonly stdioClosed: boolean;
+      readonly detachedDescendants: "not_certified";
+      readonly signalSent: "SIGTERM" | "SIGKILL" | null;
+    }
+  | {
+      readonly status: "unknown";
+      readonly scope: "posix-process-group-only";
+      readonly groupEmpty: null;
+      readonly stdioClosed: boolean;
+      readonly detachedDescendants: "not_certified";
+      readonly signalSent: "SIGTERM" | "SIGKILL" | null;
+    };
+
+export interface OwnedCommandResult extends OwnedCommandOutput {
+  readonly status:
+    | "exited"
+    | "cancelled"
+    | "timed_out"
+    | "rejected"
+    | "unsupported"
+    | "spawn_error"
+    | "observer_error"
+    | "incomplete";
+  readonly exitCode: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly cleanup: OwnedCommandCleanup;
+  readonly reason?: string;
+  readonly error?: string;
+  readonly platform?: string;
+  readonly cause?: "exited" | "cancelled" | "timed_out" | "observer_error";
+}
+
+type GroupState = "empty" | "present" | "unknown";
+type GroupSignal = "sent" | "not_sent" | "unknown";
+type StopCause = "cancelled" | "timed_out" | "observer_error";
+type ExitRecord = { readonly code: number | null; readonly signal: NodeJS.Signals | null };
+type ValidatedInput = {
+  readonly env: Record<string, string>;
+  readonly cleanupBudgetMs: number;
+  readonly terminationGraceMs: number;
+};
+
+function emptyOutput(): OwnedCommandOutput {
+  return {
+    stdout: Buffer.alloc(0),
+    stderr: Buffer.alloc(0),
+    stdoutTruncated: false,
+    stderrTruncated: false,
+  };
+}
+
+function notStartedCleanup(): OwnedCommandCleanup {
+  return {
+    status: "not_started",
+    scope: "none",
+    groupEmpty: null,
+    stdioClosed: true,
+    detachedDescendants: "not_certified",
+    signalSent: null,
+  };
+}
+
+function notStartedResult(
+  status: "rejected" | "unsupported" | "spawn_error" | "cancelled" | "timed_out",
+  details: { readonly reason?: string; readonly error?: string; readonly platform?: string } = {},
+): OwnedCommandResult {
+  return {
+    ...emptyOutput(),
+    status,
+    ...details,
+    exitCode: null,
+    signal: null,
+    cleanup: notStartedCleanup(),
+  };
+}
+
+function isCanonicalAbsolutePath(path: string): boolean {
+  return isAbsolute(path) && !path.includes("\0") && resolve(path) === path;
+}
+
+function copyEnvironment(
+  value: unknown,
+): { readonly value: Record<string, string> } | { readonly error: string } {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return { error: "env must be an object" };
+  try {
+    const copy = Object.create(null) as Record<string, string>;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (Object.getOwnPropertySymbols(value).length > 0)
+      return { error: "env keys must be strings" };
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (
+        !("value" in descriptor) ||
+        key.length === 0 ||
+        key.includes("=") ||
+        key.includes("\0") ||
+        typeof descriptor.value !== "string" ||
+        descriptor.value.includes("\0")
+      ) {
+        return { error: "env must contain only valid string entries" };
+      }
+      copy[key] = descriptor.value;
+    }
+    return { value: copy };
+  } catch {
+    return { error: "env could not be inspected" };
+  }
+}
+
+function validate(input: OwnedCommandInput): ValidatedInput | { readonly error: string } {
+  if (input === null || typeof input !== "object") return { error: "input must be an object" };
+  if (typeof input.executable !== "string" || !isCanonicalAbsolutePath(input.executable))
+    return { error: "executable must be a canonical absolute path" };
+  if (typeof input.cwd !== "string" || !isCanonicalAbsolutePath(input.cwd))
+    return { error: "cwd must be a canonical absolute path" };
+  if (!Array.isArray(input.argv)) return { error: "argv must be an array of strings without NUL" };
+  for (const argument of input.argv) {
+    if (typeof argument !== "string" || argument.includes("\0"))
+      return { error: "argv must be an array of strings without NUL" };
+  }
+  const copiedEnvironment = copyEnvironment(input.env);
+  if ("error" in copiedEnvironment) return { error: copiedEnvironment.error };
+  if (
+    !Number.isSafeInteger(input.deadlineMs) ||
+    input.deadlineMs < 1 ||
+    input.deadlineMs > MAX_TIMER_DELAY_MS
+  ) {
+    return { error: `deadlineMs must be an integer from 1 to ${MAX_TIMER_DELAY_MS}` };
+  }
+  if (
+    !Number.isSafeInteger(input.maxStdoutBytes) ||
+    input.maxStdoutBytes < 0 ||
+    !Number.isSafeInteger(input.maxStderrBytes) ||
+    input.maxStderrBytes < 0 ||
+    input.maxStdoutBytes > bufferConstants.MAX_LENGTH ||
+    input.maxStderrBytes > bufferConstants.MAX_LENGTH ||
+    input.maxStdoutBytes + input.maxStderrBytes > bufferConstants.MAX_LENGTH
+  ) {
+    return { error: "stdout and stderr caps must be nonnegative representable byte counts" };
+  }
+  const cleanupBudgetMs =
+    input.cleanupBudgetMs ?? Math.min(DEFAULT_CLEANUP_BUDGET_MS, Math.floor(input.deadlineMs / 4));
+  const terminationGraceMs =
+    input.terminationGraceMs ?? Math.min(DEFAULT_TERM_GRACE_MS, cleanupBudgetMs);
+  if (
+    !Number.isSafeInteger(cleanupBudgetMs) ||
+    cleanupBudgetMs < 0 ||
+    cleanupBudgetMs > MAX_TIMER_DELAY_MS ||
+    cleanupBudgetMs > input.deadlineMs ||
+    !Number.isSafeInteger(terminationGraceMs) ||
+    terminationGraceMs < 0 ||
+    terminationGraceMs > MAX_TIMER_DELAY_MS ||
+    terminationGraceMs > cleanupBudgetMs
+  ) {
+    return {
+      error: "cleanup budget and termination grace must be finite, representable, and ordered",
+    };
+  }
+  if (
+    input.signal !== undefined &&
+    (typeof input.signal?.addEventListener !== "function" ||
+      typeof input.signal.removeEventListener !== "function" ||
+      typeof input.signal.aborted !== "boolean")
+  ) {
+    return { error: "signal must be an AbortSignal" };
+  }
+  if (input.onStdout !== undefined && typeof input.onStdout !== "function")
+    return { error: "onStdout must be a function" };
+  if (input.onStderr !== undefined && typeof input.onStderr !== "function")
+    return { error: "onStderr must be a function" };
+
+  try {
+    if (realpathSync(input.executable) !== input.executable)
+      return { error: "executable must be resolved" };
+    if (!statSync(input.executable).isFile()) return { error: "executable must be a file" };
+    accessSync(input.executable, fsConstants.X_OK);
+    if (realpathSync(input.cwd) !== input.cwd || !statSync(input.cwd).isDirectory())
+      return { error: "cwd must be an existing resolved directory" };
+  } catch {
+    return { error: "executable or cwd is unavailable" };
+  }
+  return { env: copiedEnvironment.value, cleanupBudgetMs, terminationGraceMs };
+}
+
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.slice(0, ERROR_TEXT_LIMIT);
+}
+
+function groupState(pid: number): GroupState {
+  try {
+    process.kill(-pid, 0);
+    return "present";
+  } catch (error) {
+    if (error !== null && typeof error === "object" && "code" in error) {
+      if (error.code === "ESRCH") return "empty";
+      if (error.code === "EPERM") return "unknown";
+    }
+    return "unknown";
+  }
+}
+
+function leaderIsLive(child: ChildProcess): boolean {
+  return child.pid !== undefined && child.exitCode === null && child.signalCode === null;
+}
+
+function signalOwnedGroup(child: ChildProcess, signal: NodeJS.Signals): GroupSignal {
+  const pid = child.pid;
+  if (pid === undefined || !leaderIsLive(child)) return "not_sent";
+  const state = groupState(pid);
+  if (state === "empty") return "not_sent";
+  if (state === "unknown") return "unknown";
+  // The unreaped direct child reserves its PID/group identity; never signal after its exit.
+  if (!leaderIsLive(child)) return "not_sent";
+  try {
+    process.kill(-pid, signal);
+    return "sent";
+  } catch (error) {
+    return error !== null && typeof error === "object" && "code" in error && error.code === "ESRCH"
+      ? "not_sent"
+      : "unknown";
+  }
+}
+
+function waitForClose(
+  closed: Promise<ExitRecord>,
+  waitMs: number,
+): Promise<ExitRecord | undefined> {
+  const timeout = new AbortController();
+  return Promise.race([
+    closed,
+    delay(Math.max(0, waitMs), undefined, { signal: timeout.signal })
+      .then(() => undefined)
+      .catch(() => undefined),
+  ]).finally(() => timeout.abort());
+}
+
+function captureChunk(chunk: Buffer, chunks: Buffer[], current: number, cap: number): number {
+  const accepted = chunk.subarray(0, Math.max(0, cap - current));
+  if (accepted.length > 0) chunks.push(Buffer.from(accepted));
+  return accepted.length;
+}
+
+async function waitForEmptyGroup(pid: number, until: number): Promise<GroupState> {
+  let state = groupState(pid);
+  // POSIX group state has no close event; poll only within the reserved cleanup window.
+  while (state === "present" && performance.now() < until) {
+    await new Promise<void>((resolveWait) => {
+      setTimeout(resolveWait, Math.min(GROUP_POLL_MS, Math.max(1, until - performance.now())));
+    });
+    state = groupState(pid);
+  }
+  return state;
+}
+
+function cleanupResult(
+  group: GroupState,
+  stdioClosed: boolean,
+  signalSent: "SIGTERM" | "SIGKILL" | null,
+): OwnedCommandCleanup {
+  if (group === "unknown") {
+    return {
+      status: "unknown",
+      scope: "posix-process-group-only",
+      groupEmpty: null,
+      stdioClosed,
+      detachedDescendants: "not_certified",
+      signalSent,
+    };
+  }
+  if (group === "empty" && stdioClosed) {
+    return {
+      status: "complete",
+      scope: "posix-process-group-only",
+      groupEmpty: true,
+      stdioClosed: true,
+      detachedDescendants: "not_certified",
+      signalSent,
+    };
+  }
+  return {
+    status: "incomplete",
+    scope: "posix-process-group-only",
+    groupEmpty: group === "empty",
+    stdioClosed,
+    detachedDescendants: "not_certified",
+    signalSent,
+  };
+}
+
+function result(
+  status: OwnedCommandResult["status"],
+  output: OwnedCommandOutput,
+  exit: ExitRecord,
+  cleanup: OwnedCommandCleanup,
+  details: {
+    readonly reason?: string;
+    readonly error?: string;
+    readonly cause?: "exited" | "cancelled" | "timed_out" | "observer_error";
+  } = {},
+): OwnedCommandResult {
+  return { ...output, status, exitCode: exit.code, signal: exit.signal, cleanup, ...details };
+}
+
+/** Runs a direct POSIX process; reported cleanup covers only its owned process group. */
+export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCommandResult> {
+  const startedAt = performance.now();
+  if (process.platform === "win32")
+    return notStartedResult("unsupported", { platform: process.platform });
+
+  const validation = validate(input);
+  if ("error" in validation) return notStartedResult("rejected", { reason: validation.error });
+  const abortSignal = input.signal;
+  const maxStdoutBytes = input.maxStdoutBytes;
+  const maxStderrBytes = input.maxStderrBytes;
+  const onStdout = input.onStdout;
+  const onStderr = input.onStderr;
+  if (abortSignal?.aborted) return notStartedResult("cancelled");
+  const { env, cleanupBudgetMs, terminationGraceMs } = validation;
+
+  const deadlineAt = startedAt + input.deadlineMs;
+  const executionDeadlineAt = deadlineAt - cleanupBudgetMs;
+  if (performance.now() >= executionDeadlineAt) return notStartedResult("timed_out");
+  let child: ChildProcess;
+  try {
+    child = spawn(input.executable, [...input.argv], {
+      cwd: input.cwd,
+      env,
+      detached: true,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+  } catch (error) {
+    return notStartedResult("spawn_error", { error: errorMessage(error) });
+  }
+
+  const stdoutChunks: Buffer[] = [];
+  const stderrChunks: Buffer[] = [];
+  let stdoutBytes = 0;
+  let stderrBytes = 0;
+  let stdoutTruncated = false;
+  let stderrTruncated = false;
+  let exit: ExitRecord = { code: null, signal: null };
+  let spawnError: Error | undefined;
+  let observerError: string | undefined;
+  let stopCause: StopCause | undefined;
+  let stopAt: number | undefined;
+  let closeAt: number | undefined;
+  let signalSent: "SIGTERM" | "SIGKILL" | null = null;
+  let stdioClosed = false;
+  let resolveStop: ((cause: StopCause) => void) | undefined;
+  const stopRequested = new Promise<StopCause>((resolveStopRequested) => {
+    resolveStop = resolveStopRequested;
+  });
+  const closed = new Promise<ExitRecord>((resolveClosed) => {
+    child.once("exit", (code, signal) => {
+      exit = { code, signal };
+    });
+    child.once("close", (code, signal) => {
+      exit = { code, signal };
+      closeAt = performance.now();
+      stdioClosed = true;
+      resolveClosed(exit);
+    });
+  });
+  const requestStop = (cause: StopCause): void => {
+    if (stopCause !== undefined) return;
+    stopAt = performance.now();
+    stopCause = stopAt >= executionDeadlineAt ? "timed_out" : cause;
+    resolveStop?.(stopCause);
+  };
+  const observe = (callback: ((chunk: Buffer) => void) | undefined, chunk: Buffer): void => {
+    if (!callback || observerError !== undefined) return;
+    try {
+      callback(Buffer.from(chunk));
+    } catch (error) {
+      observerError = errorMessage(error);
+      requestStop("observer_error");
+    }
+  };
+
+  child.stdout?.on("data", (chunk: Buffer) => {
+    const kept = captureChunk(chunk, stdoutChunks, stdoutBytes, maxStdoutBytes);
+    stdoutBytes += kept;
+    stdoutTruncated ||= kept < chunk.length;
+    observe(onStdout, chunk);
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    const kept = captureChunk(chunk, stderrChunks, stderrBytes, maxStderrBytes);
+    stderrBytes += kept;
+    stderrTruncated ||= kept < chunk.length;
+    observe(onStderr, chunk);
+  });
+  child.once("error", (error) => {
+    spawnError = error;
+  });
+
+  const onAbort = (): void => requestStop("cancelled");
+  abortSignal?.addEventListener("abort", onAbort, { once: true });
+  const deadlineTimer = setTimeout(
+    () => requestStop("timed_out"),
+    Math.max(0, executionDeadlineAt - performance.now()),
+  );
+  if (abortSignal?.aborted) requestStop("cancelled");
+
+  const output = (): OwnedCommandOutput => ({
+    stdout: Buffer.concat(stdoutChunks, stdoutBytes),
+    stderr: Buffer.concat(stderrChunks, stderrBytes),
+    stdoutTruncated,
+    stderrTruncated,
+  });
+  const first = await Promise.race([
+    closed.then((value) => ({ kind: "closed" as const, value })),
+    stopRequested.then((cause) => ({ kind: "stop" as const, cause })),
+  ]);
+
+  const closedBeforeStop =
+    closeAt !== undefined &&
+    (stopAt === undefined || closeAt < stopAt) &&
+    closeAt < executionDeadlineAt;
+  if (first.kind === "closed" && closedBeforeStop) {
+    clearTimeout(deadlineTimer);
+    abortSignal?.removeEventListener("abort", onAbort);
+    if (child.pid === undefined && spawnError)
+      return notStartedResult("spawn_error", { error: errorMessage(spawnError) });
+    const group = child.pid === undefined ? "unknown" : groupState(child.pid);
+    const cleanup = cleanupResult(group, stdioClosed, signalSent);
+    if (cleanup.status !== "complete")
+      return result("incomplete", output(), first.value, cleanup, { cause: "exited" });
+    if (spawnError)
+      return result("spawn_error", output(), first.value, cleanup, {
+        error: errorMessage(spawnError),
+      });
+    if (observerError !== undefined)
+      return result("observer_error", output(), first.value, cleanup, { error: observerError });
+    return result("exited", output(), first.value, cleanup);
+  }
+
+  const stoppedBy = stopCause ?? "timed_out";
+  if (closeAt === undefined && signalOwnedGroup(child, "SIGTERM") === "sent")
+    signalSent = "SIGTERM";
+  const cleanupUntil = Math.min(deadlineAt, performance.now() + cleanupBudgetMs);
+  const termUntil = Math.min(cleanupUntil, performance.now() + terminationGraceMs);
+  let exitAfterStop = await waitForClose(closed, Math.max(0, termUntil - performance.now()));
+  let group = child.pid === undefined ? "unknown" : groupState(child.pid);
+  if (exitAfterStop === undefined && group === "present" && leaderIsLive(child)) {
+    if (signalOwnedGroup(child, "SIGKILL") === "sent") signalSent = "SIGKILL";
+  }
+  const groupCompletion =
+    child.pid === undefined
+      ? Promise.resolve<GroupState>("unknown")
+      : waitForEmptyGroup(child.pid, cleanupUntil);
+  const closeCompletion =
+    exitAfterStop === undefined
+      ? waitForClose(closed, Math.max(0, cleanupUntil - performance.now()))
+      : Promise.resolve(exitAfterStop);
+  [group, exitAfterStop] = await Promise.all([groupCompletion, closeCompletion]);
+  if (exitAfterStop === undefined) {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
+
+  clearTimeout(deadlineTimer);
+  abortSignal?.removeEventListener("abort", onAbort);
+  stdioClosed = exitAfterStop !== undefined;
+  const cleanup = cleanupResult(group, stdioClosed, signalSent);
+  if (cleanup.status !== "complete")
+    return result("incomplete", output(), exitAfterStop ?? exit, cleanup, {
+      cause: stoppedBy,
+      ...(observerError === undefined ? {} : { error: observerError }),
+    });
+  if (stoppedBy === "cancelled")
+    return result("cancelled", output(), exitAfterStop ?? exit, cleanup);
+  if (stoppedBy === "timed_out")
+    return result("timed_out", output(), exitAfterStop ?? exit, cleanup);
+  return result("observer_error", output(), exitAfterStop ?? exit, cleanup, {
+    error: observerError ?? "output observer failed",
+  });
+}

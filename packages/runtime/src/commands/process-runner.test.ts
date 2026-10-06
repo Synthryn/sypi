@@ -1,0 +1,225 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+import { runOwnedCommand } from "./process-runner.ts";
+
+const node = realpathSync(process.execPath);
+const cwd = realpathSync(tmpdir());
+const fixture = fileURLToPath(
+  new URL("../../../../tests/fixtures/command-process.mjs", import.meta.url),
+);
+const env = { SYPI_COMMAND_FIXTURE: "owned-test" };
+const outputLimit = 4_096;
+const READINESS_TIMEOUT_MS = 1_000;
+const PEER_CLEANUP_TIMEOUT_MS = 1_000;
+
+function waitForOutput(
+  child: ChildProcess,
+  stream: "stdout" | "stderr",
+  marker: string,
+): Promise<void> {
+  return new Promise((resolveReady, rejectReady) => {
+    let output = "";
+    const source = child[stream];
+    if (!source) {
+      rejectReady(new Error(`${stream} pipe is unavailable`));
+      return;
+    }
+    let settled = false;
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      source.removeListener("data", onData);
+      child.removeListener("error", onError);
+      child.removeListener("close", onClose);
+      if (error) rejectReady(error);
+      else resolveReady();
+    };
+    const onData = (chunk: Buffer): void => {
+      output += chunk.toString("utf8");
+      if (output.includes(marker)) finish();
+    };
+    const onError = (error: Error): void => finish(error);
+    const onClose = (): void => finish(new Error(`${marker} was not emitted`));
+    const timer = setTimeout(
+      () => finish(new Error(`${marker} was not emitted within ${READINESS_TIMEOUT_MS}ms`)),
+      READINESS_TIMEOUT_MS,
+    );
+    source.on("data", onData);
+    child.once("error", onError);
+    child.once("close", onClose);
+  });
+}
+
+function waitForClose(child: ChildProcess, timeoutMs: number): Promise<void> {
+  return new Promise((resolveClosed, rejectClosed) => {
+    let settled = false;
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener("close", onClose);
+      child.removeListener("error", onError);
+      if (error) rejectClosed(error);
+      else resolveClosed();
+    };
+    const onClose = (): void => finish();
+    const onError = (error: Error): void => finish(error);
+    const timer = setTimeout(
+      () => finish(new Error(`child did not close within ${timeoutMs}ms`)),
+      timeoutMs,
+    );
+    child.once("close", onClose);
+    child.once("error", onError);
+  });
+}
+
+it("owned command cancellation preserves output and unrelated processes", async () => {
+  const peer = spawn(node, [fixture, "peer"], {
+    cwd,
+    env,
+    shell: false,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  let peerClosed = false;
+  peer.once("close", () => {
+    peerClosed = true;
+  });
+  const peerReady = waitForOutput(peer, "stdout", "peer-ready");
+
+  try {
+    await peerReady;
+    const invalid = await runOwnedCommand({
+      executable: "",
+      argv: [fixture, "normal"],
+      cwd,
+      env,
+      deadlineMs: 4_000,
+      maxStdoutBytes: outputLimit,
+      maxStderrBytes: outputLimit,
+    });
+    expect(invalid.status).toBe("rejected");
+    expect(invalid.cleanup.status).toBe("not_started");
+
+    const normal = await runOwnedCommand({
+      executable: node,
+      argv: [fixture, "normal"],
+      cwd,
+      env,
+      deadlineMs: 1_500,
+      cleanupBudgetMs: 300,
+      terminationGraceMs: 80,
+      maxStdoutBytes: outputLimit,
+      maxStderrBytes: outputLimit,
+    });
+    expect(normal.status).toBe("exited");
+    expect(normal.exitCode).toBe(0);
+    expect(normal.cleanup).toMatchObject({
+      status: "complete",
+      groupEmpty: true,
+      stdioClosed: true,
+    });
+    expect(normal.stdout.toString("utf8")).toBe(`normal:${cwd}:owned-test\n`);
+    expect(normal.stderr.toString("utf8")).toBe("normal stderr\n");
+
+    const capped = await runOwnedCommand({
+      executable: node,
+      argv: [fixture, "flood"],
+      cwd,
+      env,
+      deadlineMs: 1_500,
+      cleanupBudgetMs: 300,
+      terminationGraceMs: 80,
+      maxStdoutBytes: 8,
+      maxStderrBytes: 9,
+    });
+    expect(capped.status).toBe("exited");
+    expect(capped.stdout).toEqual(Buffer.from("O".repeat(8)));
+    expect(capped.stderr).toEqual(Buffer.from("E".repeat(9)));
+    expect(capped.stdoutTruncated).toBe(true);
+    expect(capped.stderrTruncated).toBe(true);
+
+    const controller = new AbortController();
+    let observedStdout = "";
+    let observedStderr = "";
+    let fixturePgid: number | undefined;
+    let groupPresentAtReadiness = false;
+    const cancelWhenReady = (): void => {
+      if (
+        observedStdout.includes("parent-ready") &&
+        observedStdout.includes("child-ready") &&
+        observedStderr.includes("parent-error-ready") &&
+        observedStderr.includes("child-error-ready")
+      ) {
+        const match = /parent-pgid:(\d+)/u.exec(observedStdout);
+        fixturePgid = match ? Number(match[1]) : undefined;
+        if (fixturePgid !== undefined) {
+          process.stderr.write(`fixture-owned-pgid:${fixturePgid}\n`);
+          try {
+            process.kill(-fixturePgid, 0);
+            groupPresentAtReadiness = true;
+          } catch {
+            groupPresentAtReadiness = false;
+          }
+        }
+        controller.abort();
+        controller.abort();
+      }
+    };
+    const cancelled = await runOwnedCommand({
+      executable: node,
+      argv: [fixture, "tree"],
+      cwd,
+      env,
+      signal: controller.signal,
+      deadlineMs: 3_000,
+      cleanupBudgetMs: 750,
+      terminationGraceMs: 150,
+      maxStdoutBytes: outputLimit,
+      maxStderrBytes: outputLimit,
+      onStdout: (chunk) => {
+        observedStdout += chunk.toString("utf8");
+        cancelWhenReady();
+      },
+      onStderr: (chunk) => {
+        observedStderr += chunk.toString("utf8");
+        cancelWhenReady();
+      },
+    });
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.stdout.toString("utf8")).toContain("parent-ready");
+    expect(cancelled.stdout.toString("utf8")).toContain("child-ready");
+    expect(cancelled.stderr.toString("utf8")).toContain("parent-error-ready");
+    expect(cancelled.stderr.toString("utf8")).toContain("child-error-ready");
+    expect(fixturePgid).toBeGreaterThan(0);
+    expect(groupPresentAtReadiness).toBe(true);
+    expect(cancelled.cleanup).toMatchObject({
+      status: "complete",
+      scope: "posix-process-group-only",
+      groupEmpty: true,
+      stdioClosed: true,
+      detachedDescendants: "not_certified",
+      signalSent: "SIGTERM",
+    });
+
+    const peerPong = waitForOutput(peer, "stdout", "peer-pong");
+    if (!peer.stdin) throw new Error("unrelated peer stdin is unavailable");
+    peer.stdin.write("ping\n");
+    await peerPong;
+    const peerPid = peer.pid;
+    if (peerPid === undefined) throw new Error("unrelated peer did not start");
+    expect(() => process.kill(peerPid, 0)).not.toThrow();
+    expect(peer.exitCode).toBeNull();
+    expect(peer.signalCode).toBeNull();
+  } finally {
+    if (!peerClosed) {
+      const closed = waitForClose(peer, PEER_CLEANUP_TIMEOUT_MS);
+      if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGTERM");
+      await closed;
+    }
+  }
+}, 10_000);
