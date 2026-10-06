@@ -1,4 +1,8 @@
-export type PrivateProviderFamily = "responses" | "messages" | "generate-content";
+export type PrivateProviderFamily =
+  | "responses"
+  | "messages"
+  | "generate-content"
+  | "chat-completions";
 
 export type PrivateNextDestination =
   | {
@@ -38,7 +42,10 @@ export function parsePrivateNextDestination(
   if (
     value["status"] !== "configured" ||
     !exactKeys(value, ["profileId", "status", "family", "model"]) ||
-    (family !== "responses" && family !== "messages" && family !== "generate-content") ||
+    (family !== "responses" &&
+      family !== "messages" &&
+      family !== "generate-content" &&
+      family !== "chat-completions") ||
     typeof model !== "string" ||
     !safeModelIdentifier.test(model)
   ) {

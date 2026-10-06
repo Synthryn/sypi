@@ -21,6 +21,10 @@ import type {
   GenerateContentResult,
   GenerateContentSelection,
 } from "../providers/generate-content.ts";
+import type {
+  ChatCompletionsResult,
+  ChatCompletionsSelection,
+} from "../providers/chat-completions.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -74,6 +78,15 @@ export type ClientTurnUsageCall =
       readonly cachedContentTokens: number | null;
       readonly thoughtTokens: number | null;
       readonly toolUsePromptTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "chat-completions";
+      readonly promptTokens: number | null;
+      readonly completionTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedPromptTokens: number | null;
+      readonly reasoningTokens: number | null;
     };
 
 export interface ClientTurnUsage {
@@ -101,6 +114,10 @@ type ClientTurnProvider =
       readonly provider: "generate-content";
       readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "chat-completions";
+      readonly selection: ChatCompletionsSelection;
     };
 
 // A terminal display is attempted once per admitted object, even if its callback fails.
@@ -190,6 +207,28 @@ function generateContentUsageCalls(
   );
 }
 
+function chatCompletionsUsageCalls(
+  results: readonly ChatCompletionsResult[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "chat-completions" as const,
+        promptTokens: reportedField(usage, "prompt_tokens"),
+        completionTokens: reportedField(usage, "completion_tokens"),
+        totalTokens: reportedField(usage, "total_tokens"),
+        cachedPromptTokens: reportedNestedField(usage, "prompt_tokens_details", "cached_tokens"),
+        reasoningTokens: reportedNestedField(
+          usage,
+          "completion_tokens_details",
+          "reasoning_tokens",
+        ),
+      }),
+    ),
+  );
+}
+
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
 export function createRuntimeClientPeer(
   input: {
@@ -219,7 +258,12 @@ export function createRuntimeClientPeer(
     input.provider === "messages" || input.provider === "generate-content"
       ? input.maxOutputTokens
       : undefined;
-  if (provider !== "responses" && provider !== "messages" && provider !== "generate-content") {
+  if (
+    provider !== "responses" &&
+    provider !== "messages" &&
+    provider !== "generate-content" &&
+    provider !== "chat-completions"
+  ) {
     throw new TypeError("runtime client peer provider is unsupported");
   }
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
@@ -313,7 +357,27 @@ export function createRuntimeClientPeer(
       | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
     try {
       await appendAdmittedUserMessage(journal, admitted);
-      if (provider === "messages") {
+      if (provider === "chat-completions") {
+        const { runAdmittedChatCompletionsFileLoop } =
+          await import("../agent/chat-completions-file-turn.ts");
+        const turn = await runAdmittedChatCompletionsFileLoop({
+          admitted,
+          selection,
+          journal,
+          maxModelRequests,
+          toolDescriptions,
+          ...(commandExecutor === undefined ? {} : { commandExecutor }),
+          onProgress,
+          ...(fetcher === undefined ? {} : { fetcher }),
+          ...(signal === undefined ? {} : { signal }),
+        });
+        reportUsage(chatCompletionsUsageCalls(turn.responses));
+        outcome = signal?.aborted
+          ? { status: "stopped" }
+          : turn.status === "completed"
+            ? { status: "completed", text: turn.text }
+            : { status: turn.status };
+      } else if (provider === "messages") {
         if (maxOutputTokens === undefined) {
           throw new TypeError("Messages peer requires a maximum output token count");
         }

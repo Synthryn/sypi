@@ -237,6 +237,22 @@ Presentation polish is still in progress, and physical-terminal qualification
 is not complete. Approval layout and composer keyboard focus remain areas of
 work, so these selectable presentations should not be treated as finished UI.
 
+### Private provider integration
+
+The current CLI has no live-provider credential resolver or provider-selection
+flags. A trusted in-process caller can supply the private
+`PrivateRuntimeProvider` option in `packages/runtime/src/service/application.ts`;
+its explicit account, key, and model are captured for the runtime rather than
+discovered, inherited from the command reviewer, or substituted. The private
+`chat-completions` family sends only to OpenAI's
+`https://api.openai.com/v1/chat/completions` endpoint. It supports text history
+and function tools; unsupported media, effort controls, or provider/account
+opaque history are refused instead of silently dropped. There is no custom
+gateway/base-URL support, model catalog, or live-account qualification here.
+Synthetic stream tests do not establish live access or compatibility for every
+model. The TUI destination preview labels the explicitly selected model as
+Chat Completions.
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,

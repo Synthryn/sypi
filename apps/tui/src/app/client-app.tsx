@@ -473,7 +473,8 @@ function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined 
     principal["kind"] !== "model" ||
     (principal["provider"] !== "responses" &&
       principal["provider"] !== "messages" &&
-      principal["provider"] !== "generate-content") ||
+      principal["provider"] !== "generate-content" &&
+      principal["provider"] !== "chat-completions") ||
     typeof principal["model"] !== "string" ||
     typeof value["grantId"] !== "string" ||
     typeof value["path"] !== "string" ||
@@ -527,11 +528,13 @@ function nextDestinationLabel(destination: PrivateNextDestination | undefined): 
       return "Next: unknown";
     case "configured": {
       const family =
-        destination.family === "generate-content"
-          ? "Generate Content"
-          : destination.family === "messages"
-            ? "Messages"
-            : "Responses";
+        destination.family === "chat-completions"
+          ? "Chat Completions"
+          : destination.family === "generate-content"
+            ? "Generate Content"
+            : destination.family === "messages"
+              ? "Messages"
+              : "Responses";
       return `Next: ${family} · ${destination.model}`;
     }
   }

@@ -1,0 +1,577 @@
+import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
+import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
+import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  requestChatCompletions,
+  type ChatCompletionsResult,
+  type ChatCompletionsSelection,
+} from "../providers/chat-completions.ts";
+import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  appendAssistantMessage,
+  appendToolResults,
+  buildProviderRequestIntent,
+  captureProviderRequestContext,
+  completeConversationSubmission,
+  completeRefusedConversationIfSafe,
+  ProviderRequestContextError,
+  validateProviderRequestCapacity,
+} from "../context/request-context.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
+import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
+import {
+  executeFileToolBatch,
+  freezeFileTurnValue,
+  prepareFileToolBatch,
+  runSharedFileTurn,
+  type CommandToolExecutor,
+  type FileTurnToolResult,
+} from "./file-turn-core.ts";
+
+type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+
+export type AdmittedChatCompletionsFileTurnResult =
+  | {
+      readonly status: "completed";
+      readonly text: string;
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "provider-failed";
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "invalid-tool-batch";
+      readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "continuation-required";
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "context-unavailable";
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "reconciliation-required";
+      readonly reason:
+        | "provider-intent"
+        | "provider-outcome"
+        | "tool-outcome"
+        | "session-suspended";
+      readonly responses: readonly ChatCompletionsResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    };
+
+const LOOP_REQUEST_PREFIX = "__sypi_chat_completions_file_loop_round_";
+
+const TOOL_DEFINITIONS = freezeFileTurnValue([
+  {
+    type: "function",
+    function: {
+      name: "read",
+      description: "Read an authorized UTF-8 text file in the admitted workspace.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string", minLength: 1 } },
+        required: ["path"],
+        additionalProperties: false,
+      },
+      strict: true,
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "edit",
+      description: "Replace an authorized text file after user approval and revision checking.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", minLength: 1 },
+          expectedRevision: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+          replacement: { type: "string" },
+        },
+        required: ["path", "expectedRevision", "replacement"],
+        additionalProperties: false,
+      },
+      strict: true,
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "write",
+      description:
+        "Create an authorized text file or replace one only after the user approves the exact operation and target revision.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", minLength: 1 },
+          mode: { type: "string", enum: ["create", "replace"] },
+          expectedRevision: {
+            type: "string",
+            description:
+              'Use "target-absent" for create; for replace provide the current SHA-256 revision.',
+            pattern: "^(target-absent|sha256:[0-9a-f]{64})$",
+          },
+          content: { type: "string", maxLength: MAX_FILE_READ_BYTES },
+        },
+        required: ["path", "mode", "expectedRevision", "content"],
+        additionalProperties: false,
+      },
+      strict: true,
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search",
+      description: "Search a bounded byte range of an authorized UTF-8 file for a literal query.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", minLength: 1 },
+          query: {
+            type: "string",
+            description: `Non-empty literal UTF-8 query up to ${MAX_FILE_SEARCH_QUERY_BYTES} bytes.`,
+            minLength: 1,
+            maxLength: MAX_FILE_SEARCH_QUERY_BYTES,
+          },
+          range: {
+            type: "object",
+            properties: {
+              offset: { type: "integer", minimum: 0 },
+              length: { type: "integer", minimum: 0, maximum: MAX_FILE_READ_BYTES },
+            },
+            required: ["offset", "length"],
+            additionalProperties: false,
+          },
+          maxResults: {
+            type: "integer",
+            minimum: 1,
+            maximum: MAX_FILE_SEARCH_RESULTS,
+          },
+        },
+        required: ["path", "query", "range", "maxResults"],
+        additionalProperties: false,
+      },
+      strict: true,
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "command",
+      description:
+        "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.",
+      parameters: {
+        type: "object",
+        properties: {
+          executable: { type: "string", minLength: 1 },
+          argv: { type: "array", items: { type: "string" }, maxItems: 256 },
+          cwd: { type: "string", minLength: 1 },
+          why: { type: "string", maxLength: 4096 },
+        },
+        required: ["executable", "argv", "cwd", "why"],
+        additionalProperties: false,
+      },
+      strict: true,
+    },
+  },
+] satisfies ControlValue[]);
+
+function toolDefinitionsWithDescriptions(
+  descriptions: FileToolDescriptions,
+  allowWrite: boolean,
+  allowCommand: boolean,
+): readonly ControlValue[] {
+  if (
+    descriptions.read === undefined &&
+    descriptions.edit === undefined &&
+    allowWrite &&
+    allowCommand
+  ) {
+    return TOOL_DEFINITIONS;
+  }
+  return freezeFileTurnValue(
+    TOOL_DEFINITIONS.filter((tool) => {
+      if (!isObject(tool)) return true;
+      const fn = tool["function"];
+      if (!isObject(fn)) return true;
+      return (allowWrite || fn["name"] !== "write") && (allowCommand || fn["name"] !== "command");
+    }).map((tool) => {
+      if (!isObject(tool)) return tool;
+      const fn = tool["function"];
+      if (!isObject(fn)) return tool;
+      const description =
+        fn["name"] === "read"
+          ? descriptions.read
+          : fn["name"] === "edit"
+            ? descriptions.edit
+            : undefined;
+      return description === undefined ? tool : { ...tool, function: { ...fn, description } };
+    }),
+  );
+}
+
+function isObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function result(
+  status: AdmittedChatCompletionsFileTurnResult["status"],
+  details: Record<string, unknown>,
+): AdmittedChatCompletionsFileTurnResult {
+  return Object.freeze({ status, ...details }) as AdmittedChatCompletionsFileTurnResult;
+}
+
+function emptyResponses(): readonly ChatCompletionsResult[] {
+  return Object.freeze([]);
+}
+
+function emptyToolResults(): readonly FileTurnToolResult[] {
+  return Object.freeze([]);
+}
+
+function suspendedResult(): AdmittedChatCompletionsFileTurnResult {
+  return result("reconciliation-required", {
+    reason: "session-suspended",
+    responses: emptyResponses(),
+    toolResults: emptyToolResults(),
+  });
+}
+
+/** Runs one admitted Chat Completions loop through the shared file/command authority. */
+export function runAdmittedChatCompletionsFileLoop(input: {
+  readonly admitted: AdmittedSubmission;
+  readonly selection: ChatCompletionsSelection;
+  readonly journal: OpenJournal;
+  readonly maxModelRequests: number;
+  readonly toolDescriptions?: FileToolDescriptions;
+  readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
+  readonly commandExecutor?: CommandToolExecutor;
+}): Promise<AdmittedChatCompletionsFileTurnResult> {
+  if (!Number.isSafeInteger(input.maxModelRequests) || input.maxModelRequests < 1) {
+    throw new TypeError("maximum model requests must be a positive safe integer");
+  }
+  const selection = Object.freeze({
+    accountId: input.selection.accountId,
+    apiKey: input.selection.apiKey,
+    model: input.selection.model,
+  });
+  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const allowWrite = input.admitted.tools.write !== undefined;
+  const allowCommand = input.commandExecutor !== undefined;
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
+  return runSharedFileTurn({
+    admitted: input.admitted,
+    journal: input.journal,
+    provider: "chat-completions",
+    prepare: () => appendAdmittedUserMessage(input.journal, input.admitted),
+    signature: [
+      selection.accountId,
+      selection.apiKey,
+      selection.model,
+      descriptions.read,
+      descriptions.edit,
+      allowWrite,
+      input.commandExecutor,
+      input.maxModelRequests,
+    ],
+    execute: (scope) => executeTurn(input, selection, scope, toolDefinitions, allowWrite),
+    shouldSuspend: (turn) =>
+      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+    suspendedResult,
+    conflictResult: () =>
+      result("reconciliation-required", {
+        reason: "provider-intent",
+        responses: emptyResponses(),
+        toolResults: emptyToolResults(),
+      }),
+  });
+}
+
+async function executeTurn(
+  input: {
+    readonly admitted: AdmittedSubmission;
+    readonly selection: ChatCompletionsSelection;
+    readonly journal: OpenJournal;
+    readonly maxModelRequests: number;
+    readonly toolDescriptions?: FileToolDescriptions;
+    readonly fetcher?: typeof fetch;
+    readonly onProgress?: (text: string) => void;
+    readonly signal?: AbortSignal;
+    readonly commandExecutor?: CommandToolExecutor;
+  },
+  selection: ChatCompletionsSelection,
+  scope: JournalScope,
+  toolDefinitions: readonly ControlValue[],
+  allowWrite: boolean,
+): Promise<AdmittedChatCompletionsFileTurnResult> {
+  const { admitted, journal } = input;
+  const responses: ChatCompletionsResult[] = [];
+  const toolResults: FileTurnToolResult[] = [];
+  const completedCallIds = new Set<string>();
+  const refuseContext = async (): Promise<AdmittedChatCompletionsFileTurnResult> => {
+    const details = {
+      responses: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await completeRefusedConversationIfSafe(journal, admitted))
+      ? result("context-unavailable", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
+  const message = admitted.admission.message;
+  if (
+    admitted.admission.profile.profile.profileId !== admitted.admission.profileId ||
+    !isObject(message) ||
+    Object.keys(message).length !== 1 ||
+    typeof message["text"] !== "string" ||
+    message["text"].length === 0
+  ) {
+    return refuseContext();
+  }
+
+  for (let roundNumber = 1; roundNumber <= input.maxModelRequests; roundNumber++) {
+    if (input.signal?.aborted) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
+    let body: ControlObject;
+    let intent: ControlObject;
+    try {
+      const context = await captureProviderRequestContext({
+        journal,
+        admitted,
+        requestId,
+        provider: "chat-completions",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+      });
+      body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
+      intent = buildProviderRequestIntent({
+        provider: "chat-completions",
+        phase: "loop-round",
+        accountId: selection.accountId,
+        model: selection.model,
+        body,
+      });
+      validateProviderRequestCapacity({
+        provider: "chat-completions",
+        body,
+        model: selection.model,
+        intent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
+
+    const round = await requestRound({
+      journal,
+      scope,
+      requestId,
+      intent,
+      selection,
+      body,
+      ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+    if (input.signal?.aborted) {
+      if (round.status === "response") responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (round.status === "reconcile") {
+      if (round.response) responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: round.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const response = round.response;
+    responses.push(response);
+    if (response.status !== "completed") {
+      await completeConversationSubmission(journal, admitted);
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const opaque = assistantProjection(response);
+    try {
+      await appendAssistantMessage({
+        journal,
+        admitted,
+        requestId,
+        provider: "chat-completions",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+        text: response.text,
+        opaque,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
+    if (response.toolCalls.length === 0) {
+      await completeConversationSubmission(journal, admitted);
+      return result("completed", {
+        text: response.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const batch = prepareFileToolBatch(
+      response.toolCalls,
+      completedCallIds,
+      true,
+      allowWrite,
+      input.commandExecutor !== undefined,
+    );
+    if (batch.status !== "valid") {
+      await completeConversationSubmission(journal, admitted);
+      return result("invalid-tool-batch", {
+        reason: batch.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    for (const call of batch.calls) completedCallIds.add(call.callId);
+
+    const execution = await executeFileToolBatch(
+      admitted,
+      batch.calls,
+      input.signal,
+      input.commandExecutor,
+      requestId,
+    );
+    toolResults.push(...execution.toolResults);
+    await appendToolResults({
+      journal,
+      admitted,
+      results: execution.toolResults,
+      provider: "chat-completions",
+      accountBindingId: selection.accountId,
+    });
+    if (execution.status === "reconcile") {
+      return result("reconciliation-required", {
+        reason: "tool-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (roundNumber === input.maxModelRequests) {
+      return result("continuation-required", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+  }
+
+  return result("continuation-required", {
+    responses: Object.freeze(responses),
+    toolResults: Object.freeze(toolResults),
+  });
+}
+
+function assistantProjection(
+  response: Extract<ChatCompletionsResult, { status: "completed" }>,
+): ControlObject {
+  if (response.toolCalls.length === 0) {
+    return { role: "assistant", content: response.text };
+  }
+  return {
+    role: "assistant",
+    content: response.text.length === 0 ? null : response.text,
+    tool_calls: response.toolCalls.map(({ callId, name, arguments: args }) => ({
+      id: callId,
+      type: "function",
+      function: { name, arguments: args },
+    })),
+  };
+}
+
+async function requestRound(input: {
+  readonly journal: Journal;
+  readonly scope: AdmittedSubmission["admission"]["scope"];
+  readonly requestId: string;
+  readonly intent: ControlObject;
+  readonly selection: ChatCompletionsSelection;
+  readonly body: ControlObject;
+  readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
+}): Promise<
+  | { readonly status: "response"; readonly response: ChatCompletionsResult }
+  | {
+      readonly status: "reconcile";
+      readonly reason: "provider-intent" | "provider-outcome";
+      readonly response?: ChatCompletionsResult;
+    }
+> {
+  try {
+    const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
+    if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+  } catch {
+    return { status: "reconcile", reason: "provider-intent" };
+  }
+
+  let response: ChatCompletionsResult;
+  try {
+    const request = {
+      selection: input.selection,
+      body: input.body,
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    };
+    response = input.fetcher
+      ? await requestChatCompletions(request, input.fetcher)
+      : await requestChatCompletions(request);
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome" };
+  }
+  if (response.status === "unknown") {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+
+  try {
+    const receipt = await input.journal.recordResult(
+      input.scope,
+      input.requestId,
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : "failed",
+    );
+    if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+  return { status: "response", response };
+}

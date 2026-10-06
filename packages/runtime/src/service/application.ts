@@ -98,6 +98,7 @@ import {
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
+import type { ChatCompletionsSelection } from "../providers/chat-completions.ts";
 
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
@@ -128,6 +129,10 @@ export type PrivateRuntimeProvider =
       readonly kind: "generate-content";
       readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "chat-completions";
+      readonly selection: ChatCompletionsSelection;
     });
 
 type RuntimePeerSelection =
@@ -141,6 +146,10 @@ type RuntimePeerSelection =
       readonly provider: "generate-content";
       readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "chat-completions";
+      readonly selection: ChatCompletionsSelection;
     };
 
 export interface PrivateRuntimeApplicationOptions {
@@ -247,7 +256,7 @@ export type PrivateRuntimeApprovalOperation = "edit" | "create" | "replace";
 
 export interface PrivateRuntimeApprovalPrincipal {
   readonly kind: "model";
-  readonly provider: "responses" | "messages" | "generate-content";
+  readonly provider: "responses" | "messages" | "generate-content" | "chat-completions";
   readonly model: string;
 }
 
@@ -314,6 +323,7 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     }
     return Object.freeze({ ...base, kind, maxOutputTokens });
   }
+  if (kind === "chat-completions") return Object.freeze({ ...base, kind });
   throw new TypeError("private runtime provider kind is unsupported");
 }
 
@@ -617,7 +627,8 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
     principal["kind"] !== "model" ||
     (principal["provider"] !== "responses" &&
       principal["provider"] !== "messages" &&
-      principal["provider"] !== "generate-content") ||
+      principal["provider"] !== "generate-content" &&
+      principal["provider"] !== "chat-completions") ||
     !identifier(principal["model"]) ||
     !isRecord(execution) ||
     !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
@@ -856,6 +867,8 @@ function selectionFor(
         selection: provider.selection,
         maxOutputTokens: provider.maxOutputTokens,
       };
+    case "chat-completions":
+      return { provider: "chat-completions", selection: provider.selection };
     default:
       return { provider: "responses", selection: provider.selection };
   }
@@ -1746,6 +1759,17 @@ export async function startPrivateRuntimeApplication(
               return admittedResult.response;
             const admitted = admittedResult.admitted;
             const actualExecution = executionOf(admitted);
+            const priorSubmission = current.projection.submissions.find(
+              (submission) => submission.submissionId === admitted.admission.scope.submissionId,
+            );
+            if (
+              priorSubmission &&
+              priorSubmission.terminal !== null &&
+              priorSubmission.execution !== null &&
+              sameExecution(actualExecution, priorSubmission.execution)
+            ) {
+              return admittedResult.response;
+            }
             const commandGrantAvailable = commandApprovalSettingsSnapshot().grants.some(
               (grant) => !grant.revoked,
             );

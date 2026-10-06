@@ -320,7 +320,8 @@ function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefi
       principal["kind"] !== "model" ||
       (principal["provider"] !== "responses" &&
         principal["provider"] !== "messages" &&
-        principal["provider"] !== "generate-content") ||
+        principal["provider"] !== "generate-content" &&
+        principal["provider"] !== "chat-completions") ||
       !text(principal["model"])
     ) {
       throw new Error("private runtime returned an invalid approval operation or principal");

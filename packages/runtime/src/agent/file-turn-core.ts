@@ -225,12 +225,13 @@ const RESERVED_CALL_PREFIXES = [
   "__sypi_file_loop_provider_round_",
   "__sypi_messages_file_loop_round_",
   "__sypi_generate_content_file_loop_round_",
+  "__sypi_chat_completions_file_loop_round_",
 ];
 const REVISION = /^sha256:[0-9a-f]{64}$/u;
 
 interface ActiveTurn {
   readonly journal: Journal;
-  readonly provider: "responses" | "messages" | "generate-content";
+  readonly provider: "responses" | "messages" | "generate-content" | "chat-completions";
   readonly signature: readonly unknown[];
   readonly promise: Promise<unknown>;
 }
@@ -591,7 +592,7 @@ function sameSignature(left: readonly unknown[], right: readonly unknown[]): boo
 export function runSharedFileTurn<Result>(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: OpenJournal;
-  readonly provider: "responses" | "messages" | "generate-content";
+  readonly provider: "responses" | "messages" | "generate-content" | "chat-completions";
   readonly signature: readonly unknown[];
   readonly prepare: () => Promise<void>;
   readonly execute: (scope: JournalScope) => Promise<Result>;

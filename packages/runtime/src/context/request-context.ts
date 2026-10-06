@@ -16,19 +16,25 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
-export type NativeProviderFamily = "responses" | "messages" | "generate-content";
+export type NativeProviderFamily =
+  | "responses"
+  | "messages"
+  | "generate-content"
+  | "chat-completions";
 type ProviderRequestPhase = "initial" | "continuation" | "loop-round";
 
 const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "openai-responses",
   messages: "anthropic-messages",
   "generate-content": "google-generate-content",
+  "chat-completions": "openai-chat-completions",
 });
 
 const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "responses-file-turn",
   messages: "messages-file-turn",
   "generate-content": "generate-content-file-turn",
+  "chat-completions": "chat-completions-file-turn",
 });
 
 const REQUEST_CUT_LIMIT_MESSAGES = new Set([
@@ -100,6 +106,20 @@ function recordText(record: ConversationRecord): string {
   return record.content["text"];
 }
 
+function chatRecordText(record: ConversationRecord): string {
+  if (
+    !isObject(record.content) ||
+    Object.keys(record.content).length !== 1 ||
+    !Object.hasOwn(record.content, "text") ||
+    typeof record.content["text"] !== "string"
+  ) {
+    throw new ProviderRequestContextError(
+      "Saved conversation contains media or unsupported content this provider cannot project safely; start a new session rather than dropping it.",
+    );
+  }
+  return record.content["text"];
+}
+
 function sameBinding(
   record: ConversationRecord,
   providerId: string,
@@ -109,6 +129,14 @@ function sameBinding(
     record.provider?.providerId === providerId &&
     record.provider.accountBindingId === accountBindingId
   );
+}
+
+function containsControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }
 
 function contextUnavailable(): ProviderRequestContextError {
@@ -351,6 +379,92 @@ function generateContentHistory(
   return contents;
 }
 
+function chatCompletionsHistory(
+  records: readonly ConversationRecord[],
+  providerId: string,
+  accountBindingId: string,
+): ControlValue[] {
+  const messages: ControlValue[] = [];
+  const pendingCalls = new Set<string>();
+  for (const record of records) {
+    if (record.kind === "user-message") {
+      messages.push({ role: "user", content: chatRecordText(record) });
+      continue;
+    }
+    if (record.kind === "assistant-message") {
+      const opaque = nativeOpaque(record, providerId, accountBindingId);
+      if (opaque === undefined) {
+        messages.push({ role: "assistant", content: chatRecordText(record) });
+        continue;
+      }
+      if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
+      const keys = Object.keys(opaque);
+      if (
+        !(keys.length === 2 || keys.length === 3) ||
+        !Object.hasOwn(opaque, "content") ||
+        (keys.length === 3 && !Object.hasOwn(opaque, "tool_calls")) ||
+        (opaque["content"] !== null && typeof opaque["content"] !== "string")
+      ) {
+        throw contextUnavailable();
+      }
+      const toolCalls = opaque["tool_calls"];
+      if (toolCalls !== undefined) {
+        if (!Array.isArray(toolCalls) || toolCalls.length > 128) throw contextUnavailable();
+        for (const rawCall of toolCalls) {
+          if (!isObject(rawCall) || rawCall["type"] !== "function") throw contextUnavailable();
+          const callId = rawCall["id"];
+          const fn = rawCall["function"];
+          const functionArgs = isObject(fn) ? fn["arguments"] : undefined;
+          if (
+            Object.keys(rawCall).length !== 3 ||
+            typeof callId !== "string" ||
+            callId.length === 0 ||
+            callId.length > 256 ||
+            callId.trim() !== callId ||
+            containsControlCharacter(callId) ||
+            !isObject(fn) ||
+            Object.keys(fn).length !== 2 ||
+            typeof fn["name"] !== "string" ||
+            fn["name"].length === 0 ||
+            fn["name"].length > 256 ||
+            fn["name"].trim() !== fn["name"] ||
+            containsControlCharacter(fn["name"]) ||
+            typeof functionArgs !== "string" ||
+            pendingCalls.has(callId)
+          ) {
+            throw contextUnavailable();
+          }
+          let parsed: ControlValue;
+          try {
+            parsed = parseControlFrame(new TextEncoder().encode(`${functionArgs}\n`)).value;
+          } catch {
+            throw contextUnavailable();
+          }
+          if (!isObject(parsed)) throw contextUnavailable();
+          pendingCalls.add(callId);
+        }
+      }
+      messages.push(opaque);
+      continue;
+    }
+    const callId = record.effectId;
+    if (
+      !callId ||
+      !sameBinding(record, providerId, accountBindingId) ||
+      !pendingCalls.delete(callId)
+    ) {
+      throw contextUnavailable();
+    }
+    messages.push({
+      role: "tool",
+      tool_call_id: callId,
+      content: encodedToolResult(record),
+    });
+  }
+  if (pendingCalls.size > 0) throw contextUnavailable();
+  return messages;
+}
+
 export async function appendAdmittedUserMessage(
   journal: OpenJournal,
   admitted: AdmittedSubmission,
@@ -411,7 +525,9 @@ export async function captureProviderRequestContext(input: {
       ? responsesHistory(cut.records, providerId, input.accountBindingId)
       : input.provider === "messages"
         ? messagesHistory(cut.records, providerId, input.accountBindingId)
-        : generateContentHistory(cut.records, providerId, input.accountBindingId);
+        : input.provider === "generate-content"
+          ? generateContentHistory(cut.records, providerId, input.accountBindingId)
+          : chatCompletionsHistory(cut.records, providerId, input.accountBindingId);
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
     input.provider === "responses"
@@ -424,12 +540,19 @@ export async function captureProviderRequestContext(input: {
             ...(instructions.length === 0 ? {} : { system: instructions }),
             messages: history,
           }
-        : {
-            ...(instructions.length === 0
-              ? {}
-              : { systemInstruction: { parts: [{ text: instructions }] } }),
-            contents: history,
-          };
+        : input.provider === "generate-content"
+          ? {
+              ...(instructions.length === 0
+                ? {}
+                : { systemInstruction: { parts: [{ text: instructions }] } }),
+              contents: history,
+            }
+          : {
+              messages:
+                instructions.length === 0
+                  ? history
+                  : [{ role: "system", content: instructions }, ...history],
+            };
   return Object.freeze({
     providerId,
     fields: Object.freeze(fields),
@@ -455,8 +578,17 @@ export function validateProviderRequestCapacity(input: {
         model: input.model,
         stream: true,
       });
-    } else {
+    } else if (input.provider === "generate-content") {
       encodeRpcNotification("provider.generate-content.snapshot", input.body);
+    } else {
+      const json = JSON.stringify({
+        ...input.body,
+        model: input.model,
+        stream: true,
+        stream_options: { include_usage: true },
+      });
+      if (json === undefined) throw new TypeError("request is not JSON-compatible");
+      parseControlFrame(new TextEncoder().encode(`${json}\n`));
     }
     const intentJson = JSON.stringify(input.intent);
     if (intentJson === undefined) throw new TypeError("journal intent is not JSON-compatible");
