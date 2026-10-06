@@ -9,7 +9,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { createClientSubmitHandler, type ClientSubmitResult } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type Journal } from "../storage/journal.ts";
+import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import {
   createRuntimeClientPeer,
@@ -205,7 +205,7 @@ function expectedToolDefinitions(
 function createPeer(input: {
   readonly provider: Provider;
   readonly submit: (frame: Uint8Array) => Promise<ClientSubmitResult>;
-  readonly journal: Journal;
+  readonly journal: OpenJournal;
   readonly selection: Selection;
   readonly maxModelRequests: number;
   readonly fetcher: typeof fetch;
