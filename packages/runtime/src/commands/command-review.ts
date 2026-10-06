@@ -579,8 +579,8 @@ function checkedAuthorization(input: CommandAuthorizationSnapshot): CommandAutho
         throw new TypeError("command authorization evidence has an unsupported shape");
       }
       return Object.freeze({
-        label: boundedText(entry.label, "authorization label").value,
-        value: boundedText(entry.value, "authorization evidence").value,
+        label: boundedText(entry["label"], "authorization label").value,
+        value: boundedText(entry["value"], "authorization evidence").value,
       });
     }),
   );
