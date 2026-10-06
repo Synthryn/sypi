@@ -98,15 +98,6 @@ function instructionsOf(admitted: AdmittedSubmission): string {
 }
 
 function recordText(record: ConversationRecord): string {
-  if (!isObject(record.content) || typeof record.content["text"] !== "string") {
-    throw new ProviderRequestContextError(
-      "Saved conversation contains a message format this runtime cannot send safely; start a new session rather than dropping it.",
-    );
-  }
-  return record.content["text"];
-}
-
-function chatRecordText(record: ConversationRecord): string {
   if (
     !isObject(record.content) ||
     Object.keys(record.content).length !== 1 ||
@@ -388,13 +379,13 @@ function chatCompletionsHistory(
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      messages.push({ role: "user", content: chatRecordText(record) });
+      messages.push({ role: "user", content: recordText(record) });
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
-        messages.push({ role: "assistant", content: chatRecordText(record) });
+        messages.push({ role: "assistant", content: recordText(record) });
         continue;
       }
       if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
