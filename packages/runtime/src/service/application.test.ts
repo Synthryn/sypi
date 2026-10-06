@@ -3268,9 +3268,12 @@ it("private profile binding selection preserves admitted requests and saved choi
   const workspaceDirectory = join(temporary, "workspace");
   const duplicateStateDirectory = join(temporary, "duplicate-state");
   const duplicateWorkspaceDirectory = join(temporary, "duplicate-workspace");
+  const metadataStateDirectory = join(temporary, "metadata-state");
+  const metadataWorkspaceDirectory = join(temporary, "metadata-workspace");
   const alternateReply = "Alternate binding answer.";
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(metadataWorkspaceDirectory, { mode: 0o700 });
 
   const firstRequests: CapturedRequest[] = [];
   const alternateRequests: CapturedRequest[] = [];
@@ -3325,6 +3328,30 @@ it("private profile binding selection preserves admitted requests and saved choi
     ).rejects.toThrow("private runtime provider auth reference pairs must be unique");
     expect(existsSync(duplicateStateDirectory)).toBe(false);
     expect(existsSync(duplicateWorkspaceDirectory)).toBe(false);
+
+    let metadataError: unknown;
+    try {
+      await startPrivateRuntimeApplication({
+        stateDirectory: metadataStateDirectory,
+        workspaceDirectory: metadataWorkspaceDirectory,
+        provider: firstProvider,
+        additionalProviders: [
+          { ...alternateProvider, label: `Alternate ${firstProvider.selection.apiKey}` },
+        ],
+      });
+    } catch (error) {
+      metadataError = error;
+    }
+    expect(metadataError).toBeInstanceOf(TypeError);
+    const metadataMessage = metadataError instanceof Error ? metadataError.message : "";
+    expect(metadataMessage).toBe(
+      "private runtime provider metadata must not contain credential bytes",
+    );
+    expect(metadataMessage).not.toContain(firstProvider.selection.apiKey);
+    expect(metadataMessage).not.toContain(alternateProvider.selection.apiKey);
+    expect(existsSync(metadataStateDirectory)).toBe(false);
+    expect(firstRequests).toHaveLength(0);
+    expect(alternateRequests).toHaveLength(0);
 
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -3651,6 +3678,8 @@ it("private profile binding selection preserves admitted requests and saved choi
       { role: "assistant", content: [{ type: "text", text: finalText }] },
       { role: "user", content: "Question under alternate binding." },
       { role: "assistant", content: [{ type: "text", text: alternateReply }] },
+      { role: "user", content: "Question after discarding alternate binding." },
+      { role: "assistant", content: [{ type: "text", text: finalText }] },
       { role: "user", content: "Question after reopening alternate binding." },
     ]);
   } finally {

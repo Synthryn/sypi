@@ -321,15 +321,6 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
   }
 
   const selection = Object.freeze({ ...provider.selection });
-  if (
-    typeof selection.apiKey === "string" &&
-    selection.apiKey.length > 0 &&
-    [provider.label, provider.credentialReference, provider.modelReference].some((value) =>
-      value.includes(selection.apiKey),
-    )
-  ) {
-    throw new TypeError("private runtime provider metadata must not contain credential bytes");
-  }
   const base = {
     label: provider.label,
     credentialReference: provider.credentialReference,
@@ -583,6 +574,17 @@ function assertUniqueProviderBindings(providers: readonly PrivateRuntimeProvider
     if (pairs.has(pair))
       throw new TypeError("private runtime provider auth reference pairs must be unique");
     pairs.add(pair);
+  }
+}
+
+function assertProviderMetadataSecretFree(providers: readonly PrivateRuntimeProvider[]): void {
+  const apiKeys = providers
+    .map((provider) => provider.selection.apiKey)
+    .filter((key) => key.length > 0);
+  for (const provider of providers) {
+    const metadata = [provider.label, provider.credentialReference, provider.modelReference];
+    if (apiKeys.some((apiKey) => metadata.some((value) => value.includes(apiKey))))
+      throw new TypeError("private runtime provider metadata must not contain credential bytes");
   }
 }
 
@@ -1018,6 +1020,7 @@ export async function startPrivateRuntimeApplication(
     }),
   ]);
   assertUniqueProviderBindings(providers);
+  assertProviderMetadataSecretFree(providers);
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
