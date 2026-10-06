@@ -103,7 +103,7 @@ import {
   validateChatCompletionsOptionsForModel,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
-} from "../providers/chat-completions.ts";
+} from "../providers/chat-completions-request.ts";
 
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";

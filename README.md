@@ -239,6 +239,11 @@ work, so these selectable presentations should not be treated as finished UI.
 
 ### Private provider integration
 
+Provider selections and settings are still captured by the trusted runtime. The
+runtime imports an adapter only when that selected coding or reviewer work runs;
+all adapters remain in the installed artifact, and an unconfigured runtime can
+open its profile and session controls without initializing provider transports.
+
 The current CLI has no live-provider credential resolver or provider-selection
 flags. A trusted in-process caller can supply the private
 `PrivateRuntimeProvider` option in `packages/runtime/src/service/application.ts`;

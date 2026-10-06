@@ -323,7 +323,7 @@ it("client turn progress precedes completion without leaking credentials", async
     }) => {
       const scenarioIdentity = {
         ...identity,
-        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        sessionId: input.sessionId ?? `${input.provider}-session`,
       };
       const submit = submitFor(scenarioIdentity);
       const finalResults: ClientTurnDisplayResult[] = [];

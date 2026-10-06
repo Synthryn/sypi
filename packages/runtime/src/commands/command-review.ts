@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import { requestGenerateContent } from "../providers/generate-content.ts";
-import { requestMessages } from "../providers/messages.ts";
-import { requestResponses } from "../providers/responses.ts";
 
 const REVIEW_TIMEOUT_MS = 10_000;
 const MAX_REVIEW_STATE_BYTES = 48 * 1024;
@@ -216,6 +213,7 @@ export function createSupportedChatJudgeBackend(input: {
       model: selection.modelReference,
     };
     if (selection.providerReference === "anthropic-messages") {
+      const { requestMessages } = await import("../providers/messages.ts");
       const result = await requestMessages(
         {
           selection: selected,
@@ -235,6 +233,7 @@ export function createSupportedChatJudgeBackend(input: {
       return result.text;
     }
     if (selection.providerReference === "openai-responses") {
+      const { requestResponses } = await import("../providers/responses.ts");
       const result = await requestResponses(
         {
           selection: selected,
@@ -259,6 +258,7 @@ export function createSupportedChatJudgeBackend(input: {
       return result.text;
     }
     if (selection.providerReference === "google-generate-content") {
+      const { requestGenerateContent } = await import("../providers/generate-content.ts");
       const result = await requestGenerateContent(
         {
           selection: selected,

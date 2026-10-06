@@ -1,12 +1,7 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import {
-  runAdmittedResponsesFileLoop,
-  type AdmittedResponsesFileTurnResult,
-} from "../agent/file-turn.ts";
+import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
 import type { CommandToolExecutor } from "../agent/file-turn-core.ts";
-import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
-import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -24,9 +19,9 @@ import type {
 import {
   captureChatCompletionsOptions,
   type ChatCompletionsOptions,
-  type ChatCompletionsResult,
   type ChatCompletionsSelection,
-} from "../providers/chat-completions.ts";
+} from "../providers/chat-completions-request.ts";
+import type { ChatCompletionsResult } from "../providers/chat-completions.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -402,6 +397,7 @@ export function createRuntimeClientPeer(
         if (maxOutputTokens === undefined) {
           throw new TypeError("Messages peer requires a maximum output token count");
         }
+        const { runAdmittedMessagesFileLoop } = await import("../agent/messages-file-turn.ts");
         const turn = await runAdmittedMessagesFileLoop({
           admitted,
           selection,
@@ -425,6 +421,8 @@ export function createRuntimeClientPeer(
           if (maxOutputTokens === undefined) {
             throw new TypeError("GenerateContent peer requires a maximum output token count");
           }
+          const { runAdmittedGenerateContentFileLoop } =
+            await import("../agent/generate-content-file-turn.ts");
           const turn = await runAdmittedGenerateContentFileLoop({
             admitted,
             selection,
@@ -444,6 +442,7 @@ export function createRuntimeClientPeer(
               ? { status: "completed", text: turn.text }
               : { status: turn.status };
         } else {
+          const { runAdmittedResponsesFileLoop } = await import("../agent/file-turn.ts");
           const turn = await runAdmittedResponsesFileLoop({
             admitted,
             selection,

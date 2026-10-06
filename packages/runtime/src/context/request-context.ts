@@ -12,7 +12,7 @@ import {
   serializeChatCompletionsRequestBody,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsService,
-} from "../providers/chat-completions.ts";
+} from "../providers/chat-completions-request.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 import {
