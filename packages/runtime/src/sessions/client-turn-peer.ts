@@ -261,6 +261,7 @@ export function createRuntimeClientPeer(
             ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
             ...(input.venice === undefined ? {} : { venice: input.venice }),
             ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
+            ...(input.novita === undefined ? {} : { novita: input.novita }),
           },
           selection.model,
         )
@@ -409,6 +410,9 @@ export function createRuntimeClientPeer(
                   : {}),
                 ...(chatCompletionsOptions.service === "coreweave"
                   ? { coreweave: chatCompletionsOptions.coreweave }
+                  : {}),
+                ...(chatCompletionsOptions.service === "novita"
+                  ? { novita: chatCompletionsOptions.novita }
                   : {}),
               }),
           journal,

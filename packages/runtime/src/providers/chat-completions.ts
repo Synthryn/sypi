@@ -25,6 +25,7 @@ import {
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
   type LocalChatCompletionsSettings,
+  type NovitaChatCompletionsSettings,
   type OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
@@ -49,6 +50,7 @@ export type {
   LocalChatCompletionsSettings,
   GroqReasoningEffort,
   GroqReasoningFormat,
+  NovitaChatCompletionsSettings,
   OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
@@ -65,6 +67,7 @@ const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completio
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const VENICE_ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const COREWEAVE_ENDPOINT = "https://api.inference.wandb.ai/v1/chat/completions";
+const NOVITA_ENDPOINT = "https://api.novita.ai/openai/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -83,6 +86,7 @@ export interface ChatCompletionsRequest {
   readonly openrouter?: OpenRouterChatCompletionsSettings;
   readonly venice?: ChatCompletionsOptions["venice"];
   readonly coreweave?: CoreWeaveChatCompletionsSettings;
+  readonly novita?: NovitaChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -133,7 +137,8 @@ interface ResultBase {
     | "fireworks-chat-completions"
     | "openrouter-chat-completions"
     | "venice-chat-completions"
-    | "coreweave-chat-completions";
+    | "coreweave-chat-completions"
+    | "novita-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -334,9 +339,11 @@ function base(
                             ? "venice-chat-completions"
                             : state.options.service === "coreweave"
                               ? "coreweave-chat-completions"
-                              : state.options.service === "local"
-                                ? "local-chat-completions"
-                                : "openai-chat-completions",
+                              : state.options.service === "novita"
+                                ? "novita-chat-completions"
+                                : state.options.service === "local"
+                                  ? "local-chat-completions"
+                                  : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -927,6 +934,9 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     state.textParts.push(content);
   }
   const toolCalls = message["tool_calls"];
+  if (state.options.service === "novita" && toolCalls !== undefined) {
+    protocolError("unsupported-tool-call-output");
+  }
   if (Object.hasOwn(message, "reasoning_details")) {
     if (
       state.options.service !== "openrouter" ||
@@ -1171,6 +1181,7 @@ export async function requestChatCompletions(
     ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
     ...(request.venice === undefined ? {} : { venice: request.venice }),
     ...(request.coreweave === undefined ? {} : { coreweave: request.coreweave }),
+    ...(request.novita === undefined ? {} : { novita: request.novita }),
   });
   const selection = pinSelection(request.selection, options.service);
   validateChatCompletionsOptionsForModel(selection.model, options);
@@ -1224,9 +1235,11 @@ export async function requestChatCompletions(
                             ? VENICE_ENDPOINT
                             : options.service === "coreweave"
                               ? COREWEAVE_ENDPOINT
-                              : options.service === "local"
-                                ? options.local.endpoint
-                                : OPENAI_ENDPOINT;
+                              : options.service === "novita"
+                                ? NOVITA_ENDPOINT
+                                : options.service === "local"
+                                  ? options.local.endpoint
+                                  : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
@@ -1236,7 +1249,8 @@ export async function requestChatCompletions(
           options.service === "siliconflow-cn" ||
           options.service === "openrouter" ||
           options.service === "venice" ||
-          options.service === "coreweave"
+          options.service === "coreweave" ||
+          options.service === "novita"
             ? "application/json"
             : "text/event-stream",
         "content-type": "application/json",
@@ -1284,7 +1298,8 @@ export async function requestChatCompletions(
     options.service === "siliconflow-cn" ||
     options.service === "openrouter" ||
     options.service === "venice" ||
-    options.service === "coreweave"
+    options.service === "coreweave" ||
+    options.service === "novita"
   ) {
     return readCompletionJson(response, state, signal);
   }

@@ -26,7 +26,8 @@ export type ChatCompletionsService =
   | "groq"
   | "fireworks"
   | "venice"
-  | "coreweave";
+  | "coreweave"
+  | "novita";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
@@ -70,6 +71,10 @@ export interface CoreWeaveChatCompletionsSettings {
   readonly project: string;
 }
 
+export interface NovitaChatCompletionsSettings {
+  readonly maxOutputTokens: number;
+}
+
 interface VeniceChatCompletionsSettings {
   readonly includeSystemPrompt: boolean;
 }
@@ -87,6 +92,7 @@ export interface ChatCompletionsOptions {
   readonly openrouter?: OpenRouterChatCompletionsSettings;
   readonly venice?: VeniceChatCompletionsSettings;
   readonly coreweave?: CoreWeaveChatCompletionsSettings;
+  readonly novita?: NovitaChatCompletionsSettings;
 }
 
 export interface LocalChatCompletionsSettings {
@@ -135,7 +141,8 @@ export type CapturedChatCompletionsOptions =
   | {
       readonly service: "coreweave";
       readonly coreweave: CoreWeaveChatCompletionsSettings;
-    };
+    }
+  | { readonly service: "novita"; readonly novita: NovitaChatCompletionsSettings };
 
 export function captureChatCompletionsOptions(
   options: ChatCompletionsOptions = {},
@@ -160,7 +167,8 @@ export function captureChatCompletionsOptions(
         key !== "fireworks" &&
         key !== "openrouter" &&
         key !== "venice" &&
-        key !== "coreweave",
+        key !== "coreweave" &&
+        key !== "novita",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -186,6 +194,7 @@ export function captureChatCompletionsOptions(
     service !== "fireworks" &&
     service !== "venice" &&
     service !== "coreweave" &&
+    service !== "novita" &&
     service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
@@ -201,6 +210,9 @@ export function captureChatCompletionsOptions(
   }
   if (service !== "coreweave" && options.coreweave !== undefined) {
     throw new TypeError("CoreWeave team and project require the CoreWeave service");
+  }
+  if (service !== "novita" && options.novita !== undefined) {
+    throw new TypeError("Novita output token settings require the Novita service");
   }
   if (service === "coreweave") {
     if (
@@ -247,6 +259,46 @@ export function captureChatCompletionsOptions(
     return Object.freeze({
       service,
       coreweave: Object.freeze({ team, project }),
+    });
+  }
+  if (service === "novita") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("Novita reasoning controls are unsupported");
+    }
+    const rawNovita = options.novita;
+    if (
+      rawNovita === undefined ||
+      rawNovita === null ||
+      typeof rawNovita !== "object" ||
+      (Object.getPrototypeOf(rawNovita) !== Object.prototype &&
+        Object.getPrototypeOf(rawNovita) !== null)
+    ) {
+      throw new TypeError("Novita requires an explicit maximum output token limit");
+    }
+    const novitaKeys = Reflect.ownKeys(rawNovita);
+    if (novitaKeys.length !== 1 || novitaKeys[0] !== "maxOutputTokens") {
+      throw new TypeError("Novita output token settings contain unsupported fields");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(rawNovita, "maxOutputTokens");
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("Novita output token settings must contain data values");
+    }
+    const maxOutputTokens = descriptor.value;
+    if (
+      typeof maxOutputTokens !== "number" ||
+      !Number.isSafeInteger(maxOutputTokens) ||
+      maxOutputTokens < 1
+    ) {
+      throw new TypeError("Novita maxOutputTokens must be a positive safe integer");
+    }
+    return Object.freeze({
+      service,
+      novita: Object.freeze({ maxOutputTokens }),
     });
   }
   if (service === "openrouter") {
@@ -948,6 +1000,9 @@ export function serializeChatCompletionsRequestBody(
     throw new TypeError("chat completions supports only text messages and function-tool history");
   }
   const tools = fields["tools"];
+  if (options.service === "novita" && tools !== undefined) {
+    throw new TypeError("Novita text-only requests do not support function tools");
+  }
   if (options.service === "local" && options.local.capabilities === "none" && tools !== undefined) {
     throw new TypeError("local none capability must not send function tools");
   }
@@ -998,7 +1053,8 @@ export function serializeChatCompletionsRequestBody(
       options.service !== "siliconflow-cn" &&
       options.service !== "openrouter" &&
       options.service !== "venice" &&
-      options.service !== "coreweave",
+      options.service !== "coreweave" &&
+      options.service !== "novita",
     ...(options.service === "openrouter"
       ? {
           provider: {
@@ -1042,7 +1098,8 @@ export function serializeChatCompletionsRequestBody(
                   options.service === "mistral" ||
                   options.service === "together" ||
                   options.service === "nvidia" ||
-                  options.service === "openrouter"
+                  options.service === "openrouter" ||
+                  options.service === "novita"
                 ? {}
                 : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
@@ -1051,6 +1108,7 @@ export function serializeChatCompletionsRequestBody(
           reasoning_effort: options.thinking.enabled ? options.thinking.effort : "none",
         }
       : {}),
+    ...(options.service === "novita" ? { max_tokens: options.novita.maxOutputTokens } : {}),
   };
   return boundedJson(request);
 }
@@ -1099,6 +1157,7 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
       return false;
     }
     const toolCalls = value["tool_calls"];
+    if (service === "novita" && toolCalls !== undefined) return false;
     const baseKeys = 2 + Number(hasReasoning) + Number(hasReasoningDetails);
     return (
       (keys.length === baseKeys && toolCalls === undefined) ||
@@ -1120,6 +1179,7 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
   }
   if (role === "tool") {
     return (
+      service !== "novita" &&
       Object.keys(value).length === 3 &&
       typeof value["tool_call_id"] === "string" &&
       typeof value["content"] === "string"

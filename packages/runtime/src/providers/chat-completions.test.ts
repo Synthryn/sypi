@@ -15,6 +15,7 @@ const selection = {
   apiKey: "private-chat-key",
   model: "chosen-chat-model",
 } as const;
+const novita = { maxOutputTokens: 128 } as const;
 
 const requestBody = {
   messages: [{ role: "user", content: "Read the note." }],
@@ -29,6 +30,19 @@ const requestBody = {
     },
   ],
 } satisfies ControlObject;
+
+function novitaCompletion(message: ControlObject): Response {
+  return new Response(
+    JSON.stringify({
+      id: "novita-validation-completion",
+      object: "chat.completion",
+      created: 1_800_000_019,
+      model: selection.model,
+      choices: [{ index: 0, message, finish_reason: "stop" }],
+    }),
+    { headers: { "content-type": "application/json" } },
+  );
+}
 
 function event(value: ControlObject): string {
   return `data: ${JSON.stringify(value)}\r\n\r\n`;
@@ -3190,6 +3204,223 @@ it("CoreWeave JSON binds explicit project and selected origin", async () => {
   });
   expect(requests[0]?.body).not.toHaveProperty("stream_options");
   expect(JSON.stringify(requests[0]?.body)).not.toContain(selection.apiKey);
+});
+
+it("Novita JSON preserves selected text-only destination", async () => {
+  let unexpectedNetwork = false;
+  const noNetwork: typeof fetch = async () => {
+    unexpectedNetwork = true;
+    throw new Error("unsupported Novita request reached fetch");
+  };
+  await expect(
+    requestChatCompletions({ selection, body: requestBody, service: "novita", novita }, noNetwork),
+  ).rejects.toThrow("Novita text-only requests do not support function tools");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: { messages: requestBody.messages },
+        service: "novita",
+        novita,
+        thinking: { enabled: true, effort: "high" },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Novita reasoning controls are unsupported");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: {
+          messages: [
+            { role: "user", content: "Continue." },
+            {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: "previous-tool-call",
+                  type: "function",
+                  function: { name: "read", arguments: "{}" },
+                },
+              ],
+            },
+          ],
+        },
+        service: "novita",
+        novita,
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("chat completions supports only text messages and function-tool history");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, apiKey: "" },
+        body: { messages: requestBody.messages },
+        service: "novita",
+        novita,
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("API key must be a non-empty bounded string");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "" },
+        body: { messages: requestBody.messages },
+        service: "novita",
+        novita,
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("model must be a non-empty bounded string");
+  await expect(
+    requestChatCompletions(
+      { selection, body: { messages: requestBody.messages }, service: "novita" },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Novita requires an explicit maximum output token limit");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: { messages: requestBody.messages },
+        service: "novita",
+        novita: { maxOutputTokens: 0 },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Novita maxOutputTokens must be a positive safe integer");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: { messages: requestBody.messages },
+        service: "openai",
+        novita,
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Novita output token settings require the Novita service");
+  expect(unexpectedNetwork).toBe(false);
+
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const response = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return new Response(
+        JSON.stringify({
+          id: "novita-completion-17",
+          object: "chat.completion",
+          created: 1_800_000_017,
+          model: selection.model,
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "Synthetic Novita text." },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+        }),
+        { headers: { "content-type": "application/json; charset=utf-8" } },
+      );
+    },
+  );
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "novita-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    text: "Synthetic Novita text.",
+    usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    url: "https://api.novita.ai/openai/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+  });
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.headers.get("accept")).toBe("application/json");
+  expect(requests[0]?.body).toEqual({
+    messages: requestBody.messages,
+    model: selection.model,
+    stream: false,
+    max_tokens: novita.maxOutputTokens,
+  });
+  expect(JSON.stringify(requests[0]?.body)).not.toContain(selection.apiKey);
+
+  const reasoning = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async () =>
+      novitaCompletion({
+        role: "assistant",
+        content: "Text control remains supported.",
+        reasoning_content: "Unsupported reasoning must be refused.",
+      }),
+  );
+  expect(reasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-completion-message" },
+    toolCalls: [],
+  });
+
+  const reflectedCredential = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async () => novitaCompletion({ role: "assistant", content: `Reflected ${selection.apiKey}` }),
+  );
+  expect(reflectedCredential).toMatchObject({
+    status: "unknown",
+    events: [],
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(JSON.stringify(reflectedCredential)).not.toContain(selection.apiKey);
+
+  const malformed = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async () => new Response("{", { headers: { "content-type": "application/json" } }),
+  );
+  expect(malformed).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "malformed-completion-json" },
+  });
+
+  const incomplete = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async () =>
+      new Response(
+        JSON.stringify({
+          id: "novita-length-completion",
+          object: "chat.completion",
+          created: 1_800_000_018,
+          model: selection.model,
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "Partial." },
+              finish_reason: "length",
+            },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      ),
+  );
+  expect(incomplete).toMatchObject({
+    status: "incomplete",
+    error: { kind: "provider-incomplete", reason: "length" },
+  });
+
+  const redirected = await requestChatCompletions(
+    { selection, body: { messages: requestBody.messages }, service: "novita", novita },
+    async (_input, init) => {
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, { status: 302, headers: { location: "https://elsewhere.test/" } });
+    },
+  );
+  expect(redirected).toMatchObject({ status: "rejected", error: { kind: "redirect" } });
 });
 
 it("selected anonymous loopback endpoint rejects unapproved destinations", async () => {

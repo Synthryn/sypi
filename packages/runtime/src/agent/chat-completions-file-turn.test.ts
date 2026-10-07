@@ -455,6 +455,99 @@ it("local capabilities preserve tool authority and history", async () => {
   }
 });
 
+it("Novita text-only turns refuse unsolicited effects", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-novita-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Novita must not read this without tools.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let commandCalls = 0;
+  const requestBodies: ControlObject[] = [];
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner: {
+        requestEdit: async () => undefined,
+        requestWrite: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "novita-unsolicited-tools", "session-novita-text");
+    const calls = [
+      {
+        id: "novita-read-call",
+        type: "function",
+        function: { name: "read", arguments: JSON.stringify({ path: "allowed/notes.txt" }) },
+      },
+      {
+        id: "novita-command-call",
+        type: "function",
+        function: {
+          name: "command",
+          arguments: JSON.stringify({
+            executable: "/usr/bin/printf",
+            argv: ["unexpected"],
+            cwd: ".",
+            why: "Synthetic unsolicited command.",
+          }),
+        },
+      },
+    ] satisfies ControlObject[];
+    const commandExecutor: CommandToolExecutor = {
+      execute: async () => {
+        commandCalls++;
+        return completedCommandResult();
+      },
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      service: "novita",
+      novita: { maxOutputTokens: 64 },
+      journal,
+      maxModelRequests: 1,
+      commandExecutor,
+      fetcher: async (_input, init) => {
+        if (typeof init?.body !== "string") throw new Error("Novita request omitted JSON body");
+        requestBodies.push(object(JSON.parse(init.body)) as ControlObject);
+        return cnCompletion(
+          "novita-unsolicited-tool-output",
+          { role: "assistant", content: null, tool_calls: calls },
+          "tool_calls",
+        );
+      },
+    });
+
+    expect(turn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      responses: [
+        { status: "unknown", error: { kind: "protocol", reason: "unsupported-tool-call-output" } },
+      ],
+      toolResults: [],
+    });
+    expect(requestBodies).toHaveLength(1);
+    expect(requestBodies[0]).toEqual({
+      messages: [{ role: "user", content: "Read the note and check the requested commands." }],
+      model: selection.model,
+      stream: false,
+      max_tokens: 64,
+    });
+    expect(commandCalls).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("SiliconFlow CN completion tools preserve authority and native pairing", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-siliconflow-cn-turn-"));
   const workspace = join(temporary, "workspace");

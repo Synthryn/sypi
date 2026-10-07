@@ -52,6 +52,7 @@ const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
 const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
 const VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "venice-chat-completions:";
 const COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "coreweave-chat-completions:";
+const NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "novita-chat-completions:";
 const LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "local-chat-completions:";
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
@@ -112,6 +113,13 @@ function providerIdFor(
       .update(JSON.stringify([model, options.coreweave.team, options.coreweave.project]))
       .digest("hex");
     return `${COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (service === "novita") {
+    if (!model || options?.service !== "novita") throw contextUnavailable();
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([model, options.novita.maxOutputTokens]))
+      .digest("hex");
+    return `${NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
   }
   if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
@@ -305,6 +313,7 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
               /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+              /^novita-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
             ? chatCompletionsPlaintext(opaque)
             : undefined;
@@ -606,6 +615,7 @@ function chatCompletionsHistory(
             : undefined;
       const hasReasoning = reasoningField !== undefined && Object.hasOwn(opaque, reasoningField);
       if (
+        (service === "novita" && hasToolCalls) ||
         keys.some(
           (key) =>
             key !== "role" &&

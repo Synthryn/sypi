@@ -640,6 +640,32 @@ permissions, result pairing, and project-bound opaque history; they do not
 qualify live tool interoperability, model availability, entitlement, privacy,
 retention, or billing. No live or paid request was made.
 
+Novita uses only `https://api.novita.ai/openai/v1/chat/completions` through the
+private runtime provider boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "novita",
+  novita: { maxOutputTokens },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The request requires an explicit positive safe-integer `maxOutputTokens`, sent
+as Novita's required `max_tokens`, and uses the explicitly selected bearer
+credential and model. It sends `stream: false` and decodes one bounded JSON
+completion. This integration is text-only: it omits function tools,
+`tool_choice`, and `stream_options`, and refuses reasoning controls, reasoning
+output, tool-call output, and incompatible saved tool history. Unsupported
+output cannot start file or command effects.
+Reasoning omission does not claim that remote reasoning is disabled. Redirects
+are refused; there is no model discovery, fallback destination, live account
+qualification, or paid request. See Novita's [LLM Chat Completion
+reference](https://docs.novita.ai/api-reference/model-apis-llm-create-chat-completion)
+for the documented endpoint and JSON text response shape.
+
 An explicitly configured anonymous loopback service is available through the
 private runtime provider boundary:
 

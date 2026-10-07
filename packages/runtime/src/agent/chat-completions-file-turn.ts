@@ -279,6 +279,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly openrouter?: ChatCompletionsOptions["openrouter"];
   readonly venice?: ChatCompletionsOptions["venice"];
   readonly coreweave?: ChatCompletionsOptions["coreweave"];
+  readonly novita?: ChatCompletionsOptions["novita"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -306,6 +307,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
       ...(input.venice === undefined ? {} : { venice: input.venice }),
       ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
+      ...(input.novita === undefined ? {} : { novita: input.novita }),
     },
     selection.model,
   );
@@ -320,7 +322,8 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = input.commandExecutor !== undefined;
   const toolDefinitions =
-    options.service === "local" && options.local.capabilities === "none"
+    options.service === "novita" ||
+    (options.service === "local" && options.local.capabilities === "none")
       ? undefined
       : toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
   return runSharedFileTurn({
@@ -360,9 +363,11 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                   ? [options.venice.includeSystemPrompt]
                   : options.service === "coreweave"
                     ? [options.coreweave.team, options.coreweave.project]
-                    : options.service === "local"
-                      ? [options.local.endpoint, options.local.capabilities]
-                      : [null, null]),
+                    : options.service === "novita"
+                      ? [options.novita.maxOutputTokens]
+                      : options.service === "local"
+                        ? [options.local.endpoint, options.local.capabilities]
+                        : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -681,6 +686,7 @@ async function requestRound(input: {
       ...(input.options.service === "openrouter" ? { openrouter: input.options.openrouter } : {}),
       ...(input.options.service === "venice" ? { venice: input.options.venice } : {}),
       ...(input.options.service === "coreweave" ? { coreweave: input.options.coreweave } : {}),
+      ...(input.options.service === "novita" ? { novita: input.options.novita } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
