@@ -474,7 +474,8 @@ function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined 
     (principal["provider"] !== "responses" &&
       principal["provider"] !== "messages" &&
       principal["provider"] !== "generate-content" &&
-      principal["provider"] !== "chat-completions") ||
+      principal["provider"] !== "chat-completions" &&
+      principal["provider"] !== "bedrock-converse") ||
     typeof principal["model"] !== "string" ||
     typeof value["grantId"] !== "string" ||
     typeof value["path"] !== "string" ||
@@ -534,7 +535,9 @@ function nextDestinationLabel(destination: PrivateNextDestination | undefined): 
             ? "Generate Content"
             : destination.family === "messages"
               ? "Messages"
-              : "Responses";
+              : destination.family === "bedrock-converse"
+                ? "Bedrock Converse"
+                : "Responses";
       return `Next: ${family} · ${destination.model}`;
     }
   }

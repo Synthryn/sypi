@@ -191,11 +191,40 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 Other advanced settings use a provider-namespaced JSON object capped at 16,384
 bytes and validated by the selected provider's existing option rules. Supported
 kinds are `responses`, `xai-responses`, `meta-responses`, `azure-responses`, `messages`,
-`generate-content`, and `chat-completions`. Chat Completions must explicitly
+`generate-content`, `chat-completions`, and `bedrock-converse`. Chat Completions must explicitly
 set its `service`, for example `{"chat-completions":{"service":"mistral"}}`;
 Messages and Generate Content require `{"messages":{"maxOutputTokens":8192}}` and
 `{"generate-content":{"maxOutputTokens":8192}}`, respectively. Unsupported
 options are rejected rather than ignored.
+
+Native Bedrock ConverseStream uses an explicitly selected commercial AWS region,
+model ID and the existing named key environment variable. AWS documents bearer
+API-key authorization for Bedrock; SyPi does not use SigV4 or ambient AWS
+credential chains. `--provider-account` is SyPi's existing account-binding
+identifier, not an AWS account selector or identity setup:
+
+```sh
+node dist/packages/runtime/src/main.js \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace" \
+  --provider-kind bedrock-converse \
+  --provider-account aws-personal \
+  --provider-model amazon.nova-lite-v1:0 \
+  --provider-credential-reference bedrock-personal-key \
+  --provider-model-reference nova-lite \
+  --provider-label 'Bedrock personal' \
+  --provider-key-env AWS_BEARER_TOKEN_BEDROCK \
+  --provider-options '{"bedrock-converse":{"region":"us-east-1","maxOutputTokens":8192}}'
+```
+
+The provider sends native ConverseStream requests to the selected regional
+Bedrock Runtime endpoint, preserves native tool and message history, and does
+not generate or refresh keys, persist credentials, or consult ambient AWS
+credential chains. Model availability,
+content support, permissions and billing are determined by AWS; this
+configuration does not verify entitlement or imply live verification. See
+[Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)
+and [ConverseStream](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html).
 
 Azure OpenAI Responses uses an explicitly selected resource host and API key:
 

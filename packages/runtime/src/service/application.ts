@@ -103,6 +103,7 @@ import {
 } from "../tools/managed-files.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
+import type { BedrockConverseSelection } from "../providers/bedrock-converse.ts";
 import {
   captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
@@ -161,6 +162,11 @@ export type PrivateRuntimeProvider =
       readonly maxOutputTokens: number;
     })
   | (PrivateRuntimeProviderBase & {
+      readonly kind: "bedrock-converse";
+      readonly selection: BedrockConverseSelection;
+      readonly maxOutputTokens: number;
+    })
+  | (PrivateRuntimeProviderBase & {
       readonly kind: "chat-completions";
       readonly selection: ChatCompletionsSelection;
     } & ChatCompletionsOptions);
@@ -181,6 +187,11 @@ type RuntimePeerSelection =
   | {
       readonly provider: "generate-content";
       readonly selection: GenerateContentSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "bedrock-converse";
+      readonly selection: BedrockConverseSelection;
       readonly maxOutputTokens: number;
     }
   | ({
@@ -295,7 +306,12 @@ export type PrivateRuntimeApprovalOperation = "edit" | "create" | "replace";
 
 export interface PrivateRuntimeApprovalPrincipal {
   readonly kind: "model";
-  readonly provider: "responses" | "messages" | "generate-content" | "chat-completions";
+  readonly provider:
+    | "responses"
+    | "messages"
+    | "generate-content"
+    | "chat-completions"
+    | "bedrock-converse";
   readonly model: string;
 }
 
@@ -442,7 +458,7 @@ function captureProvider(
     }
     return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
   }
-  if (kind === "messages" || kind === "generate-content") {
+  if (kind === "messages" || kind === "generate-content" || kind === "bedrock-converse") {
     const maxOutputTokens: unknown = Reflect.get(provider, "maxOutputTokens");
     if (
       typeof maxOutputTokens !== "number" ||
@@ -871,7 +887,8 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
     (principal["provider"] !== "responses" &&
       principal["provider"] !== "messages" &&
       principal["provider"] !== "generate-content" &&
-      principal["provider"] !== "chat-completions") ||
+      principal["provider"] !== "chat-completions" &&
+      principal["provider"] !== "bedrock-converse") ||
     !identifier(principal["model"]) ||
     !isRecord(execution) ||
     !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
@@ -1164,6 +1181,12 @@ function selectionFor(
     case "generate-content":
       return {
         provider: "generate-content",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    case "bedrock-converse":
+      return {
+        provider: "bedrock-converse",
         selection: provider.selection,
         maxOutputTokens: provider.maxOutputTokens,
       };

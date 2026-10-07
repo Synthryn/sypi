@@ -515,8 +515,7 @@ function applyEvent(
     protocolError("message-start-must-be-first");
   }
 
-  const rawValue = event.payload[event.type];
-  const value = isObject(rawValue) ? rawValue : undefined;
+  const value = isObject(event.payload) ? event.payload : undefined;
   const knownEvent = [
     "messageStart",
     "contentBlockStart",

@@ -37,7 +37,8 @@ export type NativeProviderFamily =
   | "azure-responses"
   | "messages"
   | "generate-content"
-  | "chat-completions";
+  | "chat-completions"
+  | "bedrock-converse";
 type ProviderRequestPhase = "initial" | "continuation" | "loop-round";
 
 const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
@@ -47,9 +48,11 @@ const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.free
   messages: "anthropic-messages",
   "generate-content": "google-generate-content",
   "chat-completions": "openai-chat-completions",
+  "bedrock-converse": "bedrock-converse",
 });
 const META_RESPONSES_PROVIDER_ID_PREFIX = "meta-responses:";
 const AZURE_RESPONSES_PROVIDER_ID_PREFIX = "azure-responses:";
+const BEDROCK_CONVERSE_PROVIDER_ID_PREFIX = "bedrock-converse:";
 
 const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "responses-file-turn",
@@ -58,6 +61,7 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
   messages: "messages-file-turn",
   "generate-content": "generate-content-file-turn",
   "chat-completions": "chat-completions-file-turn",
+  "bedrock-converse": "bedrock-converse-file-turn",
 });
 const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
 const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
@@ -96,7 +100,33 @@ function providerIdFor(
   responsesService?: ResponsesSelection["service"],
   metaOptions?: MetaResponsesOptions,
   azureResourceHost?: string,
+  bedrockRegion?: string,
+  bedrockMaxOutputTokens?: number,
 ): string {
+  if (provider === "bedrock-converse") {
+    if (
+      !model ||
+      typeof bedrockRegion !== "string" ||
+      bedrockRegion.length === 0 ||
+      typeof bedrockMaxOutputTokens !== "number" ||
+      !Number.isSafeInteger(bedrockMaxOutputTokens) ||
+      bedrockMaxOutputTokens < 1 ||
+      service !== undefined ||
+      options !== undefined ||
+      responsesService !== undefined ||
+      metaOptions !== undefined ||
+      azureResourceHost !== undefined
+    ) {
+      throw contextUnavailable();
+    }
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([bedrockRegion, model, bedrockMaxOutputTokens]))
+      .digest("hex");
+    return `${BEDROCK_CONVERSE_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (bedrockRegion !== undefined || bedrockMaxOutputTokens !== undefined) {
+    throw contextUnavailable();
+  }
   if (provider === "azure-responses") {
     if (
       responsesService !== "azure" ||
@@ -203,6 +233,7 @@ const REQUEST_CUT_LIMIT_MESSAGES = new Set([
 ]);
 
 const USER_RECORD_ID = "admitted-user-message";
+const BEDROCK_TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 
 export class ProviderRequestContextError extends Error {
   constructor(message: string) {
@@ -340,6 +371,18 @@ function messagesPlaintext(opaque: ControlValue): string | undefined {
   return text;
 }
 
+function bedrockPlaintext(opaque: ControlValue): string | undefined {
+  if (!Array.isArray(opaque) || opaque.length === 0) return undefined;
+  let text = "";
+  for (const block of opaque) {
+    if (!isObject(block) || !hasExactKeys(block, ["text"]) || typeof block["text"] !== "string") {
+      return undefined;
+    }
+    text += block["text"];
+  }
+  return text;
+}
+
 function generateContentPlaintext(opaque: ControlValue): string | undefined {
   if (
     !isObject(opaque) ||
@@ -379,19 +422,21 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
     /^azure-responses:[a-f0-9]{64}$/u.test(binding.providerId) ||
     /^meta-responses:[a-f0-9]{64}$/u.test(binding.providerId)
       ? responsesPlaintext(opaque)
-      : binding.providerId === PROVIDER_IDS.messages
-        ? messagesPlaintext(opaque)
-        : binding.providerId === PROVIDER_IDS["generate-content"]
-          ? generateContentPlaintext(opaque)
-          : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
-              /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^novita-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^moonshot-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
-            ? chatCompletionsPlaintext(opaque)
-            : undefined;
+      : /^bedrock-converse:[a-f0-9]{64}$/u.test(binding.providerId)
+        ? bedrockPlaintext(opaque)
+        : binding.providerId === PROVIDER_IDS.messages
+          ? messagesPlaintext(opaque)
+          : binding.providerId === PROVIDER_IDS["generate-content"]
+            ? generateContentPlaintext(opaque)
+            : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
+                /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+                /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+                /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+                /^novita-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+                /^moonshot-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+                /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
+              ? chatCompletionsPlaintext(opaque)
+              : undefined;
   return text !== undefined && text === recordText(record);
 }
 
@@ -574,6 +619,86 @@ function messagesHistory(
       previousContent !== undefined &&
       previousContent.length > 0 &&
       previousContent.every((block) => isObject(block) && block["type"] === "tool_result")
+    ) {
+      messages[messages.length - 1] = {
+        role: "user",
+        content: [...previousContent, resultBlock],
+      };
+    } else {
+      messages.push({ role: "user", content: [resultBlock] });
+    }
+  }
+  if (pendingCalls.size > 0) throw contextUnavailable();
+  return messages;
+}
+
+function bedrockHistory(
+  records: readonly ConversationRecord[],
+  providerId: string,
+  accountBindingId: string,
+): ControlValue[] {
+  const messages: ControlValue[] = [];
+  const pendingCalls = new Set<string>();
+  for (const record of records) {
+    if (record.kind === "user-message") {
+      messages.push({ role: "user", content: [{ text: recordText(record) }] });
+      continue;
+    }
+    if (record.kind === "assistant-message") {
+      const opaque = nativeOpaque(record, providerId, accountBindingId);
+      if (opaque === undefined) {
+        messages.push({ role: "assistant", content: [{ text: recordText(record) }] });
+        continue;
+      }
+      if (!Array.isArray(opaque)) throw contextUnavailable();
+      for (const block of opaque) {
+        if (!isObject(block) || block["toolUse"] === undefined) continue;
+        const toolUse = block["toolUse"];
+        if (!isObject(toolUse)) throw contextUnavailable();
+        const callId = toolUse["toolUseId"];
+        const name = toolUse["name"];
+        if (
+          typeof callId !== "string" ||
+          !BEDROCK_TOOL_USE_ID.test(callId) ||
+          pendingCalls.has(callId) ||
+          typeof name !== "string" ||
+          !/^[A-Za-z0-9_-]{1,64}$/u.test(name) ||
+          !isObject(toolUse["input"])
+        ) {
+          throw contextUnavailable();
+        }
+        pendingCalls.add(callId);
+      }
+      messages.push({ role: "assistant", content: opaque });
+      continue;
+    }
+    const callId = record.effectId;
+    if (
+      !callId ||
+      !BEDROCK_TOOL_USE_ID.test(callId) ||
+      !sameBinding(record, providerId, accountBindingId) ||
+      !pendingCalls.delete(callId)
+    ) {
+      throw contextUnavailable();
+    }
+    const resultBlock: ControlValue = {
+      toolResult: {
+        toolUseId: callId,
+        content: [{ text: encodedToolResult(record) }],
+      },
+    };
+    const previous = messages.at(-1);
+    const previousContent =
+      isObject(previous) &&
+      previous["role"] === "user" &&
+      Object.keys(previous).length === 2 &&
+      Array.isArray(previous["content"])
+        ? previous["content"]
+        : undefined;
+    if (
+      previousContent !== undefined &&
+      previousContent.length > 0 &&
+      previousContent.every((block) => isObject(block) && Object.hasOwn(block, "toolResult"))
     ) {
       messages[messages.length - 1] = {
         role: "user",
@@ -806,6 +931,8 @@ export async function captureProviderRequestContext(input: {
   readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
+  readonly bedrockRegion?: string;
+  readonly bedrockMaxOutputTokens?: number;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): Promise<{
   readonly providerId: string;
@@ -824,6 +951,23 @@ export async function captureProviderRequestContext(input: {
   if (
     (input.provider === "azure-responses") !==
     (input.responsesService === "azure" && input.azureResourceHost !== undefined)
+  ) {
+    throw contextUnavailable();
+  }
+  if (
+    (input.provider === "bedrock-converse") !==
+      (input.bedrockRegion !== undefined && input.bedrockMaxOutputTokens !== undefined) ||
+    (input.provider !== "bedrock-converse" &&
+      (input.bedrockRegion !== undefined || input.bedrockMaxOutputTokens !== undefined)) ||
+    (input.bedrockRegion !== undefined && input.bedrockRegion.length === 0) ||
+    (input.bedrockMaxOutputTokens !== undefined &&
+      (!Number.isSafeInteger(input.bedrockMaxOutputTokens) || input.bedrockMaxOutputTokens < 1))
+  ) {
+    throw contextUnavailable();
+  }
+  if (
+    input.provider === "bedrock-converse" &&
+    (input.service !== undefined || input.chatCompletionsOptions !== undefined)
   ) {
     throw contextUnavailable();
   }
@@ -846,6 +990,8 @@ export async function captureProviderRequestContext(input: {
     input.responsesService,
     input.metaOptions,
     input.azureResourceHost,
+    input.bedrockRegion,
+    input.bedrockMaxOutputTokens,
   );
   let cut: ConversationRequestCut;
   try {
@@ -892,12 +1038,14 @@ export async function captureProviderRequestContext(input: {
         ? messagesHistory(cut.records, providerId, input.accountBindingId)
         : input.provider === "generate-content"
           ? generateContentHistory(cut.records, providerId, input.accountBindingId)
-          : chatCompletionsHistory(
-              cut.records,
-              providerId,
-              input.accountBindingId,
-              service ?? "openai",
-            );
+          : input.provider === "bedrock-converse"
+            ? bedrockHistory(cut.records, providerId, input.accountBindingId)
+            : chatCompletionsHistory(
+                cut.records,
+                providerId,
+                input.accountBindingId,
+                service ?? "openai",
+              );
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
     input.provider === "responses" && input.responsesService === "meta"
@@ -940,12 +1088,17 @@ export async function captureProviderRequestContext(input: {
                     : { systemInstruction: { parts: [{ text: instructions }] } }),
                   contents: history,
                 }
-              : {
-                  messages:
-                    instructions.length === 0
-                      ? history
-                      : [{ role: "system", content: instructions }, ...history],
-                };
+              : input.provider === "bedrock-converse"
+                ? {
+                    ...(instructions.length === 0 ? {} : { system: [{ text: instructions }] }),
+                    messages: history,
+                  }
+                : {
+                    messages:
+                      instructions.length === 0
+                        ? history
+                        : [{ role: "system", content: instructions }, ...history],
+                  };
   return Object.freeze({
     providerId,
     fields: Object.freeze(fields),
@@ -988,6 +1141,8 @@ export function validateProviderRequestCapacity(input: {
       });
     } else if (input.provider === "generate-content") {
       encodeRpcNotification("provider.generate-content.snapshot", input.body);
+    } else if (input.provider === "bedrock-converse") {
+      encodeRpcNotification("provider.bedrock-converse.snapshot", input.body);
     } else {
       const options =
         input.chatCompletionsOptions ?? captureChatCompletionsOptions({}, input.model);
@@ -1012,6 +1167,8 @@ interface AssistantMessageInput {
   readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
+  readonly bedrockRegion?: string;
+  readonly bedrockMaxOutputTokens?: number;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
   readonly apiKey: string;
@@ -1034,6 +1191,8 @@ function assistantMessageRecord(input: AssistantMessageInput): ConversationRecor
         input.responsesService,
         input.metaOptions,
         input.azureResourceHost,
+        input.bedrockRegion,
+        input.bedrockMaxOutputTokens,
       ),
       accountBindingId: input.accountBindingId,
       opaque: input.opaque,
@@ -1082,6 +1241,8 @@ export async function appendToolResults(input: {
   readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
+  readonly bedrockRegion?: string;
+  readonly bedrockMaxOutputTokens?: number;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
   readonly callOpaque?: ReadonlyMap<string, ControlValue>;
@@ -1104,6 +1265,8 @@ export async function appendToolResults(input: {
           input.responsesService,
           input.metaOptions,
           input.azureResourceHost,
+          input.bedrockRegion,
+          input.bedrockMaxOutputTokens,
         ),
         accountBindingId: input.accountBindingId,
         ...(opaque === undefined ? {} : { opaque }),

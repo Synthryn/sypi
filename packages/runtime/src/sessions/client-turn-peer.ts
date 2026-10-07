@@ -17,6 +17,10 @@ import {
 } from "../providers/responses.ts";
 import type { MessagesResult, MessagesSelection } from "../providers/messages.ts";
 import type {
+  BedrockConverseResult,
+  BedrockConverseSelection,
+} from "../providers/bedrock-converse.ts";
+import type {
   GenerateContentResult,
   GenerateContentSelection,
 } from "../providers/generate-content.ts";
@@ -82,6 +86,15 @@ export type ClientTurnUsageCall =
     }
   | {
       readonly request: number;
+      readonly provider: "bedrock-converse";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cacheReadInputTokens: number | null;
+      readonly cacheWriteInputTokens: number | null;
+    }
+  | {
+      readonly request: number;
       readonly provider: "chat-completions";
       readonly promptTokens: number | null;
       readonly completionTokens: number | null;
@@ -115,6 +128,11 @@ type ClientTurnProvider =
   | {
       readonly provider: "generate-content";
       readonly selection: GenerateContentSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "bedrock-converse";
+      readonly selection: BedrockConverseSelection;
       readonly maxOutputTokens: number;
     }
   | ({
@@ -204,6 +222,24 @@ function generateContentUsageCalls(
         cachedContentTokens: reportedField(usageMetadata, "cachedContentTokenCount"),
         thoughtTokens: reportedField(usageMetadata, "thoughtsTokenCount"),
         toolUsePromptTokens: reportedField(usageMetadata, "toolUsePromptTokenCount"),
+      }),
+    ),
+  );
+}
+
+function bedrockConverseUsageCalls(
+  results: readonly BedrockConverseResult[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "bedrock-converse" as const,
+        inputTokens: reportedField(usage, "inputTokens"),
+        outputTokens: reportedField(usage, "outputTokens"),
+        totalTokens: reportedField(usage, "totalTokens"),
+        cacheReadInputTokens: reportedField(usage, "cacheReadInputTokens"),
+        cacheWriteInputTokens: reportedField(usage, "cacheWriteInputTokens"),
       }),
     ),
   );
@@ -306,13 +342,16 @@ export function createRuntimeClientPeer(
   const commandExecutor = input.commandExecutor;
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens =
-    input.provider === "messages" || input.provider === "generate-content"
+    input.provider === "messages" ||
+    input.provider === "generate-content" ||
+    input.provider === "bedrock-converse"
       ? input.maxOutputTokens
       : undefined;
   if (
     provider !== "responses" &&
     provider !== "messages" &&
     provider !== "generate-content" &&
+    provider !== "bedrock-converse" &&
     provider !== "chat-completions"
   ) {
     throw new TypeError("runtime client peer provider is unsupported");
@@ -321,7 +360,9 @@ export function createRuntimeClientPeer(
     throw new TypeError("maximum model requests must be a positive safe integer");
   }
   if (
-    (provider === "messages" || provider === "generate-content") &&
+    (provider === "messages" ||
+      provider === "generate-content" ||
+      provider === "bedrock-converse") &&
     (maxOutputTokens === undefined || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
   ) {
     throw new TypeError("maximum output tokens must be a positive safe integer");
@@ -481,6 +522,30 @@ export function createRuntimeClientPeer(
           ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(messagesUsageCalls(turn.messages));
+        outcome = signal?.aborted
+          ? { status: "stopped" }
+          : turn.status === "completed"
+            ? { status: "completed", text: turn.text }
+            : { status: turn.status };
+      } else if (provider === "bedrock-converse") {
+        if (maxOutputTokens === undefined) {
+          throw new TypeError("Bedrock Converse peer requires a maximum output token count");
+        }
+        const { runAdmittedBedrockConverseFileLoop } =
+          await import("../agent/bedrock-file-turn.ts");
+        const turn = await runAdmittedBedrockConverseFileLoop({
+          admitted,
+          selection: selection as BedrockConverseSelection,
+          journal,
+          maxModelRequests,
+          maxOutputTokens,
+          toolDescriptions,
+          ...(commandExecutor === undefined ? {} : { commandExecutor }),
+          onProgress,
+          ...(fetcher === undefined ? {} : { fetcher }),
+          ...(signal === undefined ? {} : { signal }),
+        });
+        reportUsage(bedrockConverseUsageCalls(turn.responses));
         outcome = signal?.aborted
           ? { status: "stopped" }
           : turn.status === "completed"

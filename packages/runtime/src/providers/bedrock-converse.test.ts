@@ -51,9 +51,7 @@ function eventFrame(
     headerBytes.set(entry, headerOffset);
     headerOffset += entry.length;
   }
-  const payload = new TextEncoder().encode(
-    options.data ?? JSON.stringify(messageType === "event" ? { [type]: value } : value),
-  );
+  const payload = new TextEncoder().encode(options.data ?? JSON.stringify(value));
   const frame = new Uint8Array(16 + headerLength + payload.length);
   const view = new DataView(frame.buffer);
   view.setUint32(0, frame.length, false);
@@ -247,6 +245,9 @@ it("native bedrock stream binds region and preserves bounded tool events", async
     eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
   ]);
   const malformed = await run([rawFrame("{not-json")]);
+  const wrappedPayload = await run([
+    eventFrame("messageStart", { messageStart: { role: "assistant" } }),
+  ]);
   const exception = await run([
     eventFrame(
       "ThrottlingException",
@@ -293,6 +294,11 @@ it("native bedrock stream binds region and preserves bounded tool events", async
     toolCalls: [],
   });
   expect(malformed.result).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol" },
+    toolCalls: [],
+  });
+  expect(wrappedPayload.result).toMatchObject({
     status: "unknown",
     error: { kind: "protocol" },
     toolCalls: [],

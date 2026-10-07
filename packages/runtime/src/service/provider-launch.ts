@@ -32,7 +32,8 @@ type ProviderKind =
   | "azure-responses"
   | "messages"
   | "generate-content"
-  | "chat-completions";
+  | "chat-completions"
+  | "bedrock-converse";
 
 interface ProviderLaunchGroup {
   kind: string;
@@ -75,6 +76,12 @@ type ProviderConfiguration =
       readonly maxOutputTokens: number;
     })
   | (ProviderMetadata & {
+      readonly kind: "bedrock-converse";
+      readonly anonymousLocal: false;
+      readonly region: string;
+      readonly maxOutputTokens: number;
+    })
+  | (ProviderMetadata & {
       readonly kind: "chat-completions";
       readonly anonymousLocal: boolean;
       readonly chatOptions: CapturedChatCompletionsOptions;
@@ -97,6 +104,7 @@ function providerKind(value: string): ProviderKind {
     case "messages":
     case "generate-content":
     case "chat-completions":
+    case "bedrock-converse":
       return value;
     default:
       throw new Error("--provider-kind is unsupported");
@@ -217,6 +225,7 @@ function assertSecretFreeProviderMetadata(
       provider.modelReference,
     ];
     if (provider.kind === "azure-responses") metadata.push(provider.resourceHost);
+    if (provider.kind === "bedrock-converse") metadata.push(provider.region);
     if (
       credentials.some((key) => metadata.some((value) => reflectsSelectedCredential(value, key)))
     ) {
@@ -300,6 +309,34 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
         throw new Error("provider maxOutputTokens must be a positive safe integer");
       }
       return { ...metadata, kind: metadata.kind, anonymousLocal: false, maxOutputTokens };
+    }
+    case "bedrock-converse": {
+      const options = providerOptions(group, metadata.kind);
+      if (
+        Object.keys(options).length !== 2 ||
+        !Object.hasOwn(options, "region") ||
+        !Object.hasOwn(options, "maxOutputTokens")
+      ) {
+        throw new Error("Bedrock Converse options require region and maxOutputTokens only");
+      }
+      const region = options["region"];
+      if (
+        typeof region !== "string" ||
+        region.length > 64 ||
+        !/^[a-z]{2,4}(?:-[a-z0-9]+)+-\d{1,2}$/u.test(region) ||
+        /^(?:cn-|us-gov-|us-iso-|us-isob-|us-isof-|eu-isoe-)/u.test(region)
+      ) {
+        throw new Error("Bedrock Converse region must be a commercial AWS region");
+      }
+      const maxOutputTokens = options["maxOutputTokens"];
+      if (
+        typeof maxOutputTokens !== "number" ||
+        !Number.isSafeInteger(maxOutputTokens) ||
+        maxOutputTokens < 1
+      ) {
+        throw new Error("Bedrock Converse maxOutputTokens must be a positive safe integer");
+      }
+      return { ...metadata, kind: metadata.kind, anonymousLocal: false, region, maxOutputTokens };
     }
     case "chat-completions": {
       const options = providerOptions(group, metadata.kind);
@@ -437,6 +474,13 @@ function createProvider(
       return Object.freeze({
         ...base,
         kind: "generate-content",
+        maxOutputTokens: configuration.maxOutputTokens,
+      });
+    case "bedrock-converse":
+      return Object.freeze({
+        ...base,
+        kind: "bedrock-converse",
+        selection: Object.freeze({ ...base.selection, region: configuration.region }),
         maxOutputTokens: configuration.maxOutputTokens,
       });
     case "chat-completions":

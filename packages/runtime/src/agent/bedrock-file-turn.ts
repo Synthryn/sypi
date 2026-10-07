@@ -1,0 +1,599 @@
+import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
+import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
+import {
+  requestBedrockConverse,
+  type BedrockConverseResult,
+  type BedrockConverseSelection,
+} from "../providers/bedrock-converse.ts";
+import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  appendAssistantMessage,
+  appendToolResults,
+  buildProviderRequestIntent,
+  captureProviderRequestContext,
+  completeRefusedConversationIfSafe,
+  completeConversationSubmission,
+  ProviderRequestContextError,
+  validateProviderRequestCapacity,
+} from "../context/request-context.ts";
+import {
+  executeFileToolBatch,
+  freezeFileTurnValue,
+  prepareFileToolBatch,
+  runSharedFileTurn,
+  type CommandToolExecutor,
+  type FileTurnToolResult,
+} from "./file-turn-core.ts";
+
+type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+
+export type AdmittedBedrockConverseFileTurnResult =
+  | {
+      readonly status: "completed";
+      readonly text: string;
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "provider-failed";
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "invalid-tool-batch";
+      readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "continuation-required";
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "context-unavailable";
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "reconciliation-required";
+      readonly reason:
+        | "provider-intent"
+        | "provider-outcome"
+        | "tool-outcome"
+        | "session-suspended";
+      readonly responses: readonly BedrockConverseResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    };
+
+const LOOP_REQUEST_PREFIX = "__sypi_bedrock_converse_file_loop_round_";
+const TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
+
+const TOOL_DEFINITIONS = freezeFileTurnValue([
+  {
+    toolSpec: {
+      name: "read",
+      description: "Read an authorized UTF-8 text file in the admitted workspace.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: { path: { type: "string", minLength: 1 } },
+          required: ["path"],
+          additionalProperties: false,
+        },
+      },
+    },
+  },
+  {
+    toolSpec: {
+      name: "edit",
+      description: "Replace an authorized text file after user approval and revision checking.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1 },
+            expectedRevision: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+            replacement: { type: "string" },
+          },
+          required: ["path", "expectedRevision", "replacement"],
+          additionalProperties: false,
+        },
+      },
+    },
+  },
+  {
+    toolSpec: {
+      name: "write",
+      description:
+        "Create an authorized text file or replace one only after the user approves the exact operation and target revision.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1 },
+            mode: { type: "string", enum: ["create", "replace"] },
+            expectedRevision: {
+              type: "string",
+              description:
+                'Use "target-absent" for create; for replace provide the current SHA-256 revision.',
+              pattern: "^(target-absent|sha256:[0-9a-f]{64})$",
+            },
+            content: { type: "string", maxLength: MAX_FILE_READ_BYTES },
+          },
+          required: ["path", "mode", "expectedRevision", "content"],
+          additionalProperties: false,
+        },
+      },
+    },
+  },
+  {
+    toolSpec: {
+      name: "command",
+      description:
+        "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            executable: { type: "string", minLength: 1 },
+            argv: { type: "array", items: { type: "string" }, maxItems: 256 },
+            cwd: { type: "string", minLength: 1 },
+            why: { type: "string", maxLength: 4096 },
+          },
+          required: ["executable", "argv", "cwd", "why"],
+          additionalProperties: false,
+        },
+      },
+    },
+  },
+] satisfies ControlValue[]);
+
+function toolDefinitionsWithDescriptions(
+  descriptions: FileToolDescriptions,
+  allowWrite: boolean,
+  allowCommand: boolean,
+): readonly ControlValue[] {
+  return freezeFileTurnValue(
+    TOOL_DEFINITIONS.filter((tool) => {
+      const toolSpec = isObject(tool) ? tool["toolSpec"] : undefined;
+      const name = isObject(toolSpec) ? toolSpec["name"] : undefined;
+      return (allowWrite || name !== "write") && (allowCommand || name !== "command");
+    }).map((tool) => {
+      if (!isObject(tool) || !isObject(tool["toolSpec"])) return tool;
+      const spec = tool["toolSpec"];
+      const name = spec["name"];
+      const description =
+        name === "read"
+          ? descriptions.read
+          : name === "edit"
+            ? descriptions.edit
+            : name === "write"
+              ? descriptions.write
+              : name === "command"
+                ? descriptions.command
+                : undefined;
+      return description === undefined ? tool : { toolSpec: { ...spec, description } };
+    }),
+  );
+}
+
+function isObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function result(
+  status: AdmittedBedrockConverseFileTurnResult["status"],
+  details: Record<string, unknown>,
+): AdmittedBedrockConverseFileTurnResult {
+  return Object.freeze({ status, ...details }) as AdmittedBedrockConverseFileTurnResult;
+}
+
+function emptyResponses(): readonly BedrockConverseResult[] {
+  return Object.freeze([]);
+}
+
+function emptyToolResults(): readonly FileTurnToolResult[] {
+  return Object.freeze([]);
+}
+
+function suspendedResult(): AdmittedBedrockConverseFileTurnResult {
+  return result("reconciliation-required", {
+    reason: "session-suspended",
+    responses: emptyResponses(),
+    toolResults: emptyToolResults(),
+  });
+}
+
+/** Runs admitted native Converse file-tool batches until a final reply or request ceiling. */
+export function runAdmittedBedrockConverseFileLoop(input: {
+  readonly admitted: AdmittedSubmission;
+  readonly selection: BedrockConverseSelection;
+  readonly journal: OpenJournal;
+  readonly maxModelRequests: number;
+  readonly maxOutputTokens: number;
+  readonly toolDescriptions?: FileToolDescriptions;
+  readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
+  readonly commandExecutor?: CommandToolExecutor;
+}): Promise<AdmittedBedrockConverseFileTurnResult> {
+  if (!Number.isSafeInteger(input.maxModelRequests) || input.maxModelRequests < 1) {
+    throw new TypeError("maximum model requests must be a positive safe integer");
+  }
+  if (!Number.isSafeInteger(input.maxOutputTokens) || input.maxOutputTokens < 1) {
+    throw new TypeError("maximum output tokens must be a positive safe integer");
+  }
+
+  const admitted = input.admitted;
+  const journal = input.journal;
+  const selection = Object.freeze({
+    accountId: input.selection.accountId,
+    apiKey: input.selection.apiKey,
+    region: input.selection.region,
+    model: input.selection.model,
+  });
+  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const allowWrite = admitted.tools.write !== undefined;
+  const commandExecutor = input.commandExecutor;
+  const toolDefinitions = toolDefinitionsWithDescriptions(
+    descriptions,
+    allowWrite,
+    commandExecutor !== undefined,
+  );
+
+  return runSharedFileTurn({
+    admitted,
+    journal,
+    provider: "bedrock-converse",
+    prepare: () => appendAdmittedUserMessage(journal, admitted),
+    signature: [
+      selection.accountId,
+      selection.apiKey,
+      selection.region,
+      selection.model,
+      descriptions.read,
+      descriptions.edit,
+      descriptions.write,
+      descriptions.search,
+      descriptions.command,
+      allowWrite,
+      commandExecutor,
+      input.maxModelRequests,
+      input.maxOutputTokens,
+    ],
+    execute: (scope) => executeFileLoop(input, scope, selection, toolDefinitions),
+    shouldSuspend: (turn) =>
+      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+    suspendedResult,
+    conflictResult: ({ sameProvider, previous }) => {
+      const prior = sameProvider ? (previous as AdmittedBedrockConverseFileTurnResult) : undefined;
+      return result("reconciliation-required", {
+        reason: "provider-intent",
+        responses: prior?.responses ?? emptyResponses(),
+        toolResults: prior?.toolResults ?? emptyToolResults(),
+      });
+    },
+  });
+}
+
+async function executeFileLoop(
+  input: {
+    readonly admitted: AdmittedSubmission;
+    readonly selection: BedrockConverseSelection;
+    readonly journal: OpenJournal;
+    readonly maxModelRequests: number;
+    readonly maxOutputTokens: number;
+    readonly fetcher?: typeof fetch;
+    readonly onProgress?: (text: string) => void;
+    readonly signal?: AbortSignal;
+    readonly commandExecutor?: CommandToolExecutor;
+  },
+  scope: JournalScope,
+  selection: BedrockConverseSelection,
+  toolDefinitions: readonly ControlValue[],
+): Promise<AdmittedBedrockConverseFileTurnResult> {
+  const { admitted, journal } = input;
+  const responses: BedrockConverseResult[] = [];
+  const toolResults: FileTurnToolResult[] = [];
+  const completedCallIds = new Set<string>();
+  const refuseContext = async (): Promise<AdmittedBedrockConverseFileTurnResult> => {
+    const details = {
+      responses: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await completeRefusedConversationIfSafe(journal, admitted))
+      ? result("context-unavailable", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
+  const message = admitted.admission.message;
+  if (
+    admitted.admission.profile.profile.profileId !== admitted.admission.profileId ||
+    !isObject(message) ||
+    Object.keys(message).length !== 1 ||
+    !Object.hasOwn(message, "text") ||
+    typeof message["text"] !== "string" ||
+    message["text"].length === 0
+  ) {
+    return refuseContext();
+  }
+
+  for (let roundNumber = 1; roundNumber <= input.maxModelRequests; roundNumber++) {
+    if (input.signal?.aborted) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
+    let body: ControlObject;
+    let intent: ControlObject;
+    try {
+      const context = await captureProviderRequestContext({
+        journal,
+        admitted,
+        requestId,
+        provider: "bedrock-converse",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+        model: selection.model,
+        bedrockRegion: selection.region,
+        bedrockMaxOutputTokens: input.maxOutputTokens,
+      });
+      body = freezeFileTurnValue({
+        ...context.fields,
+        inferenceConfig: { maxTokens: input.maxOutputTokens },
+        toolConfig: { tools: toolDefinitions },
+      });
+      intent = buildProviderRequestIntent({
+        provider: "bedrock-converse",
+        phase: "loop-round",
+        accountId: selection.accountId,
+        model: selection.model,
+        body,
+      });
+      validateProviderRequestCapacity({
+        provider: "bedrock-converse",
+        body,
+        model: selection.model,
+        intent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
+
+    const round = await requestRound({
+      journal,
+      scope,
+      requestId,
+      intent,
+      selection,
+      body,
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+    if (input.signal?.aborted) {
+      if (round.status === "response") responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (round.status === "reconcile") {
+      if (round.response) responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: round.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const response = round.response;
+    responses.push(response);
+    if (response.status !== "completed") {
+      await completeConversationSubmission(journal, admitted);
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const responseContent = response.message?.["content"];
+    if (!Array.isArray(responseContent)) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    try {
+      await appendAssistantMessage({
+        journal,
+        admitted,
+        requestId,
+        provider: "bedrock-converse",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+        model: selection.model,
+        bedrockRegion: selection.region,
+        bedrockMaxOutputTokens: input.maxOutputTokens,
+        text: response.text,
+        opaque: responseContent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
+    if (response.toolCalls.length === 0) {
+      await completeConversationSubmission(journal, admitted);
+      return result("completed", {
+        text: response.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (response.stopReason !== "tool_use" || !nativeAssistantContent(response)) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (response.toolCalls.some(({ id }) => !TOOL_USE_ID.test(id))) {
+      await completeConversationSubmission(journal, admitted);
+      return result("invalid-tool-batch", {
+        reason: "malformed-call",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const batch = prepareFileToolBatch(
+      response.toolCalls.map(({ index, id, name, input: args }) => ({
+        callId: id,
+        itemId: String(index),
+        name,
+        arguments: args,
+      })),
+      completedCallIds,
+      false,
+      admitted.tools.write !== undefined,
+      input.commandExecutor !== undefined,
+    );
+    if (batch.status !== "valid") {
+      await completeConversationSubmission(journal, admitted);
+      return result("invalid-tool-batch", {
+        reason: batch.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    for (const call of batch.calls) completedCallIds.add(call.callId);
+
+    const execution = await executeFileToolBatch(
+      admitted,
+      batch.calls,
+      input.signal,
+      input.commandExecutor,
+      requestId,
+    );
+    toolResults.push(...execution.toolResults);
+    await appendToolResults({
+      journal,
+      admitted,
+      results: execution.toolResults,
+      provider: "bedrock-converse",
+      model: selection.model,
+      bedrockRegion: selection.region,
+      bedrockMaxOutputTokens: input.maxOutputTokens,
+      accountBindingId: selection.accountId,
+    });
+    if (execution.status === "reconcile") {
+      return result("reconciliation-required", {
+        reason: "tool-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (roundNumber === input.maxModelRequests) {
+      return result("continuation-required", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+  }
+  return result("continuation-required", {
+    responses: Object.freeze(responses),
+    toolResults: Object.freeze(toolResults),
+  });
+}
+
+function nativeAssistantContent(
+  response: BedrockConverseResult,
+): readonly ControlValue[] | undefined {
+  const content = response.message?.["content"];
+  if (!Array.isArray(content)) return undefined;
+  const toolBlocks = content.filter(isObject).filter((block) => isObject(block["toolUse"]));
+  if (toolBlocks.length !== response.toolCalls.length) return undefined;
+  for (let index = 0; index < toolBlocks.length; index++) {
+    const block = toolBlocks[index];
+    const toolUse = block?.["toolUse"];
+    const call = response.toolCalls[index];
+    if (
+      !isObject(toolUse) ||
+      !call ||
+      toolUse["toolUseId"] !== call.id ||
+      toolUse["name"] !== call.name ||
+      toolUse["input"] !== call.input
+    ) {
+      return undefined;
+    }
+  }
+  return content;
+}
+
+async function requestRound(input: {
+  readonly journal: Journal;
+  readonly scope: JournalScope;
+  readonly requestId: string;
+  readonly intent: ControlObject;
+  readonly selection: BedrockConverseSelection;
+  readonly body: ControlObject;
+  readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
+}): Promise<
+  | { readonly status: "response"; readonly response: BedrockConverseResult }
+  | {
+      readonly status: "reconcile";
+      readonly reason: "provider-intent" | "provider-outcome";
+      readonly response?: BedrockConverseResult;
+    }
+> {
+  try {
+    const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
+    if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+  } catch {
+    return { status: "reconcile", reason: "provider-intent" };
+  }
+  let response: BedrockConverseResult;
+  try {
+    const request = {
+      selection: input.selection,
+      body: input.body,
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    };
+    response = input.fetcher
+      ? await requestBedrockConverse(request, input.fetcher)
+      : await requestBedrockConverse(request);
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome" };
+  }
+  if (response.status === "unknown") {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+  try {
+    const receipt = await input.journal.recordResult(
+      input.scope,
+      input.requestId,
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : "failed",
+    );
+    if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+  return { status: "response", response };
+}
