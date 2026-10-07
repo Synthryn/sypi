@@ -2,6 +2,7 @@ import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
+  captureMetaResponsesOptions,
   requestResponses,
   type ResponsesResult,
   type ResponsesSelection,
@@ -191,7 +192,7 @@ function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
-  service: "openai" | "xai",
+  service: "openai" | "xai" | "meta",
 ): readonly ControlValue[] {
   if (
     descriptions.read === undefined &&
@@ -201,7 +202,7 @@ function toolDefinitionsWithDescriptions(
     descriptions.command === undefined &&
     allowWrite &&
     allowCommand &&
-    service === "openai"
+    service !== "xai"
   ) {
     return TOOL_DEFINITIONS;
   }
@@ -317,14 +318,19 @@ function runFileTurn(
   const signal = input.signal;
   const commandExecutor = input.commandExecutor;
   const service = input.selection.service ?? "openai";
-  if (service !== "openai" && service !== "xai") {
+  if (service !== "openai" && service !== "xai" && service !== "meta") {
     throw new TypeError("Responses service is unsupported");
+  }
+  const metaOptions = captureMetaResponsesOptions(input.selection.metaOptions);
+  if (service !== "meta" && metaOptions !== undefined) {
+    throw new TypeError("Meta Responses options require the Meta service");
   }
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
     model: input.selection.model,
     service,
+    ...(metaOptions === undefined ? {} : { metaOptions }),
   });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
@@ -345,6 +351,9 @@ function runFileTurn(
       selection.apiKey,
       selection.model,
       selection.service,
+      selection.metaOptions?.reasoning?.effort ?? null,
+      selection.metaOptions?.maxOutputTokens ?? null,
+      selection.metaOptions?.promptCacheRetention ?? null,
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -400,6 +409,7 @@ async function executeTurn(
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider = selection.service === "xai" ? "xai-responses" : "responses";
+  const responsesService = nativeProvider === "responses" ? selection.service : undefined;
   const message = admission.message;
   const toolResults: FileTurnToolResult[] = [];
   const responses: ResponsesResult[] = [];
@@ -447,6 +457,9 @@ async function executeTurn(
         provider: nativeProvider,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
+        ...(responsesService === undefined ? {} : { responsesService }),
+        ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
+        model: selection.model,
       });
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";
@@ -462,6 +475,7 @@ async function executeTurn(
         body,
         model: selection.model,
         intent,
+        ...(responsesService === undefined ? {} : { responsesService }),
       });
     } catch (error) {
       if (error instanceof ProviderRequestContextError) return refuseContext();
@@ -518,6 +532,9 @@ async function executeTurn(
         admitted,
         requestId,
         provider: nativeProvider,
+        ...(responsesService === undefined ? {} : { responsesService }),
+        ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
+        model: selection.model,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         text: response.text,
@@ -573,6 +590,9 @@ async function executeTurn(
       admitted,
       results: execution.toolResults,
       provider: nativeProvider,
+      ...(responsesService === undefined ? {} : { responsesService }),
+      ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
+      model: selection.model,
       accountBindingId: selection.accountId,
     });
     if (execution.status === "reconcile") {

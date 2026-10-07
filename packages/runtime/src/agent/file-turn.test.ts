@@ -2581,3 +2581,275 @@ it("xAI Responses file work preserves admitted authority and native call pairing
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("Meta Responses replays encrypted tool history without widening file authority", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-meta-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, "before\n");
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner: {
+        requestEdit: async (request) => {
+          approvals.push(request);
+          return { approvalId: `approval-${request.callId}` };
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity, clientId: "client-meta", execution },
+    });
+    const accepted = await submit(submitFrame("meta-file-turn", "read and attempt an edit"));
+    if (!accepted.admitted) throw new Error("Meta file turn was not admitted");
+    const admitted = accepted.admitted;
+    const metaOptions = {
+      reasoning: { effort: "high" as const },
+      maxOutputTokens: 1024,
+      promptCacheRetention: "in_memory" as const,
+    };
+    const selection = {
+      service: "meta" as const,
+      accountId: "meta-file-account",
+      apiKey: "synthetic-meta-file-key",
+      model: "meta-file-model",
+      metaOptions,
+    };
+    const expectedRevision = revision("before\n");
+    const reasoning = {
+      id: "rs-meta-file-1",
+      type: "reasoning",
+      summary: [],
+      encrypted_content: "opaque-meta-file-ciphertext",
+      provider_extension: { kept: ["as-is", 3] },
+    };
+    const commentary = {
+      ...messageItem("meta-commentary-1", "I will check the file first."),
+      phase: "commentary",
+    };
+    const readCall = functionCall(
+      "meta-read-item",
+      "meta-read-call",
+      "read",
+      '{"path":"allowed/notes.txt"}',
+    );
+    const editCall = functionCall(
+      "meta-edit-item",
+      "meta-edit-call",
+      "edit",
+      JSON.stringify({
+        path: "allowed/notes.txt",
+        expectedRevision,
+        replacement: "must remain unchanged\n",
+      }),
+    );
+    const firstOutput = [reasoning, commentary, readCall, editCall];
+    const requests: {
+      readonly url: string;
+      readonly headers: Headers;
+      readonly init: RequestInit | undefined;
+      readonly body: Record<string, unknown>;
+    }[] = [];
+    const fetcher: typeof fetch = async (url, init) => {
+      const rawUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      requests.push({
+        url: rawUrl,
+        headers: new Headers(init?.headers),
+        init,
+        body: requestBody(init),
+      });
+      return requests.length === 1
+        ? syntheticResponse("meta-file-response-1", firstOutput)
+        : syntheticResponse("meta-file-response-2", [
+            messageItem("meta-final-message", "Read completed; the edit was denied."),
+          ]);
+    };
+
+    const turnPromise = runAdmittedResponsesFileLoop({
+      admitted,
+      selection,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    Reflect.set(metaOptions.reasoning, "effort", "xhigh");
+    const turn = await turnPromise;
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "Read completed; the edit was denied.",
+      toolResults: [
+        {
+          callId: "meta-read-call",
+          result: { status: "completed", operation: "read", text: "before\n" },
+        },
+        { callId: "meta-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(turn.responses[0]?.provider).toBe("meta-responses");
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://api.meta.ai/v1/responses",
+      "https://api.meta.ai/v1/responses",
+    ]);
+    expect(requests.map(({ headers }) => headers.get("authorization"))).toEqual([
+      "Bearer synthetic-meta-file-key",
+      "Bearer synthetic-meta-file-key",
+    ]);
+    expect(requests.every(({ init }) => init?.redirect === "manual")).toBe(true);
+    expect(requests.map(({ body }) => [body["store"], body["include"], body["reasoning"]])).toEqual(
+      [
+        [false, ["reasoning.encrypted_content"], { effort: "high" }],
+        [false, ["reasoning.encrypted_content"], { effort: "high" }],
+      ],
+    );
+    const secondInput = requests[1]?.body["input"];
+    if (!Array.isArray(secondInput)) throw new Error("Meta continuation omitted its input");
+    expect(secondInput.map(parseResponsesToolOutput)).toEqual([
+      { role: "user", content: "read and attempt an edit" },
+      ...firstOutput,
+      {
+        type: "function_call_output",
+        call_id: "meta-read-call",
+        output: {
+          status: "completed",
+          operation: "read",
+          text: "before\n",
+          revision: expectedRevision,
+        },
+      },
+      {
+        type: "function_call_output",
+        call_id: "meta-edit-call",
+        output: { status: "denied", reason: "policy" },
+      },
+    ]);
+    expect(requests[1]?.body["max_output_tokens"]).toBe(1024);
+    expect(requests[1]?.body["prompt_cache_retention"]).toBe("in_memory");
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    expect(approvals).toHaveLength(0);
+    expect(requests).toHaveLength(2);
+
+    const malformed = await submit(submitFrame("meta-malformed-history", "reject malformed data"));
+    if (!malformed.admitted) throw new Error("malformed-history control was not admitted");
+    const beforeMalformed = requests.length;
+    const refused = await runAdmittedResponsesFileLoop({
+      admitted: malformed.admitted,
+      selection: {
+        ...selection,
+        metaOptions: {
+          reasoning: { effort: "high" },
+          maxOutputTokens: 1024,
+          promptCacheRetention: "in_memory",
+        },
+      },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async (url, init) => {
+        const rawUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+        requests.push({
+          url: rawUrl,
+          headers: new Headers(init?.headers),
+          init,
+          body: requestBody(init),
+        });
+        return syntheticResponse("meta-malformed-response", [
+          { id: "rs-missing-ciphertext", type: "reasoning", summary: [] },
+          functionCall(
+            "meta-malformed-read",
+            "meta-malformed-call",
+            "read",
+            '{"path":"allowed/notes.txt"}',
+          ),
+        ]);
+      },
+    });
+    expect(refused).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+    });
+    expect(requests).toHaveLength(beforeMalformed + 1);
+    expect(refused.toolResults).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    expect(approvals).toHaveLength(0);
+
+    const duplicateSubmit = createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-meta-duplicate-ids" },
+        clientId: "client-meta-duplicate-ids",
+        execution,
+      },
+    });
+    const duplicateAdmission = await duplicateSubmit(
+      submitFrame("meta-duplicate-item-ids", "do not run duplicate-item calls"),
+    );
+    if (!duplicateAdmission.admitted) {
+      throw new Error("duplicate-item control was not admitted");
+    }
+    const beforeDuplicate = requests.length;
+    const duplicateCalls = await runAdmittedResponsesFileLoop({
+      admitted: duplicateAdmission.admitted,
+      selection: {
+        ...selection,
+        metaOptions: {
+          reasoning: { effort: "high" },
+          maxOutputTokens: 1024,
+          promptCacheRetention: "in_memory",
+        },
+      },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async (url, init) => {
+        const rawUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+        requests.push({
+          url: rawUrl,
+          headers: new Headers(init?.headers),
+          init,
+          body: requestBody(init),
+        });
+        return syntheticResponse("meta-duplicate-item-response", [
+          functionCall(
+            "meta-duplicate-item-id",
+            "meta-duplicate-read-call",
+            "read",
+            '{"path":"allowed/notes.txt"}',
+          ),
+          functionCall(
+            "meta-duplicate-item-id",
+            "meta-duplicate-edit-call",
+            "edit",
+            JSON.stringify({
+              path: "allowed/notes.txt",
+              expectedRevision,
+              replacement: "must remain unchanged\n",
+            }),
+          ),
+        ]);
+      },
+    });
+    expect(duplicateCalls).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+    });
+    expect(requests).toHaveLength(beforeDuplicate + 1);
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    expect(approvals).toHaveLength(0);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

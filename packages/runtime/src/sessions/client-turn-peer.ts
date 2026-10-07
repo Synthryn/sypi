@@ -10,7 +10,11 @@ import {
   appendAdmittedUserMessage,
   ProviderRequestContextError,
 } from "../context/request-context.ts";
-import type { ResponsesResult, ResponsesSelection } from "../providers/responses.ts";
+import {
+  captureMetaResponsesOptions,
+  type ResponsesResult,
+  type ResponsesSelection,
+} from "../providers/responses.ts";
 import type { MessagesResult, MessagesSelection } from "../providers/messages.ts";
 import type {
   GenerateContentResult,
@@ -264,7 +268,16 @@ export function createRuntimeClientPeer(
   const submit = input.submit;
   const journal = input.journal;
   const provider = input.provider ?? "responses";
-  const selection = Object.freeze({ ...input.selection });
+  const rawMetaOptions =
+    provider === "responses" ? (input.selection as ResponsesSelection).metaOptions : undefined;
+  const metaOptions = captureMetaResponsesOptions(rawMetaOptions);
+  if (rawMetaOptions !== undefined && (input.selection as ResponsesSelection).service !== "meta") {
+    throw new TypeError("Meta Responses options require the Meta service");
+  }
+  const selection = Object.freeze({
+    ...input.selection,
+    ...(metaOptions === undefined ? {} : { metaOptions }),
+  });
   const chatCompletionsOptions =
     input.provider === "chat-completions"
       ? captureChatCompletionsOptions(

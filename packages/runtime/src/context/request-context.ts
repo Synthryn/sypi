@@ -15,6 +15,11 @@ import {
   type CapturedChatCompletionsOptions,
   type ChatCompletionsService,
 } from "../providers/chat-completions-request.ts";
+import {
+  validateMetaResponsesInput,
+  type MetaResponsesOptions,
+  type ResponsesSelection,
+} from "../providers/responses.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 import {
@@ -40,6 +45,7 @@ const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.free
   "generate-content": "google-generate-content",
   "chat-completions": "openai-chat-completions",
 });
+const META_RESPONSES_PROVIDER_ID_PREFIX = "meta-responses:";
 
 const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "responses-file-turn",
@@ -82,7 +88,24 @@ function providerIdFor(
   service?: ChatCompletionsService,
   model?: string,
   options?: CapturedChatCompletionsOptions,
+  responsesService?: ResponsesSelection["service"],
+  metaOptions?: MetaResponsesOptions,
 ): string {
+  if (provider === "responses" && responsesService === "meta") {
+    if (!model) throw contextUnavailable();
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          model,
+          metaOptions?.reasoning?.effort ?? null,
+          metaOptions?.maxOutputTokens ?? null,
+          metaOptions?.promptCacheRetention ?? null,
+        ]),
+      )
+      .digest("hex");
+    return `${META_RESPONSES_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (provider === "xai-responses") return PROVIDER_IDS[provider];
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service === "local") {
     if (!model || options?.service !== "local") throw contextUnavailable();
@@ -321,7 +344,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
   const opaque = binding.opaque;
   const text =
     binding.providerId === PROVIDER_IDS.responses ||
-    binding.providerId === PROVIDER_IDS["xai-responses"]
+    binding.providerId === PROVIDER_IDS["xai-responses"] ||
+    /^meta-responses:[a-f0-9]{64}$/u.test(binding.providerId)
       ? responsesPlaintext(opaque)
       : binding.providerId === PROVIDER_IDS.messages
         ? messagesPlaintext(opaque)
@@ -407,6 +431,7 @@ function responsesHistory(
   records: readonly ConversationRecord[],
   providerId: string,
   accountBindingId: string,
+  meta: boolean,
 ): ControlValue[] {
   const input: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -426,7 +451,13 @@ function responsesHistory(
         if (!isObject(item)) throw contextUnavailable();
         if (item["type"] === "function_call") {
           const callId = item["call_id"];
-          if (typeof callId !== "string" || pendingCalls.has(callId)) throw contextUnavailable();
+          if (
+            typeof callId !== "string" ||
+            (meta && (callId.length < 1 || callId.length > 64)) ||
+            pendingCalls.has(callId)
+          ) {
+            throw contextUnavailable();
+          }
           pendingCalls.add(callId);
         }
       }
@@ -448,7 +479,12 @@ function responsesHistory(
     });
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
-  return input;
+  if (!meta) return input;
+  try {
+    return validateMetaResponsesInput(input) ?? input;
+  } catch {
+    throw contextUnavailable();
+  }
 }
 
 function messagesHistory(
@@ -734,6 +770,8 @@ export async function captureProviderRequestContext(input: {
   readonly accountBindingId: string;
   readonly apiKey: string;
   readonly service?: ChatCompletionsService;
+  readonly responsesService?: ResponsesSelection["service"];
+  readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): Promise<{
@@ -741,11 +779,22 @@ export async function captureProviderRequestContext(input: {
   readonly fields: ControlObject;
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
+  if (
+    (input.responsesService !== undefined || input.metaOptions !== undefined) &&
+    input.provider !== "responses"
+  ) {
+    throw contextUnavailable();
+  }
+  if (input.metaOptions !== undefined && input.responsesService !== "meta") {
+    throw contextUnavailable();
+  }
   const providerId = providerIdFor(
     input.provider,
     service,
     input.model,
     input.chatCompletionsOptions,
+    input.responsesService,
+    input.metaOptions,
   );
   let cut: ConversationRequestCut;
   try {
@@ -780,7 +829,12 @@ export async function captureProviderRequestContext(input: {
   const instructions = instructionsOf(input.admitted);
   const history =
     input.provider === "responses" || input.provider === "xai-responses"
-      ? responsesHistory(cut.records, providerId, input.accountBindingId)
+      ? responsesHistory(
+          cut.records,
+          providerId,
+          input.accountBindingId,
+          input.provider === "responses" && input.responsesService === "meta",
+        )
       : input.provider === "messages"
         ? messagesHistory(cut.records, providerId, input.accountBindingId)
         : input.provider === "generate-content"
@@ -793,36 +847,52 @@ export async function captureProviderRequestContext(input: {
             );
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
-    input.provider === "xai-responses"
+    input.provider === "responses" && input.responsesService === "meta"
       ? {
           ...(instructions.length === 0 ? {} : { instructions }),
           input: history,
           store: false,
           include: ["reasoning.encrypted_content"],
+          ...(input.metaOptions?.reasoning === undefined
+            ? {}
+            : { reasoning: input.metaOptions.reasoning }),
+          ...(input.metaOptions?.maxOutputTokens === undefined
+            ? {}
+            : { max_output_tokens: input.metaOptions.maxOutputTokens }),
+          ...(input.metaOptions?.promptCacheRetention === undefined
+            ? {}
+            : { prompt_cache_retention: input.metaOptions.promptCacheRetention }),
         }
-      : input.provider === "responses"
+      : input.provider === "xai-responses"
         ? {
             ...(instructions.length === 0 ? {} : { instructions }),
             input: history,
+            store: false,
+            include: ["reasoning.encrypted_content"],
           }
-        : input.provider === "messages"
+        : input.provider === "responses"
           ? {
-              ...(instructions.length === 0 ? {} : { system: instructions }),
-              messages: history,
+              ...(instructions.length === 0 ? {} : { instructions }),
+              input: history,
             }
-          : input.provider === "generate-content"
+          : input.provider === "messages"
             ? {
-                ...(instructions.length === 0
-                  ? {}
-                  : { systemInstruction: { parts: [{ text: instructions }] } }),
-                contents: history,
+                ...(instructions.length === 0 ? {} : { system: instructions }),
+                messages: history,
               }
-            : {
-                messages:
-                  instructions.length === 0
-                    ? history
-                    : [{ role: "system", content: instructions }, ...history],
-              };
+            : input.provider === "generate-content"
+              ? {
+                  ...(instructions.length === 0
+                    ? {}
+                    : { systemInstruction: { parts: [{ text: instructions }] } }),
+                  contents: history,
+                }
+              : {
+                  messages:
+                    instructions.length === 0
+                      ? history
+                      : [{ role: "system", content: instructions }, ...history],
+                };
   return Object.freeze({
     providerId,
     fields: Object.freeze(fields),
@@ -834,6 +904,7 @@ export function validateProviderRequestCapacity(input: {
   readonly body: ControlObject;
   readonly model: string;
   readonly intent: ControlObject;
+  readonly responsesService?: ResponsesSelection["service"];
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): void {
   try {
@@ -880,6 +951,8 @@ interface AssistantMessageInput {
   readonly requestId: string;
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
+  readonly responsesService?: ResponsesSelection["service"];
+  readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
@@ -900,6 +973,8 @@ function assistantMessageRecord(input: AssistantMessageInput): ConversationRecor
         input.service,
         input.model,
         input.chatCompletionsOptions,
+        input.responsesService,
+        input.metaOptions,
       ),
       accountBindingId: input.accountBindingId,
       opaque: input.opaque,
@@ -944,6 +1019,8 @@ export async function appendToolResults(input: {
   readonly results: readonly FileTurnToolResult[];
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
+  readonly responsesService?: ResponsesSelection["service"];
+  readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
@@ -964,6 +1041,8 @@ export async function appendToolResults(input: {
           input.service,
           input.model,
           input.chatCompletionsOptions,
+          input.responsesService,
+          input.metaOptions,
         ),
         accountBindingId: input.accountBindingId,
         ...(opaque === undefined ? {} : { opaque }),

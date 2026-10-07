@@ -103,7 +103,7 @@ import {
 } from "../tools/managed-files.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
-import type { ResponsesSelection } from "../providers/responses.ts";
+import { captureMetaResponsesOptions, type ResponsesSelection } from "../providers/responses.ts";
 import {
   captureChatCompletionsOptions,
   validateChatCompletionsOptionsForModel,
@@ -135,6 +135,10 @@ export type PrivateRuntimeProvider =
     })
   | (PrivateRuntimeProviderBase & {
       readonly kind: "xai-responses";
+      readonly selection: ResponsesSelection;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "meta-responses";
       readonly selection: ResponsesSelection;
     })
   | (PrivateRuntimeProviderBase & {
@@ -336,7 +340,12 @@ function captureProvider(
     throw new TypeError("private runtime provider binding metadata is invalid");
   }
 
-  const selection = Object.freeze({ ...provider.selection });
+  const rawMetaOptions: unknown = Reflect.get(provider.selection, "metaOptions");
+  const metaOptions = captureMetaResponsesOptions(rawMetaOptions);
+  const selection = Object.freeze({
+    ...provider.selection,
+    ...(metaOptions === undefined ? {} : { metaOptions }),
+  });
   const anonymousLocal = provider.kind === "chat-completions" && provider.service === "local";
   const base = {
     label: provider.label,
@@ -353,9 +362,13 @@ function captureProvider(
   if (
     responsesService !== undefined &&
     responsesService !== "openai" &&
-    responsesService !== "xai"
+    responsesService !== "xai" &&
+    responsesService !== "meta"
   ) {
     throw new TypeError("private Responses service selection is unsupported");
+  }
+  if (rawMetaOptions !== undefined && responsesService !== "meta") {
+    throw new TypeError("Meta Responses options require the Meta service");
   }
   const kind: unknown = Reflect.get(provider, "kind");
   if (
@@ -375,20 +388,26 @@ function captureProvider(
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
   if (kind === undefined) {
-    if (responsesService === "xai") {
-      throw new TypeError("xAI Responses requires an explicit provider kind");
+    if (responsesService === "xai" || responsesService === "meta") {
+      throw new TypeError("alternate Responses services require an explicit provider kind");
     }
     return Object.freeze(base) as PrivateRuntimeProvider;
   }
   if (kind === "responses") {
-    if (responsesService === "xai") {
-      throw new TypeError("xAI Responses requires its distinct provider kind");
+    if (responsesService === "xai" || responsesService === "meta") {
+      throw new TypeError("alternate Responses services require their distinct provider kind");
     }
     return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
   }
   if (kind === "xai-responses") {
     if (responsesService !== "xai") {
       throw new TypeError("xAI Responses requires its fixed service selection");
+    }
+    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+  }
+  if (kind === "meta-responses") {
+    if (responsesService !== "meta") {
+      throw new TypeError("Meta Responses requires its fixed service selection");
     }
     return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
   }
@@ -443,7 +462,10 @@ function approvalPrincipal(
   if (!provider) return undefined;
   return Object.freeze({
     kind: "model",
-    provider: provider.kind === "xai-responses" ? "responses" : (provider.kind ?? "responses"),
+    provider:
+      provider.kind === "xai-responses" || provider.kind === "meta-responses"
+        ? "responses"
+        : (provider.kind ?? "responses"),
     model: provider.selection.model,
   });
 }

@@ -761,3 +761,305 @@ it("xAI Responses preserves fixed origin and streamed function identity", async 
   ).rejects.toThrow("text-only");
   expect(unsupportedCalls).toBe(0);
 });
+
+it("Meta Responses replays encrypted reasoning statelessly with explicit controls", async () => {
+  const metaSelection = {
+    service: "meta" as const,
+    accountId: "meta-account-synthetic",
+    apiKey: "meta-key-must-not-fallback",
+    model: "meta-model-synthetic",
+    metaOptions: {
+      reasoning: { effort: "high" as const },
+      maxOutputTokens: 2048,
+      promptCacheRetention: "in_memory" as const,
+    },
+  };
+  const priorReasoning = {
+    type: "reasoning",
+    id: "rs-meta-prior",
+    summary: [],
+    encrypted_content: "opaque-meta-ciphertext-unchanged",
+    provider_extension: { retained: true },
+  };
+  const priorMessage = {
+    type: "message",
+    id: "msg-meta-commentary",
+    status: "completed",
+    role: "assistant",
+    phase: "commentary",
+    content: [{ type: "output_text", text: "I am checking the file.", annotations: [] }],
+  };
+  const priorCall = {
+    type: "function_call",
+    id: "fc-meta-prior",
+    call_id: "call-meta-prior",
+    name: "read",
+    arguments: '{"path":"allowed/notes.txt"}',
+  };
+  const priorOutput = {
+    type: "function_call_output",
+    call_id: "call-meta-prior",
+    output: '{"status":"completed"}',
+  };
+  const message = {
+    id: "msg-meta-current",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: "The answer is ready.", annotations: [] }],
+  };
+  const wire = [
+    event({
+      type: "response.output_item.added",
+      response_id: "resp-meta-current",
+      output_index: 0,
+      item: message,
+    }),
+    event({
+      type: "response.output_item.done",
+      response_id: "resp-meta-current",
+      output_index: 0,
+      item: message,
+    }),
+    event({
+      type: "response.completed",
+      response_id: "resp-meta-current",
+      response: {
+        id: "resp-meta-current",
+        status: "completed",
+        output: [message],
+        usage: { input_tokens: 120, output_tokens: 24 },
+      },
+    }),
+  ].join("");
+  let url: Parameters<typeof fetch>[0] | undefined;
+  let init: RequestInit | undefined;
+  let calls = 0;
+  const result = await requestResponses(
+    {
+      selection: metaSelection,
+      body: {
+        input: [
+          { role: "user", content: "Read the file." },
+          priorReasoning,
+          priorMessage,
+          priorCall,
+          priorOutput,
+          { role: "user", content: "Now summarize it." },
+        ],
+        reasoning: { effort: "high" },
+        max_output_tokens: 2048,
+        prompt_cache_retention: "in_memory",
+      },
+    },
+    async (requestUrl, requestInit) => {
+      calls++;
+      url = requestUrl;
+      init = requestInit;
+      return responseFrom(wire).response;
+    },
+  );
+
+  expect(calls).toBe(1);
+  expect(url).toBe("https://api.meta.ai/v1/responses");
+  expect(init?.redirect).toBe("manual");
+  expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${metaSelection.apiKey}`);
+  if (typeof init?.body !== "string") throw new Error("Meta request body was not serialized");
+  const sent = JSON.parse(init.body) as Record<string, unknown>;
+  expect(sent).toMatchObject({
+    model: metaSelection.model,
+    stream: true,
+    store: false,
+    include: ["reasoning.encrypted_content"],
+    reasoning: { effort: "high" },
+    max_output_tokens: 2048,
+    prompt_cache_retention: "in_memory",
+  });
+  expect(sent["input"]).toEqual([
+    { role: "user", content: "Read the file." },
+    priorReasoning,
+    priorMessage,
+    priorCall,
+    priorOutput,
+    { role: "user", content: "Now summarize it." },
+  ]);
+  expect(result).toMatchObject({
+    provider: "meta-responses",
+    status: "completed",
+    accountId: metaSelection.accountId,
+    model: metaSelection.model,
+    text: "The answer is ready.",
+  });
+
+  await expect(
+    requestResponses(
+      {
+        selection: metaSelection,
+        body: {
+          input: [
+            { type: "reasoning", id: "rs-missing-ciphertext", summary: [] },
+            { type: "message", role: "assistant", content: [{ type: "output_text", text: "x" }] },
+          ],
+        },
+      },
+      async () => {
+        calls++;
+        return responseFrom(wire).response;
+      },
+    ),
+  ).rejects.toThrow("encrypted content");
+  expect(calls).toBe(1);
+  await expect(
+    requestResponses(
+      {
+        selection: metaSelection,
+        body: {
+          input: [{ role: "user", content: "do not attach identity metadata" }],
+          safety_identifier: "private-user-id",
+        },
+      },
+      async () => {
+        calls++;
+        return responseFrom(wire).response;
+      },
+    ),
+  ).rejects.toThrow("unsupported control");
+  expect(calls).toBe(1);
+
+  const rawReasoning = "must-not-escape-as-plaintext";
+  const rawReasoningResult = await requestResponses(
+    {
+      selection: metaSelection,
+      body: {
+        input: "continue the private reasoning path",
+        reasoning: { effort: "high" },
+        max_output_tokens: 2048,
+        prompt_cache_retention: "in_memory",
+      },
+    },
+    async () =>
+      responseFrom(event({ type: "response.reasoning_text.delta", delta: rawReasoning })).response,
+  );
+  expect(rawReasoningResult).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-event" },
+  });
+  expect(JSON.stringify(rawReasoningResult)).not.toContain(rawReasoning);
+});
+
+it("Meta Responses refuses duplicate function item IDs before exposing calls", async () => {
+  const metaDuplicateSelection = {
+    service: "meta" as const,
+    accountId: "meta-duplicate-id-account",
+    apiKey: "synthetic-meta-duplicate-key",
+    model: "meta-duplicate-id-model",
+  };
+  const duplicateItemId = "fc-meta-duplicate-item";
+  const firstCall = {
+    id: duplicateItemId,
+    type: "function_call",
+    call_id: "meta-duplicate-call-one",
+    name: "read",
+    arguments: '{"path":"allowed/notes.txt"}',
+  };
+  const secondCall = {
+    id: duplicateItemId,
+    type: "function_call",
+    call_id: "meta-duplicate-call-two",
+    name: "read",
+    arguments: '{"path":"allowed/notes.txt"}',
+  };
+  const functionCalls = [firstCall, secondCall];
+  const responseId = "resp-meta-duplicate-items";
+  const wire = [
+    ...functionCalls.flatMap((item, outputIndex) => [
+      event({
+        type: "response.output_item.added",
+        response_id: responseId,
+        output_index: outputIndex,
+        item,
+      }),
+      event({
+        type: "response.function_call_arguments.done",
+        response_id: responseId,
+        output_index: outputIndex,
+        item_id: duplicateItemId,
+        arguments: item.arguments,
+      }),
+      event({
+        type: "response.output_item.done",
+        response_id: responseId,
+        output_index: outputIndex,
+        item,
+      }),
+    ]),
+    event({
+      type: "response.completed",
+      response_id: responseId,
+      response: { id: responseId, status: "completed", output: functionCalls },
+    }),
+  ].join("");
+  const result = await requestResponses(
+    {
+      selection: metaDuplicateSelection,
+      body: {
+        input: [{ role: "user", content: "Read the permitted file." }],
+        tools: [
+          {
+            type: "function",
+            name: "read",
+            parameters: {
+              type: "object",
+              properties: { path: { type: "string" } },
+              required: ["path"],
+              additionalProperties: false,
+            },
+          },
+        ],
+      },
+    },
+    async () => responseFrom(wire).response,
+  );
+
+  expect(result).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "malformed-meta-output" },
+  });
+
+  let inputFetches = 0;
+  await expect(
+    requestResponses(
+      {
+        selection: metaDuplicateSelection,
+        body: {
+          input: [
+            { role: "user", content: "Read the permitted file." },
+            firstCall,
+            secondCall,
+            { type: "function_call_output", call_id: "meta-duplicate-call-one", output: "{}" },
+            { type: "function_call_output", call_id: "meta-duplicate-call-two", output: "{}" },
+            { role: "user", content: "Summarize the result." },
+          ],
+          tools: [
+            {
+              type: "function",
+              name: "read",
+              parameters: {
+                type: "object",
+                properties: { path: { type: "string" } },
+                required: ["path"],
+                additionalProperties: false,
+              },
+            },
+          ],
+        },
+      },
+      async () => {
+        inputFetches++;
+        return responseFrom(wire).response;
+      },
+    ),
+  ).rejects.toThrow("item identity");
+  expect(inputFetches).toBe(0);
+});

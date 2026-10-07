@@ -190,12 +190,36 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 
 Other advanced settings use a provider-namespaced JSON object capped at 16,384
 bytes and validated by the selected provider's existing option rules. Supported
-kinds are `responses`, `xai-responses`, `messages`, `generate-content`, and
-`chat-completions`. Chat Completions must explicitly set its `service`, for
-example `{"chat-completions":{"service":"mistral"}}`; Messages and Generate
-Content require `{"messages":{"maxOutputTokens":8192}}` and
+kinds are `responses`, `xai-responses`, `meta-responses`, `messages`,
+`generate-content`, and `chat-completions`. Chat Completions must explicitly
+set its `service`, for example `{"chat-completions":{"service":"mistral"}}`;
+Messages and Generate Content require `{"messages":{"maxOutputTokens":8192}}` and
 `{"generate-content":{"maxOutputTokens":8192}}`, respectively. Unsupported
 options are rejected rather than ignored.
+
+The [Meta Responses API](https://dev.meta.ai/docs/protocols/responses) uses an
+explicitly selected Meta API key. Its optional settings
+are configured through the `meta-responses` namespace:
+
+```json
+{
+  "meta-responses": {
+    "reasoning": { "effort": "high" },
+    "maxOutputTokens": 8192,
+    "promptCacheRetention": "in_memory"
+  }
+}
+```
+
+`reasoning.effort` accepts `minimal`, `low`, `medium`, `high`, or `xhigh`;
+`none` is unsupported. `maxOutputTokens`, when set, must be at least 16. Input
+and output share the model context window, so the selected model can still
+reject an over-limit request; SyPi does not guess or silently clamp its limits.
+`promptCacheRetention` is an optional `in_memory` or `24h` hint, not a
+retention or billing guarantee. Without it, SyPi sends no cache hint. Requests
+use `store:false` and request encrypted reasoning for client-owned stateless
+replay. This path provides the existing workspace file tools only, not Meta's
+built-in tools or media input.
 
 The headless runtime defaults to `--last-user-detach continue`, so admitted work
 continues under the same runtime owner when the last authenticated user client

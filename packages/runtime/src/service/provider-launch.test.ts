@@ -470,6 +470,27 @@ it("headless provider flags preserve configured authority", async () => {
       expected: { kind: "xai-responses", selection: { service: "xai" } },
     },
     {
+      kind: "meta-responses",
+      options: JSON.stringify({
+        "meta-responses": {
+          reasoning: { effort: "high" },
+          maxOutputTokens: 4096,
+          promptCacheRetention: "24h",
+        },
+      }),
+      expected: {
+        kind: "meta-responses",
+        selection: {
+          service: "meta",
+          metaOptions: {
+            reasoning: { effort: "high" },
+            maxOutputTokens: 4096,
+            promptCacheRetention: "24h",
+          },
+        },
+      },
+    },
+    {
       kind: "messages",
       options: JSON.stringify({ messages: { maxOutputTokens: 128 } }),
       expected: { kind: "messages", maxOutputTokens: 128 },

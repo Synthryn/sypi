@@ -9,7 +9,8 @@ import { createSafeProgress } from "./safe-progress.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/responses";
 const XAI_ENDPOINT = "https://api.x.ai/v1/responses";
-const XAI_ENCRYPTED_REASONING = "reasoning.encrypted_content";
+const META_ENDPOINT = "https://api.meta.ai/v1/responses";
+const ENCRYPTED_REASONING = "reasoning.encrypted_content";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
 const MAX_EVENTS = 4096;
@@ -21,8 +22,17 @@ export interface ResponsesSelection {
   readonly accountId: string;
   readonly apiKey: string;
   readonly model: string;
-  /** Omission preserves OpenAI Responses; xAI must be selected explicitly. */
-  readonly service?: "openai" | "xai";
+  /** Omission preserves OpenAI Responses; alternate services must be explicit. */
+  readonly service?: "openai" | "xai" | "meta";
+  readonly metaOptions?: MetaResponsesOptions;
+}
+
+export type MetaReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
+
+export interface MetaResponsesOptions {
+  readonly reasoning?: { readonly effort: MetaReasoningEffort };
+  readonly maxOutputTokens?: number;
+  readonly promptCacheRetention?: "in_memory" | "24h";
 }
 
 /** Exact Responses API body fields except the separately pinned model and stream flag. */
@@ -69,7 +79,7 @@ type ResponsesError =
   | { readonly kind: "cancelled-before-send" };
 
 interface ResultBase {
-  readonly provider: "openai-responses" | "xai-responses";
+  readonly provider: "openai-responses" | "xai-responses" | "meta-responses";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -117,7 +127,8 @@ interface PinnedSelection {
   readonly accountId: string;
   readonly apiKey: string;
   readonly model: string;
-  readonly service: "openai" | "xai";
+  readonly service: "openai" | "xai" | "meta";
+  readonly metaOptions?: MetaResponsesOptions;
 }
 
 interface ItemIdentity {
@@ -175,6 +186,88 @@ function text(value: unknown, label: string, max = 256): string {
     throw new TypeError(`${label} must be a non-empty bounded string`);
   }
   return value;
+}
+
+export function captureMetaResponsesOptions(value: unknown): MetaResponsesOptions | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Meta Responses options must be an object");
+  }
+  const fields = value as Record<string, unknown>;
+  const keys = Reflect.ownKeys(fields);
+  if (
+    (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+    keys.some(
+      (key) =>
+        typeof key !== "string" ||
+        !["reasoning", "maxOutputTokens", "promptCacheRetention"].includes(key),
+    )
+  ) {
+    throw new TypeError("Meta Responses options contain an unsupported setting");
+  }
+  const selected = (key: string): unknown => {
+    const descriptor = Object.getOwnPropertyDescriptor(fields, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("Meta Responses options must contain data values");
+    }
+    return descriptor.value;
+  };
+  let reasoning: MetaResponsesOptions["reasoning"];
+  if (keys.includes("reasoning")) {
+    const rawReasoning = selected("reasoning");
+    if (
+      rawReasoning === null ||
+      typeof rawReasoning !== "object" ||
+      Array.isArray(rawReasoning) ||
+      (Object.getPrototypeOf(rawReasoning) !== Object.prototype &&
+        Object.getPrototypeOf(rawReasoning) !== null)
+    ) {
+      throw new TypeError("Meta Responses reasoning options must be an object");
+    }
+    const reasoningFields = rawReasoning as Record<string, unknown>;
+    const reasoningKeys = Reflect.ownKeys(reasoningFields);
+    const effortDescriptor = Object.getOwnPropertyDescriptor(reasoningFields, "effort");
+    const effort = effortDescriptor?.value;
+    if (
+      reasoningKeys.length !== 1 ||
+      reasoningKeys[0] !== "effort" ||
+      !effortDescriptor?.enumerable ||
+      !Object.hasOwn(effortDescriptor, "value") ||
+      (effort !== "minimal" &&
+        effort !== "low" &&
+        effort !== "medium" &&
+        effort !== "high" &&
+        effort !== "xhigh")
+    ) {
+      throw new TypeError("Meta Responses reasoning effort is unsupported");
+    }
+    reasoning = Object.freeze({ effort });
+  }
+  let maxOutputTokens: number | undefined;
+  if (keys.includes("maxOutputTokens")) {
+    const selectedLimit = selected("maxOutputTokens");
+    if (
+      typeof selectedLimit !== "number" ||
+      !Number.isSafeInteger(selectedLimit) ||
+      selectedLimit < 16
+    ) {
+      throw new TypeError("Meta Responses maxOutputTokens must be a safe integer of at least 16");
+    }
+    maxOutputTokens = selectedLimit;
+  }
+  let promptCacheRetention: "in_memory" | "24h" | undefined;
+  if (keys.includes("promptCacheRetention")) {
+    const retention = selected("promptCacheRetention");
+    if (retention !== "in_memory" && retention !== "24h") {
+      throw new TypeError("Meta Responses promptCacheRetention is unsupported");
+    }
+    promptCacheRetention = retention;
+  }
+  return Object.freeze({
+    ...(reasoning === undefined ? {} : { reasoning }),
+    ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+    ...(promptCacheRetention === undefined ? {} : { promptCacheRetention }),
+  });
 }
 
 interface JsonSnapshotBudget {
@@ -306,10 +399,14 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
-    (keys.length !== 3 && keys.length !== 4) ||
     !["accountId", "apiKey", "model"].every((key) => keys.includes(key)) ||
     keys.some(
-      (key) => key !== "accountId" && key !== "apiKey" && key !== "model" && key !== "service",
+      (key) =>
+        key !== "accountId" &&
+        key !== "apiKey" &&
+        key !== "model" &&
+        key !== "service" &&
+        key !== "metaOptions",
     )
   ) {
     throw new TypeError("provider selection must explicitly identify account, API key, and model");
@@ -324,14 +421,21 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   const apiKey = text(selected("apiKey"), "API key", 8192);
   if (!/^[\x21-\x7e]+$/u.test(apiKey)) throw new TypeError("API key must be an ASCII bearer token");
   const service = keys.includes("service") ? selected("service") : "openai";
-  if (service !== "openai" && service !== "xai") {
+  if (service !== "openai" && service !== "xai" && service !== "meta") {
     throw new TypeError("Responses service is unsupported");
   }
+  if (keys.includes("metaOptions") && service !== "meta") {
+    throw new TypeError("Meta Responses options require the Meta service");
+  }
+  const metaOptions = captureMetaResponsesOptions(
+    keys.includes("metaOptions") ? selected("metaOptions") : undefined,
+  );
   return Object.freeze({
     accountId: text(selected("accountId"), "account identity"),
     apiKey,
     model: text(selected("model"), "model"),
     service,
+    ...(metaOptions === undefined ? {} : { metaOptions }),
   });
 }
 
@@ -388,6 +492,177 @@ function validateXaiInput(input: unknown): void {
   }
 }
 
+function metaCallId(value: unknown): string {
+  if (typeof value !== "string" || value.length < 1 || value.length > 64) {
+    throw new TypeError("Meta Responses call_id must contain 1 to 64 characters");
+  }
+  return value;
+}
+
+function metaToolName(value: unknown): void {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 64 ||
+    !/^[A-Za-z0-9_.-]+$/u.test(value) ||
+    (value.match(/\./gu)?.length ?? 0) > 1
+  ) {
+    throw new TypeError("Meta Responses function name is unsupported");
+  }
+}
+
+function metaMessage(value: Record<string, unknown>, output: boolean): void {
+  const role = value["role"];
+  if ((role !== "user" && role !== "assistant") || (output && role !== "assistant")) {
+    throw new TypeError("Meta Responses message role is unsupported");
+  }
+  if (Object.hasOwn(value, "phase")) {
+    if (
+      role !== "assistant" ||
+      (value["phase"] !== "commentary" && (output || value["phase"] !== "final_answer"))
+    ) {
+      throw new TypeError("Meta Responses message phase is unsupported");
+    }
+  }
+  const content = value["content"];
+  if (typeof content === "string" && !output) return;
+  if (!Array.isArray(content) || (output && typeof content === "string")) {
+    throw new TypeError("Meta Responses text-only message content is required");
+  }
+  for (const part of content) {
+    const block = object(part);
+    const expectedType = role === "user" ? "input_text" : "output_text";
+    if (block?.["type"] !== expectedType || typeof block["text"] !== "string") {
+      throw new TypeError("Meta Responses text-only message content is required");
+    }
+    if (Object.hasOwn(block, "annotations") && !Array.isArray(block["annotations"])) {
+      throw new TypeError("Meta Responses text annotations are malformed");
+    }
+  }
+}
+
+function validateMetaItems(
+  input: unknown,
+  options: { readonly output: boolean; readonly requireCallResults: boolean },
+): ControlValue[] | undefined {
+  if (typeof input === "string" && !options.output) return undefined;
+  if (!Array.isArray(input))
+    throw new TypeError("Meta Responses input must be text or native items");
+  const items: ControlValue[] = [];
+  const itemIds = new Set<string>();
+  const callIds = new Set<string>();
+  const pendingCalls = new Set<string>();
+  const assistantText: Record<string, unknown>[] = [];
+  let needsAssistantAfterReasoning = false;
+  for (const raw of input) {
+    const item = object(raw);
+    if (!item) throw new TypeError("Meta Responses input item is malformed");
+    const type = item["type"];
+    const id = item["id"];
+    if (id === undefined) {
+      if (options.output) throw new TypeError("Meta Responses item identity is malformed");
+    } else {
+      if (typeof id !== "string" || id.length === 0 || id.length > 256 || itemIds.has(id)) {
+        throw new TypeError("Meta Responses item identity is malformed");
+      }
+      itemIds.add(id);
+    }
+    if (item["status"] !== undefined && item["status"] !== "completed") {
+      throw new TypeError("Meta Responses input contains an incomplete item");
+    }
+    if (type === "reasoning") {
+      const encrypted = item["encrypted_content"];
+      if (typeof encrypted !== "string" || encrypted.length === 0) {
+        throw new TypeError("Meta Responses reasoning item is missing encrypted content");
+      }
+      if (item["summary"] !== undefined && !Array.isArray(item["summary"])) {
+        throw new TypeError("Meta Responses reasoning summary is malformed");
+      }
+      if (needsAssistantAfterReasoning) {
+        throw new TypeError("Meta Responses reasoning items are out of order");
+      }
+      needsAssistantAfterReasoning = true;
+      items.push(
+        !options.output && item["summary"] === undefined
+          ? ({ ...item, summary: [] } as ControlValue)
+          : (raw as ControlValue),
+      );
+      continue;
+    }
+    if (type === "function_call") {
+      const callId = metaCallId(item["call_id"]);
+      metaToolName(item["name"]);
+      const args = item["arguments"];
+      if (typeof args !== "string") {
+        throw new TypeError("Meta Responses function arguments are malformed");
+      }
+      const parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
+      if (!object(parsed))
+        throw new TypeError("Meta Responses function arguments must be an object");
+      if (callIds.has(callId)) throw new TypeError("Meta Responses call identity is duplicated");
+      callIds.add(callId);
+      if (!options.output) pendingCalls.add(callId);
+      if (needsAssistantAfterReasoning) needsAssistantAfterReasoning = false;
+      for (const message of assistantText) {
+        if (message["phase"] !== "commentary") {
+          throw new TypeError("Meta Responses assistant text before a call must be commentary");
+        }
+      }
+      assistantText.length = 0;
+      items.push(raw as ControlValue);
+      continue;
+    }
+    if (type === "function_call_output") {
+      if (options.output || needsAssistantAfterReasoning) {
+        throw new TypeError("Meta Responses function output is out of order");
+      }
+      const callId = metaCallId(item["call_id"]);
+      if (typeof item["output"] !== "string" || !pendingCalls.delete(callId)) {
+        throw new TypeError("Meta Responses function call/output pairing is incomplete");
+      }
+      assistantText.length = 0;
+      items.push(raw as ControlValue);
+      continue;
+    }
+    if (type === "message" || (type === undefined && !options.output)) {
+      if (needsAssistantAfterReasoning && item["role"] !== "assistant") {
+        throw new TypeError("Meta Responses reasoning must precede an assistant item");
+      }
+      metaMessage(item, options.output);
+      if (needsAssistantAfterReasoning) needsAssistantAfterReasoning = false;
+      if (item["role"] === "user") assistantText.length = 0;
+      else if (
+        (typeof item["content"] === "string" && item["content"] !== "") ||
+        (Array.isArray(item["content"]) &&
+          item["content"].some((part) => {
+            const block = object(part);
+            return block?.["type"] === "output_text" && block["text"] !== "";
+          }))
+      ) {
+        assistantText.push(item);
+      }
+      items.push(raw as ControlValue);
+      continue;
+    }
+    throw new TypeError("Meta Responses input item type is unsupported");
+  }
+  if (needsAssistantAfterReasoning) {
+    throw new TypeError("Meta Responses reasoning item has no following assistant item");
+  }
+  if (options.requireCallResults && pendingCalls.size > 0) {
+    throw new TypeError("Meta Responses function call/output pairing is incomplete");
+  }
+  return items;
+}
+
+export function validateMetaResponsesInput(input: unknown): ControlValue[] | undefined {
+  return validateMetaItems(input, { output: false, requireCallResults: true });
+}
+
+function validateMetaResponseOutput(output: readonly ControlValue[]): void {
+  validateMetaItems(output, { output: true, requireCallResults: false });
+}
+
 function validateXaiTools(tools: unknown): void {
   if (tools === undefined) return;
   if (!Array.isArray(tools))
@@ -409,6 +684,33 @@ function validateXaiTools(tools: unknown): void {
     const parameters = object(definition["parameters"]);
     if (parameters?.["type"] !== "object") {
       throw new TypeError("xAI function parameters must use an object schema");
+    }
+  }
+}
+
+function validateMetaTools(tools: unknown): void {
+  if (tools === undefined) return;
+  if (!Array.isArray(tools)) {
+    throw new TypeError("Meta Responses accepts client function tools only");
+  }
+  for (const tool of tools) {
+    const definition = object(tool);
+    if (
+      !definition ||
+      definition["type"] !== "function" ||
+      typeof definition["name"] !== "string" ||
+      !object(definition["parameters"]) ||
+      (definition["description"] !== undefined && typeof definition["description"] !== "string") ||
+      (definition["strict"] !== undefined && typeof definition["strict"] !== "boolean") ||
+      Object.keys(definition).some(
+        (key) => !["type", "name", "description", "parameters", "strict"].includes(key),
+      )
+    ) {
+      throw new TypeError("Meta Responses accepts documented client function tools only");
+    }
+    metaToolName(definition["name"]);
+    if (object(definition["parameters"])?.["type"] !== "object") {
+      throw new TypeError("Meta Responses function parameters must use an object schema");
     }
   }
 }
@@ -444,7 +746,7 @@ function requestBody(body: ControlObject, selection: PinnedSelection): string {
     const include = fields["include"];
     if (
       include !== undefined &&
-      (!Array.isArray(include) || include.some((value) => value !== XAI_ENCRYPTED_REASONING))
+      (!Array.isArray(include) || include.some((value) => value !== ENCRYPTED_REASONING))
     ) {
       throw new TypeError("xAI Responses include values are unsupported in this private path");
     }
@@ -453,7 +755,58 @@ function requestBody(body: ControlObject, selection: PinnedSelection): string {
       model: selection.model,
       stream: true,
       store: false,
-      include: [...new Set([...selectedInclude, XAI_ENCRYPTED_REASONING])],
+      include: [...new Set([...selectedInclude, ENCRYPTED_REASONING])],
+    }) as ControlObject;
+    return boundedFrame(payload);
+  }
+  if (selection.service === "meta") {
+    const allowed = new Set([
+      "input",
+      "instructions",
+      "tools",
+      "store",
+      "include",
+      "reasoning",
+      "max_output_tokens",
+      "prompt_cache_retention",
+    ]);
+    if (Object.keys(fields).some((key) => !allowed.has(key))) {
+      throw new TypeError("Meta Responses request contains an unsupported control");
+    }
+    const normalizedInput = validateMetaResponsesInput(fields["input"]);
+    if (normalizedInput !== undefined) fields["input"] = normalizedInput;
+    validateMetaTools(fields["tools"]);
+    if (fields["instructions"] !== undefined && typeof fields["instructions"] !== "string") {
+      throw new TypeError("Meta Responses instructions must be text");
+    }
+    if (fields["store"] !== undefined && fields["store"] !== false) {
+      throw new TypeError("stateless Meta Responses requests require store:false");
+    }
+    const include = fields["include"];
+    if (
+      include !== undefined &&
+      (!Array.isArray(include) || include.some((value) => value !== ENCRYPTED_REASONING))
+    ) {
+      throw new TypeError("Meta Responses include values are unsupported in this private path");
+    }
+    const bodyOptions = captureMetaResponsesOptions({
+      ...(fields["reasoning"] === undefined ? {} : { reasoning: fields["reasoning"] }),
+      ...(fields["max_output_tokens"] === undefined
+        ? {}
+        : { maxOutputTokens: fields["max_output_tokens"] }),
+      ...(fields["prompt_cache_retention"] === undefined
+        ? {}
+        : { promptCacheRetention: fields["prompt_cache_retention"] }),
+    });
+    if (JSON.stringify(bodyOptions ?? {}) !== JSON.stringify(selection.metaOptions ?? {})) {
+      throw new TypeError("Meta Responses body settings do not match the selected profile");
+    }
+    const selectedInclude = Array.isArray(include) ? include : [];
+    const payload = Object.assign(Object.create(null), fields, {
+      model: selection.model,
+      stream: true,
+      store: false,
+      include: [...new Set([...selectedInclude, ENCRYPTED_REASONING])],
     }) as ControlObject;
     return boundedFrame(payload);
   }
@@ -480,7 +833,12 @@ function resultBase(
   usage: ControlObject | null = null,
 ): ResultBase {
   return {
-    provider: selection.service === "xai" ? "xai-responses" : "openai-responses",
+    provider:
+      selection.service === "xai"
+        ? "xai-responses"
+        : selection.service === "meta"
+          ? "meta-responses"
+          : "openai-responses",
     accountId: selection.accountId,
     model: selection.model,
     text: textValue,
@@ -675,6 +1033,13 @@ function validateCompletion(
   if (state.items.size !== output.length || state.doneItems.size !== output.length) {
     protocolError("output-item-count-mismatch");
   }
+  if (state.selection.service === "meta") {
+    try {
+      validateMetaResponseOutput(output);
+    } catch {
+      protocolError("malformed-meta-output");
+    }
+  }
   const calls: ResponsesToolCall[] = [];
   for (const [index, rawItem] of output.entries()) {
     const actual = identity(rawItem);
@@ -717,9 +1082,12 @@ function validateCompletion(
 }
 
 function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResult | undefined {
-  state.events.push(freezeTree(raw));
   const value = eventValue(raw);
   const type = requiredText(value["type"], "malformed-event-type");
+  if (state.selection.service === "meta" && type.startsWith("response.reasoning_text.")) {
+    protocolError("unsupported-reasoning-event");
+  }
+  state.events.push(freezeTree(raw));
   if (raw.sseEvent !== null && raw.sseEvent !== type) protocolError("sse-event-type-mismatch");
   responseIdentifier(state, value);
 
@@ -980,7 +1348,13 @@ export async function requestResponses(
 
   let response: Response;
   try {
-    response = await fetcher(selection.service === "xai" ? XAI_ENDPOINT : OPENAI_ENDPOINT, {
+    const endpoint =
+      selection.service === "xai"
+        ? XAI_ENDPOINT
+        : selection.service === "meta"
+          ? META_ENDPOINT
+          : OPENAI_ENDPOINT;
+    response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,

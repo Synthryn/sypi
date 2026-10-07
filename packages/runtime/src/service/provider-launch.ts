@@ -6,6 +6,7 @@ import {
   type ChatCompletionsOptions,
 } from "../providers/chat-completions-request.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { captureMetaResponsesOptions, type MetaResponsesOptions } from "../providers/responses.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 
@@ -23,6 +24,7 @@ const PROVIDER_FIELDS = new Map<string, keyof ProviderLaunchGroup>([
 type ProviderKind =
   | "responses"
   | "xai-responses"
+  | "meta-responses"
   | "messages"
   | "generate-content"
   | "chat-completions";
@@ -53,6 +55,11 @@ type ProviderConfiguration =
       readonly anonymousLocal: false;
     })
   | (ProviderMetadata & {
+      readonly kind: "meta-responses";
+      readonly anonymousLocal: false;
+      readonly metaOptions?: MetaResponsesOptions;
+    })
+  | (ProviderMetadata & {
       readonly kind: "messages" | "generate-content";
       readonly anonymousLocal: false;
       readonly maxOutputTokens: number;
@@ -75,6 +82,7 @@ function providerKind(value: string): ProviderKind {
   switch (value) {
     case "responses":
     case "xai-responses":
+    case "meta-responses":
     case "messages":
     case "generate-content":
     case "chat-completions":
@@ -236,6 +244,22 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
         throw new Error("--provider-options is unsupported for this provider kind");
       }
       return { ...metadata, kind: metadata.kind, anonymousLocal: false };
+    case "meta-responses": {
+      let metaOptions: MetaResponsesOptions | undefined;
+      try {
+        metaOptions = captureMetaResponsesOptions(
+          group.optionsJson === undefined ? undefined : providerOptions(group, metadata.kind),
+        );
+      } catch {
+        throw new Error("Meta Responses options are invalid for the selected provider");
+      }
+      return {
+        ...metadata,
+        kind: metadata.kind,
+        anonymousLocal: false,
+        ...(metaOptions === undefined ? {} : { metaOptions }),
+      };
+    }
     case "messages":
     case "generate-content": {
       const options = providerOptions(group, metadata.kind);
@@ -355,6 +379,18 @@ function createProvider(
         ...base,
         kind: "xai-responses",
         selection: Object.freeze({ ...base.selection, service: "xai" }),
+      });
+    case "meta-responses":
+      return Object.freeze({
+        ...base,
+        kind: "meta-responses",
+        selection: Object.freeze({
+          ...base.selection,
+          service: "meta",
+          ...(configuration.metaOptions === undefined
+            ? {}
+            : { metaOptions: configuration.metaOptions }),
+        }),
       });
     case "messages":
       return Object.freeze({
