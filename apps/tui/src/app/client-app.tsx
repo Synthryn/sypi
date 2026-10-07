@@ -1439,6 +1439,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.authReferences.follow": () => {
       if (!disposed) editor.followAuthReferencesSource();
     },
+    "profile.authReferences.binding.choose": (context?: UIActionContext) =>
+      !disposed && context ? editor.selectProviderBindingChoice(context) : undefined,
+    "profile.authReferences.binding.use": () =>
+      disposed ? undefined : editor.useSelectedProviderBinding(),
     "profile.pluginConfiguration.freeze": () =>
       disposed ? undefined : editor.freezePluginConfiguration(),
     "profile.pluginConfiguration.detach": () =>

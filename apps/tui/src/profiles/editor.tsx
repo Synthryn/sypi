@@ -1,11 +1,13 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, createControllerSource } from "sytui";
+import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
 import {
   AppShell,
   Button,
   ConfirmDialog,
   Input,
+  List,
+  ListController,
   Panel,
   RichText,
   Select,
@@ -15,6 +17,7 @@ import {
   Text,
   TextInputController,
   cx,
+  dispatchControllerAction,
 } from "sytui/ui";
 import type {
   ProfileDraftAuthReferencesDetachResult,
@@ -44,7 +47,10 @@ import {
   type AppearanceSettingName,
   type OptionalAppearanceSettings,
 } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
-import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type {
+  RemoteProfilePeerWithProviderBindings,
+  RemoteWorkspaceSnapshot,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   appearanceTextColor,
   colorContrastRatio,
@@ -97,6 +103,8 @@ export interface ProfileEditorPeer {
   listProfiles?(): readonly ProfileEditorIdentity[];
   profileCommandId?(profileId: string): string;
   selectProfile?(profileId: string): Promise<RemoteWorkspaceSnapshot>;
+  listProviderBindings?: RemoteProfilePeerWithProviderBindings["listProviderBindings"];
+  selectProviderBinding?: RemoteProfilePeerWithProviderBindings["selectProviderBinding"];
   getAppearanceSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getAppearanceFollowSourceId?(profileId: string): string | undefined;
   setAppearanceFollowSource?(
@@ -151,6 +159,16 @@ export interface ProfileEditorPeer {
     sourceProfileId: string,
     displayName: string,
   ): ProfileDraftCopyResult | Promise<ProfileDraftCopyResult>;
+}
+
+type ConfiguredProviderBinding = Awaited<
+  ReturnType<RemoteProfilePeerWithProviderBindings["listProviderBindings"]>
+>[number];
+
+interface ProviderBindingChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly binding: ConfiguredProviderBinding;
 }
 
 function themeValue(profile: ResolvedProfile | null): string {
@@ -369,6 +387,19 @@ export function createProfileEditor(
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
+  let providerBindingChoices: readonly ProviderBindingChoice[] = [];
+  let providerBindingChoicesProfileId: string | undefined;
+  let providerBindingChoicesSelectionRevision = -1;
+  let providerBindingChoicesRevision = 0;
+  let providerBindingChoicesState: "unavailable" | "loading" | "ready" | "error" = "unavailable";
+  let selectedProviderBindingChoiceId: string | undefined;
+  let providerBindingSelectionError = false;
+  const providerBindingSelection = new ListController({
+    items: [],
+    activeId: null,
+    selectedId: null,
+    controlled: true,
+  });
   let pluginConfigurationSourceError: string | undefined;
   let instructionsSourceError: string | undefined;
   let compactSection: "appearance" | "authReferences" | "pluginConfiguration" | "instructions" =
@@ -684,6 +715,21 @@ export function createProfileEditor(
       const credentialReferenceSource =
         resolved?.sections.authReferences.provenance["/credentialReference"];
       const modelReferenceSource = resolved?.sections.authReferences.provenance["/modelReference"];
+      const selectedProviderBindingChoice = providerBindingChoices.find(
+        ({ id }) => id === selectedProviderBindingChoiceId,
+      );
+      const canUseSelectedProviderBinding =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError &&
+        !saving &&
+        !providerBindingSelectionError &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        selectedProviderBindingChoice !== undefined &&
+        typeof peer.selectProviderBinding === "function";
       const hasAuthReferencesFollow = typeof peer.setAuthReferencesFollowSource === "function";
       const hasAuthReferencesFreeze = typeof peer.freezeFollowedAuthReferences === "function";
       const hasAuthReferencesDetach = typeof peer.detachAuthReferencesSource === "function";
@@ -1205,7 +1251,7 @@ export function createProfileEditor(
               <Button
                 label="Save"
                 commandId="profile.save"
-                disabled={!canEdit || saving}
+                disabled={!canEdit || saving || providerBindingSelectionError}
                 className="bg-accent fg-text"
                 {...compactButtonProps("Save", true)}
               >
@@ -1244,7 +1290,7 @@ export function createProfileEditor(
                   <Button
                     label="Save as copy"
                     commandId="profile.copy"
-                    disabled={!canUseCurrent || saving}
+                    disabled={!canUseCurrent || saving || providerBindingSelectionError}
                     className="bg-raised"
                     {...compactButtonProps("Save as copy")}
                   >
@@ -1687,6 +1733,74 @@ export function createProfileEditor(
                     tone="danger"
                   />
                 ) : null}
+                <Text className="fg-accent bold" text="Configured providers" tone="accent" />
+                {providerBindingChoicesState === "loading" ? (
+                  <Text className="fg-muted" text="Loading configured providers" tone="muted" />
+                ) : providerBindingChoicesState === "unavailable" ? (
+                  <Text
+                    className="fg-muted"
+                    text="Configured provider selection unavailable"
+                    tone="muted"
+                  />
+                ) : providerBindingChoicesState === "error" ? (
+                  <Text
+                    className="fg-danger"
+                    text="Configured providers could not be loaded"
+                    tone="danger"
+                  />
+                ) : providerBindingChoices.length === 0 ? (
+                  <Text className="fg-muted" text="No configured providers" tone="muted" />
+                ) : (
+                  <>
+                    <List
+                      label="Configured provider choices"
+                      items={providerBindingChoices.map(({ id, label }) => ({
+                        id,
+                        label,
+                        commandId: "profile.authReferences.binding.choose",
+                      }))}
+                      controller={providerBindingSelection}
+                      navigation={false}
+                      focusAllItems
+                      className="bg-raised"
+                      style={{
+                        interaction: {
+                          disabled:
+                            !canWrite ||
+                            profileState !== "available" ||
+                            resolved === null ||
+                            resolved.profileId !== identity.id ||
+                            saving ||
+                            providerBindingSelectionError ||
+                            closePromptOpen ||
+                            deletePromptOpen,
+                        },
+                      }}
+                    />
+                    {selectedProviderBindingChoice ? (
+                      <Text
+                        className="fg-muted"
+                        text={`Selected: ${selectedProviderBindingChoice.label}`}
+                        tone="muted"
+                      />
+                    ) : null}
+                    <Button
+                      label="Use configured provider"
+                      commandId="profile.authReferences.binding.use"
+                      disabled={!canUseSelectedProviderBinding}
+                      className="bg-raised"
+                    >
+                      Use provider
+                    </Button>
+                  </>
+                )}
+                {providerBindingSelectionError ? (
+                  <Text
+                    className="fg-danger"
+                    text="Provider selection outcome unknown · discard to recover"
+                    tone="danger"
+                  />
+                ) : null}
                 <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                   <Button
                     label={authReferencesFreezeLabel}
@@ -1957,6 +2071,7 @@ export function createProfileEditor(
       setAppearanceColorInput(null);
       return;
     }
+    loadProviderBindingChoices(identity.id, selectionRevision);
     if (peer.loadDraft) {
       const profileId = identity.id;
       const revision = selectionRevision;
@@ -2045,6 +2160,68 @@ export function createProfileEditor(
     authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
     pluginConfigurationSourceId.setValue(
       peer.getPluginConfigurationFollowSourceId?.(identity.id) ?? "",
+    );
+  }
+
+  function loadProviderBindingChoices(profileId: string, revision: number): void {
+    if (
+      providerBindingChoicesProfileId === profileId &&
+      providerBindingChoicesSelectionRevision === revision
+    )
+      return;
+    providerBindingChoicesProfileId = profileId;
+    providerBindingChoicesSelectionRevision = revision;
+    const requestRevision = ++providerBindingChoicesRevision;
+    providerBindingChoices = [];
+    selectedProviderBindingChoiceId = undefined;
+    providerBindingSelectionError = false;
+    if (!peer.listProviderBindings || !peer.selectProviderBinding) {
+      providerBindingChoicesState = "unavailable";
+      refresh();
+      return;
+    }
+    providerBindingChoicesState = "loading";
+    refresh();
+    void peer.listProviderBindings().then(
+      (bindings) => {
+        if (
+          disposed ||
+          revision !== selectionRevision ||
+          identity.id !== profileId ||
+          requestRevision !== providerBindingChoicesRevision
+        )
+          return null;
+        const choices = bindings.map((binding, index) => {
+          const id = `profile.provider-binding.${requestRevision}.${index}`;
+          return { id, label: binding.label, binding };
+        });
+        const selected = providerBindingSelection.setItemsAndState(
+          choices.map(({ id, label }) => ({ id, label })),
+          { activeId: null, selectedIds: [] },
+        );
+        if (!selected.ok) {
+          providerBindingChoicesState = "error";
+          refresh();
+          return null;
+        }
+        providerBindingChoices = choices;
+        providerBindingChoicesState = "ready";
+        refresh();
+        return null;
+      },
+      () => {
+        if (
+          disposed ||
+          revision !== selectionRevision ||
+          identity.id !== profileId ||
+          requestRevision !== providerBindingChoicesRevision
+        )
+          return null;
+        providerBindingChoices = [];
+        providerBindingChoicesState = "error";
+        refresh();
+        return null;
+      },
     );
   }
 
@@ -2256,6 +2433,7 @@ export function createProfileEditor(
       authReferencesSourceId,
       pluginConfigurationSourceId,
       appearanceColorInput,
+      providerBindingSelection,
     },
     source: appSource,
   });
@@ -2615,6 +2793,105 @@ export function createProfileEditor(
       setAppearanceColorInput(resolved);
       refresh();
     },
+    selectProviderBindingChoice(context: UIActionContext): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        providerBindingChoicesProfileId !== identity.id ||
+        providerBindingChoicesState !== "ready" ||
+        providerBindingSelectionError
+      )
+        return;
+      const selection = dispatchControllerAction(providerBindingSelection, context, {
+        commandId: "selection.select",
+      });
+      if (!selection.ok) {
+        status = "Configured provider choice unavailable";
+        refresh();
+        return;
+      }
+      const choiceId = selection.value.snapshot.selectedId;
+      const choice = providerBindingChoices.find(({ id }) => id === choiceId);
+      if (!choice) {
+        status = "Configured provider choice unavailable";
+        refresh();
+        return;
+      }
+      selectedProviderBindingChoiceId = choice.id;
+      status = "Configured provider choice selected · use provider to preview";
+      refresh();
+    },
+    async useSelectedProviderBinding(): Promise<void> {
+      if (
+        disposed ||
+        closed ||
+        !isConnected() ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        providerBindingSelectionError
+      )
+        return;
+      const choiceId = selectedProviderBindingChoiceId;
+      const choice = choiceId
+        ? providerBindingChoices.find(({ id }) => id === choiceId)
+        : undefined;
+      if (!choice || !peer.selectProviderBinding) {
+        status = "Configured provider selection unavailable";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const stillSelected = (): boolean =>
+        !disposed && !closed && revision === selectionRevision && identity.id === profileId;
+      saving = true;
+      status = "Selecting configured provider";
+      refresh();
+      try {
+        const updated = await peer.selectProviderBinding(
+          profileId,
+          choice.binding.credentialReference,
+          choice.binding.modelReference,
+        );
+        if (!stillSelected()) return;
+        const references = updated.sections.authReferences.values;
+        if (
+          updated.profileId !== profileId ||
+          references["credentialReference"] !== choice.binding.credentialReference ||
+          references["modelReference"] !== choice.binding.modelReference
+        ) {
+          saving = false;
+          providerBindingSelectionError = true;
+          status = "Provider selection preview did not match · draft outcome unknown";
+          refresh();
+          return;
+        }
+        resolved = updated;
+        authReferencesSourceError = undefined;
+        saving = false;
+        providerBindingSelectionError = false;
+        status = updated.draftError
+          ? "Provider binding selected · profile preview rejected"
+          : `${choice.label} selected · Save to publish`;
+      } catch {
+        if (!stillSelected()) return;
+        saving = false;
+        providerBindingSelectionError = true;
+        status = mutationFailure("Provider selection failed · draft outcome unknown");
+      }
+      refresh();
+    },
     async previewAppearanceColor(): Promise<void> {
       const color = appearanceColorInput.snapshot.value;
       if (!/^#[\da-f]{6}$/iu.test(color)) {
@@ -2844,6 +3121,12 @@ export function createProfileEditor(
     },
     async saveAndClose(): Promise<void> {
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
+      if (providerBindingSelectionError) {
+        closeStatus = "Provider selection outcome unknown · discard to recover";
+        status = closeStatus;
+        refresh();
+        return;
+      }
       if (
         appearanceSourceError ||
         pluginConfigurationSourceError ||
@@ -3644,6 +3927,7 @@ export function createProfileEditor(
         saving = false;
         appearanceSourceError = undefined;
         authReferencesSourceError = undefined;
+        providerBindingSelectionError = false;
         pluginConfigurationSourceError = undefined;
         instructionsSourceError = undefined;
         instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
@@ -3670,6 +3954,7 @@ export function createProfileEditor(
         appearanceSourceError ||
         pluginConfigurationSourceError ||
         instructionsSourceError ||
+        providerBindingSelectionError ||
         saving
       )
         return;
@@ -3730,7 +4015,8 @@ export function createProfileEditor(
         resolved.profileId !== identity.id ||
         appearanceSourceError ||
         pluginConfigurationSourceError ||
-        instructionsSourceError
+        instructionsSourceError ||
+        providerBindingSelectionError
       )
         return Promise.resolve();
       const profileId = identity.id;
@@ -3765,6 +4051,7 @@ export function createProfileEditor(
       disposed = true;
       selectionRevision++;
       source.dispose();
+      providerBindingSelection.dispose();
       unsubscribeDraftName?.();
       unsubscribeAppearanceColor?.();
       unsubscribeInstructions?.();
