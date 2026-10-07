@@ -32,7 +32,8 @@
     "@sytui/spec": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-spec-0.0.0.tgz",
     "@sytui/ui": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-ui-0.0.0.tgz",
     "eventsource-parser": "3.1.0",
-    "sytui": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-0.0.0.tgz"
+    "sytui": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-0.0.0.tgz",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@sytui/testing": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-testing-0.0.0.tgz",
@@ -53,7 +54,8 @@
     "@sytui/spec",
     "@sytui/ui",
     "eventsource-parser",
-    "sytui"
+    "sytui",
+    "yaml"
   ],
   "overrides": {
     "brace-expansion": "^5.0.9",

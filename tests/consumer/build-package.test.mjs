@@ -29,6 +29,7 @@ const RUNTIME_PACKAGES = [
   "@sytui/ui",
   "eventsource-parser",
   "sytui",
+  "yaml",
 ];
 const TERMINAL_CONTROL = new RegExp(
   String.raw`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[()][0-2A-Z])`,
@@ -150,6 +151,72 @@ test("private pack imports the client and admits a profile from its runtime clos
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+  }
+});
+
+test("private package discovers declared skill metadata with its runtime YAML closure", async () => {
+  const archive = process.env["SYPI_PACKED_PACKAGE"];
+  assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
+  const packedArchive = resolve(ROOT, archive);
+  assert.ok(existsSync(packedArchive), `packed artifact missing: ${packedArchive}`);
+
+  const scratch = mkdtempSync(join(tmpdir(), "sypi-packed-skill-metadata-"));
+  const packageRoot = join(scratch, "package");
+  try {
+    execFileSync("tar", ["-xzf", packedArchive, "-C", scratch], {
+      stdio: "pipe",
+      timeout: 10_000,
+    });
+
+    const packageManifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
+    assert.ok(packageManifest.bundleDependencies.includes("yaml"));
+    assert.equal(packageManifest.dependencies.yaml, "2.9.0");
+
+    const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
+    assert.equal(lock.packages[""].dependencies.yaml, "2.9.0");
+    assert.equal(lock.packages["node_modules/yaml"].version, "2.9.0");
+    assert.equal(lock.packages["node_modules/yaml"].license, "ISC");
+    assert.equal(lock.packages["node_modules/yaml"].dev, undefined);
+    assert.equal(lock.packages["node_modules/yaml"].optional, undefined);
+
+    const yamlPackage = join(packageRoot, "node_modules/yaml");
+    assert.ok(existsSync(join(yamlPackage, "LICENSE")));
+    const yamlManifest = JSON.parse(readFileSync(join(yamlPackage, "package.json"), "utf8"));
+    assert.equal(yamlManifest.version, "2.9.0");
+    assert.equal(yamlManifest.license, "ISC");
+
+    const root = join(scratch, "skills");
+    const skillDirectory = join(root, "reader");
+    mkdirSync(skillDirectory, { recursive: true });
+    writeFileSync(
+      join(skillDirectory, "SKILL.md"),
+      "---\nname: reader\ndescription: Packed metadata\nmetadata:\n  source: packed\n---\nbody\n",
+    );
+
+    const { discoverSkillMetadata } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/skills/discovery.js")).href
+    );
+    const result = await discoverSkillMetadata({
+      declaredRoots: [root],
+      effectiveEnabledSkillIds: ["reader"],
+    });
+    assert.deepEqual(result.skills, [
+      {
+        metadata: {
+          name: "reader",
+          description: "Packed metadata",
+          metadata: { source: "packed" },
+        },
+        source: {
+          rootDirectory: realpathSync(root),
+          skillDirectory: realpathSync(skillDirectory),
+          skillFile: realpathSync(join(skillDirectory, "SKILL.md")),
+        },
+      },
+    ]);
+    assert.deepEqual(result.diagnostics, []);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 });
 
