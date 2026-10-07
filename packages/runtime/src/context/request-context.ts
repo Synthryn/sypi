@@ -16,6 +16,7 @@ import {
   type ChatCompletionsService,
 } from "../providers/chat-completions-request.ts";
 import {
+  captureAzureResponsesResourceHost,
   validateMetaResponsesInput,
   type MetaResponsesOptions,
   type ResponsesSelection,
@@ -33,6 +34,7 @@ type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 export type NativeProviderFamily =
   | "responses"
   | "xai-responses"
+  | "azure-responses"
   | "messages"
   | "generate-content"
   | "chat-completions";
@@ -41,15 +43,18 @@ type ProviderRequestPhase = "initial" | "continuation" | "loop-round";
 const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "openai-responses",
   "xai-responses": "xai-responses",
+  "azure-responses": "azure-responses",
   messages: "anthropic-messages",
   "generate-content": "google-generate-content",
   "chat-completions": "openai-chat-completions",
 });
 const META_RESPONSES_PROVIDER_ID_PREFIX = "meta-responses:";
+const AZURE_RESPONSES_PROVIDER_ID_PREFIX = "azure-responses:";
 
 const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "responses-file-turn",
   "xai-responses": "xai-responses-file-turn",
+  "azure-responses": "azure-responses-file-turn",
   messages: "messages-file-turn",
   "generate-content": "generate-content-file-turn",
   "chat-completions": "chat-completions-file-turn",
@@ -90,7 +95,24 @@ function providerIdFor(
   options?: CapturedChatCompletionsOptions,
   responsesService?: ResponsesSelection["service"],
   metaOptions?: MetaResponsesOptions,
+  azureResourceHost?: string,
 ): string {
+  if (provider === "azure-responses") {
+    if (
+      responsesService !== "azure" ||
+      !model ||
+      azureResourceHost === undefined ||
+      metaOptions !== undefined
+    ) {
+      throw contextUnavailable();
+    }
+    const resourceHost = captureAzureResponsesResourceHost(azureResourceHost);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([model, resourceHost]))
+      .digest("hex");
+    return `${AZURE_RESPONSES_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (responsesService === "azure" || azureResourceHost !== undefined) throw contextUnavailable();
   if (provider === "responses" && responsesService === "meta") {
     if (!model) throw contextUnavailable();
     const fingerprint = createHash("sha256")
@@ -195,12 +217,21 @@ export function buildProviderRequestIntent(input: {
   readonly accountId: string;
   readonly model: string;
   readonly body: ControlObject;
+  readonly azureResourceHost?: string;
 }): ControlObject {
+  const azureResourceHost =
+    input.azureResourceHost === undefined
+      ? undefined
+      : captureAzureResponsesResourceHost(input.azureResourceHost);
+  if ((input.provider === "azure-responses") !== (azureResourceHost !== undefined)) {
+    throw contextUnavailable();
+  }
   return {
     kind: PROVIDER_INTENT_KINDS[input.provider],
     phase: input.phase,
     accountId: input.accountId,
     model: input.model,
+    ...(azureResourceHost === undefined ? {} : { resourceHost: azureResourceHost }),
     body: input.body,
   };
 }
@@ -345,6 +376,7 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
   const text =
     binding.providerId === PROVIDER_IDS.responses ||
     binding.providerId === PROVIDER_IDS["xai-responses"] ||
+    /^azure-responses:[a-f0-9]{64}$/u.test(binding.providerId) ||
     /^meta-responses:[a-f0-9]{64}$/u.test(binding.providerId)
       ? responsesPlaintext(opaque)
       : binding.providerId === PROVIDER_IDS.messages
@@ -771,6 +803,7 @@ export async function captureProviderRequestContext(input: {
   readonly apiKey: string;
   readonly service?: ChatCompletionsService;
   readonly responsesService?: ResponsesSelection["service"];
+  readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
@@ -780,13 +813,30 @@ export async function captureProviderRequestContext(input: {
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
   if (
-    (input.responsesService !== undefined || input.metaOptions !== undefined) &&
-    input.provider !== "responses"
+    (input.responsesService !== undefined ||
+      input.azureResourceHost !== undefined ||
+      input.metaOptions !== undefined) &&
+    input.provider !== "responses" &&
+    input.provider !== "azure-responses"
+  ) {
+    throw contextUnavailable();
+  }
+  if (
+    (input.provider === "azure-responses") !==
+    (input.responsesService === "azure" && input.azureResourceHost !== undefined)
   ) {
     throw contextUnavailable();
   }
   if (input.metaOptions !== undefined && input.responsesService !== "meta") {
     throw contextUnavailable();
+  }
+  if (
+    input.azureResourceHost !== undefined &&
+    reflectsSelectedCredential(input.azureResourceHost, input.apiKey)
+  ) {
+    throw new ProviderRequestContextError(
+      "Selected Azure Responses resource host must not contain credential bytes.",
+    );
   }
   const providerId = providerIdFor(
     input.provider,
@@ -795,6 +845,7 @@ export async function captureProviderRequestContext(input: {
     input.chatCompletionsOptions,
     input.responsesService,
     input.metaOptions,
+    input.azureResourceHost,
   );
   let cut: ConversationRequestCut;
   try {
@@ -828,7 +879,9 @@ export async function captureProviderRequestContext(input: {
   }
   const instructions = instructionsOf(input.admitted);
   const history =
-    input.provider === "responses" || input.provider === "xai-responses"
+    input.provider === "responses" ||
+    input.provider === "xai-responses" ||
+    input.provider === "azure-responses"
       ? responsesHistory(
           cut.records,
           providerId,
@@ -870,7 +923,7 @@ export async function captureProviderRequestContext(input: {
             store: false,
             include: ["reasoning.encrypted_content"],
           }
-        : input.provider === "responses"
+        : input.provider === "responses" || input.provider === "azure-responses"
           ? {
               ...(instructions.length === 0 ? {} : { instructions }),
               input: history,
@@ -908,7 +961,11 @@ export function validateProviderRequestCapacity(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): void {
   try {
-    if (input.provider === "responses" || input.provider === "xai-responses") {
+    if (
+      input.provider === "responses" ||
+      input.provider === "xai-responses" ||
+      input.provider === "azure-responses"
+    ) {
       const payload =
         input.provider === "xai-responses"
           ? {
@@ -952,6 +1009,7 @@ interface AssistantMessageInput {
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
   readonly responsesService?: ResponsesSelection["service"];
+  readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
@@ -975,6 +1033,7 @@ function assistantMessageRecord(input: AssistantMessageInput): ConversationRecor
         input.chatCompletionsOptions,
         input.responsesService,
         input.metaOptions,
+        input.azureResourceHost,
       ),
       accountBindingId: input.accountBindingId,
       opaque: input.opaque,
@@ -1020,6 +1079,7 @@ export async function appendToolResults(input: {
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
   readonly responsesService?: ResponsesSelection["service"];
+  readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
   readonly model?: string;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
@@ -1043,6 +1103,7 @@ export async function appendToolResults(input: {
           input.chatCompletionsOptions,
           input.responsesService,
           input.metaOptions,
+          input.azureResourceHost,
         ),
         accountBindingId: input.accountBindingId,
         ...(opaque === undefined ? {} : { opaque }),

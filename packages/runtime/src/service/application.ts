@@ -103,7 +103,12 @@ import {
 } from "../tools/managed-files.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
-import { captureMetaResponsesOptions, type ResponsesSelection } from "../providers/responses.ts";
+import {
+  captureAzureResponsesResourceHost,
+  captureMetaResponsesOptions,
+  type ResponsesSelection,
+} from "../providers/responses.ts";
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   captureChatCompletionsOptions,
   validateChatCompletionsOptionsForModel,
@@ -139,6 +144,10 @@ export type PrivateRuntimeProvider =
     })
   | (PrivateRuntimeProviderBase & {
       readonly kind: "meta-responses";
+      readonly selection: ResponsesSelection;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "azure-responses";
       readonly selection: ResponsesSelection;
     })
   | (PrivateRuntimeProviderBase & {
@@ -342,9 +351,21 @@ function captureProvider(
 
   const rawMetaOptions: unknown = Reflect.get(provider.selection, "metaOptions");
   const metaOptions = captureMetaResponsesOptions(rawMetaOptions);
+  const rawAzureResourceHost: unknown = Reflect.get(provider.selection, "azureResourceHost");
+  const azureResourceHost =
+    rawAzureResourceHost === undefined
+      ? undefined
+      : captureAzureResponsesResourceHost(rawAzureResourceHost);
+  if (
+    azureResourceHost !== undefined &&
+    reflectsSelectedCredential(azureResourceHost, provider.selection.apiKey)
+  ) {
+    throw new TypeError("Azure Responses resource host must not contain credential bytes");
+  }
   const selection = Object.freeze({
     ...provider.selection,
     ...(metaOptions === undefined ? {} : { metaOptions }),
+    ...(azureResourceHost === undefined ? {} : { azureResourceHost }),
   });
   const anonymousLocal = provider.kind === "chat-completions" && provider.service === "local";
   const base = {
@@ -363,7 +384,8 @@ function captureProvider(
     responsesService !== undefined &&
     responsesService !== "openai" &&
     responsesService !== "xai" &&
-    responsesService !== "meta"
+    responsesService !== "meta" &&
+    responsesService !== "azure"
   ) {
     throw new TypeError("private Responses service selection is unsupported");
   }
@@ -371,6 +393,9 @@ function captureProvider(
     throw new TypeError("Meta Responses options require the Meta service");
   }
   const kind: unknown = Reflect.get(provider, "kind");
+  if (rawAzureResourceHost !== undefined && kind !== "azure-responses") {
+    throw new TypeError("Azure Responses resource host requires its distinct provider kind");
+  }
   if (
     kind !== "chat-completions" &&
     (Reflect.has(provider, "service") ||
@@ -388,13 +413,13 @@ function captureProvider(
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
   if (kind === undefined) {
-    if (responsesService === "xai" || responsesService === "meta") {
+    if (responsesService === "xai" || responsesService === "meta" || responsesService === "azure") {
       throw new TypeError("alternate Responses services require an explicit provider kind");
     }
     return Object.freeze(base) as PrivateRuntimeProvider;
   }
   if (kind === "responses") {
-    if (responsesService === "xai" || responsesService === "meta") {
+    if (responsesService === "xai" || responsesService === "meta" || responsesService === "azure") {
       throw new TypeError("alternate Responses services require their distinct provider kind");
     }
     return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
@@ -408,6 +433,12 @@ function captureProvider(
   if (kind === "meta-responses") {
     if (responsesService !== "meta") {
       throw new TypeError("Meta Responses requires its fixed service selection");
+    }
+    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+  }
+  if (kind === "azure-responses") {
+    if (responsesService !== "azure" || azureResourceHost === undefined) {
+      throw new TypeError("Azure Responses requires its fixed service and resource host");
     }
     return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
   }
@@ -463,7 +494,9 @@ function approvalPrincipal(
   return Object.freeze({
     kind: "model",
     provider:
-      provider.kind === "xai-responses" || provider.kind === "meta-responses"
+      provider.kind === "xai-responses" ||
+      provider.kind === "meta-responses" ||
+      provider.kind === "azure-responses"
         ? "responses"
         : (provider.kind ?? "responses"),
     model: provider.selection.model,

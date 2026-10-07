@@ -5,11 +5,12 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { createSafeProgress } from "./safe-progress.ts";
+import { createSafeProgress, reflectsSelectedCredential } from "./safe-progress.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/responses";
 const XAI_ENDPOINT = "https://api.x.ai/v1/responses";
 const META_ENDPOINT = "https://api.meta.ai/v1/responses";
+const AZURE_RESOURCE_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])\.openai\.azure\.com$/u;
 const ENCRYPTED_REASONING = "reasoning.encrypted_content";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
@@ -23,7 +24,8 @@ export interface ResponsesSelection {
   readonly apiKey: string;
   readonly model: string;
   /** Omission preserves OpenAI Responses; alternate services must be explicit. */
-  readonly service?: "openai" | "xai" | "meta";
+  readonly service?: "openai" | "xai" | "meta" | "azure";
+  readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
 }
 
@@ -79,7 +81,7 @@ type ResponsesError =
   | { readonly kind: "cancelled-before-send" };
 
 interface ResultBase {
-  readonly provider: "openai-responses" | "xai-responses" | "meta-responses";
+  readonly provider: "openai-responses" | "xai-responses" | "meta-responses" | "azure-responses";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -127,7 +129,8 @@ interface PinnedSelection {
   readonly accountId: string;
   readonly apiKey: string;
   readonly model: string;
-  readonly service: "openai" | "xai" | "meta";
+  readonly service: "openai" | "xai" | "meta" | "azure";
+  readonly azureResourceHost?: string;
   readonly metaOptions?: MetaResponsesOptions;
 }
 
@@ -270,6 +273,15 @@ export function captureMetaResponsesOptions(value: unknown): MetaResponsesOption
   });
 }
 
+export function captureAzureResponsesResourceHost(value: unknown): string {
+  if (typeof value !== "string" || !AZURE_RESOURCE_HOST_PATTERN.test(value)) {
+    throw new TypeError(
+      "Azure Responses resource host must be a canonical <resource>.openai.azure.com hostname",
+    );
+  }
+  return value;
+}
+
 interface JsonSnapshotBudget {
   bytes: number;
 }
@@ -406,6 +418,7 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
         key !== "apiKey" &&
         key !== "model" &&
         key !== "service" &&
+        key !== "azureResourceHost" &&
         key !== "metaOptions",
     )
   ) {
@@ -419,9 +432,9 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
     return descriptor.value;
   };
   const apiKey = text(selected("apiKey"), "API key", 8192);
-  if (!/^[\x21-\x7e]+$/u.test(apiKey)) throw new TypeError("API key must be an ASCII bearer token");
+  if (!/^[\x21-\x7e]+$/u.test(apiKey)) throw new TypeError("API key must be a bounded ASCII token");
   const service = keys.includes("service") ? selected("service") : "openai";
-  if (service !== "openai" && service !== "xai" && service !== "meta") {
+  if (service !== "openai" && service !== "xai" && service !== "meta" && service !== "azure") {
     throw new TypeError("Responses service is unsupported");
   }
   if (keys.includes("metaOptions") && service !== "meta") {
@@ -430,11 +443,21 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   const metaOptions = captureMetaResponsesOptions(
     keys.includes("metaOptions") ? selected("metaOptions") : undefined,
   );
+  const azureResourceHost = keys.includes("azureResourceHost")
+    ? captureAzureResponsesResourceHost(selected("azureResourceHost"))
+    : undefined;
+  if ((service === "azure") !== (azureResourceHost !== undefined)) {
+    throw new TypeError("Azure Responses requires its explicit resource host only");
+  }
+  if (azureResourceHost !== undefined && reflectsSelectedCredential(azureResourceHost, apiKey)) {
+    throw new TypeError("Azure Responses resource host must not contain credential bytes");
+  }
   return Object.freeze({
     accountId: text(selected("accountId"), "account identity"),
     apiKey,
     model: text(selected("model"), "model"),
     service,
+    ...(azureResourceHost === undefined ? {} : { azureResourceHost }),
     ...(metaOptions === undefined ? {} : { metaOptions }),
   });
 }
@@ -838,7 +861,9 @@ function resultBase(
         ? "xai-responses"
         : selection.service === "meta"
           ? "meta-responses"
-          : "openai-responses",
+          : selection.service === "azure"
+            ? "azure-responses"
+            : "openai-responses",
     accountId: selection.accountId,
     model: selection.model,
     text: textValue,
@@ -1353,11 +1378,15 @@ export async function requestResponses(
         ? XAI_ENDPOINT
         : selection.service === "meta"
           ? META_ENDPOINT
-          : OPENAI_ENDPOINT;
+          : selection.service === "azure"
+            ? `https://${captureAzureResponsesResourceHost(selection.azureResourceHost)}/openai/v1/responses`
+            : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${selection.apiKey}`,
+        ...(selection.service === "azure"
+          ? { "api-key": selection.apiKey }
+          : { authorization: `Bearer ${selection.apiKey}` }),
         accept: "text/event-stream",
         "content-type": "application/json",
       },

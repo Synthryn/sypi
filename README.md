@@ -190,12 +190,38 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 
 Other advanced settings use a provider-namespaced JSON object capped at 16,384
 bytes and validated by the selected provider's existing option rules. Supported
-kinds are `responses`, `xai-responses`, `meta-responses`, `messages`,
+kinds are `responses`, `xai-responses`, `meta-responses`, `azure-responses`, `messages`,
 `generate-content`, and `chat-completions`. Chat Completions must explicitly
 set its `service`, for example `{"chat-completions":{"service":"mistral"}}`;
 Messages and Generate Content require `{"messages":{"maxOutputTokens":8192}}` and
 `{"generate-content":{"maxOutputTokens":8192}}`, respectively. Unsupported
 options are rejected rather than ignored.
+
+Azure OpenAI Responses uses an explicitly selected resource host and API key:
+
+```sh
+node dist/packages/runtime/src/main.js \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace" \
+  --provider-kind azure-responses \
+  --provider-account azure-production \
+  --provider-model deployment-name \
+  --provider-credential-reference azure-production-key \
+  --provider-model-reference deployment-name \
+  --provider-label 'Azure production' \
+  --provider-key-env SYPI_AZURE_OPENAI_API_KEY \
+  --provider-options '{"azure-responses":{"resourceHost":"my-resource.openai.azure.com"}}'
+```
+
+`resourceHost` must be only the canonical lowercase
+`<resource>.openai.azure.com` hostname; SyPi fixes HTTPS and
+`/openai/v1/responses`, and sends the selected deployment in `model`. Azure
+requests use only the `api-key` header. The request shape follows the
+[Microsoft REST reference](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses)
+and [Responses guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses);
+synthetic offline tests cover the route, but no live Azure request has been
+made. SyPi does not acquire Entra tokens, verify a live resource, model
+entitlement, tenant configuration, or account access.
 
 The [Meta Responses API](https://dev.meta.ai/docs/protocols/responses) uses an
 explicitly selected Meta API key. Its optional settings

@@ -694,3 +694,93 @@ it("headless provider flags preserve configured authority", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("azure launch resolves only explicit key references", () => {
+  const key = "synthetic-azure-key";
+  const options = JSON.stringify({
+    "azure-responses": { resourceHost: "synthetic-resource.openai.azure.com" },
+  });
+  const args = providerGroup(
+    "azure-responses",
+    "account-azure",
+    "synthetic-deployment",
+    "credential-azure",
+    "model-azure",
+    "Azure synthetic",
+    "AZURE_SELECTED_KEY",
+    options,
+  );
+  let requests = 0;
+  const fetcher: typeof fetch = async () => {
+    requests++;
+    throw new Error("provider launch must not make a request");
+  };
+  const bindings = createHeadlessProviderBindings(
+    args,
+    { AZURE_SELECTED_KEY: key, UNSELECTED_KEY: "must-not-be-used" },
+    fetcher,
+  );
+  expect(bindings.provider).toMatchObject({
+    kind: "azure-responses",
+    selection: {
+      accountId: "account-azure",
+      apiKey: key,
+      model: "synthetic-deployment",
+      service: "azure",
+      azureResourceHost: "synthetic-resource.openai.azure.com",
+    },
+  });
+  expect(args).not.toContain(key);
+  expect(requests).toBe(0);
+
+  const implicitArgs = providerGroup(
+    "azure-responses",
+    "account-azure",
+    "synthetic-deployment",
+    "credential-azure",
+    "model-azure",
+    "Azure synthetic",
+    undefined,
+    options,
+  );
+  expect(
+    errorMessage(() =>
+      createHeadlessProviderBindings(implicitArgs, { AZURE_SELECTED_KEY: key }, fetcher),
+    ),
+  ).toBe("--provider-key-env is required for the selected provider");
+  expect(
+    errorMessage(() => createHeadlessProviderBindings(args, { UNSELECTED_KEY: key }, fetcher)),
+  ).toBe("selected provider API-key environment variable is missing or empty");
+
+  const invalidDestination = providerGroup(
+    "azure-responses",
+    "account-azure",
+    "synthetic-deployment",
+    "credential-azure",
+    "model-azure",
+    "Azure synthetic",
+    "AZURE_SELECTED_KEY",
+    JSON.stringify({ "azure-responses": { resourceHost: "https://evil.example/path" } }),
+  );
+  expect(
+    errorMessage(() =>
+      createHeadlessProviderBindings(invalidDestination, { AZURE_SELECTED_KEY: key }, fetcher),
+    ),
+  ).toBe("Azure Responses resourceHost is invalid");
+  const credentialDestination = providerGroup(
+    "azure-responses",
+    "account-azure",
+    "synthetic-deployment",
+    "credential-azure",
+    "model-azure",
+    "Azure synthetic",
+    "AZURE_SELECTED_KEY",
+    JSON.stringify({ "azure-responses": { resourceHost: `${key}.openai.azure.com` } }),
+  );
+  expect(
+    errorMessage(() =>
+      createHeadlessProviderBindings(credentialDestination, { AZURE_SELECTED_KEY: key }, fetcher),
+    ),
+  ).toBe("provider metadata must not contain credential bytes");
+  expect(requests).toBe(0);
+});

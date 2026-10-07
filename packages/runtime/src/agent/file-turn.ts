@@ -2,11 +2,13 @@ import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
+  captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
   requestResponses,
   type ResponsesResult,
   type ResponsesSelection,
 } from "../providers/responses.ts";
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -192,7 +194,7 @@ function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
-  service: "openai" | "xai" | "meta",
+  service: "openai" | "xai" | "meta" | "azure",
 ): readonly ControlValue[] {
   if (
     descriptions.read === undefined &&
@@ -318,18 +320,32 @@ function runFileTurn(
   const signal = input.signal;
   const commandExecutor = input.commandExecutor;
   const service = input.selection.service ?? "openai";
-  if (service !== "openai" && service !== "xai" && service !== "meta") {
+  if (service !== "openai" && service !== "xai" && service !== "meta" && service !== "azure") {
     throw new TypeError("Responses service is unsupported");
   }
   const metaOptions = captureMetaResponsesOptions(input.selection.metaOptions);
   if (service !== "meta" && metaOptions !== undefined) {
     throw new TypeError("Meta Responses options require the Meta service");
   }
+  const azureResourceHost =
+    input.selection.azureResourceHost === undefined
+      ? undefined
+      : captureAzureResponsesResourceHost(input.selection.azureResourceHost);
+  if ((service === "azure") !== (azureResourceHost !== undefined)) {
+    throw new TypeError("Azure Responses requires its explicit resource host only");
+  }
+  if (
+    azureResourceHost !== undefined &&
+    reflectsSelectedCredential(azureResourceHost, input.selection.apiKey)
+  ) {
+    throw new TypeError("Azure Responses resource host must not contain credential bytes");
+  }
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
     model: input.selection.model,
     service,
+    ...(azureResourceHost === undefined ? {} : { azureResourceHost }),
     ...(metaOptions === undefined ? {} : { metaOptions }),
   });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
@@ -351,6 +367,7 @@ function runFileTurn(
       selection.apiKey,
       selection.model,
       selection.service,
+      selection.azureResourceHost ?? null,
       selection.metaOptions?.reasoning?.effort ?? null,
       selection.metaOptions?.maxOutputTokens ?? null,
       selection.metaOptions?.promptCacheRetention ?? null,
@@ -408,8 +425,13 @@ async function executeTurn(
   signal: AbortSignal | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
-  const nativeProvider = selection.service === "xai" ? "xai-responses" : "responses";
-  const responsesService = nativeProvider === "responses" ? selection.service : undefined;
+  const nativeProvider =
+    selection.service === "xai"
+      ? "xai-responses"
+      : selection.service === "azure"
+        ? "azure-responses"
+        : "responses";
+  const responsesService = nativeProvider === "xai-responses" ? undefined : selection.service;
   const message = admission.message;
   const toolResults: FileTurnToolResult[] = [];
   const responses: ResponsesResult[] = [];
@@ -458,6 +480,9 @@ async function executeTurn(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         ...(responsesService === undefined ? {} : { responsesService }),
+        ...(selection.azureResourceHost === undefined
+          ? {}
+          : { azureResourceHost: selection.azureResourceHost }),
         ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
         model: selection.model,
       });
@@ -469,6 +494,9 @@ async function executeTurn(
         accountId: selection.accountId,
         model: selection.model,
         body,
+        ...(selection.azureResourceHost === undefined
+          ? {}
+          : { azureResourceHost: selection.azureResourceHost }),
       });
       validateProviderRequestCapacity({
         provider: nativeProvider,
@@ -533,6 +561,9 @@ async function executeTurn(
         requestId,
         provider: nativeProvider,
         ...(responsesService === undefined ? {} : { responsesService }),
+        ...(selection.azureResourceHost === undefined
+          ? {}
+          : { azureResourceHost: selection.azureResourceHost }),
         ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
         model: selection.model,
         accountBindingId: selection.accountId,
@@ -591,6 +622,9 @@ async function executeTurn(
       results: execution.toolResults,
       provider: nativeProvider,
       ...(responsesService === undefined ? {} : { responsesService }),
+      ...(selection.azureResourceHost === undefined
+        ? {}
+        : { azureResourceHost: selection.azureResourceHost }),
       ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
       model: selection.model,
       accountBindingId: selection.accountId,

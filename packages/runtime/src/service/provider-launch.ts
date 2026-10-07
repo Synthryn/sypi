@@ -6,7 +6,11 @@ import {
   type ChatCompletionsOptions,
 } from "../providers/chat-completions-request.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
-import { captureMetaResponsesOptions, type MetaResponsesOptions } from "../providers/responses.ts";
+import {
+  captureAzureResponsesResourceHost,
+  captureMetaResponsesOptions,
+  type MetaResponsesOptions,
+} from "../providers/responses.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 
@@ -25,6 +29,7 @@ type ProviderKind =
   | "responses"
   | "xai-responses"
   | "meta-responses"
+  | "azure-responses"
   | "messages"
   | "generate-content"
   | "chat-completions";
@@ -60,6 +65,11 @@ type ProviderConfiguration =
       readonly metaOptions?: MetaResponsesOptions;
     })
   | (ProviderMetadata & {
+      readonly kind: "azure-responses";
+      readonly anonymousLocal: false;
+      readonly resourceHost: string;
+    })
+  | (ProviderMetadata & {
       readonly kind: "messages" | "generate-content";
       readonly anonymousLocal: false;
       readonly maxOutputTokens: number;
@@ -83,6 +93,7 @@ function providerKind(value: string): ProviderKind {
     case "responses":
     case "xai-responses":
     case "meta-responses":
+    case "azure-responses":
     case "messages":
     case "generate-content":
     case "chat-completions":
@@ -205,6 +216,7 @@ function assertSecretFreeProviderMetadata(
       provider.credentialReference,
       provider.modelReference,
     ];
+    if (provider.kind === "azure-responses") metadata.push(provider.resourceHost);
     if (
       credentials.some((key) => metadata.some((value) => reflectsSelectedCredential(value, key)))
     ) {
@@ -259,6 +271,19 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
         anonymousLocal: false,
         ...(metaOptions === undefined ? {} : { metaOptions }),
       };
+    }
+    case "azure-responses": {
+      const options = providerOptions(group, metadata.kind);
+      if (Object.keys(options).length !== 1 || !Object.hasOwn(options, "resourceHost")) {
+        throw new Error("Azure Responses options require resourceHost only");
+      }
+      let resourceHost: string;
+      try {
+        resourceHost = captureAzureResponsesResourceHost(options["resourceHost"]);
+      } catch {
+        throw new Error("Azure Responses resourceHost is invalid");
+      }
+      return { ...metadata, kind: metadata.kind, anonymousLocal: false, resourceHost };
     }
     case "messages":
     case "generate-content": {
@@ -390,6 +415,16 @@ function createProvider(
           ...(configuration.metaOptions === undefined
             ? {}
             : { metaOptions: configuration.metaOptions }),
+        }),
+      });
+    case "azure-responses":
+      return Object.freeze({
+        ...base,
+        kind: "azure-responses",
+        selection: Object.freeze({
+          ...base.selection,
+          service: "azure",
+          azureResourceHost: configuration.resourceHost,
         }),
       });
     case "messages":

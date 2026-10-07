@@ -1063,3 +1063,158 @@ it("Meta Responses refuses duplicate function item IDs before exposing calls", a
   ).rejects.toThrow("item identity");
   expect(inputFetches).toBe(0);
 });
+
+it("azure responses binds resource deployment and key without fallback", async () => {
+  const apiKey = "synthetic-azure-key-never-returned";
+  const azureSelection = {
+    accountId: "synthetic-azure-account",
+    apiKey,
+    model: "synthetic-deployment",
+    service: "azure" as const,
+    azureResourceHost: "synthetic-resource.openai.azure.com",
+  };
+  const item: ControlObject = {
+    id: "azure-message-1",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: "Azure response." }],
+  };
+  const wire = [
+    {
+      type: "response.output_item.added",
+      response_id: "azure-response-1",
+      output_index: 0,
+      item: { id: item["id"], type: "message", role: "assistant", content: [] },
+    },
+    {
+      type: "response.output_text.delta",
+      response_id: "azure-response-1",
+      item_id: item["id"],
+      output_index: 0,
+      content_index: 0,
+      delta: "Azure response.",
+    },
+    {
+      type: "response.output_text.done",
+      response_id: "azure-response-1",
+      item_id: item["id"],
+      output_index: 0,
+      content_index: 0,
+      text: "Azure response.",
+    },
+    { type: "response.output_item.done", response_id: "azure-response-1", output_index: 0, item },
+    {
+      type: "response.completed",
+      response_id: "azure-response-1",
+      response: { id: "azure-response-1", status: "completed", output: [item] },
+    },
+  ].map((value) => event(value as ControlObject));
+  let calls = 0;
+  let observedUrl: Parameters<typeof fetch>[0] | undefined;
+  let observedInit: RequestInit | undefined;
+  const result = await requestResponses(
+    { selection: azureSelection, body: { input: [{ role: "user", content: "Respond." }] } },
+    async (url, init) => {
+      calls++;
+      observedUrl = url;
+      observedInit = init;
+      return responseFrom(wire.join("")).response;
+    },
+  );
+  expect(calls).toBe(1);
+  expect(observedUrl).toBe("https://synthetic-resource.openai.azure.com/openai/v1/responses");
+  expect(observedInit?.redirect).toBe("manual");
+  const headers = new Headers(observedInit?.headers);
+  expect(headers.get("api-key")).toBe(apiKey);
+  expect(headers.get("authorization")).toBeNull();
+  const rawBody = observedInit?.body;
+  if (typeof rawBody !== "string") throw new Error("request body was not serialized");
+  const body = JSON.parse(rawBody) as Record<string, unknown>;
+  expect(body["model"]).toBe("synthetic-deployment");
+  expect(body["stream"]).toBe(true);
+  expect(result).toMatchObject({
+    provider: "azure-responses",
+    status: "completed",
+    accountId: "synthetic-azure-account",
+    model: "synthetic-deployment",
+    text: "Azure response.",
+  });
+  expect(JSON.stringify(result)).not.toContain(apiKey);
+
+  let refusedCalls = 0;
+  const rejected = await requestResponses(
+    {
+      selection: azureSelection,
+      body: { input: [{ role: "user", content: "Do not retry." }] },
+    },
+    async () => {
+      refusedCalls++;
+      return new Response(null, { status: 401 });
+    },
+  );
+  expect(rejected).toMatchObject({
+    status: "rejected",
+    error: { kind: "unauthorized", status: 401 },
+  });
+  expect(refusedCalls).toBe(1);
+
+  await expect(
+    requestResponses(
+      {
+        selection: { ...azureSelection, azureResourceHost: "https://evil.example/path" },
+        body: { input: [{ role: "user", content: "Do not send." }] },
+      },
+      async () => {
+        refusedCalls++;
+        return new Response(null);
+      },
+    ),
+  ).rejects.toThrow("canonical");
+  expect(refusedCalls).toBe(1);
+
+  await expect(
+    requestResponses(
+      {
+        selection: {
+          accountId: azureSelection.accountId,
+          apiKey: azureSelection.apiKey,
+          model: azureSelection.model,
+          service: "azure",
+        },
+        body: { input: [{ role: "user", content: "Do not send." }] },
+      },
+      async () => {
+        refusedCalls++;
+        return new Response(null);
+      },
+    ),
+  ).rejects.toThrow("resource host");
+  await expect(
+    requestResponses(
+      {
+        selection: { ...azureSelection, service: "openai" },
+        body: { input: [{ role: "user", content: "Do not send." }] },
+      },
+      async () => {
+        refusedCalls++;
+        return new Response(null);
+      },
+    ),
+  ).rejects.toThrow("resource host");
+  expect(refusedCalls).toBe(1);
+
+  await expect(
+    requestResponses(
+      {
+        selection: { ...azureSelection, azureResourceHost: `${apiKey}.openai.azure.com` },
+        body: { input: [{ role: "user", content: "Do not send." }] },
+      },
+      async () => {
+        refusedCalls++;
+        return new Response(null);
+      },
+    ),
+  ).rejects.toThrow("must not contain credential bytes");
+  expect(refusedCalls).toBe(1);
+});
