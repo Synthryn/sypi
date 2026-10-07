@@ -4,6 +4,7 @@ import {
   type ControlObject,
 } from "../../../protocol/src/session-contract.ts";
 import {
+  captureChatCompletionsOptions,
   requestChatCompletions,
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
@@ -3189,4 +3190,169 @@ it("CoreWeave JSON binds explicit project and selected origin", async () => {
   });
   expect(requests[0]?.body).not.toHaveProperty("stream_options");
   expect(JSON.stringify(requests[0]?.body)).not.toContain(selection.apiKey);
+});
+
+it("selected anonymous loopback endpoint rejects unapproved destinations", async () => {
+  const localSelection = { ...selection, apiKey: "" };
+  const rejectedEndpoints = [
+    "https://127.0.0.1:1234/v1/chat/completions",
+    "http://localhost:1234/v1/chat/completions",
+    "http://127.1:1234/v1/chat/completions",
+    "http://127.0.0.256:1234/v1/chat/completions",
+    "http://192.168.1.20:1234/v1/chat/completions",
+    "http://[::2]:1234/v1/chat/completions",
+    "http://user@127.0.0.1:1234/v1/chat/completions",
+    "http://127.0.0.1:1234/v1/chat/completions?debug=1",
+    "http://127.0.0.1:1234/v1/chat/completions#part",
+    "http://127.0.0.1/v1/chat/completions",
+    "http://127.0.0.1:1234",
+  ];
+  let sends = 0;
+  for (const endpoint of rejectedEndpoints) {
+    await expect(
+      requestChatCompletions(
+        {
+          selection: localSelection,
+          body: { messages: requestBody.messages },
+          service: "local",
+          local: { endpoint, capabilities: "functions" },
+        },
+        async () => {
+          sends++;
+          throw new Error("unapproved local target reached fetch");
+        },
+      ),
+    ).rejects.toThrow("local endpoint must be an explicit HTTP loopback URL with a port and path");
+  }
+  expect(sends).toBe(0);
+
+  const endpoint = "http://127.0.0.17:1234/v1/chat/completions";
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const response = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: requestBody,
+      service: "local",
+      local: { endpoint, capabilities: "functions" },
+    },
+    async (input, init) => {
+      sends++;
+      requests.push(requestCapture(input, init));
+      expect(init?.credentials).toBe("omit");
+      return new Response(
+        JSON.stringify({
+          id: "local-completion-17",
+          object: "chat.completion",
+          created: 1_800_000_017,
+          model: selection.model,
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "Local response." },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  );
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "local-chat-completions",
+    accountId: localSelection.accountId,
+    model: localSelection.model,
+    text: "Local response.",
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    url: endpoint,
+    method: "POST",
+    redirect: "manual",
+    body: { model: localSelection.model, stream: false, messages: requestBody.messages },
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  expect(requests[0]?.headers.get("authorization")).toBeNull();
+  expect(requests[0]?.headers.get("cookie")).toBeNull();
+  expect(requests[0]?.headers.get("accept")).toBe("application/json");
+  expect(requests[0]?.headers.get("content-type")).toBe("application/json");
+
+  const ipv6Endpoint = "http://[::1]:80/v1/chat/completions";
+  const capturedLocal = captureChatCompletionsOptions({
+    service: "local",
+    local: { endpoint: ipv6Endpoint, capabilities: "none" },
+  });
+  if (capturedLocal.service !== "local") {
+    throw new Error("local endpoint capture returned a different service");
+  }
+  const recapturedLocal = captureChatCompletionsOptions({
+    service: capturedLocal.service,
+    local: capturedLocal.local,
+  });
+  if (recapturedLocal.service !== "local") {
+    throw new Error("local endpoint recapture returned a different service");
+  }
+  expect(recapturedLocal.local.endpoint).toBe(ipv6Endpoint);
+
+  const ipv6 = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: recapturedLocal.service,
+      local: recapturedLocal.local,
+    },
+    async (input) => {
+      expect(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      ).toBe(ipv6Endpoint);
+      return new Response(
+        JSON.stringify({
+          id: "local-ipv6-completion-17",
+          object: "chat.completion",
+          created: 1_800_000_017,
+          model: selection.model,
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "IPv6 loopback response." },
+              finish_reason: "stop",
+            },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  );
+  expect(ipv6).toMatchObject({ status: "completed", text: "IPv6 loopback response." });
+
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...localSelection, apiKey: "must-not-be-used" },
+        body: { messages: requestBody.messages },
+        service: "local",
+        local: { endpoint, capabilities: "none" },
+      },
+      async () => {
+        sends++;
+        throw new Error("local request with a credential reached fetch");
+      },
+    ),
+  ).rejects.toThrow("local Chat Completions must not use an API key");
+  expect(sends).toBe(1);
+
+  const redirected = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: { endpoint, capabilities: "none" },
+    },
+    async (_input, init) => {
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, { status: 302, headers: { location: "https://example.test/" } });
+    },
+  );
+  expect(redirected).toMatchObject({ status: "rejected", error: { kind: "redirect" } });
 });

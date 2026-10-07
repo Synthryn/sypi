@@ -337,13 +337,17 @@ function captureProvider(
   }
 
   const selection = Object.freeze({ ...provider.selection });
+  const anonymousLocal = provider.kind === "chat-completions" && provider.service === "local";
   const base = {
     label: provider.label,
     credentialReference: provider.credentialReference,
     modelReference: provider.modelReference,
     selection,
     fetcher: provider.fetcher,
-    toolDescriptions: captureFileToolDescriptions(provider.toolDescriptions, selection.apiKey),
+    toolDescriptions: captureFileToolDescriptions(
+      provider.toolDescriptions,
+      anonymousLocal && selection.apiKey === "" ? "\0" : selection.apiKey,
+    ),
   };
   const responsesService: unknown = Reflect.get(selection, "service");
   if (
@@ -361,6 +365,7 @@ function captureProvider(
       Reflect.has(provider, "cerebras") ||
       Reflect.has(provider, "groq") ||
       Reflect.has(provider, "fireworks") ||
+      Reflect.has(provider, "local") ||
       Reflect.has(provider, "openrouter") ||
       Reflect.has(provider, "venice") ||
       Reflect.has(provider, "coreweave"))
@@ -404,6 +409,7 @@ function captureProvider(
     const settings = captureChatCompletionsOptions(
       {
         ...(chatProvider.service === undefined ? {} : { service: chatProvider.service }),
+        ...(chatProvider.local === undefined ? {} : { local: chatProvider.local }),
         ...(chatProvider.thinking === undefined ? {} : { thinking: chatProvider.thinking }),
         ...(chatProvider.cerebras === undefined ? {} : { cerebras: chatProvider.cerebras }),
         ...(chatProvider.groq === undefined ? {} : { groq: chatProvider.groq }),
@@ -414,6 +420,13 @@ function captureProvider(
       },
       selection.model,
     );
+    if (settings.service === "local" ? selection.apiKey !== "" : selection.apiKey === "") {
+      throw new TypeError(
+        settings.service === "local"
+          ? "local Chat Completions must not use an API key"
+          : "only local Chat Completions may omit an API key",
+      );
+    }
     validateChatCompletionsOptionsForModel(selection.model, settings);
     return Object.freeze({ ...base, kind, ...settings }) as PrivateRuntimeProvider;
   }
@@ -1100,6 +1113,7 @@ function selectionFor(
         provider: "chat-completions",
         selection: provider.selection,
         service: provider.service ?? "openai",
+        ...(provider.local === undefined ? {} : { local: provider.local }),
         ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
         ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
         ...(provider.groq === undefined ? {} : { groq: provider.groq }),

@@ -13,6 +13,7 @@ export interface ChatCompletionsSelection {
 }
 
 export type ChatCompletionsService =
+  | "local"
   | "openai"
   | "openrouter"
   | "siliconflow-cn"
@@ -75,6 +76,7 @@ interface VeniceChatCompletionsSettings {
 
 export interface ChatCompletionsOptions {
   readonly service?: ChatCompletionsService;
+  readonly local?: LocalChatCompletionsSettings;
   readonly thinking?: {
     readonly enabled?: boolean;
     readonly effort?: DeepSeekReasoningEffort;
@@ -87,7 +89,16 @@ export interface ChatCompletionsOptions {
   readonly coreweave?: CoreWeaveChatCompletionsSettings;
 }
 
+export interface LocalChatCompletionsSettings {
+  readonly endpoint: string;
+  readonly capabilities: "functions" | "none";
+}
+
 export type CapturedChatCompletionsOptions =
+  | {
+      readonly service: "local";
+      readonly local: { readonly endpoint: string; readonly capabilities: "functions" | "none" };
+    }
   | { readonly service: "openai" }
   | {
       readonly service: "openrouter";
@@ -142,6 +153,7 @@ export function captureChatCompletionsOptions(
     optionKeys.some(
       (key) =>
         key !== "service" &&
+        key !== "local" &&
         key !== "thinking" &&
         key !== "cerebras" &&
         key !== "groq" &&
@@ -161,6 +173,7 @@ export function captureChatCompletionsOptions(
   }
   const service = options.service === undefined ? "openai" : options.service;
   if (
+    service !== "local" &&
     service !== "openai" &&
     service !== "siliconflow-cn" &&
     service !== "mistral" &&
@@ -176,6 +189,9 @@ export function captureChatCompletionsOptions(
     service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
+  }
+  if (service !== "local" && options.local !== undefined) {
+    throw new TypeError("local endpoint settings require the local service");
   }
   if (service !== "openrouter" && options.openrouter !== undefined) {
     throw new TypeError("OpenRouter routing choices require the OpenRouter service");
@@ -356,6 +372,47 @@ export function captureChatCompletionsOptions(
       service,
       venice: Object.freeze({ includeSystemPrompt: descriptor.value }),
     });
+  }
+  if (service === "local") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("local Chat Completions does not support reasoning controls");
+    }
+    const rawLocal = options.local;
+    if (
+      rawLocal === undefined ||
+      rawLocal === null ||
+      typeof rawLocal !== "object" ||
+      (Object.getPrototypeOf(rawLocal) !== Object.prototype &&
+        Object.getPrototypeOf(rawLocal) !== null)
+    ) {
+      throw new TypeError("local Chat Completions requires an explicit endpoint and capabilities");
+    }
+    const localKeys = Reflect.ownKeys(rawLocal);
+    if (
+      localKeys.length !== 2 ||
+      localKeys.some((key) => key !== "endpoint" && key !== "capabilities")
+    ) {
+      throw new TypeError("local Chat Completions settings contain unsupported fields");
+    }
+    const values = new Map<string, unknown>();
+    for (const key of localKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawLocal, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("local Chat Completions settings must contain data values");
+      }
+      values.set(key as string, descriptor.value);
+    }
+    const endpoint = captureLocalEndpoint(values.get("endpoint"));
+    const capabilities = values.get("capabilities");
+    if (capabilities !== "functions" && capabilities !== "none") {
+      throw new TypeError("local Chat Completions capabilities must be functions or none");
+    }
+    return Object.freeze({ service, local: Object.freeze({ endpoint, capabilities }) });
   }
   if (
     service === "openai" ||
@@ -662,6 +719,53 @@ export function text(value: unknown, label: string, max = 256): string {
   return value;
 }
 
+function captureLocalEndpoint(value: unknown): string {
+  const endpoint = text(value, "local endpoint", 2048);
+  const match =
+    /^http:\/\/(127(?:\.(?:0|[1-9][0-9]{0,2})){3}|\[::1\]):([1-9][0-9]{0,4})(\/[^?#]*)$/u.exec(
+      endpoint,
+    );
+  if (!match || endpoint.includes("\\")) {
+    throw new TypeError(
+      "local endpoint must be an explicit HTTP loopback URL with a port and path",
+    );
+  }
+  const host = match[1];
+  const port = Number(match[2]);
+  if (
+    !host ||
+    !Number.isSafeInteger(port) ||
+    port > 65_535 ||
+    (host !== "[::1]" && host.split(".").some((octet) => Number(octet) > 255))
+  ) {
+    throw new TypeError(
+      "local endpoint must be an explicit HTTP loopback URL with a port and path",
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    throw new TypeError(
+      "local endpoint must be an explicit HTTP loopback URL with a port and path",
+    );
+  }
+  if (
+    parsed.protocol !== "http:" ||
+    parsed.hostname !== host ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    (parsed.port !== String(port) && !(port === 80 && parsed.port === ""))
+  ) {
+    throw new TypeError(
+      "local endpoint must be an explicit HTTP loopback URL with a port and path",
+    );
+  }
+  return `${parsed.protocol}//${host}:${port}${parsed.pathname}`;
+}
+
 function boundedJson(value: ControlValue): string {
   const json = JSON.stringify(value);
   if (json === undefined) throw new TypeError("provider request must be JSON compatible");
@@ -756,6 +860,15 @@ export function validateChatCompletionsOptionsForModel(
   model: string,
   options: CapturedChatCompletionsOptions,
 ): void {
+  if (options.service === "openrouter") {
+    const selectedModel = text(model, "model");
+    if (selectedModel.startsWith("openrouter/")) {
+      throw new TypeError("OpenRouter router model aliases are unsupported");
+    }
+    if (selectedModel.endsWith(":online")) {
+      throw new TypeError("OpenRouter online model variants are unsupported");
+    }
+  }
   if (options.service === "cerebras") {
     cerebrasRequestSettings(text(model, "model"), options.cerebras);
   }
@@ -835,6 +948,9 @@ export function serializeChatCompletionsRequestBody(
     throw new TypeError("chat completions supports only text messages and function-tool history");
   }
   const tools = fields["tools"];
+  if (options.service === "local" && options.local.capabilities === "none" && tools !== undefined) {
+    throw new TypeError("local none capability must not send function tools");
+  }
   if (
     tools !== undefined &&
     (!Array.isArray(tools) ||
@@ -878,6 +994,7 @@ export function serializeChatCompletionsRequestBody(
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
     stream:
+      options.service !== "local" &&
       options.service !== "siliconflow-cn" &&
       options.service !== "openrouter" &&
       options.service !== "venice" &&
@@ -919,7 +1036,8 @@ export function serializeChatCompletionsRequestBody(
               }
             : options.service === "coreweave"
               ? {}
-              : options.service === "siliconflow-cn" ||
+              : options.service === "local" ||
+                  options.service === "siliconflow-cn" ||
                   options.service === "deepinfra" ||
                   options.service === "mistral" ||
                   options.service === "together" ||

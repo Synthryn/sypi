@@ -52,6 +52,7 @@ const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
 const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
 const VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "venice-chat-completions:";
 const COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "coreweave-chat-completions:";
+const LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "local-chat-completions:";
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
 const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
@@ -81,6 +82,13 @@ function providerIdFor(
   options?: CapturedChatCompletionsOptions,
 ): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
+  if (service === "local") {
+    if (!model || options?.service !== "local") throw contextUnavailable();
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([model, options.local.endpoint, options.local.capabilities]))
+      .digest("hex");
+    return `${LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
   if (service === "openrouter") {
     if (!model || options?.service !== "openrouter") throw contextUnavailable();
     const settings = options.openrouter;
@@ -296,7 +304,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
           : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
               /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
+              /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+              /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
             ? chatCompletionsPlaintext(opaque)
             : undefined;
   return text !== undefined && text === recordText(record);
@@ -328,7 +337,7 @@ function contextUnavailable(): ProviderRequestContextError {
 }
 
 function checkCredential(value: ControlValue, apiKey: string): void {
-  if (reflectsSelectedCredential(JSON.stringify(value), apiKey)) {
+  if (apiKey !== "" && reflectsSelectedCredential(JSON.stringify(value), apiKey)) {
     throw new ProviderRequestContextError(
       "Saved request context contains the selected provider credential and was not sent. Review the saved conversation or start a new session.",
     );

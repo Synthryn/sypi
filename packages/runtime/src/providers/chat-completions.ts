@@ -15,6 +15,7 @@ import {
   serializeChatCompletionsRequestBody,
   supportedOpenRouterReasoningDetails,
   text,
+  validateChatCompletionsOptionsForModel,
   type CapturedChatCompletionsOptions,
   type CerebrasChatCompletionsSettings,
   type ChatCompletionsOptions,
@@ -23,6 +24,7 @@ import {
   type CoreWeaveChatCompletionsSettings,
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
+  type LocalChatCompletionsSettings,
   type OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
@@ -44,6 +46,7 @@ export type {
   FireworksReasoningEffort,
   FireworksReasoningHistory,
   GroqChatCompletionsSettings,
+  LocalChatCompletionsSettings,
   GroqReasoningEffort,
   GroqReasoningFormat,
   OpenRouterChatCompletionsSettings,
@@ -72,6 +75,7 @@ export interface ChatCompletionsRequest {
   readonly selection: ChatCompletionsSelection;
   readonly body: ControlObject;
   readonly service?: ChatCompletionsService;
+  readonly local?: LocalChatCompletionsSettings;
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly groq?: GroqChatCompletionsSettings;
@@ -116,6 +120,7 @@ type ChatCompletionsError =
 
 interface ResultBase {
   readonly provider:
+    | "local-chat-completions"
     | "openai-chat-completions"
     | "siliconflow-cn-chat-completions"
     | "mistral-chat-completions"
@@ -201,7 +206,10 @@ function protocolError(reason: string): never {
   throw new ChatCompletionsProtocolError(reason);
 }
 
-function pinSelection(selection: ChatCompletionsSelection): PinnedSelection {
+function pinSelection(
+  selection: ChatCompletionsSelection,
+  service: ChatCompletionsService,
+): PinnedSelection {
   if (
     selection === null ||
     typeof selection !== "object" ||
@@ -221,8 +229,15 @@ function pinSelection(selection: ChatCompletionsSelection): PinnedSelection {
     }
     return descriptor.value;
   };
-  const apiKey = text(selected("apiKey"), "API key", 8192);
-  if (!/^[\x21-\x7e]+$/u.test(apiKey)) throw new TypeError("API key must be an ASCII bearer token");
+  const rawApiKey = selected("apiKey");
+  const apiKey = service === "local" && rawApiKey === "" ? "" : text(rawApiKey, "API key", 8192);
+  if (service === "local" ? apiKey !== "" : !/^[\x21-\x7e]+$/u.test(apiKey)) {
+    throw new TypeError(
+      service === "local"
+        ? "local Chat Completions must not use an API key"
+        : "API key must be an ASCII bearer token",
+    );
+  }
   return Object.freeze({
     accountId: text(selected("accountId"), "account identity"),
     apiKey,
@@ -236,7 +251,7 @@ function requestBody(
   options: CapturedChatCompletionsOptions,
 ): string {
   const serialized = serializeChatCompletionsRequestBody(body, selection.model, options);
-  if (reflectsSelectedCredential(serialized, selection.apiKey)) {
+  if (selection.apiKey !== "" && reflectsSelectedCredential(serialized, selection.apiKey)) {
     throw new TypeError("chat completions request context contains the selected credential");
   }
   return serialized;
@@ -319,7 +334,9 @@ function base(
                             ? "venice-chat-completions"
                             : state.options.service === "coreweave"
                               ? "coreweave-chat-completions"
-                              : "openai-chat-completions",
+                              : state.options.service === "local"
+                                ? "local-chat-completions"
+                                : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -426,7 +443,10 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
   state.reasoningParts.push(value);
   state.hasReasoning = true;
-  if (reflectsSelectedCredential(state.reasoningParts.join(""), state.selection.apiKey)) {
+  if (
+    state.selection.apiKey !== "" &&
+    reflectsSelectedCredential(state.reasoningParts.join(""), state.selection.apiKey)
+  ) {
     protocolError("credential-reflected-in-response");
   }
 }
@@ -745,7 +765,7 @@ function processEvent(
 }
 
 function processCompletionJson(state: StreamState, raw: string): ChatCompletionsResult {
-  if (reflectsSelectedCredential(raw, state.selection.apiKey)) {
+  if (state.selection.apiKey !== "" && reflectsSelectedCredential(raw, state.selection.apiKey)) {
     protocolError("credential-reflected-in-response");
   }
 
@@ -767,7 +787,10 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   }
   const normalizedJson = JSON.stringify(payload);
   if (normalizedJson === undefined) protocolError("malformed-completion-json");
-  if (reflectsSelectedCredential(normalizedJson, state.selection.apiKey)) {
+  if (
+    state.selection.apiKey !== "" &&
+    reflectsSelectedCredential(normalizedJson, state.selection.apiKey)
+  ) {
     protocolError("credential-reflected-in-response");
   }
   state.events.push(
@@ -1138,26 +1161,28 @@ export async function requestChatCompletions(
   request: ChatCompletionsRequest,
   fetcher: typeof fetch = fetch,
 ): Promise<ChatCompletionsResult> {
-  const selection = pinSelection(request.selection);
-  const options = captureChatCompletionsOptions(
-    {
-      ...(request.service === undefined ? {} : { service: request.service }),
-      ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
-      ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
-      ...(request.groq === undefined ? {} : { groq: request.groq }),
-      ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
-      ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
-      ...(request.venice === undefined ? {} : { venice: request.venice }),
-      ...(request.coreweave === undefined ? {} : { coreweave: request.coreweave }),
-    },
-    selection.model,
-  );
+  const options = captureChatCompletionsOptions({
+    ...(request.service === undefined ? {} : { service: request.service }),
+    ...(request.local === undefined ? {} : { local: request.local }),
+    ...(request.thinking === undefined ? {} : { thinking: request.thinking }),
+    ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
+    ...(request.groq === undefined ? {} : { groq: request.groq }),
+    ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
+    ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
+    ...(request.venice === undefined ? {} : { venice: request.venice }),
+    ...(request.coreweave === undefined ? {} : { coreweave: request.coreweave }),
+  });
+  const selection = pinSelection(request.selection, options.service);
+  validateChatCompletionsOptionsForModel(selection.model, options);
   const body = requestBody(request.body, selection, options);
   const signal = request.signal;
   const state: StreamState = {
     selection,
     options,
-    projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
+    projectProgress:
+      selection.apiKey === ""
+        ? () => true
+        : createSafeProgress(selection.apiKey, request.onProgress),
     events: [],
     textParts: [],
     reasoningParts: [],
@@ -1199,12 +1224,15 @@ export async function requestChatCompletions(
                             ? VENICE_ENDPOINT
                             : options.service === "coreweave"
                               ? COREWEAVE_ENDPOINT
-                              : OPENAI_ENDPOINT;
+                              : options.service === "local"
+                                ? options.local.endpoint
+                                : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${selection.apiKey}`,
+        ...(options.service === "local" ? {} : { authorization: `Bearer ${selection.apiKey}` }),
         accept:
+          options.service === "local" ||
           options.service === "siliconflow-cn" ||
           options.service === "openrouter" ||
           options.service === "venice" ||
@@ -1218,6 +1246,7 @@ export async function requestChatCompletions(
       },
       body,
       redirect: "manual",
+      ...(options.service === "local" ? { credentials: "omit" as const } : {}),
       ...(signal === undefined ? {} : { signal }),
     });
   } catch {
@@ -1251,6 +1280,7 @@ export async function requestChatCompletions(
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
   }
   if (
+    options.service === "local" ||
     options.service === "siliconflow-cn" ||
     options.service === "openrouter" ||
     options.service === "venice" ||

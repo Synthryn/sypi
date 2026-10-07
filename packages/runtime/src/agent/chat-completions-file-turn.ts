@@ -271,6 +271,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ChatCompletionsSelection;
   readonly service?: ChatCompletionsOptions["service"];
+  readonly local?: ChatCompletionsOptions["local"];
   readonly thinking?: ChatCompletionsOptions["thinking"];
   readonly cerebras?: ChatCompletionsOptions["cerebras"];
   readonly groq?: ChatCompletionsOptions["groq"];
@@ -297,6 +298,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   const options = captureChatCompletionsOptions(
     {
       ...(input.service === undefined ? {} : { service: input.service }),
+      ...(input.local === undefined ? {} : { local: input.local }),
       ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
       ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
       ...(input.groq === undefined ? {} : { groq: input.groq }),
@@ -308,10 +310,19 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     selection.model,
   );
   validateChatCompletionsOptionsForModel(selection.model, options);
-  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  if (options.service === "local" && selection.apiKey !== "") {
+    throw new TypeError("local Chat Completions must not use an API key");
+  }
+  const descriptions = captureFileToolDescriptions(
+    input.toolDescriptions,
+    options.service === "local" && selection.apiKey === "" ? "\0" : selection.apiKey,
+  );
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = input.commandExecutor !== undefined;
-  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
+  const toolDefinitions =
+    options.service === "local" && options.local.capabilities === "none"
+      ? undefined
+      : toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
   return runSharedFileTurn({
     admitted: input.admitted,
     journal: input.journal,
@@ -349,7 +360,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                   ? [options.venice.includeSystemPrompt]
                   : options.service === "coreweave"
                     ? [options.coreweave.team, options.coreweave.project]
-                    : [null, null]),
+                    : options.service === "local"
+                      ? [options.local.endpoint, options.local.capabilities]
+                      : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -387,7 +400,7 @@ async function executeTurn(
   selection: ChatCompletionsSelection,
   options: CapturedChatCompletionsOptions,
   scope: JournalScope,
-  toolDefinitions: readonly ControlValue[],
+  toolDefinitions: readonly ControlValue[] | undefined,
   allowWrite: boolean,
 ): Promise<AdmittedChatCompletionsFileTurnResult> {
   const { admitted, journal } = input;
@@ -437,7 +450,10 @@ async function executeTurn(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
-      body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
+      body = freezeFileTurnValue({
+        ...context.fields,
+        ...(toolDefinitions === undefined ? {} : { tools: toolDefinitions }),
+      });
       intent = buildProviderRequestIntent({
         provider: "chat-completions",
         phase: "loop-round",
@@ -519,6 +535,15 @@ async function executeTurn(
       await completeConversationSubmission(journal, admitted);
       return result("completed", {
         text: response.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    if (options.service === "local" && options.local.capabilities === "none") {
+      await completeConversationSubmission(journal, admitted);
+      return result("invalid-tool-batch", {
+        reason: "unsupported-tool",
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
@@ -648,6 +673,7 @@ async function requestRound(input: {
       selection: input.selection,
       body: input.body,
       service: input.options.service,
+      ...(input.options.service === "local" ? { local: input.options.local } : {}),
       ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
       ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
       ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),

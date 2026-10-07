@@ -640,6 +640,38 @@ permissions, result pairing, and project-bound opaque history; they do not
 qualify live tool interoperability, model availability, entitlement, privacy,
 retention, or billing. No live or paid request was made.
 
+An explicitly configured anonymous loopback service is available through the
+private runtime provider boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "local",
+  local: {
+    endpoint: "http://127.0.0.1:1234/v1/chat/completions",
+    capabilities: "functions", // or "none"
+  },
+  selection: { accountId, apiKey: "", model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The endpoint must be an explicit HTTP URL using a literal `127.0.0.0/8` or
+`[::1]` address, port, and path. DNS names (including `localhost`), LAN or
+remote addresses, HTTPS, URL credentials, query strings, fragments, redirects,
+and proxy/fallback behavior are not supported. The service sends no
+authorization or cookie headers and requires an empty API key; other providers
+keep their existing credential rules. `functions` reuses SyPi's local
+permission-checked tools. `none` sends no tool schemas and refuses unsolicited
+function calls before local tool execution. Both modes use one non-streaming
+JSON completion; reasoning controls are unsupported. The selected endpoint,
+model, and capability mode bind local history, so changing them does not reuse
+stale provider-specific history. This declares a supported request contract,
+not that a particular local engine implements it; no engine interoperability,
+live endpoint, or model availability is qualified. See the standard [Chat
+Completions reference](https://developers.openai.com/api/reference/resources/chat)
+for the chosen JSON protocol shape.
+
 OpenRouter uses only `https://openrouter.ai/api/v1/chat/completions` and must be
 selected by the trusted runtime caller with explicit routing and data choices:
 

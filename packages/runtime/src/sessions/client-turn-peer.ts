@@ -253,6 +253,7 @@ export function createRuntimeClientPeer(
       ? captureChatCompletionsOptions(
           {
             ...(input.service === undefined ? {} : { service: input.service }),
+            ...(input.local === undefined ? {} : { local: input.local }),
             ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
             ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
             ...(input.groq === undefined ? {} : { groq: input.groq }),
@@ -264,7 +265,12 @@ export function createRuntimeClientPeer(
           selection.model,
         )
       : undefined;
-  const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const toolDescriptions = captureFileToolDescriptions(
+    input.toolDescriptions,
+    chatCompletionsOptions?.service === "local" && selection.apiKey === ""
+      ? "\0"
+      : selection.apiKey,
+  );
   const commandExecutor = input.commandExecutor;
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens =
@@ -382,6 +388,9 @@ export function createRuntimeClientPeer(
                 service: chatCompletionsOptions.service,
                 ...(chatCompletionsOptions.service === "deepseek"
                   ? { thinking: chatCompletionsOptions.thinking }
+                  : {}),
+                ...(chatCompletionsOptions.service === "local"
+                  ? { local: chatCompletionsOptions.local }
                   : {}),
                 ...(chatCompletionsOptions.service === "cerebras"
                   ? { cerebras: chatCompletionsOptions.cerebras }

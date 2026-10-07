@@ -254,6 +254,207 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
   return object(value);
 }
 
+it("local capabilities preserve tool authority and history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-local-chat-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Loopback fixture note\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner: {
+        requestEdit: async () => undefined,
+        requestWrite: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    const localSelection = { ...selection, apiKey: "" };
+    const endpoint = "http://127.0.0.1:1234/v1/chat/completions";
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("local request body was not JSON");
+      requestBodies.push(object(JSON.parse(init.body)));
+      if (requestBodies.length === 1) {
+        return cnCompletion(
+          "local-tool-response",
+          {
+            role: "assistant",
+            content: "I will inspect the note.",
+            tool_calls: [
+              {
+                id: "local-read-call",
+                type: "function",
+                function: {
+                  name: "read",
+                  arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                },
+              },
+              {
+                id: "local-edit-call",
+                type: "function",
+                function: {
+                  name: "edit",
+                  arguments: JSON.stringify({
+                    path: "allowed/notes.txt",
+                    expectedRevision: revision(before),
+                    replacement: "must remain unchanged\n",
+                  }),
+                },
+              },
+            ],
+          },
+          "tool_calls",
+        );
+      }
+      if (requestBodies.length === 2) {
+        return cnCompletion(
+          "local-final-response",
+          { role: "assistant", content: "The note was read and the edit was denied." },
+          "stop",
+        );
+      }
+      throw new Error("local Chat Completions request was unexpectedly replayed");
+    };
+
+    const admitted = await admit(runtime, "local-functions", "session-local-functions");
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: localSelection,
+      service: "local",
+      local: { endpoint, capabilities: "functions" },
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read and the edit was denied.",
+      toolResults: [
+        {
+          callId: "local-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "local-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const firstBody = requestBodies[0];
+    if (!firstBody || !Array.isArray(firstBody["tools"])) {
+      throw new Error("functions capability omitted its local function schemas");
+    }
+    expect(firstBody["stream"]).toBe(false);
+    expect(firstBody["tools"].map((tool) => object(object(tool)["function"])["name"])).toContain(
+      "read",
+    );
+    const continuation = requestBodies[1]?.["messages"];
+    if (!Array.isArray(continuation)) throw new Error("local continuation omitted history");
+    expect(record(continuation[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [{ id: "local-read-call" }, { id: "local-edit-call" }],
+    });
+    expect(record(continuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "local-read-call",
+    });
+    const history = await journal.conversation.readRequestCut(
+      { ...admitted.admission.scope, profileId: admitted.admission.profileId },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: expect.stringMatching(/^local-chat-completions:[a-f0-9]{64}$/u),
+      accountBindingId: localSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: expect.stringMatching(/^local-chat-completions:[a-f0-9]{64}$/u),
+            accountBindingId: localSelection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "local-read-call" },
+        { kind: "tool-result", effectId: "local-edit-call" },
+      ],
+    });
+
+    const previousCount = requestBodies.length;
+    for (const [sequenceId, local, model] of [
+      [
+        "local-target-changed",
+        { endpoint: "http://127.0.0.1:1235/v1/chat/completions", capabilities: "functions" },
+        selection.model,
+      ],
+      ["local-capabilities-changed", { endpoint, capabilities: "none" }, selection.model],
+      ["local-model-changed", { endpoint, capabilities: "functions" }, "another-local-model"],
+    ] as const) {
+      const changed = await admit(runtime, sequenceId, "session-local-functions");
+      const refused = await runAdmittedChatCompletionsFileLoop({
+        admitted: changed,
+        selection: { ...localSelection, model },
+        service: "local",
+        local,
+        journal,
+        maxModelRequests: 1,
+        fetcher,
+      });
+      expect(refused).toMatchObject({ status: "context-unavailable", toolResults: [] });
+    }
+    expect(requestBodies).toHaveLength(previousCount);
+
+    const noneAdmission = await admit(runtime, "local-none", "session-local-none");
+    let noneBody: Record<string, unknown> | undefined;
+    const noneTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: noneAdmission,
+      selection: localSelection,
+      service: "local",
+      local: { endpoint, capabilities: "none" },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async (_input, init) => {
+        if (typeof init?.body !== "string") throw new Error("local none request body was not JSON");
+        noneBody = object(JSON.parse(init.body));
+        return cnCompletion(
+          "local-unsolicited-tool",
+          {
+            role: "assistant",
+            content: "Unexpected function call.",
+            tool_calls: [
+              {
+                id: "local-unsolicited-read",
+                type: "function",
+                function: {
+                  name: "read",
+                  arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                },
+              },
+            ],
+          },
+          "tool_calls",
+        );
+      },
+    });
+    expect(noneTurn).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "unsupported-tool",
+      toolResults: [],
+    });
+    expect(noneBody).not.toHaveProperty("tools");
+    expect(noneBody).not.toHaveProperty("tool_choice");
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("SiliconFlow CN completion tools preserve authority and native pairing", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-siliconflow-cn-turn-"));
   const workspace = join(temporary, "workspace");
