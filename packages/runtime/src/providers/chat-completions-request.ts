@@ -15,6 +15,7 @@ export interface ChatCompletionsSelection {
 export type ChatCompletionsService =
   | "openai"
   | "mistral"
+  | "nvidia"
   | "deepinfra"
   | "together"
   | "deepseek"
@@ -67,6 +68,7 @@ export interface ChatCompletionsOptions {
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
   | { readonly service: "mistral" }
+  | { readonly service: "nvidia" }
   | { readonly service: "deepinfra" }
   | { readonly service: "together" }
   | {
@@ -123,6 +125,7 @@ export function captureChatCompletionsOptions(
   if (
     service !== "openai" &&
     service !== "mistral" &&
+    service !== "nvidia" &&
     service !== "deepinfra" &&
     service !== "together" &&
     service !== "deepseek" &&
@@ -132,7 +135,12 @@ export function captureChatCompletionsOptions(
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
-  if (service === "openai" || service === "together" || service === "mistral") {
+  if (
+    service === "openai" ||
+    service === "together" ||
+    service === "mistral" ||
+    service === "nvidia"
+  ) {
     if (
       options.thinking !== undefined ||
       options.cerebras !== undefined ||
@@ -144,7 +152,9 @@ export function captureChatCompletionsOptions(
           ? "Together reasoning controls are unsupported"
           : service === "mistral"
             ? "Mistral reasoning controls are unsupported"
-            : "service-specific reasoning options require their matching service",
+            : service === "nvidia"
+              ? "NVIDIA hosted reasoning controls are unsupported"
+              : "service-specific reasoning options require their matching service",
       );
     }
     return Object.freeze({ service });
@@ -648,7 +658,8 @@ export function serializeChatCompletionsRequestBody(
             }
           : options.service === "deepinfra" ||
               options.service === "mistral" ||
-              options.service === "together"
+              options.service === "together" ||
+              options.service === "nvidia"
             ? {}
             : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"

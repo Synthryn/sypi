@@ -1988,6 +1988,169 @@ it("together fragments preserve selected identity and finalized tools", async ()
   expect(requestCount).toBe(4);
 });
 
+it("NVIDIA hosted Chat preserves fixed selection and function stream identity", async () => {
+  const nvidiaSelection = {
+    ...selection,
+    accountId: "nvidia-account-17",
+    model: "selected-nvidia-model",
+  };
+  const frames = [
+    event(
+      chunk(
+        {
+          index: 0,
+          delta: { role: "assistant", content: "Reading the note. " },
+          finish_reason: null,
+        },
+        "nvidia-chat-17",
+      ),
+    ),
+    event(
+      chunk(
+        {
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "nvidia-read-17",
+                type: "function",
+                function: { name: "read", arguments: '{"path":"allowed/notes.txt"}' },
+              },
+            ],
+          },
+          finish_reason: "tool_calls",
+        },
+        "nvidia-chat-17",
+      ),
+    ),
+    "data: [DONE]\r\n\r\n",
+  ];
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const result = await requestChatCompletions(
+    { selection: nvidiaSelection, body: requestBody, service: "nvidia" },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(frames.join(""));
+    },
+  );
+
+  expect(result).toMatchObject({
+    status: "completed",
+    provider: "nvidia-chat-completions",
+    accountId: nvidiaSelection.accountId,
+    model: nvidiaSelection.model,
+    text: "Reading the note. ",
+    toolCalls: [
+      {
+        itemId: "nvidia-read-17",
+        callId: "nvidia-read-17",
+        name: "read",
+        arguments: '{"path":"allowed/notes.txt"}',
+      },
+    ],
+    usage: null,
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    url: "https://integrate.api.nvidia.com/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+    body: {
+      model: nvidiaSelection.model,
+      stream: true,
+      messages: requestBody.messages,
+      tools: requestBody.tools,
+    },
+  });
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${nvidiaSelection.apiKey}`);
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+
+  let unsupportedSends = 0;
+  const unsupportedFetcher: typeof fetch = async () => {
+    unsupportedSends++;
+    return streamResponse("");
+  };
+  await expect(
+    requestChatCompletions(
+      {
+        selection: nvidiaSelection,
+        body: requestBody,
+        service: "nvidia",
+        thinking: { enabled: false },
+      },
+      unsupportedFetcher,
+    ),
+  ).rejects.toThrow("NVIDIA hosted reasoning controls are unsupported");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: nvidiaSelection,
+        body: {
+          messages: [
+            { role: "assistant", content: "prior answer", reasoning_content: "private trace" },
+          ],
+        },
+        service: "nvidia",
+      },
+      unsupportedFetcher,
+    ),
+  ).rejects.toThrow("chat completions supports only text messages and function-tool history");
+  expect(unsupportedSends).toBe(0);
+
+  const reasoningDelta = await requestChatCompletions(
+    { selection: nvidiaSelection, body: requestBody, service: "nvidia" },
+    async () =>
+      streamResponse(
+        event(
+          chunk({
+            index: 0,
+            delta: { reasoning_content: null },
+            finish_reason: "stop",
+          }),
+        ) + "data: [DONE]\n\n",
+      ),
+  );
+  expect(reasoningDelta).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-field" },
+  });
+
+  const reasoningPlaceholder = await requestChatCompletions(
+    { selection: nvidiaSelection, body: requestBody, service: "nvidia" },
+    async () =>
+      streamResponse(
+        event({
+          ...chunk({ index: 0, delta: { content: "answer" }, finish_reason: "stop" }),
+          reasoning_content: "",
+        }) + "data: [DONE]\n\n",
+      ),
+  );
+  expect(reasoningPlaceholder).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-field" },
+  });
+
+  const reasoningChoice = await requestChatCompletions(
+    { selection: nvidiaSelection, body: requestBody, service: "nvidia" },
+    async () =>
+      streamResponse(
+        event(
+          chunk({
+            index: 0,
+            delta: { content: "answer" },
+            finish_reason: "stop",
+            reasoning_content: null,
+          }),
+        ) + "data: [DONE]\n\n",
+      ),
+  );
+  expect(reasoningChoice).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-field" },
+  });
+});
+
 it("mistral fragments preserve selected identity and finalized tools", async () => {
   const mistralSelection = {
     ...selection,

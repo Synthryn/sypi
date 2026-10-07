@@ -2858,3 +2858,239 @@ it("mistral tool turns preserve permissions and history", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("NVIDIA hosted file work preserves authority and native pairing", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-nvidia-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "NVIDIA may read this note.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let editApprovals = 0;
+  try {
+    const activeJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = activeJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        editApprovals++;
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: activeJournal,
+    });
+    const nvidiaSelection = {
+      accountId: "nvidia-account-31",
+      apiKey: "private-nvidia-key-31",
+      model: "synthetic-nvidia-model",
+    } as const;
+    const admitted = await admit(runtime, "nvidia-tool-turn", "session-nvidia-tool-turn");
+    const calls = [
+      toolCall(0, "nvidia-read-call", "read", { path: "allowed/notes.txt" }),
+      toolCall(1, "nvidia-edit-call", "edit", {
+        path: "allowed/notes.txt",
+        expectedRevision: revision(before),
+        replacement: "the read-only grant must not allow this edit\n",
+      }),
+    ];
+    const requests: { readonly url: string; readonly body: ControlObject }[] = [];
+    let requestCount = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+      const parsed = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(parsed)) throw new Error("provider request body was not an object");
+      requests.push({
+        url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        body: parsed,
+      });
+      requestCount++;
+      if (requestCount === 1) {
+        return stream([
+          chatChunk(
+            { index: 0, delta: { tool_calls: calls }, finish_reason: "tool_calls" },
+            "nvidia-tools",
+          ),
+        ]);
+      }
+      if (requestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The note was read; the ungranted edit was refused." },
+              finish_reason: "stop",
+            },
+            "nvidia-final",
+          ),
+        ]);
+      }
+      if (requestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { content: "The saved call results remain paired." },
+              finish_reason: "stop",
+            },
+            "nvidia-followup",
+          ),
+        ]);
+      }
+      throw new Error("NVIDIA hosted tool turn issued an unexpected provider request");
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: nvidiaSelection,
+      service: "nvidia",
+      journal: activeJournal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read; the ungranted edit was refused.",
+      toolResults: [
+        {
+          callId: "nvidia-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "nvidia-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(requestCount).toBe(2);
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://integrate.api.nvidia.com/v1/chat/completions",
+      "https://integrate.api.nvidia.com/v1/chat/completions",
+    ]);
+    expect(requests.every(({ body }) => body["model"] === nvidiaSelection.model)).toBe(true);
+    expect(requests.every(({ body }) => !Object.hasOwn(body, "stream_options"))).toBe(true);
+    expect(
+      requests.every(({ body }) => !JSON.stringify(body).includes(nvidiaSelection.apiKey)),
+    ).toBe(true);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const continuation = requests[1]?.body["messages"];
+    if (!Array.isArray(continuation)) throw new Error("NVIDIA continuation omitted history");
+    expect(record(continuation[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "nvidia-read-call", function: { name: "read" } },
+        { id: "nvidia-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(continuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "nvidia-read-call",
+    });
+    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(continuation[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "nvidia-edit-call",
+    });
+    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    const scope = {
+      ...admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+    };
+    expect(
+      await activeJournal.conversation.readRequestCut(
+        scope,
+        "__sypi_chat_completions_file_loop_round_2__",
+      ),
+    ).toMatchObject({
+      providerId: "nvidia-chat-completions",
+      accountBindingId: nvidiaSelection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "nvidia-chat-completions",
+            accountBindingId: nvidiaSelection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "nvidia-read-call" },
+        { kind: "tool-result", effectId: "nvidia-edit-call" },
+      ],
+    });
+
+    const followup = await admitControlMessage(
+      runtime,
+      "nvidia-followup",
+      "session-nvidia-tool-turn",
+      { text: "Report the saved tool results." },
+    );
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: followup,
+      selection: nvidiaSelection,
+      service: "nvidia",
+      journal: activeJournal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({
+      status: "completed",
+      text: "The saved call results remain paired.",
+    });
+    expect(requestCount).toBe(3);
+    const laterMessages = requests[2]?.body["messages"];
+    if (!Array.isArray(laterMessages)) throw new Error("later NVIDIA turn omitted history");
+    expect(record(laterMessages[1])).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        { id: "nvidia-read-call", function: { name: "read" } },
+        { id: "nvidia-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(laterMessages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "nvidia-read-call",
+    });
+    expect(record(laterMessages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "nvidia-edit-call",
+    });
+
+    for (const [sequenceId, service, selectedAccountId] of [
+      ["nvidia-foreign-service", "openai", nvidiaSelection.accountId],
+      ["nvidia-foreign-account", "nvidia", "another-nvidia-account"],
+    ] as const) {
+      const foreign = await admitControlMessage(runtime, sequenceId, "session-nvidia-tool-turn", {
+        text: "Do not reinterpret NVIDIA-native history.",
+      });
+      const rejected = await runAdmittedChatCompletionsFileLoop({
+        admitted: foreign,
+        selection: { ...nvidiaSelection, accountId: selectedAccountId },
+        service,
+        journal: activeJournal,
+        maxModelRequests: 1,
+        fetcher,
+      });
+      expect(rejected).toMatchObject({ status: "context-unavailable" });
+      expect(requestCount).toBe(3);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

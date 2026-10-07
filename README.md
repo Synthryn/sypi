@@ -494,6 +494,32 @@ or qualify account entitlement, live model access, cost, or every model/tool
 combination. See Together's [Chat Completions API](https://docs.together.ai/reference/chat-completions)
 and [function-calling overview](https://docs.together.ai/docs/inference/function-calling/overview).
 
+NVIDIA hosted inference uses only the fixed
+`https://integrate.api.nvidia.com/v1/chat/completions` endpoint through the same
+private boundary:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "nvidia",
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+This slice streams text and local function calls using the captured account,
+key, and model; redirects are not followed, and optional usage is unknown unless
+returned. NVIDIA documents pending `202` responses, but this slice does not
+poll them; a non-SSE response remains unknown. It exposes no reasoning controls
+or reasoning-history projection.
+Reasoning response fields, including null or empty placeholders, are refused:
+the hosted contract documents model-specific reasoning behavior, not common
+placeholder semantics. This does not claim remote reasoning is disabled or
+qualify model availability, account entitlement, cost, or every model/tool
+combination. See NVIDIA's hosted [Muse Glimmer](https://docs.api.nvidia.com/nim/reference/meta-muse-glimmer-30b-infer)
+and [Llama 2](https://docs.api.nvidia.com/nim/reference/meta-llama2-70b-infer)
+Chat Completions references.
+
 Mistral uses only the fixed official
 `https://api.mistral.ai/v1/chat/completions` endpoint through the same private
 boundary:

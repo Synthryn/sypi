@@ -48,6 +48,7 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
 });
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
+const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
 const DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID = "deepinfra-chat-completions";
 const TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID = "together-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
@@ -57,6 +58,7 @@ const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
   PROVIDER_IDS["chat-completions"],
   DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID,
   MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID,
+  NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID,
   DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID,
   TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID,
   CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID,
@@ -68,6 +70,7 @@ function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletions
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "mistral") return MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "nvidia") return NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepinfra") return DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "together") return TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;

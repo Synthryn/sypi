@@ -46,6 +46,7 @@ export type {
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
+const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
 const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
 const TOGETHER_ENDPOINT = "https://api.together.ai/v1/chat/completions";
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
@@ -104,6 +105,7 @@ interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
     | "mistral-chat-completions"
+    | "nvidia-chat-completions"
     | "deepinfra-chat-completions"
     | "together-chat-completions"
     | "deepseek-chat-completions"
@@ -272,17 +274,19 @@ function base(
         ? "deepseek-chat-completions"
         : state.options.service === "mistral"
           ? "mistral-chat-completions"
-          : state.options.service === "deepinfra"
-            ? "deepinfra-chat-completions"
-            : state.options.service === "together"
-              ? "together-chat-completions"
-              : state.options.service === "cerebras"
-                ? "cerebras-chat-completions"
-                : state.options.service === "groq"
-                  ? "groq-chat-completions"
-                  : state.options.service === "fireworks"
-                    ? "fireworks-chat-completions"
-                    : "openai-chat-completions",
+          : state.options.service === "nvidia"
+            ? "nvidia-chat-completions"
+            : state.options.service === "deepinfra"
+              ? "deepinfra-chat-completions"
+              : state.options.service === "together"
+                ? "together-chat-completions"
+                : state.options.service === "cerebras"
+                  ? "cerebras-chat-completions"
+                  : state.options.service === "groq"
+                    ? "groq-chat-completions"
+                    : state.options.service === "fireworks"
+                      ? "fireworks-chat-completions"
+                      : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -550,6 +554,12 @@ function processEvent(
   ) {
     protocolError("unsupported-reasoning-field");
   }
+  if (
+    state.options.service === "nvidia" &&
+    Object.keys(chunk).some((key) => key.startsWith("reasoning"))
+  ) {
+    protocolError("unsupported-reasoning-field");
+  }
   let groqMetadata: ControlObject | undefined;
   if (state.options.service === "groq") {
     const rawGroqMetadata = chunk["x_groq"];
@@ -597,6 +607,12 @@ function processEvent(
   ) {
     protocolError("unsupported-reasoning-field");
   }
+  if (
+    state.options.service === "nvidia" &&
+    Object.keys(choice).some((key) => key.startsWith("reasoning"))
+  ) {
+    protocolError("unsupported-reasoning-field");
+  }
   if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
     protocolError("unsupported-logprobs");
   }
@@ -609,6 +625,12 @@ function processEvent(
     typeof reason === "string";
   if (!delta && !terminalWithoutDelta) protocolError("malformed-choice-delta");
   const acceptedDelta = delta ?? {};
+  if (
+    state.options.service === "nvidia" &&
+    Object.keys(acceptedDelta).some((key) => key.startsWith("reasoning"))
+  ) {
+    protocolError("unsupported-reasoning-field");
+  }
   if (
     Reflect.ownKeys(acceptedDelta).some(
       (key) =>
@@ -851,17 +873,19 @@ export async function requestChatCompletions(
         ? DEEPSEEK_ENDPOINT
         : options.service === "mistral"
           ? MISTRAL_ENDPOINT
-          : options.service === "deepinfra"
-            ? DEEPINFRA_ENDPOINT
-            : options.service === "together"
-              ? TOGETHER_ENDPOINT
-              : options.service === "cerebras"
-                ? CEREBRAS_ENDPOINT
-                : options.service === "groq"
-                  ? GROQ_ENDPOINT
-                  : options.service === "fireworks"
-                    ? FIREWORKS_ENDPOINT
-                    : OPENAI_ENDPOINT;
+          : options.service === "nvidia"
+            ? NVIDIA_ENDPOINT
+            : options.service === "deepinfra"
+              ? DEEPINFRA_ENDPOINT
+              : options.service === "together"
+                ? TOGETHER_ENDPOINT
+                : options.service === "cerebras"
+                  ? CEREBRAS_ENDPOINT
+                  : options.service === "groq"
+                    ? GROQ_ENDPOINT
+                    : options.service === "fireworks"
+                      ? FIREWORKS_ENDPOINT
+                      : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
