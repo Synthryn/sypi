@@ -7,7 +7,9 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { createSafeProgress } from "./safe-progress.ts";
 
-const ENDPOINT = "https://api.openai.com/v1/responses";
+const OPENAI_ENDPOINT = "https://api.openai.com/v1/responses";
+const XAI_ENDPOINT = "https://api.x.ai/v1/responses";
+const XAI_ENCRYPTED_REASONING = "reasoning.encrypted_content";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
 const MAX_EVENTS = 4096;
@@ -19,6 +21,8 @@ export interface ResponsesSelection {
   readonly accountId: string;
   readonly apiKey: string;
   readonly model: string;
+  /** Omission preserves OpenAI Responses; xAI must be selected explicitly. */
+  readonly service?: "openai" | "xai";
 }
 
 /** Exact Responses API body fields except the separately pinned model and stream flag. */
@@ -65,7 +69,7 @@ type ResponsesError =
   | { readonly kind: "cancelled-before-send" };
 
 interface ResultBase {
-  readonly provider: "openai-responses";
+  readonly provider: "openai-responses" | "xai-responses";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -113,6 +117,7 @@ interface PinnedSelection {
   readonly accountId: string;
   readonly apiKey: string;
   readonly model: string;
+  readonly service: "openai" | "xai";
 }
 
 interface ItemIdentity {
@@ -301,8 +306,11 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
-    keys.length !== 3 ||
-    !["accountId", "apiKey", "model"].every((key) => keys.includes(key))
+    (keys.length !== 3 && keys.length !== 4) ||
+    !["accountId", "apiKey", "model"].every((key) => keys.includes(key)) ||
+    keys.some(
+      (key) => key !== "accountId" && key !== "apiKey" && key !== "model" && key !== "service",
+    )
   ) {
     throw new TypeError("provider selection must explicitly identify account, API key, and model");
   }
@@ -315,14 +323,97 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   };
   const apiKey = text(selected("apiKey"), "API key", 8192);
   if (!/^[\x21-\x7e]+$/u.test(apiKey)) throw new TypeError("API key must be an ASCII bearer token");
+  const service = keys.includes("service") ? selected("service") : "openai";
+  if (service !== "openai" && service !== "xai") {
+    throw new TypeError("Responses service is unsupported");
+  }
   return Object.freeze({
     accountId: text(selected("accountId"), "account identity"),
     apiKey,
     model: text(selected("model"), "model"),
+    service,
   });
 }
 
-function requestBody(body: ControlObject, model: string): string {
+function validateXaiInput(input: unknown): void {
+  if (typeof input === "string") return;
+  if (!Array.isArray(input)) throw new TypeError("xAI Responses supports text input only");
+  for (const item of input) {
+    const record = object(item);
+    if (!record)
+      throw new TypeError("xAI Responses input must contain text or native response items");
+    const type = record["type"];
+    if (type !== undefined) {
+      if (type === "message") {
+        const role = record["role"];
+        const content = record["content"];
+        if (role === "user" && typeof content === "string") continue;
+        const textPartType =
+          role === "user"
+            ? "input_text"
+            : role === "assistant" || role === "tool"
+              ? "output_text"
+              : undefined;
+        if (
+          textPartType === undefined ||
+          !Array.isArray(content) ||
+          content.some((part) => {
+            const textPart = object(part);
+            return textPart?.["type"] !== textPartType || typeof textPart["text"] !== "string";
+          })
+        ) {
+          throw new TypeError("xAI Responses message content must be text-only");
+        }
+        continue;
+      }
+      if (type !== "function_call" && type !== "function_call_output" && type !== "reasoning") {
+        throw new TypeError("xAI Responses does not support this native item or modality");
+      }
+      continue;
+    }
+    if (record["role"] !== "user" && record["role"] !== "assistant") {
+      throw new TypeError("xAI Responses supports user and assistant text input only");
+    }
+    const content = record["content"];
+    if (typeof content === "string") continue;
+    if (
+      !Array.isArray(content) ||
+      content.some((part) => {
+        const textPart = object(part);
+        return textPart?.["type"] !== "input_text" || typeof textPart["text"] !== "string";
+      })
+    ) {
+      throw new TypeError("xAI Responses supports text input only");
+    }
+  }
+}
+
+function validateXaiTools(tools: unknown): void {
+  if (tools === undefined) return;
+  if (!Array.isArray(tools))
+    throw new TypeError("xAI Responses accepts client function tools only");
+  for (const tool of tools) {
+    const definition = object(tool);
+    if (
+      !definition ||
+      definition["type"] !== "function" ||
+      (definition["description"] !== undefined && typeof definition["description"] !== "string") ||
+      typeof definition["name"] !== "string" ||
+      !object(definition["parameters"]) ||
+      Object.keys(definition).some(
+        (key) => !["type", "name", "description", "parameters"].includes(key),
+      )
+    ) {
+      throw new TypeError("xAI Responses accepts documented client function tools only");
+    }
+    const parameters = object(definition["parameters"]);
+    if (parameters?.["type"] !== "object") {
+      throw new TypeError("xAI function parameters must use an object schema");
+    }
+  }
+}
+
+function requestBody(body: ControlObject, selection: PinnedSelection): string {
   const snapshot = snapshotJson(body);
   const fields = object(snapshot);
   if (!fields || !Object.hasOwn(fields, "input")) {
@@ -337,8 +428,37 @@ function requestBody(body: ControlObject, model: string): string {
       "model, stream, and credential identity are selected outside the request body",
     );
   }
+  if (selection.service === "xai") {
+    const allowed = new Set(["input", "instructions", "tools", "store", "include"]);
+    if (Object.keys(fields).some((key) => !allowed.has(key))) {
+      throw new TypeError("xAI Responses request contains an unsupported control");
+    }
+    validateXaiInput(fields["input"]);
+    validateXaiTools(fields["tools"]);
+    if (fields["instructions"] !== undefined && typeof fields["instructions"] !== "string") {
+      throw new TypeError("xAI Responses instructions must be text");
+    }
+    if (fields["store"] !== undefined && fields["store"] !== false) {
+      throw new TypeError("private xAI Responses requests require store:false");
+    }
+    const include = fields["include"];
+    if (
+      include !== undefined &&
+      (!Array.isArray(include) || include.some((value) => value !== XAI_ENCRYPTED_REASONING))
+    ) {
+      throw new TypeError("xAI Responses include values are unsupported in this private path");
+    }
+    const selectedInclude = Array.isArray(include) ? include : [];
+    const payload = Object.assign(Object.create(null), fields, {
+      model: selection.model,
+      stream: true,
+      store: false,
+      include: [...new Set([...selectedInclude, XAI_ENCRYPTED_REASONING])],
+    }) as ControlObject;
+    return boundedFrame(payload);
+  }
   const payload = Object.assign(Object.create(null), fields, {
-    model,
+    model: selection.model,
     stream: true,
   }) as ControlObject;
   // accountId stays as internal provenance; do not guess provider project-header semantics.
@@ -360,7 +480,7 @@ function resultBase(
   usage: ControlObject | null = null,
 ): ResultBase {
   return {
-    provider: "openai-responses",
+    provider: selection.service === "xai" ? "xai-responses" : "openai-responses",
     accountId: selection.accountId,
     model: selection.model,
     text: textValue,
@@ -841,7 +961,7 @@ export async function requestResponses(
   fetcher: typeof fetch = fetch,
 ): Promise<ResponsesResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection.model);
+  const body = requestBody(request.body, selection);
   const signal = request.signal;
   const state: StreamState = {
     selection,
@@ -860,7 +980,7 @@ export async function requestResponses(
 
   let response: Response;
   try {
-    response = await fetcher(ENDPOINT, {
+    response = await fetcher(selection.service === "xai" ? XAI_ENDPOINT : OPENAI_ENDPOINT, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,

@@ -191,6 +191,7 @@ function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
+  service: "openai" | "xai",
 ): readonly ControlValue[] {
   if (
     descriptions.read === undefined &&
@@ -199,7 +200,8 @@ function toolDefinitionsWithDescriptions(
     descriptions.search === undefined &&
     descriptions.command === undefined &&
     allowWrite &&
-    allowCommand
+    allowCommand &&
+    service === "openai"
   ) {
     return TOOL_DEFINITIONS;
   }
@@ -210,6 +212,10 @@ function toolDefinitionsWithDescriptions(
         ((allowWrite || tool["name"] !== "write") && (allowCommand || tool["name"] !== "command")),
     ).map((tool) => {
       if (!isObject(tool)) return tool;
+      const compatible: ControlObject =
+        service === "xai"
+          ? Object.fromEntries(Object.entries(tool).filter(([key]) => key !== "strict"))
+          : tool;
       const name = tool["name"];
       const description =
         name === "read"
@@ -223,7 +229,7 @@ function toolDefinitionsWithDescriptions(
                 : name === "command"
                   ? descriptions.command
                   : undefined;
-      return description === undefined ? tool : { ...tool, description };
+      return description === undefined ? compatible : { ...compatible, description };
     }),
   );
 }
@@ -310,15 +316,25 @@ function runFileTurn(
   const onProgress = input.onProgress;
   const signal = input.signal;
   const commandExecutor = input.commandExecutor;
+  const service = input.selection.service ?? "openai";
+  if (service !== "openai" && service !== "xai") {
+    throw new TypeError("Responses service is unsupported");
+  }
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
     model: input.selection.model,
+    service,
   });
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = commandExecutor !== undefined;
-  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions, allowWrite, allowCommand);
+  const toolDefinitions = toolDefinitionsWithDescriptions(
+    descriptions,
+    allowWrite,
+    allowCommand,
+    service,
+  );
   return runSharedFileTurn({
     admitted,
     journal,
@@ -328,6 +344,7 @@ function runFileTurn(
       selection.accountId,
       selection.apiKey,
       selection.model,
+      selection.service,
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -382,6 +399,7 @@ async function executeTurn(
   signal: AbortSignal | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
+  const nativeProvider = selection.service === "xai" ? "xai-responses" : "responses";
   const message = admission.message;
   const toolResults: FileTurnToolResult[] = [];
   const responses: ResponsesResult[] = [];
@@ -426,21 +444,21 @@ async function executeTurn(
         journal,
         admitted,
         requestId,
-        provider: "responses",
+        provider: nativeProvider,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";
       intent = buildProviderRequestIntent({
-        provider: "responses",
+        provider: nativeProvider,
         phase,
         accountId: selection.accountId,
         model: selection.model,
         body,
       });
       validateProviderRequestCapacity({
-        provider: "responses",
+        provider: nativeProvider,
         body,
         model: selection.model,
         intent,
@@ -499,7 +517,7 @@ async function executeTurn(
         journal,
         admitted,
         requestId,
-        provider: "responses",
+        provider: nativeProvider,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         text: response.text,
@@ -554,7 +572,7 @@ async function executeTurn(
       journal,
       admitted,
       results: execution.toolResults,
-      provider: "responses",
+      provider: nativeProvider,
       accountBindingId: selection.accountId,
     });
     if (execution.status === "reconcile") {

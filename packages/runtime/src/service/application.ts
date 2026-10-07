@@ -134,6 +134,10 @@ export type PrivateRuntimeProvider =
       readonly selection: ResponsesSelection;
     })
   | (PrivateRuntimeProviderBase & {
+      readonly kind: "xai-responses";
+      readonly selection: ResponsesSelection;
+    })
+  | (PrivateRuntimeProviderBase & {
       readonly kind: "messages";
       readonly selection: MessagesSelection;
       readonly maxOutputTokens: number;
@@ -320,7 +324,9 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
   );
 }
 
-function captureProvider(provider: PrivateRuntimeProvider | undefined) {
+function captureProvider(
+  provider: PrivateRuntimeProvider | undefined,
+): PrivateRuntimeProvider | undefined {
   if (provider === undefined) return undefined;
   if (
     !identifier(provider.label) ||
@@ -339,6 +345,14 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     fetcher: provider.fetcher,
     toolDescriptions: captureFileToolDescriptions(provider.toolDescriptions, selection.apiKey),
   };
+  const responsesService: unknown = Reflect.get(selection, "service");
+  if (
+    responsesService !== undefined &&
+    responsesService !== "openai" &&
+    responsesService !== "xai"
+  ) {
+    throw new TypeError("private Responses service selection is unsupported");
+  }
   const kind: unknown = Reflect.get(provider, "kind");
   if (
     kind !== "chat-completions" &&
@@ -350,8 +364,24 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
   ) {
     throw new TypeError("chat completions settings require the chat-completions provider kind");
   }
-  if (kind === undefined) return Object.freeze(base);
-  if (kind === "responses") return Object.freeze({ ...base, kind });
+  if (kind === undefined) {
+    if (responsesService === "xai") {
+      throw new TypeError("xAI Responses requires an explicit provider kind");
+    }
+    return Object.freeze(base) as PrivateRuntimeProvider;
+  }
+  if (kind === "responses") {
+    if (responsesService === "xai") {
+      throw new TypeError("xAI Responses requires its distinct provider kind");
+    }
+    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+  }
+  if (kind === "xai-responses") {
+    if (responsesService !== "xai") {
+      throw new TypeError("xAI Responses requires its fixed service selection");
+    }
+    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+  }
   if (kind === "messages" || kind === "generate-content") {
     const maxOutputTokens: unknown = Reflect.get(provider, "maxOutputTokens");
     if (
@@ -361,7 +391,7 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
     ) {
       throw new TypeError("native provider requires a positive safe output token limit");
     }
-    return Object.freeze({ ...base, kind, maxOutputTokens });
+    return Object.freeze({ ...base, kind, maxOutputTokens }) as PrivateRuntimeProvider;
   }
   if (kind === "chat-completions") {
     const chatProvider = provider as Extract<
@@ -379,7 +409,7 @@ function captureProvider(provider: PrivateRuntimeProvider | undefined) {
       selection.model,
     );
     validateChatCompletionsOptionsForModel(selection.model, settings);
-    return Object.freeze({ ...base, kind, ...settings });
+    return Object.freeze({ ...base, kind, ...settings }) as PrivateRuntimeProvider;
   }
   throw new TypeError("private runtime provider kind is unsupported");
 }
@@ -390,7 +420,7 @@ function approvalPrincipal(
   if (!provider) return undefined;
   return Object.freeze({
     kind: "model",
-    provider: provider.kind ?? "responses",
+    provider: provider.kind === "xai-responses" ? "responses" : (provider.kind ?? "responses"),
     model: provider.selection.model,
   });
 }

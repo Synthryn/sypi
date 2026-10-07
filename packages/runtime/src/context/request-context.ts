@@ -25,6 +25,7 @@ import {
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 export type NativeProviderFamily =
   | "responses"
+  | "xai-responses"
   | "messages"
   | "generate-content"
   | "chat-completions";
@@ -32,6 +33,7 @@ type ProviderRequestPhase = "initial" | "continuation" | "loop-round";
 
 const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "openai-responses",
+  "xai-responses": "xai-responses",
   messages: "anthropic-messages",
   "generate-content": "google-generate-content",
   "chat-completions": "openai-chat-completions",
@@ -39,6 +41,7 @@ const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.free
 
 const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
   responses: "responses-file-turn",
+  "xai-responses": "xai-responses-file-turn",
   messages: "messages-file-turn",
   "generate-content": "generate-content-file-turn",
   "chat-completions": "chat-completions-file-turn",
@@ -242,7 +245,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
   if (record.kind !== "assistant-message" || binding?.opaque === undefined) return false;
   const opaque = binding.opaque;
   const text =
-    binding.providerId === PROVIDER_IDS.responses
+    binding.providerId === PROVIDER_IDS.responses ||
+    binding.providerId === PROVIDER_IDS["xai-responses"]
       ? responsesPlaintext(opaque)
       : binding.providerId === PROVIDER_IDS.messages
         ? messagesPlaintext(opaque)
@@ -677,7 +681,7 @@ export async function captureProviderRequestContext(input: {
   }
   const instructions = instructionsOf(input.admitted);
   const history =
-    input.provider === "responses"
+    input.provider === "responses" || input.provider === "xai-responses"
       ? responsesHistory(cut.records, providerId, input.accountBindingId)
       : input.provider === "messages"
         ? messagesHistory(cut.records, providerId, input.accountBindingId)
@@ -691,29 +695,36 @@ export async function captureProviderRequestContext(input: {
             );
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
-    input.provider === "responses"
+    input.provider === "xai-responses"
       ? {
           ...(instructions.length === 0 ? {} : { instructions }),
           input: history,
+          store: false,
+          include: ["reasoning.encrypted_content"],
         }
-      : input.provider === "messages"
+      : input.provider === "responses"
         ? {
-            ...(instructions.length === 0 ? {} : { system: instructions }),
-            messages: history,
+            ...(instructions.length === 0 ? {} : { instructions }),
+            input: history,
           }
-        : input.provider === "generate-content"
+        : input.provider === "messages"
           ? {
-              ...(instructions.length === 0
-                ? {}
-                : { systemInstruction: { parts: [{ text: instructions }] } }),
-              contents: history,
+              ...(instructions.length === 0 ? {} : { system: instructions }),
+              messages: history,
             }
-          : {
-              messages:
-                instructions.length === 0
-                  ? history
-                  : [{ role: "system", content: instructions }, ...history],
-            };
+          : input.provider === "generate-content"
+            ? {
+                ...(instructions.length === 0
+                  ? {}
+                  : { systemInstruction: { parts: [{ text: instructions }] } }),
+                contents: history,
+              }
+            : {
+                messages:
+                  instructions.length === 0
+                    ? history
+                    : [{ role: "system", content: instructions }, ...history],
+              };
   return Object.freeze({
     providerId,
     fields: Object.freeze(fields),
@@ -728,8 +739,17 @@ export function validateProviderRequestCapacity(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): void {
   try {
-    if (input.provider === "responses") {
-      const payload = { ...input.body, model: input.model, stream: true };
+    if (input.provider === "responses" || input.provider === "xai-responses") {
+      const payload =
+        input.provider === "xai-responses"
+          ? {
+              ...input.body,
+              model: input.model,
+              stream: true,
+              store: false,
+              include: ["reasoning.encrypted_content"],
+            }
+          : { ...input.body, model: input.model, stream: true };
       const json = JSON.stringify(payload);
       if (json === undefined) throw new TypeError("request is not JSON-compatible");
       parseControlFrame(new TextEncoder().encode(`${json}\n`));

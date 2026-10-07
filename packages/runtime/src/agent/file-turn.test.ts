@@ -2382,3 +2382,192 @@ async function admitWithJournal(
   if (!response.admitted) throw new Error("client handler did not retain uncertain admission");
   return response.admitted;
 }
+
+it("xAI Responses file work preserves admitted authority and native call pairing", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-xai-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner: {
+        requestEdit: async (request) => {
+          approvals.push(request);
+          return { approvalId: `approval-${request.callId}` };
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity, clientId: "client-xai", execution },
+    });
+    const admittedResult = await submit(submitFrame("xai-file-turn", "read then attempt edit"));
+    if (!admittedResult.admitted) throw new Error("xAI file turn was not admitted");
+    const admitted = admittedResult.admitted;
+    const selection = {
+      service: "xai" as const,
+      accountId: "xai-file-account",
+      apiKey: "xai-file-key",
+      model: "xai-file-model",
+    };
+    const expectedRevision = revision("before\n");
+    const firstOutput: ControlObject[] = [
+      {
+        id: "xai-reasoning-1",
+        type: "reasoning",
+        encrypted_content: "opaque-reasoning-one",
+        provider_extension: { nested: ["preserve", 27] },
+      },
+      functionCall("xai-read-item", "xai-read-call", "read", '{"path":"allowed/notes.txt"}'),
+      functionCall(
+        "xai-edit-item",
+        "xai-edit-call",
+        "edit",
+        JSON.stringify({
+          path: "allowed/notes.txt",
+          expectedRevision,
+          replacement: "must not be written\n",
+        }),
+      ),
+    ];
+    const finalOutput = [messageItem("xai-final-message", "Read completed; edit was denied.")];
+    const requests: {
+      readonly url: string;
+      readonly headers: Headers;
+      readonly init: RequestInit | undefined;
+      readonly body: Record<string, unknown>;
+    }[] = [];
+    const fetcher: typeof fetch = async (url, init) => {
+      const rawUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      requests.push({
+        url: rawUrl,
+        headers: new Headers(init?.headers),
+        init,
+        body: requestBody(init),
+      });
+      return requests.length === 1
+        ? syntheticResponse("xai-file-response-1", firstOutput)
+        : syntheticResponse("xai-file-response-2", finalOutput);
+    };
+
+    const turn = await runAdmittedResponsesFileLoop({
+      admitted,
+      selection,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({ status: "completed", text: "Read completed; edit was denied." });
+    expect(turn.responses[0]?.provider).toBe("xai-responses");
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "xai-read-call",
+        result: { status: "completed", operation: "read", text: "before\n" },
+      },
+      { callId: "xai-edit-call", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(requests).toHaveLength(2);
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://api.x.ai/v1/responses",
+      "https://api.x.ai/v1/responses",
+    ]);
+    expect(requests.map(({ headers }) => headers.get("authorization"))).toEqual([
+      "Bearer xai-file-key",
+      "Bearer xai-file-key",
+    ]);
+    expect(requests.every(({ init }) => init?.redirect === "manual")).toBe(true);
+    expect(requests.every(({ body }) => body["store"] === false)).toBe(true);
+    expect(requests.map(({ body }) => body["include"])).toEqual([
+      ["reasoning.encrypted_content"],
+      ["reasoning.encrypted_content"],
+    ]);
+    const firstTools = requests[0]?.body["tools"];
+    expect(Array.isArray(firstTools)).toBe(true);
+    if (!Array.isArray(firstTools)) throw new Error("xAI file tools were not sent");
+    expect(firstTools.every((tool) => isControlObject(tool) && tool["type"] === "function")).toBe(
+      true,
+    );
+    expect(
+      firstTools.every((tool) => isControlObject(tool) && !Object.hasOwn(tool, "strict")),
+    ).toBe(true);
+    const secondInput = requests[1]?.body["input"];
+    if (!Array.isArray(secondInput)) throw new Error("xAI continuation omitted its input");
+    const readResult = {
+      status: "completed",
+      operation: "read",
+      text: "before\n",
+      revision: expectedRevision,
+    };
+    const expectedSecondInput: ControlValue[] = [
+      { role: "user", content: "read then attempt edit" },
+      ...firstOutput,
+      { type: "function_call_output", call_id: "xai-read-call", output: readResult },
+      {
+        type: "function_call_output",
+        call_id: "xai-edit-call",
+        output: { status: "denied", reason: "policy" },
+      },
+    ];
+    expect(secondInput.map(parseResponsesToolOutput)).toEqual(expectedSecondInput);
+    const requestCut = await journal.conversation.readRequestCut(
+      { ...admitted.admission.scope, profileId: admitted.admission.profileId },
+      "__sypi_file_loop_provider_round_2__",
+    );
+    expect(requestCut?.providerId).toBe("xai-responses");
+    expect(requestCut?.accountBindingId).toBe(selection.accountId);
+    const foreignProviderSubmission = await submit(
+      submitFrame("xai-foreign-provider", "Do not project foreign reasoning."),
+    );
+    if (!foreignProviderSubmission.admitted) {
+      throw new Error("foreign-provider control was not admitted");
+    }
+    const foreignProviderTurn = await runAdmittedResponsesFileLoop({
+      admitted: foreignProviderSubmission.admitted,
+      selection: {
+        accountId: "openai-file-account",
+        apiKey: "openai-file-key",
+        model: "openai-file-model",
+      },
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignProviderTurn).toMatchObject({ status: "context-unavailable" });
+
+    const foreignAccountSubmission = await submit(
+      submitFrame("xai-foreign-account", "Do not project another account's reasoning."),
+    );
+    if (!foreignAccountSubmission.admitted) {
+      throw new Error("foreign-account control was not admitted");
+    }
+    const foreignAccountTurn = await runAdmittedResponsesFileLoop({
+      admitted: foreignAccountSubmission.admitted,
+      selection: { ...selection, accountId: "xai-other-account", apiKey: "xai-other-key" },
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignAccountTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requests).toHaveLength(2);
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    expect(approvals).toHaveLength(0);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

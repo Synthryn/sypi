@@ -440,6 +440,27 @@ page](https://deepinfra.com/tencent/Hy4-preview/api), [tool-calling
 guide](https://docs.deepinfra.com/chat/tool-calling), and
 [streaming guide](https://docs.deepinfra.com/chat/streaming).
 
+The private xAI Responses provider uses only the fixed
+`https://api.x.ai/v1/responses` origin:
+
+```ts
+{
+  kind: "xai-responses",
+  selection: { service: "xai", accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+It streams text and client-side function calls through the existing Responses
+file/tool loop. Every request sets `store: false` and requests
+`reasoning.encrypted_content` so same-account native output can be retained in
+later local-history turns; this is a request-level setting, not a guarantee
+about all provider retention. The path does not select server-side tools,
+modalities, reasoning controls, or stored-response-ID continuation. Its
+synthetic fixtures do not qualify live accounts, model availability, or every
+xAI response variant. See xAI's [function-calling guide](https://docs.x.ai/developers/tools/function-calling)
+for the documented function-tool flow.
+
 The private adapters send text history and local function tools only in this
 slice; actual model support remains provider-dependent. Unsupported media and
 incompatible provider/account opaque history are refused rather than silently

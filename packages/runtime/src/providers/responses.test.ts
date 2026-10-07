@@ -542,3 +542,222 @@ it("responses requests preserve fragmented output and explicit account identity"
   expect(truncated.events.some((item) => item.type === "response.completed")).toBe(false);
   expect(truncatedCalls).toBe(1);
 });
+
+it("xAI Responses preserves fixed origin and streamed function identity", async () => {
+  const xaiSelection = {
+    service: "xai" as const,
+    accountId: "xai-account-synthetic",
+    apiKey: "xai-key-must-not-fallback",
+    model: "xai-model-synthetic",
+  };
+  const responseId = "xai-response-synthetic";
+  const text = "Read the permitted file.";
+  const message = {
+    id: "xai-message-synthetic",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text }],
+  };
+  const call = {
+    id: "xai-function-item-synthetic",
+    type: "function_call",
+    call_id: "xai-function-call-synthetic",
+    name: "read_file",
+    arguments: '{"path":"allowed/notes.txt"}',
+  };
+  const wireEvents = [
+    event({
+      type: "response.output_item.added",
+      response_id: responseId,
+      output_index: 0,
+      item: message,
+    }),
+    event({
+      type: "response.output_text.delta",
+      response_id: responseId,
+      item_id: message.id,
+      output_index: 0,
+      content_index: 0,
+      delta: text,
+    }),
+    event({
+      type: "response.output_text.done",
+      response_id: responseId,
+      item_id: message.id,
+      output_index: 0,
+      content_index: 0,
+      text,
+    }),
+    event({
+      type: "response.output_item.done",
+      response_id: responseId,
+      output_index: 0,
+      item: message,
+    }),
+    event({
+      type: "response.output_item.added",
+      response_id: responseId,
+      output_index: 1,
+      item: call,
+    }),
+    event({
+      type: "response.output_item.done",
+      response_id: responseId,
+      output_index: 1,
+      item: call,
+    }),
+    event({
+      type: "response.completed",
+      response_id: responseId,
+      response: {
+        id: responseId,
+        status: "completed",
+        output: [message, call],
+        usage: { input_tokens: 8, output_tokens: 5 },
+      },
+    }),
+  ].join("");
+  const body = {
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Read the file." }],
+      },
+      {
+        id: "xai-history-message",
+        type: "message",
+        status: "completed",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Previous answer.", annotations: [] }],
+      },
+      {
+        id: "xai-history-reasoning",
+        type: "reasoning",
+        encrypted_content: "opaque-prior-reasoning",
+      },
+    ],
+    tools: [
+      {
+        type: "function",
+        name: "read_file",
+        description: "Read an authorized file.",
+        parameters: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+          additionalProperties: false,
+        },
+      },
+    ],
+  };
+  let url: Parameters<typeof fetch>[0] | undefined;
+  let init: RequestInit | undefined;
+  let calls = 0;
+  const result = await requestResponses(
+    { selection: xaiSelection, body },
+    async (requestUrl, requestInit) => {
+      calls++;
+      url = requestUrl;
+      init = requestInit;
+      return responseFrom(wireEvents).response;
+    },
+  );
+
+  expect(calls).toBe(1);
+  expect(url).toBe("https://api.x.ai/v1/responses");
+  expect(init?.redirect).toBe("manual");
+  expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${xaiSelection.apiKey}`);
+  if (typeof init?.body !== "string") throw new Error("xAI request body was not serialized");
+  const sent = JSON.parse(init.body) as Record<string, unknown>;
+  expect(sent).toMatchObject({
+    model: xaiSelection.model,
+    stream: true,
+    store: false,
+    include: ["reasoning.encrypted_content"],
+    tools: body.tools,
+  });
+  expect(sent["input"]).toEqual(body.input);
+  expect((sent["tools"] as Record<string, unknown>[])[0]).not.toHaveProperty("strict");
+  expect(result).toMatchObject({
+    provider: "xai-responses",
+    status: "completed",
+    accountId: xaiSelection.accountId,
+    model: xaiSelection.model,
+    text,
+    toolCalls: [
+      {
+        itemId: call.id,
+        callId: call.call_id,
+        name: call.name,
+        arguments: call.arguments,
+      },
+    ],
+  });
+
+  let redirectUrl: Parameters<typeof fetch>[0] | undefined;
+  let redirectInit: RequestInit | undefined;
+  const redirected = await requestResponses(
+    {
+      selection: xaiSelection,
+      body: { input: [{ role: "user", content: "Do not follow redirects." }] },
+    },
+    async (requestUrl, requestInit) => {
+      redirectUrl = requestUrl;
+      redirectInit = requestInit;
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://api.openai.com/v1/responses" },
+      });
+    },
+  );
+  expect(redirected).toMatchObject({
+    status: "rejected",
+    error: { kind: "redirect", status: 307 },
+  });
+  expect(redirectUrl).toBe("https://api.x.ai/v1/responses");
+  expect(redirectInit?.redirect).toBe("manual");
+  expect(new Headers(redirectInit?.headers).get("authorization")).toBe(
+    `Bearer ${xaiSelection.apiKey}`,
+  );
+
+  let unsupportedCalls = 0;
+  await expect(
+    requestResponses(
+      {
+        selection: xaiSelection,
+        body: {
+          input: [{ role: "user", content: "Use an unsupported control." }],
+          reasoning: { effort: "high" },
+        },
+      },
+      async () => {
+        unsupportedCalls++;
+        return responseFrom(wireEvents).response;
+      },
+    ),
+  ).rejects.toThrow("unsupported control");
+  expect(unsupportedCalls).toBe(0);
+  await expect(
+    requestResponses(
+      {
+        selection: xaiSelection,
+        body: {
+          input: [
+            {
+              type: "message",
+              role: "user",
+              content: [{ type: "input_image", image_url: "https://example.invalid/image.png" }],
+            },
+          ],
+        },
+      },
+      async () => {
+        unsupportedCalls++;
+        return responseFrom(wireEvents).response;
+      },
+    ),
+  ).rejects.toThrow("text-only");
+  expect(unsupportedCalls).toBe(0);
+});
