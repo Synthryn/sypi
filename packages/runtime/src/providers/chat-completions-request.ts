@@ -23,7 +23,8 @@ export type ChatCompletionsService =
   | "deepseek"
   | "cerebras"
   | "groq"
-  | "fireworks";
+  | "fireworks"
+  | "venice";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
@@ -62,6 +63,10 @@ export interface OpenRouterChatCompletionsSettings {
   readonly allowFallbacks: boolean;
 }
 
+interface VeniceChatCompletionsSettings {
+  readonly includeSystemPrompt: boolean;
+}
+
 export interface ChatCompletionsOptions {
   readonly service?: ChatCompletionsService;
   readonly thinking?: {
@@ -72,6 +77,7 @@ export interface ChatCompletionsOptions {
   readonly groq?: GroqChatCompletionsSettings;
   readonly fireworks?: FireworksChatCompletionsSettings;
   readonly openrouter?: OpenRouterChatCompletionsSettings;
+  readonly venice?: VeniceChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -103,6 +109,10 @@ export type CapturedChatCompletionsOptions =
   | {
       readonly service: "fireworks";
       readonly fireworks: FireworksChatCompletionsSettings;
+    }
+  | {
+      readonly service: "venice";
+      readonly venice: VeniceChatCompletionsSettings;
     };
 
 export function captureChatCompletionsOptions(
@@ -125,7 +135,8 @@ export function captureChatCompletionsOptions(
         key !== "cerebras" &&
         key !== "groq" &&
         key !== "fireworks" &&
-        key !== "openrouter",
+        key !== "openrouter" &&
+        key !== "venice",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -148,12 +159,16 @@ export function captureChatCompletionsOptions(
     service !== "cerebras" &&
     service !== "groq" &&
     service !== "fireworks" &&
+    service !== "venice" &&
     service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
   if (service !== "openrouter" && options.openrouter !== undefined) {
     throw new TypeError("OpenRouter routing choices require the OpenRouter service");
+  }
+  if (service !== "venice" && options.venice !== undefined) {
+    throw new TypeError("Venice system-prompt choice requires the Venice service");
   }
   if (service === "openrouter") {
     if (
@@ -240,6 +255,43 @@ export function captureChatCompletionsOptions(
         dataCollection: rawOpenRouter.dataCollection,
         allowFallbacks: rawOpenRouter.allowFallbacks,
       }),
+    });
+  }
+  if (service === "venice") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("Venice reasoning controls are unsupported");
+    }
+    const rawVenice = options.venice;
+    if (
+      rawVenice === undefined ||
+      rawVenice === null ||
+      typeof rawVenice !== "object" ||
+      (Object.getPrototypeOf(rawVenice) !== Object.prototype &&
+        Object.getPrototypeOf(rawVenice) !== null)
+    ) {
+      throw new TypeError("Venice requires an explicit system-prompt choice");
+    }
+    const veniceKeys = Reflect.ownKeys(rawVenice);
+    if (veniceKeys.length !== 1 || veniceKeys[0] !== "includeSystemPrompt") {
+      throw new TypeError("Venice system-prompt choice contains an unsupported field");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(rawVenice, "includeSystemPrompt");
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("Venice system-prompt choice must be a data value");
+    }
+    if (typeof descriptor.value !== "boolean") {
+      throw new TypeError("Venice system-prompt choice must be an explicit boolean");
+    }
+    const selectedModel = model === undefined ? undefined : text(model, "model");
+    if (selectedModel !== undefined) validateVeniceModel(selectedModel);
+    return Object.freeze({
+      service,
+      venice: Object.freeze({ includeSystemPrompt: descriptor.value }),
     });
   }
   if (
@@ -631,6 +683,12 @@ function cerebrasQwenStrictTools(tools: readonly ControlValue[]): ControlValue[]
   });
 }
 
+function validateVeniceModel(model: string): void {
+  if (model === "default" || model.includes(":")) {
+    throw new TypeError("Venice requires an explicit model without feature suffixes");
+  }
+}
+
 export function validateChatCompletionsOptionsForModel(
   model: string,
   options: CapturedChatCompletionsOptions,
@@ -639,6 +697,7 @@ export function validateChatCompletionsOptionsForModel(
     cerebrasRequestSettings(text(model, "model"), options.cerebras);
   }
   if (options.service === "groq") groqRequestSettings(text(model, "model"), options.groq);
+  if (options.service === "venice") validateVeniceModel(text(model, "model"));
 }
 
 function groqRequestSettings(model: string, settings: GroqChatCompletionsSettings): ControlObject {
@@ -744,7 +803,8 @@ export function serializeChatCompletionsRequestBody(
       options.service === "deepinfra" ||
       options.service === "mistral" ||
       options.service === "together" ||
-      options.service === "groq")
+      options.service === "groq" ||
+      options.service === "venice")
       ? toolsWithoutStrict(tools)
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
         ? cerebrasQwenStrictTools(tools)
@@ -753,7 +813,10 @@ export function serializeChatCompletionsRequestBody(
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
-    stream: options.service !== "siliconflow-cn" && options.service !== "openrouter",
+    stream:
+      options.service !== "siliconflow-cn" &&
+      options.service !== "openrouter" &&
+      options.service !== "venice",
     ...(options.service === "openrouter"
       ? {
           provider: {
@@ -777,14 +840,26 @@ export function serializeChatCompletionsRequestBody(
                 ? {}
                 : { reasoning_history: options.fireworks.reasoningHistory }),
             }
-          : options.service === "siliconflow-cn" ||
-              options.service === "deepinfra" ||
-              options.service === "mistral" ||
-              options.service === "together" ||
-              options.service === "nvidia" ||
-              options.service === "openrouter"
-            ? {}
-            : { stream_options: { include_usage: true } }),
+          : options.service === "venice"
+            ? {
+                venice_parameters: {
+                  include_venice_system_prompt: options.venice.includeSystemPrompt,
+                  enable_web_search: "off",
+                  enable_web_scraping: false,
+                  enable_web_citations: false,
+                  include_search_results_in_stream: false,
+                  return_search_results_as_documents: false,
+                  enable_x_search: false,
+                },
+              }
+            : options.service === "siliconflow-cn" ||
+                options.service === "deepinfra" ||
+                options.service === "mistral" ||
+                options.service === "together" ||
+                options.service === "nvidia" ||
+                options.service === "openrouter"
+              ? {}
+              : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },

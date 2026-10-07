@@ -2906,3 +2906,197 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
   ).rejects.toThrow("chat completions supports only selected text messages and function tools");
   expect(unexpectedNetwork).toBe(false);
 });
+
+it("Venice JSON preserves explicit prompt choice and fixed origin", async () => {
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const rawResponse = (includeSystemPrompt: boolean, reasoningContent: unknown = null) =>
+    JSON.stringify({
+      id: "venice-completion-17",
+      object: "chat.completion",
+      created: 1_800_000_017,
+      model: selection.model,
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: "Synthetic Venice text.",
+            reasoning_content: reasoningContent,
+          },
+          finish_reason: "stop",
+          stop_reason: null,
+        },
+      ],
+      usage: {
+        prompt_tokens: 8,
+        completion_tokens: 4,
+        total_tokens: 12,
+        prompt_tokens_details: null,
+        completion_tokens_details: null,
+      },
+      cost: { diem: 0, usd: 0 },
+      prompt_logprobs: null,
+      venice_parameters: { include_venice_system_prompt: includeSystemPrompt },
+    });
+
+  for (const includeSystemPrompt of [true, false]) {
+    const response = await requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "venice",
+        venice: { includeSystemPrompt },
+      },
+      async (input, init) => {
+        requests.push(requestCapture(input, init));
+        return new Response(rawResponse(includeSystemPrompt), {
+          headers: { "content-type": "application/json; charset=utf-8" },
+        });
+      },
+    );
+    expect(response).toMatchObject({
+      status: "completed",
+      provider: "venice-chat-completions",
+      accountId: selection.accountId,
+      model: selection.model,
+      text: "Synthetic Venice text.",
+      usage: {
+        prompt_tokens: 8,
+        completion_tokens: 4,
+        total_tokens: 12,
+        prompt_tokens_details: null,
+        completion_tokens_details: null,
+      },
+      events: [
+        {
+          type: "completion-json",
+          payload: {
+            cost: { diem: 0, usd: 0 },
+            prompt_logprobs: null,
+            venice_parameters: { include_venice_system_prompt: includeSystemPrompt },
+          },
+        },
+      ],
+    });
+  }
+
+  expect(requests).toHaveLength(2);
+  expect(
+    requests.map(({ url, method, redirect, headers, body }) => ({
+      url,
+      method,
+      redirect,
+      authorization: headers.get("authorization"),
+      accept: headers.get("accept"),
+      contentType: headers.get("content-type"),
+      model: body["model"],
+      stream: body["stream"],
+      systemPrompt: object(body["venice_parameters"])["include_venice_system_prompt"],
+      webSearch: object(body["venice_parameters"])["enable_web_search"],
+      webScraping: object(body["venice_parameters"])["enable_web_scraping"],
+      webCitations: object(body["venice_parameters"])["enable_web_citations"],
+      xSearch: object(body["venice_parameters"])["enable_x_search"],
+    })),
+  ).toEqual(
+    [true, false].map((includeSystemPrompt) => ({
+      url: "https://api.venice.ai/api/v1/chat/completions",
+      method: "POST",
+      redirect: "manual",
+      authorization: `Bearer ${selection.apiKey}`,
+      accept: "application/json",
+      contentType: "application/json",
+      model: selection.model,
+      stream: false,
+      systemPrompt: includeSystemPrompt,
+      webSearch: "off",
+      webScraping: false,
+      webCitations: false,
+      xSearch: false,
+    })),
+  );
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  expect(requests[1]?.body).not.toHaveProperty("stream_options");
+
+  let unexpectedNetwork = false;
+  const noNetwork: typeof fetch = async () => {
+    unexpectedNetwork = true;
+    throw new Error("invalid Venice configuration reached the network");
+  };
+  await expect(
+    requestChatCompletions({ selection, body: requestBody, service: "venice" }, noNetwork),
+  ).rejects.toThrow("Venice requires an explicit system-prompt choice");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "venice",
+        venice: { includeSystemPrompt: "yes" } as unknown as {
+          readonly includeSystemPrompt: boolean;
+        },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Venice system-prompt choice must be an explicit boolean");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "default" },
+        body: requestBody,
+        service: "venice",
+        venice: { includeSystemPrompt: false },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Venice requires an explicit model without feature suffixes");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: `${selection.model}:include_venice_system_prompt=false` },
+        body: requestBody,
+        service: "venice",
+        venice: { includeSystemPrompt: true },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("Venice requires an explicit model without feature suffixes");
+  expect(unexpectedNetwork).toBe(false);
+
+  const unsupportedReasoning = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "venice",
+      venice: { includeSystemPrompt: false },
+    },
+    async () =>
+      new Response(rawResponse(false, "synthetic non-null reasoning"), {
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  expect(unsupportedReasoning).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unsupported-reasoning-content" },
+    toolCalls: [],
+  });
+
+  const secretResponse = rawResponse(false).replace(
+    '"include_venice_system_prompt":false',
+    `"include_venice_system_prompt":"${selection.apiKey}"`,
+  );
+  const protectedMetadata = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "venice",
+      venice: { includeSystemPrompt: false },
+    },
+    async () => new Response(secretResponse, { headers: { "content-type": "application/json" } }),
+  );
+  expect(protectedMetadata).toMatchObject({
+    status: "unknown",
+    events: [],
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(JSON.stringify(protectedMetadata)).not.toContain(selection.apiKey);
+});

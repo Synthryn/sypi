@@ -58,6 +58,7 @@ const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+const VENICE_ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -73,6 +74,7 @@ export interface ChatCompletionsRequest {
   readonly groq?: GroqChatCompletionsSettings;
   readonly fireworks?: FireworksChatCompletionsSettings;
   readonly openrouter?: OpenRouterChatCompletionsSettings;
+  readonly venice?: ChatCompletionsOptions["venice"];
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -120,7 +122,8 @@ interface ResultBase {
     | "cerebras-chat-completions"
     | "groq-chat-completions"
     | "fireworks-chat-completions"
-    | "openrouter-chat-completions";
+    | "openrouter-chat-completions"
+    | "venice-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -307,7 +310,9 @@ function base(
                         ? "fireworks-chat-completions"
                         : state.options.service === "openrouter"
                           ? "openrouter-chat-completions"
-                          : "openai-chat-completions",
+                          : state.options.service === "venice"
+                            ? "venice-chat-completions"
+                            : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -779,9 +784,19 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "usage",
       "system_fingerprint",
       ...(state.options.service === "openrouter" ? ["openrouter_metadata", "service_tier"] : []),
+      ...(state.options.service === "venice"
+        ? ["cost", "prompt_logprobs", "venice_parameters"]
+        : []),
     ])
   ) {
     protocolError("unsupported-completion-field");
+  }
+  if (
+    state.options.service === "venice" &&
+    ((Object.hasOwn(payload, "cost") && !isObject(payload["cost"])) ||
+      (Object.hasOwn(payload, "venice_parameters") && !isObject(payload["venice_parameters"])))
+  ) {
+    protocolError("malformed-venice-metadata");
   }
   if (payload["object"] !== "chat.completion") protocolError("unexpected-completion-object");
   state.completionId = requiredText(payload["id"], "malformed-completion-id");
@@ -830,10 +845,24 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   const choice = object(choices[0]);
   if (
     !choice ||
-    hasUnsupportedFields(choice, ["index", "message", "finish_reason", "logprobs"]) ||
+    hasUnsupportedFields(choice, [
+      "index",
+      "message",
+      "finish_reason",
+      "logprobs",
+      ...(state.options.service === "venice" ? ["stop_reason"] : []),
+    ]) ||
     choice["index"] !== 0
   ) {
     protocolError("unsupported-choice-field");
+  }
+  if (
+    state.options.service === "venice" &&
+    Object.hasOwn(choice, "stop_reason") &&
+    choice["stop_reason"] !== null &&
+    (typeof choice["stop_reason"] !== "string" || choice["stop_reason"].length > 256)
+  ) {
+    protocolError("malformed-stop-reason");
   }
   if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
     protocolError("unsupported-logprobs");
@@ -845,6 +874,7 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "role",
       "content",
       "tool_calls",
+      ...(state.options.service === "venice" ? ["reasoning_content"] : []),
       ...(state.options.service === "openrouter" ? ["reasoning_details"] : []),
     ]) ||
     message["role"] !== "assistant" ||
@@ -852,6 +882,13 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     (message["content"] !== null && typeof message["content"] !== "string")
   ) {
     protocolError("unsupported-completion-message");
+  }
+  if (
+    state.options.service === "venice" &&
+    Object.hasOwn(message, "reasoning_content") &&
+    message["reasoning_content"] !== null
+  ) {
+    protocolError("unsupported-reasoning-content");
   }
   const content = message["content"];
   if (typeof content === "string") {
@@ -1103,6 +1140,7 @@ export async function requestChatCompletions(
       ...(request.groq === undefined ? {} : { groq: request.groq }),
       ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
       ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
+      ...(request.venice === undefined ? {} : { venice: request.venice }),
     },
     selection.model,
   );
@@ -1149,13 +1187,17 @@ export async function requestChatCompletions(
                         ? FIREWORKS_ENDPOINT
                         : options.service === "openrouter"
                           ? OPENROUTER_ENDPOINT
-                          : OPENAI_ENDPOINT;
+                          : options.service === "venice"
+                            ? VENICE_ENDPOINT
+                            : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,
         accept:
-          options.service === "siliconflow-cn" || options.service === "openrouter"
+          options.service === "siliconflow-cn" ||
+          options.service === "openrouter" ||
+          options.service === "venice"
             ? "application/json"
             : "text/event-stream",
         "content-type": "application/json",
@@ -1194,7 +1236,11 @@ export async function requestChatCompletions(
     }
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
   }
-  if (options.service === "siliconflow-cn" || options.service === "openrouter") {
+  if (
+    options.service === "siliconflow-cn" ||
+    options.service === "openrouter" ||
+    options.service === "venice"
+  ) {
     return readCompletionJson(response, state, signal);
   }
   if (

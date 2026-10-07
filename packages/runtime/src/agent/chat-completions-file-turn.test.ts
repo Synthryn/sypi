@@ -478,6 +478,205 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
   }
 });
 
+it("Venice tools preserve read-only authority and prompt-bound history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-venice-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Synthetic Venice fixture note\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const selected = {
+      accountId: "venice-account-31",
+      apiKey: "synthetic-venice-key-31",
+      model: "venice-model-31",
+    } as const;
+    const admitted = await admit(runtime, "venice-read-edit", "session-venice-read-edit");
+    const calls = [
+      {
+        id: "venice-read-call",
+        type: "function",
+        function: { name: "read", arguments: JSON.stringify({ path: "allowed/notes.txt" }) },
+      },
+      {
+        id: "venice-edit-call",
+        type: "function",
+        function: {
+          name: "edit",
+          arguments: JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision(before),
+            replacement: "must remain unchanged\n",
+          }),
+        },
+      },
+    ] satisfies ControlObject[];
+    const requests: ControlObject[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider body was not serialized");
+      requests.push(object(JSON.parse(init.body)) as ControlObject);
+      if (requests.length === 1) {
+        return new Response(
+          JSON.stringify({
+            id: "venice-tool-response",
+            object: "chat.completion",
+            created: 1_800_000_031,
+            model: "provider-reported-model",
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content: "I will inspect the note.",
+                  reasoning_content: null,
+                  tool_calls: calls,
+                },
+                finish_reason: "tool_calls",
+                stop_reason: null,
+              },
+            ],
+            usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+            cost: { diem: 0, usd: 0 },
+            prompt_logprobs: null,
+            venice_parameters: { include_venice_system_prompt: false },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (requests.length === 2) {
+        return new Response(
+          JSON.stringify({
+            id: "venice-text-response",
+            object: "chat.completion",
+            created: 1_800_000_032,
+            model: "provider-reported-model",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "The read worked; the edit was denied." },
+                finish_reason: "stop",
+                stop_reason: null,
+              },
+            ],
+            usage: { prompt_tokens: 13, completion_tokens: 8, total_tokens: 21 },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error("Venice provider request was unexpectedly repeated");
+    };
+    const venice = { includeSystemPrompt: false };
+    const running = runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection: selected,
+      service: "venice",
+      venice,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    Reflect.set(venice, "includeSystemPrompt", true);
+    const turn = await running;
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The read worked; the edit was denied.",
+    });
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "venice-read-call",
+        result: { status: "completed", operation: "read", text: before },
+      },
+      { callId: "venice-edit-call", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requests).toHaveLength(2);
+    expect(
+      requests.map((body) => object(body["venice_parameters"])["include_venice_system_prompt"]),
+    ).toEqual([false, false]);
+    expect(requests.every((body) => body["stream"] === false)).toBe(true);
+    const continuation = requests[1]?.["messages"];
+    if (!Array.isArray(continuation))
+      throw new Error("Venice continuation omitted message history");
+    expect(record(continuation[1])).toEqual({
+      role: "assistant",
+      content: "I will inspect the note.",
+      tool_calls: calls,
+    });
+    expect(record(continuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "venice-read-call",
+    });
+    expect(JSON.parse(record(continuation[2])?.["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(continuation[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "venice-edit-call",
+    });
+    expect(JSON.parse(record(continuation[3])?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    const history = await journal.conversation.readRequestCut(
+      { ...admitted.admission.scope, profileId: admitted.admission.profileId },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: expect.stringMatching(/^venice-chat-completions:[a-f0-9]{64}$/u),
+      accountBindingId: selected.accountId,
+      records: [
+        { kind: "user-message" },
+        { kind: "assistant-message" },
+        { kind: "tool-result", effectId: "venice-read-call" },
+        { kind: "tool-result", effectId: "venice-edit-call" },
+      ],
+    });
+
+    for (const [sequenceId, selectedForRetry, includeSystemPrompt] of [
+      ["venice-changed-prompt", selected, true],
+      ["venice-changed-account", { ...selected, accountId: "another-venice-account" }, false],
+      ["venice-changed-model", { ...selected, model: "another-venice-model" }, false],
+    ] as const) {
+      const followup = await admitControlMessage(runtime, sequenceId, "session-venice-read-edit", {
+        text: "Continue with the existing tool history.",
+      });
+      const rejected = await runAdmittedChatCompletionsFileLoop({
+        admitted: followup,
+        selection: selectedForRetry,
+        service: "venice",
+        venice: { includeSystemPrompt },
+        journal,
+        maxModelRequests: 1,
+        fetcher,
+      });
+      expect(rejected).toMatchObject({ status: "context-unavailable" });
+      expect(requests).toHaveLength(2);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("OpenRouter tools preserve authority and settings-bound history", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-openrouter-turn-"));
   const workspace = join(temporary, "workspace");

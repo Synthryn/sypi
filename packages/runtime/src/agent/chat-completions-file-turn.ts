@@ -276,6 +276,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly groq?: ChatCompletionsOptions["groq"];
   readonly fireworks?: ChatCompletionsOptions["fireworks"];
   readonly openrouter?: ChatCompletionsOptions["openrouter"];
+  readonly venice?: ChatCompletionsOptions["venice"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -300,6 +301,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.groq === undefined ? {} : { groq: input.groq }),
       ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
       ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
+      ...(input.venice === undefined ? {} : { venice: input.venice }),
     },
     selection.model,
   );
@@ -341,7 +343,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                     options.openrouter.dataCollection,
                     options.openrouter.allowFallbacks,
                   ]
-                : [null, null]),
+                : options.service === "venice"
+                  ? [options.venice.includeSystemPrompt]
+                  : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -645,6 +649,7 @@ async function requestRound(input: {
       ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),
       ...(input.options.service === "fireworks" ? { fireworks: input.options.fireworks } : {}),
       ...(input.options.service === "openrouter" ? { openrouter: input.options.openrouter } : {}),
+      ...(input.options.service === "venice" ? { venice: input.options.venice } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

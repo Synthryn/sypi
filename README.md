@@ -572,6 +572,41 @@ SiliconFlow's [Chat Completions API](https://docs.siliconflow.cn/docs/api/chat-c
 and [reasoning guide](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning)
 for the provider contract and its documented limitations.
 
+Venice uses only the fixed official
+`https://api.venice.ai/api/v1/chat/completions` endpoint through the same private
+boundary and requires an explicit system-prompt choice:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "venice",
+  venice: { includeSystemPrompt: false },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+The runtime captures this boolean with the selected model and account-bound
+history. It sends one bounded `application/json` completion with
+`stream: false`, preserves the returned JSON and vendor-reported metadata in the
+private result, and does not treat those fields as proof of applied settings,
+billing, or privacy. `default` and model feature suffixes are rejected before
+network access; suffixes can override the system-prompt choice or enable web
+search/personas. Web search, scraping, citations, and X search are explicitly
+disabled. This slice does not select E2EE, personas, reasoning, server-side
+tools, fallback models, or alternate routes, and does not claim those features
+or remote reasoning are disabled by omission.
+
+The [Chat Completions reference](https://docs.venice.ai/api-reference/endpoint/chat/completions)
+documents the JSON endpoint, system-prompt parameter, and function-tool request
+field. Venice's [Model Feature Suffix guide](https://docs.venice.ai/api-reference/endpoint/chat/model_feature_suffix)
+shows suffixes that can override the prompt choice or enable web search/personas.
+Neither establishes the exact native function-call/result history round-trip or
+per-model interoperability. Synthetic fixtures exercise SyPi's
+existing local permission checks and pairing only; they do not qualify Venice
+tool interoperability, live access, account entitlement, model availability,
+billing, or privacy. No live or paid request was made.
+
 OpenRouter uses only `https://openrouter.ai/api/v1/chat/completions` and must be
 selected by the trusted runtime caller with explicit routing and data choices:
 
