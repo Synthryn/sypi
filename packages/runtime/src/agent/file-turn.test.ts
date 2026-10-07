@@ -535,23 +535,23 @@ it("admitted Responses turns execute approved file calls without replay", async 
 
     const beforeUnknownEdit = readFileSync(file, "utf8");
     const uncertainJournal: OpenJournal = {
-      build: journal.build,
-      conversation: journal.conversation,
-      admit: (input) => journal?.admit(input) as ReturnType<Journal["admit"]>,
+      build: openedJournal.build,
+      conversation: openedJournal.conversation,
+      admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) =>
-        journal?.recordIntent(scope, effectId, operation) as ReturnType<Journal["recordIntent"]>,
+        openedJournal.recordIntent(scope, effectId, operation),
       recordResult: (scope, effectId, outcome) => {
         if (effectId === "call-uncertain-edit" && outcome === "completed") {
           throw new Error("synthetic lost result receipt");
         }
-        return journal?.recordResult(scope, effectId, outcome) as ReturnType<
-          Journal["recordResult"]
-        >;
+        return openedJournal.recordResult(scope, effectId, outcome);
       },
-      readSubmission: (scope) =>
-        journal?.readSubmission(scope) as ReturnType<Journal["readSubmission"]>,
-      lastSequence: () => journal?.lastSequence() as ReturnType<Journal["lastSequence"]>,
-      close: () => journal?.close() as ReturnType<Journal["close"]>,
+      readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: async () => {
+        throw new Error("unexpected journal discovery");
+      },
+      lastSequence: () => openedJournal.lastSequence(),
+      close: () => openedJournal.close(),
     };
     const uncertainAdmission = await admitWithJournal(
       submitFrame,
@@ -1132,6 +1132,9 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       recordResult: (scope, effectId, outcome) =>
         openedJournal.recordResult(scope, effectId, outcome),
       readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: async () => {
+        throw new Error("unexpected journal discovery");
+      },
       lastSequence: () => openedJournal.lastSequence(),
       close: () => openedJournal.close(),
     };
@@ -1978,6 +1981,9 @@ it("admitted file loops search authorized bounded ranges", async () => {
         return openedJournal.recordResult(scope, effectId, outcome);
       },
       readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: async () => {
+        throw new Error("unexpected journal discovery");
+      },
       lastSequence: () => openedJournal.lastSequence(),
       close: () => openedJournal.close(),
     };
@@ -2058,7 +2064,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       readonly effectId: string;
       readonly operation: ControlValue;
     }[] = [];
-    journal = {
+    const observedJournal: OpenJournal = {
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -2071,9 +2077,13 @@ it("foreground file loops queue captured profiles per session", async () => {
       recordResult: (scope, effectId, outcome) =>
         openedJournal.recordResult(scope, effectId, outcome),
       readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: async () => {
+        throw new Error("unexpected journal discovery");
+      },
       lastSequence: () => openedJournal.lastSequence(),
       close: () => openedJournal.close(),
     };
+    journal = openedJournal;
 
     const profileCatalog = profiles();
     const owner: ManagedFileOwnerPort = {
@@ -2088,7 +2098,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       },
       owner,
       profiles: profileCatalog,
-      journal,
+      journal: observedJournal,
     });
     const submitFor = (sessionId: string, clientId: string) =>
       createClientSubmitHandler({
@@ -2197,7 +2207,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const firstPromise = runAdmittedResponsesFileLoop({
       admitted: firstAdmission,
       selection: firstSelection,
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: firstScript.fetcher,
     });
@@ -2206,7 +2216,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const secondLoopInput = {
       admitted: secondAdmission,
       selection: secondSelection,
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: secondScript.fetcher,
     };
@@ -2279,7 +2289,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       [secondAdmission, "call-second-read"],
       [independentAdmission, "call-independent-read"],
     ] as const) {
-      const receipt = await journal.readSubmission(admitted.admission.scope);
+      const receipt = await observedJournal.readSubmission(admitted.admission.scope);
       expect(receipt?.scope).toEqual(admitted.admission.scope);
       expect(receipt?.effects.map((effect) => effect.effectId)).toContain(callId);
       expect(receipt?.effects.map((effect) => effect.effectId)).toContain(
@@ -2296,7 +2306,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const unknownResult = await runAdmittedResponsesFileLoop({
       admitted: unknownAdmission,
       selection: { accountId: "account-unknown", apiKey: "key-unknown", model: "model-unknown" },
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: async () => {
         unknownFetches++;
@@ -2316,7 +2326,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const suppressed = await runAdmittedResponsesFileLoop({
       admitted: suppressedAdmission,
       selection: { accountId: "account-suppressed", apiKey: "key-suppressed", model: "model" },
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: async () => {
         suppressedFetches++;
@@ -2344,7 +2354,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const controlResult = await runAdmittedResponsesFileLoop({
       admitted: controlAdmission,
       selection: controlSelection,
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: controlScript.fetcher,
     });
