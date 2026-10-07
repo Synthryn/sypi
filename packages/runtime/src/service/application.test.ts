@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -1650,6 +1650,197 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
     }
   }
 }, 20_000);
+
+it("private detach policy preserves work ownership across user reconnect", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-detach-policy-"));
+  const defaultState = join(temporary, "default-state");
+  const defaultWorkspace = join(temporary, "default-workspace");
+  const stopState = join(temporary, "stop-state");
+  const stopWorkspace = join(temporary, "stop-workspace");
+  for (const state of [defaultState, stopState]) mkdirSync(state, { mode: 0o700 });
+  for (const workspace of [defaultWorkspace, stopWorkspace]) mkdirSync(workspace, { mode: 0o700 });
+
+  const heldResponse = (id: string) => {
+    const textId = `${id}-text`;
+    return {
+      stream: holdForStop(responsesText(id, 0, textId, finalText)),
+      remainder: responsesDone(id, [textItem(textId, finalText)]),
+    };
+  };
+  const defaultResponse = heldResponse("detach-default");
+  const stopResponse = heldResponse("detach-reconnect");
+  const defaultRequests: CapturedRequest[] = [];
+  const stopRequests: CapturedRequest[] = [];
+  const defaultFetcher: typeof fetch = async (input, init) => {
+    defaultRequests.push(captureRequest(input, init));
+    if (!init?.signal) throw new Error("default continuation omitted its abort signal");
+    defaultResponse.stream.bind(init.signal);
+    return defaultResponse.stream.response;
+  };
+  const stopFetcher: typeof fetch = async (input, init) => {
+    stopRequests.push(captureRequest(input, init));
+    if (!init?.signal) throw new Error("detach stop omitted its abort signal");
+    if (stopRequests.length > 1) throw new Error("detach test request limit exceeded");
+    stopResponse.stream.bind(init.signal);
+    return stopResponse.stream.response;
+  };
+  const defaultProvider = createProvider("responses", defaultFetcher, {});
+  const stopProvider = createProvider("responses", stopFetcher, {});
+  const graceMs = 1_000;
+  let defaultApplication: PrivateRuntimeApplication | undefined;
+  let defaultUser: PrivateLocalConnection | undefined;
+  let defaultReconnect: PrivateLocalConnection | undefined;
+  let stopApplication: PrivateRuntimeApplication | undefined;
+  let stopUserA: PrivateLocalConnection | undefined;
+  let stopUserB: PrivateLocalConnection | undefined;
+  let stopReconnect: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let defaultSubmission: Promise<Uint8Array> | undefined;
+  let reconnectSubmission: Promise<Uint8Array> | undefined;
+  let fakeTimers = false;
+
+  try {
+    defaultApplication = await startPrivateRuntimeApplication({
+      stateDirectory: defaultState,
+      workspaceDirectory: defaultWorkspace,
+      provider: defaultProvider,
+    });
+    defaultUser = await connectPrivateLocalService({
+      socketPath: defaultApplication.socketPath,
+      credentialPath: defaultApplication.credentialPaths.user,
+    });
+    const defaultReady = object(result(await rpc(defaultUser, "client.runtime.open", {})));
+    defaultSubmission = defaultUser.sendFrame(
+      encodeRpcRequest("client.session.submit", "detach-default-submit", {
+        sequenceId: "detach-default-submit",
+        payload: { text: "continue after user disconnect" },
+        execution: executionOf(defaultReady),
+      }),
+    );
+    void defaultSubmission.catch(() => undefined);
+    await defaultResponse.stream.ready;
+    await defaultUser.close();
+    defaultUser = undefined;
+    expect(defaultResponse.stream.signalAborted).toBe(false);
+
+    defaultReconnect = await connectPrivateLocalService({
+      socketPath: defaultApplication.socketPath,
+      credentialPath: defaultApplication.credentialPaths.user,
+    });
+    defaultResponse.stream.finish(defaultResponse.remainder);
+    await defaultApplication.waitForActiveDispatches();
+    await defaultApplication.close();
+    defaultApplication = undefined;
+    await defaultReconnect.close();
+    defaultReconnect = undefined;
+
+    defaultApplication = await startPrivateRuntimeApplication({
+      stateDirectory: defaultState,
+      workspaceDirectory: defaultWorkspace,
+      provider: defaultProvider,
+    });
+    defaultReconnect = await connectPrivateLocalService({
+      socketPath: defaultApplication.socketPath,
+      credentialPath: defaultApplication.credentialPaths.user,
+    });
+    const defaultCompleted = object(result(await rpc(defaultReconnect, "client.runtime.open", {})));
+    expect(transcript(defaultCompleted)).toContainEqual(
+      expect.objectContaining({ status: "completed", content: finalText }),
+    );
+    expect(defaultRequests).toHaveLength(1);
+    await defaultReconnect.close();
+    defaultReconnect = undefined;
+    await defaultApplication.close();
+    defaultApplication = undefined;
+
+    stopApplication = await startPrivateRuntimeApplication({
+      stateDirectory: stopState,
+      workspaceDirectory: stopWorkspace,
+      provider: stopProvider,
+      lastUserDetach: "stop",
+      lastUserDetachGraceMs: graceMs,
+    });
+    stopUserA = await connectPrivateLocalService({
+      socketPath: stopApplication.socketPath,
+      credentialPath: stopApplication.credentialPaths.user,
+    });
+    stopUserB = await connectPrivateLocalService({
+      socketPath: stopApplication.socketPath,
+      credentialPath: stopApplication.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: stopApplication.socketPath,
+      credentialPath: stopApplication.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: stopApplication.socketPath,
+      credentialPath: stopApplication.credentialPaths.plugin,
+    });
+    const stopReady = object(result(await rpc(stopUserA, "client.runtime.open", {})));
+    reconnectSubmission = stopUserA.sendFrame(
+      encodeRpcRequest("client.session.submit", "detach-reconnect-submit", {
+        sequenceId: "detach-reconnect-submit",
+        payload: { text: "keep admitted work on the same runtime" },
+        execution: executionOf(stopReady),
+      }),
+    );
+    void reconnectSubmission.catch(() => undefined);
+    await stopResponse.stream.ready;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakeTimers = true;
+    await stopUserA.close();
+    stopUserA = undefined;
+    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+    await vi.advanceTimersByTimeAsync(graceMs);
+    expect(stopResponse.stream.signalAborted).toBe(false);
+
+    await stopUserB.close();
+    stopUserB = undefined;
+    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+    stopReconnect = await connectPrivateLocalService({
+      socketPath: stopApplication.socketPath,
+      credentialPath: stopApplication.credentialPaths.user,
+    });
+    await vi.advanceTimersByTimeAsync(graceMs);
+    expect(stopResponse.stream.signalAborted).toBe(false);
+
+    await stopReconnect.close();
+    stopReconnect = undefined;
+    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+    await vi.advanceTimersByTimeAsync(graceMs);
+    await stopResponse.stream.aborted;
+    expect(stopResponse.stream.signalAborted).toBe(true);
+    stopResponse.stream.finishAbort();
+    expect(stopRequests).toHaveLength(1);
+    await stopApplication.waitForActiveDispatches();
+  } finally {
+    if (fakeTimers) {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+    defaultResponse.stream.finish(defaultResponse.remainder);
+    stopResponse.stream.finish(stopResponse.remainder);
+    await Promise.all([
+      defaultSubmission?.catch(() => undefined),
+      reconnectSubmission?.catch(() => undefined),
+      defaultUser?.close().catch(() => undefined),
+      defaultReconnect?.close().catch(() => undefined),
+      stopUserA?.close().catch(() => undefined),
+      stopUserB?.close().catch(() => undefined),
+      stopReconnect?.close().catch(() => undefined),
+      modelClient?.close().catch(() => undefined),
+      pluginClient?.close().catch(() => undefined),
+    ]);
+    for (const application of [defaultApplication, stopApplication]) {
+      if (!application) continue;
+      await application.waitForActiveDispatches();
+      await application.close().catch(() => undefined);
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("private profile copies and save conflicts survive runtime reopen", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-copy-"));

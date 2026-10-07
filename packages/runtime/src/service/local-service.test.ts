@@ -302,6 +302,188 @@ it("private local runtime binds clients and prevents a second owner", async () =
   }
 });
 
+it("authenticated disconnect is reported before dispatch settlement", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-authenticated-disconnect-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  let signalDispatchStarted!: () => void;
+  const dispatchStarted = new Promise<void>((resolveStarted) => {
+    signalDispatchStarted = resolveStarted;
+  });
+  let releaseDispatch!: () => void;
+  const dispatchGate = new Promise<void>((resolveGate) => {
+    releaseDispatch = resolveGate;
+  });
+  let signalAuthenticated!: (value: { connectionId: string; principal: string }) => void;
+  const authenticated = new Promise<{ connectionId: string; principal: string }>(
+    (resolveAuthenticated) => {
+      signalAuthenticated = resolveAuthenticated;
+    },
+  );
+  let signalDisconnected!: (value: { connectionId: string; principal: string | undefined }) => void;
+  const disconnected = new Promise<{
+    connectionId: string;
+    principal: string | undefined;
+  }>((resolveDisconnected) => {
+    signalDisconnected = resolveDisconnected;
+  });
+  let signalSettled!: () => void;
+  const settled = new Promise<void>((resolveSettled) => {
+    signalSettled = resolveSettled;
+  });
+  let signalOverflowDispatchStarted!: () => void;
+  const overflowDispatchStarted = new Promise<void>((resolveStarted) => {
+    signalOverflowDispatchStarted = resolveStarted;
+  });
+  let releaseOverflowDispatch!: () => void;
+  const overflowDispatchGate = new Promise<void>((resolveGate) => {
+    releaseOverflowDispatch = resolveGate;
+  });
+  let signalOverflowDisconnected!: (value: {
+    connectionId: string;
+    principal: string | undefined;
+  }) => void;
+  const overflowDisconnected = new Promise<{
+    connectionId: string;
+    principal: string | undefined;
+  }>((resolveDisconnected) => {
+    signalOverflowDisconnected = resolveDisconnected;
+  });
+  let signalOverflowSettled!: () => void;
+  const overflowSettled = new Promise<void>((resolveSettled) => {
+    signalOverflowSettled = resolveSettled;
+  });
+  let dispatchIsSettled = false;
+  let dispatchWasStarted = false;
+  let overflowDispatchWasStarted = false;
+  let dispatchCount = 0;
+  let settledCount = 0;
+  let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+  let socket: Socket | undefined;
+  let overflowSocket: Socket | undefined;
+
+  try {
+    service = await startPrivateLocalService({
+      stateDirectory,
+      workspaceDirectory,
+      dispatch: async (frame, principal) => {
+        if (principal !== "user") throw new Error("test expected an authenticated user");
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") throw new Error("test expected a user request");
+        dispatchCount++;
+        if (call.method === "test.dispatch.hold") {
+          dispatchWasStarted = true;
+          signalDispatchStarted();
+          await dispatchGate;
+        } else if (call.method === "test.dispatch.overflow-hold") {
+          overflowDispatchWasStarted = true;
+          signalOverflowDispatchStarted();
+          await overflowDispatchGate;
+        } else {
+          throw new Error("unexpected request was dispatched after connection close");
+        }
+        return encodeRpcResponse(call.id, { result: { completed: true } });
+      },
+      onConnectionAuthenticated(connectionId, principal) {
+        signalAuthenticated({ connectionId, principal });
+      },
+      onConnectionClosed(connectionId, principal) {
+        const value = { connectionId, principal };
+        if (overflowDispatchWasStarted) signalOverflowDisconnected(value);
+        else signalDisconnected(value);
+      },
+      onConnectionSettled() {
+        settledCount++;
+        if (settledCount === 1) {
+          dispatchIsSettled = true;
+          signalSettled();
+        } else {
+          signalOverflowSettled();
+        }
+      },
+    });
+
+    const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    socket = createConnection({ path: service.socketPath });
+    expect(await authenticate(socket, token)).toMatchObject({
+      result: { authenticated: true },
+    });
+    const authenticatedConnection = await authenticated;
+    expect(authenticatedConnection.principal).toBe("user");
+
+    socket.write(
+      Buffer.concat([
+        encodeRpcRequest("test.dispatch.hold", "hold-disconnect", {}),
+        encodeRpcRequest("test.dispatch.after-close", "must-not-dispatch", {}),
+      ]),
+    );
+    await dispatchStarted;
+    const socketClosed = once(socket, "close");
+    socket.destroy();
+    await socketClosed;
+    const disconnectedConnection = await disconnected;
+    expect(disconnectedConnection).toEqual(authenticatedConnection);
+    expect(dispatchIsSettled).toBe(false);
+
+    releaseDispatch();
+    await settled;
+    expect(dispatchIsSettled).toBe(true);
+    expect(dispatchCount).toBe(1);
+
+    overflowSocket = createConnection({ path: service.socketPath });
+    expect(await authenticate(overflowSocket, token)).toMatchObject({
+      result: { authenticated: true },
+    });
+    overflowSocket.write(encodeRpcRequest("test.dispatch.overflow-hold", "hold-overflow", {}));
+    await overflowDispatchStarted;
+    const overflowClient = overflowSocket;
+    const overflowWriteErrors: (string | undefined)[] = [];
+    const overflowSocketClosed = new Promise<void>((resolveClose, rejectClose) => {
+      const cleanup = () => {
+        overflowClient.off("error", onError);
+        overflowClient.off("close", onClose);
+      };
+      const onError = (error: NodeJS.ErrnoException) => {
+        overflowWriteErrors.push(error.code);
+        if (error.code !== "EPIPE") {
+          cleanup();
+          rejectClose(error);
+        }
+      };
+      const onClose = () => {
+        cleanup();
+        resolveClose();
+      };
+      overflowClient.on("error", onError);
+      overflowClient.once("close", onClose);
+    });
+    overflowClient.write(Buffer.alloc(MAX_CONTROL_FRAME_BYTES + 1, 0x0a));
+    await overflowSocketClosed;
+    expect(overflowWriteErrors.every((code) => code === "EPIPE")).toBe(true);
+    const overflowConnection = await overflowDisconnected;
+    expect(overflowConnection.principal).toBe("user");
+    expect(settledCount).toBe(1);
+    expect(dispatchCount).toBe(2);
+
+    releaseOverflowDispatch();
+    await overflowSettled;
+    expect(settledCount).toBe(2);
+    expect(dispatchCount).toBe(2);
+  } finally {
+    releaseDispatch();
+    releaseOverflowDispatch();
+    socket?.destroy();
+    overflowSocket?.destroy();
+    if (dispatchWasStarted && settledCount === 0) await settled;
+    if (overflowDispatchWasStarted && settledCount < 2) await overflowSettled;
+    if (service) await service.close().catch(() => undefined);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("disconnected clients release only settled private drafts", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-draft-release-"));
   const stateDirectory = join(temporary, "state");

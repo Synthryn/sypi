@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  MAX_LAST_USER_DETACH_GRACE_MS,
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeProvider,
@@ -35,6 +36,8 @@ export type {
 interface RuntimeCommandOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
+  readonly lastUserDetach?: "continue" | "stop";
+  readonly lastUserDetachGraceMs?: number;
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
   readonly fixtureProvider: boolean;
@@ -78,6 +81,8 @@ function validGrantDirectory(value: string): boolean {
 function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let stateDirectory: string | undefined;
   let workspaceDirectory = process.cwd();
+  let lastUserDetach: "continue" | "stop" | undefined;
+  let lastUserDetachGraceMs: number | undefined;
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
   let fixtureProvider = false;
@@ -95,6 +100,24 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else if (option === "--workspace" && value) {
       workspaceDirectory = resolve(value);
+      index++;
+    } else if (option === "--last-user-detach" && value && !value.startsWith("--")) {
+      if (value !== "continue" && value !== "stop")
+        throw new Error("--last-user-detach must be continue or stop");
+      lastUserDetach = value;
+      index++;
+    } else if (option === "--last-user-detach-grace-ms" && value && !value.startsWith("--")) {
+      const graceMs = Number(value);
+      if (
+        !Number.isSafeInteger(graceMs) ||
+        graceMs < 0 ||
+        graceMs > MAX_LAST_USER_DETACH_GRACE_MS
+      ) {
+        throw new Error(
+          `--last-user-detach-grace-ms must be an integer from 0 to ${MAX_LAST_USER_DETACH_GRACE_MS} ms`,
+        );
+      }
+      lastUserDetachGraceMs = graceMs;
       index++;
     } else if (option === "--allow-files" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
@@ -141,7 +164,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider]",
       );
     }
   }
@@ -198,6 +221,8 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   return {
     stateDirectory,
     workspaceDirectory,
+    ...(lastUserDetach === undefined ? {} : { lastUserDetach }),
+    ...(lastUserDetachGraceMs === undefined ? {} : { lastUserDetachGraceMs }),
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
     fixtureProvider,
@@ -281,6 +306,10 @@ async function main(): Promise<void> {
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
+    ...(parsed.lastUserDetach === undefined ? {} : { lastUserDetach: parsed.lastUserDetach }),
+    ...(parsed.lastUserDetachGraceMs === undefined
+      ? {}
+      : { lastUserDetachGraceMs: parsed.lastUserDetachGraceMs }),
     ...(provider === undefined ? {} : { provider }),
     ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined

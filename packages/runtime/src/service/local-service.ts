@@ -21,6 +21,9 @@ const TOKEN_NAMES = {
   plugin: "runtime-plugin.token",
 } as const;
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
+const MAX_PENDING_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES;
+// Bound promise-chain overhead when a peer sends tiny chunks.
+const MAX_PENDING_INPUT_CHUNKS = 64;
 
 export type PrivateLocalPrincipal = keyof typeof TOKEN_NAMES;
 
@@ -35,6 +38,7 @@ export interface PrivateLocalService {
   readonly socketPath: string;
   /** Trusted host paths only; never send these to clients, models, or workspace data. */
   readonly credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>;
+  waitForActiveDispatches(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -249,6 +253,14 @@ export async function startPrivateLocalService(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly dispatch: PrivateLocalDispatcher;
+  readonly onConnectionAuthenticated?: (
+    connectionId: string,
+    principal: PrivateLocalPrincipal,
+  ) => void;
+  readonly onConnectionClosed?: (
+    connectionId: string,
+    principal: PrivateLocalPrincipal | undefined,
+  ) => void;
   readonly onConnectionSettled?: (connectionId: string) => void;
 }): Promise<PrivateLocalService> {
   const { statePath, uid } = await resolveDirectories(
@@ -299,8 +311,11 @@ export async function startPrivateLocalService(input: {
 
       let principal: PrivateLocalPrincipal | undefined;
       let closed = false;
+      let pendingInputBytes = 0;
+      let pendingInputChunks = 0;
       const reader = createPrivateStreamReader(async (frame) => {
         if (stopping) throw new Error("private runtime is stopping");
+        if (closed || socket.destroyed) throw new Error("private runtime connection is closed");
         const call = parseRpcEnvelope(frame);
         if (call.kind !== "request" && call.kind !== "notification") {
           throw new Error("private runtime accepts only RPC calls");
@@ -314,7 +329,9 @@ export async function startPrivateLocalService(input: {
           );
           if (!authenticated) throw new Error("private runtime authentication failed");
           principal = authenticated.principal;
-          writeBounded(socket, responseFor(call.id, { authenticated: true }));
+          if (!writeBounded(socket, responseFor(call.id, { authenticated: true })))
+            throw new Error("private runtime authentication response could not be sent");
+          input.onConnectionAuthenticated?.(connectionId, principal);
           return;
         }
         if (call.kind === "request" && call.method === AUTH_METHOD) {
@@ -357,15 +374,37 @@ export async function startPrivateLocalService(input: {
       });
 
       socket.on("data", (chunk) => {
-        socket.pause();
-        void reader.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk).then(
-          () => (stopping || closed || socket.destroyed ? socket.destroy() : socket.resume()),
-          () => socket.destroy(),
+        if (closed || socket.destroyed) return;
+        const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+        if (
+          pendingInputBytes + bytes.byteLength > MAX_PENDING_INPUT_BYTES ||
+          pendingInputChunks >= MAX_PENDING_INPUT_CHUNKS
+        ) {
+          // Pausing at the bound can hide EOF behind a pending dispatch.
+          socket.destroy();
+          return;
+        }
+        pendingInputBytes += bytes.byteLength;
+        pendingInputChunks++;
+        void reader.push(bytes).then(
+          () => {
+            pendingInputBytes -= bytes.byteLength;
+            pendingInputChunks--;
+            if (stopping || closed || socket.destroyed) socket.destroy();
+            return undefined;
+          },
+          () => {
+            pendingInputBytes -= bytes.byteLength;
+            pendingInputChunks--;
+            socket.destroy();
+            return undefined;
+          },
         );
       });
       const finish = () => {
         if (closed) return;
         closed = true;
+        input.onConnectionClosed?.(connectionId, principal);
         void reader
           .finish()
           .finally(() => input.onConnectionSettled?.(connectionId))
@@ -393,6 +432,9 @@ export async function startPrivateLocalService(input: {
     return {
       socketPath,
       credentialPaths,
+      async waitForActiveDispatches(): Promise<void> {
+        while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+      },
       close(): Promise<void> {
         stopping = true;
         if (activeDispatches.size > 0) {

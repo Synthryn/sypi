@@ -149,6 +149,17 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
+The headless runtime defaults to `--last-user-detach continue`, so admitted work
+continues under the same runtime owner when the last authenticated user client
+disconnects. To stop active work after a reconnect grace period, pass
+`--last-user-detach stop --last-user-detach-grace-ms 5000`; the grace defaults
+to 5,000 ms, accepts 0–60,000 ms, and is only relevant with `stop`. These
+settings apply to that runtime invocation and are not saved. Only authenticated
+user clients count; model, plugin, and unauthenticated sockets do not. A
+reconnect during the grace period cancels the pending stop. Callers of
+`startPrivateRuntimeApplication` can set the same policy with
+`lastUserDetach` and `lastUserDetachGraceMs`.
+
 `--allow-files <relative-dir>` grants workspace-relative reads and edits;
 `--allow-file-writes <relative-dir>` grants writes separately. Omit either flag
 to leave that grant absent. Passing both for the same directory keeps them as
@@ -497,6 +508,11 @@ journal ownership; pending approval is not automatically accepted. The private
 socket separates user, model, and plugin principals, but is not a boundary
 against malicious software running as the same OS account. Native local sockets
 currently require POSIX support.
+
+Stopping after the last-user grace period aborts the existing active request
+and denies its pending approvals; it does not roll back completed external
+effects or replay unknown outcomes. Explicit runtime shutdown remains a
+separate operation that waits for admitted work to settle.
 
 `npm run check` runs the root typecheck, lint, and format checks; it is not an
 application build. Run a literal TypeScript test selection through the

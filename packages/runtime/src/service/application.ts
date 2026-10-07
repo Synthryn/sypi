@@ -109,6 +109,8 @@ const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
 const MAX_HISTORY_TEXT = 4_096;
+const DEFAULT_LAST_USER_DETACH_GRACE_MS = 5_000;
+export const MAX_LAST_USER_DETACH_GRACE_MS = 60_000;
 // ponytail: one active local turn; add per-profile queues only when concurrency is needed.
 const MAX_ACTIVE_SESSIONS = 1;
 
@@ -166,6 +168,8 @@ type RuntimePeerSelection =
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
+  readonly lastUserDetach?: "continue" | "stop";
+  readonly lastUserDetachGraceMs?: number;
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly grants?: ManagedFileUserPolicy["grants"];
@@ -389,6 +393,20 @@ function identifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
+}
+
+function lastUserDetachSettings(options: PrivateRuntimeApplicationOptions) {
+  const behavior = options.lastUserDetach ?? "continue";
+  const graceMs = options.lastUserDetachGraceMs ?? DEFAULT_LAST_USER_DETACH_GRACE_MS;
+  if (behavior !== "continue" && behavior !== "stop") {
+    throw new TypeError("last user detach behavior must be continue or stop");
+  }
+  if (!Number.isSafeInteger(graceMs) || graceMs < 0 || graceMs > MAX_LAST_USER_DETACH_GRACE_MS) {
+    throw new TypeError(
+      `last user detach grace must be an integer from 0 to ${MAX_LAST_USER_DETACH_GRACE_MS} ms`,
+    );
+  }
+  return { behavior, graceMs } as const;
 }
 
 function objectParams(
@@ -1010,6 +1028,7 @@ function nextMessageDestination(
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
+  const detachSettings = lastUserDetachSettings(options);
   const provider = captureProvider(options.provider);
   const providers = Object.freeze([
     ...(provider === undefined ? [] : [provider]),
@@ -1145,6 +1164,66 @@ export async function startPrivateRuntimeApplication(
     return undefined;
   };
   let closing = false;
+  const controllingUsers = new Set<string>();
+  let detachTimer: ReturnType<typeof setTimeout> | undefined;
+  let detachGeneration = 0;
+  const clearDetachTimer = () => {
+    detachGeneration++;
+    if (detachTimer !== undefined) clearTimeout(detachTimer);
+    detachTimer = undefined;
+  };
+  const stopActiveTurn = (active: ActiveTurn): boolean => {
+    const startedStopping = !active.controller.signal.aborted;
+    if (startedStopping) active.controller.abort();
+    for (const [approvalId, pending] of pendingApprovals) {
+      if (
+        pending.request.target.journalScope.submissionId !== active.submissionId ||
+        !sameHistoryIdentity(pending.request.target.journalScope.identity, active.identity) ||
+        !sameExecution(pending.request.target.execution, active.execution)
+      ) {
+        continue;
+      }
+      pendingApprovals.delete(approvalId);
+      pending.resolve(undefined);
+    }
+    for (const [approvalId, pending] of pendingCommandApprovals) {
+      if (!sameExecution(active.execution, pending.request.execution)) continue;
+      pendingCommandApprovals.delete(approvalId);
+      pending.resolve({
+        status: "denied",
+        binding: pending.request.bindings.decision,
+      });
+    }
+    return startedStopping;
+  };
+  const stopDetachedWork = () => {
+    for (const active of activeTurns.values()) stopActiveTurn(active);
+  };
+  const connectionAuthenticated = (connectionId: string, principal: PrivateLocalPrincipal) => {
+    if (closing || principal !== "user") return;
+    controllingUsers.add(connectionId);
+    clearDetachTimer();
+  };
+  const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
+    if (
+      closing ||
+      principal !== "user" ||
+      !controllingUsers.delete(connectionId) ||
+      detachSettings.behavior !== "stop" ||
+      controllingUsers.size !== 0
+    ) {
+      return;
+    }
+    const generation = ++detachGeneration;
+    detachTimer = setTimeout(() => {
+      if (generation !== detachGeneration || closing || controllingUsers.size !== 0) {
+        return;
+      }
+      detachTimer = undefined;
+      stopDetachedWork();
+    }, detachSettings.graceMs);
+    detachTimer.unref();
+  };
   let selectedId = profileCatalog.listProfiles()[0]?.id;
   if (!selectedId) throw new Error("private runtime has no available profile");
   const selectedEntry = profileCatalog.loadProfile(selectedId);
@@ -1838,29 +1917,7 @@ export async function startPrivateRuntimeApplication(
           ) {
             return rpcError(call, -32008, "stale runtime execution");
           }
-          const startedStopping = !active.controller.signal.aborted;
-          if (startedStopping) {
-            active.controller.abort();
-          }
-          for (const [approvalId, pending] of pendingApprovals) {
-            if (
-              pending.request.target.journalScope.submissionId !== target.submissionId ||
-              !sameHistoryIdentity(pending.request.target.journalScope.identity, target.identity) ||
-              !sameExecution(pending.request.target.execution, target.execution)
-            ) {
-              continue;
-            }
-            pendingApprovals.delete(approvalId);
-            pending.resolve(undefined);
-          }
-          for (const [approvalId, pending] of pendingCommandApprovals) {
-            if (!sameExecution(active.execution, pending.request.execution)) continue;
-            pendingCommandApprovals.delete(approvalId);
-            pending.resolve({
-              status: "denied",
-              binding: pending.request.bindings.decision,
-            });
-          }
+          const startedStopping = stopActiveTurn(active);
           if (startedStopping) {
             const activeSnapshot = snapshotFor(
               active.session,
@@ -2261,6 +2318,8 @@ export async function startPrivateRuntimeApplication(
       stateDirectory,
       workspaceDirectory,
       dispatch,
+      onConnectionAuthenticated: connectionAuthenticated,
+      onConnectionClosed: connectionClosed,
       onConnectionSettled: (connectionId) => profileCatalog.releaseClientDrafts(connectionId),
     });
   } catch (error) {
@@ -2273,10 +2332,14 @@ export async function startPrivateRuntimeApplication(
     credentialPaths: service.credentialPaths,
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
+      clearDetachTimer();
       while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+      await service?.waitForActiveDispatches();
     },
     async close(): Promise<void> {
       if (!service) return;
+      closing = true;
+      clearDetachTimer();
       await service.close();
       service = undefined;
       await journal.close();
