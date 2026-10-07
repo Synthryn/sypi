@@ -12,9 +12,9 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { type CurrentMcpTransport } from "./current-lifecycle.ts";
 import {
-  CurrentMcpToolCatalogue,
-  type CurrentMcpTool,
-  type CurrentMcpToolScope,
+  CurrentMcpCatalogue,
+  type CurrentMcpCatalogueEntry,
+  type CurrentMcpCatalogueScope,
 } from "./tool-catalogue.ts";
 
 interface Deferred<T> {
@@ -154,7 +154,7 @@ function scope(
   },
   transport: FramedTransport,
   enabled = true,
-): CurrentMcpToolScope {
+): CurrentMcpCatalogueScope {
   return {
     ...identity,
     version: "trusted-version",
@@ -172,10 +172,10 @@ function requested(method: string) {
 
 it("current MCP tool catalogue fences disabled and changed sources", async () => {
   let disabledFactoryCalls = 0;
-  const catalogueEvents: (readonly CurrentMcpTool[] | undefined)[] = [];
+  const catalogueEvents: (readonly CurrentMcpCatalogueEntry<"tools">[] | undefined)[] = [];
   const invalidated = deferred<void>();
   let invalidatedAgain: Deferred<void> | undefined;
-  const catalogue = new CurrentMcpToolCatalogue({
+  const catalogue = new CurrentMcpCatalogue("tools", {
     onChange: (tools) => {
       catalogueEvents.push(tools);
       if (tools === undefined) {
@@ -202,7 +202,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
 
   const creation = deferred<CurrentMcpTransport>();
   const createdAfterDisable = new FramedTransport();
-  const delayedCatalogue = new CurrentMcpToolCatalogue();
+  const delayedCatalogue = new CurrentMcpCatalogue("tools");
   let factorySignal: AbortSignal | undefined;
   const delayedEnable = delayedCatalogue.enable({
     ...scope(
@@ -222,7 +222,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
 
   const missingCapabilityTransport = new FramedTransport();
   configureServer(missingCapabilityTransport, false);
-  const missingCapability = new CurrentMcpToolCatalogue();
+  const missingCapability = new CurrentMcpCatalogue("tools");
   await expect(
     missingCapability.enable(
       scope(
@@ -277,7 +277,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   );
   transportA.push(encodeRpcNotification("notifications/tools/list_changed"));
   await invalidated.promise;
-  expect(catalogue.tools).toBeUndefined();
+  expect(catalogue.entries).toBeUndefined();
   expect(
     transportA.sent.filter(
       (message) => message.kind === "request" && message.method === "tools/list",
@@ -288,7 +288,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
     encodeRpcResponse(firstList.id, { result: { tools: [tool("stale", "first-page")] } }),
   );
   await expect(enablingA).rejects.toThrow("tool list changed during refresh");
-  expect(catalogue.tools).toBeUndefined();
+  expect(catalogue.entries).toBeUndefined();
 
   const secondListWait = transportA.waitForSent(requested("tools/list"), transportA.sent.length);
   const refreshingA = catalogue.refresh();
@@ -318,7 +318,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   });
   expect(refreshedA[0]?.provenance.source).toBe(sourceA);
   expect(refreshedA[0]?.descriptor["extension"]).toEqual({ label: "kept" });
-  expect(catalogue.tools?.map(({ provenance }) => provenance.name)).toEqual([
+  expect(catalogue.entries?.map(({ provenance }) => provenance.name)).toEqual([
     "safe-search",
     "archive",
   ]);
@@ -343,7 +343,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
       );
     }
   };
-  const independent = new CurrentMcpToolCatalogue();
+  const independent = new CurrentMcpCatalogue("tools");
   const independentTools = await independent.enable(
     scope(
       { source: sourceOther, context: "other-context", account: "other-account", generation: "1" },
@@ -362,7 +362,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   if (lateList.kind !== "request") throw new Error("held tools/list request missing");
   transportA.push(encodeRpcNotification("notifications/tools/list_changed"));
   await invalidatedAgain.promise;
-  expect(catalogue.tools).toBeUndefined();
+  expect(catalogue.entries).toBeUndefined();
   expect(
     transportA.sent.filter(
       (message) => message.kind === "request" && message.method === "tools/list",
@@ -447,15 +447,15 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   );
   expect(replaced.map(({ provenance }) => provenance.name)).toEqual(["replacement"]);
   expect(replaced[0]?.provenance.source).toBe(sourceB);
-  expect(independent.tools).toBe(independentTools);
-  expect(independent.tools?.map(({ provenance }) => provenance.name)).toEqual(["other"]);
+  expect(independent.entries).toBe(independentTools);
+  expect(independent.entries?.map(({ provenance }) => provenance.name)).toEqual(["other"]);
   expect(transportA.closeCount).toBe(1);
 
   authorityB = false;
-  expect(catalogue.tools).toBeUndefined();
+  expect(catalogue.entries).toBeUndefined();
   expect(transportB.closeCount).toBe(1);
   expect(catalogue.disable()).toBeUndefined();
-  expect(catalogue.tools).toBeUndefined();
+  expect(catalogue.entries).toBeUndefined();
   const transportC = new FramedTransport();
   configureToolServer(transportC, "replacement");
   const reenabled = await catalogue.enable(
@@ -466,12 +466,12 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   );
   expect(reenabled.map(({ provenance }) => provenance.name)).toEqual(["replacement"]);
   expect(catalogueEvents.at(-1)?.map(({ provenance }) => provenance.name)).toEqual(["replacement"]);
-  expect(catalogue.tools).toHaveLength(1);
+  expect(catalogue.entries).toHaveLength(1);
   expect(catalogue.disable()).toBeUndefined();
 
   const boundaryTransport = new FramedTransport();
   configureServer(boundaryTransport);
-  const boundaryCatalogue = new CurrentMcpToolCatalogue();
+  const boundaryCatalogue = new CurrentMcpCatalogue("tools");
   const boundaryListWait = boundaryTransport.waitForSent(requested("tools/list"));
   const boundaryEnable = boundaryCatalogue.enable(
     scope(
@@ -500,7 +500,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
 
   const floodTransport = new FramedTransport();
   configureServer(floodTransport);
-  const floodCatalogue = new CurrentMcpToolCatalogue();
+  const floodCatalogue = new CurrentMcpCatalogue("tools");
   const floodListWait = floodTransport.waitForSent(requested("tools/list"));
   const floodEnable = floodCatalogue.enable(
     scope(

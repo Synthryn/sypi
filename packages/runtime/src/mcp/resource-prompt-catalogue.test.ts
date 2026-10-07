@@ -1,0 +1,439 @@
+import { expect, it } from "vitest";
+import {
+  encodeRpcNotification,
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
+import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import { type CurrentMcpTransport } from "./current-lifecycle.ts";
+import {
+  CurrentMcpCatalogue,
+  type CurrentMcpCatalogueFamily,
+  type CurrentMcpCatalogueScope,
+} from "./tool-catalogue.ts";
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+  reject(reason?: unknown): void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+class FramedTransport implements CurrentMcpTransport {
+  readonly sent: RpcEnvelope[] = [];
+  readonly #incoming: Uint8Array[] = [];
+  readonly #receivers: Deferred<Uint8Array>[] = [];
+  readonly #sentWaiters: {
+    readonly predicate: (message: RpcEnvelope) => boolean;
+    readonly waiter: Deferred<RpcEnvelope>;
+  }[] = [];
+  #closed = false;
+  #closeCount = 0;
+  onSend: (message: RpcEnvelope) => void = () => {};
+
+  get closeCount(): number {
+    return this.#closeCount;
+  }
+
+  send(frame: Uint8Array): Promise<void> {
+    if (this.#closed) return Promise.reject(new Error("transport is closed"));
+    const message = parseRpcEnvelope(frame);
+    this.sent.push(message);
+    for (let index = this.#sentWaiters.length - 1; index >= 0; index--) {
+      const entry = this.#sentWaiters[index];
+      if (entry?.predicate(message)) {
+        this.#sentWaiters.splice(index, 1);
+        entry.waiter.resolve(message);
+      }
+    }
+    this.onSend(message);
+    return Promise.resolve();
+  }
+
+  receive(): Promise<Uint8Array> {
+    const frame = this.#incoming.shift();
+    if (frame !== undefined) return Promise.resolve(frame);
+    if (this.#closed) return Promise.reject(new Error("transport is closed"));
+    const waiter = deferred<Uint8Array>();
+    this.#receivers.push(waiter);
+    return waiter.promise;
+  }
+
+  close(): void {
+    this.#closeCount++;
+    this.#closed = true;
+    for (const receiver of this.#receivers.splice(0))
+      receiver.reject(new Error("transport closed"));
+  }
+
+  push(frame: Uint8Array): void {
+    const receiver = this.#receivers.shift();
+    if (receiver) receiver.resolve(frame);
+    else this.#incoming.push(frame);
+  }
+
+  waitForSent(predicate: (message: RpcEnvelope) => boolean, from = 0): Promise<RpcEnvelope> {
+    const existing = this.sent.slice(from).find(predicate);
+    if (existing) return Promise.resolve(existing);
+    const waiter = deferred<RpcEnvelope>();
+    this.#sentWaiters.push({ predicate, waiter });
+    return waiter.promise;
+  }
+
+  waitForRequest(
+    method: string,
+    from = 0,
+  ): Promise<Extract<RpcEnvelope, { readonly kind: "request" }>> {
+    return this.waitForSent(
+      (message) => message.kind === "request" && message.method === method,
+      from,
+    ) as Promise<Extract<RpcEnvelope, { readonly kind: "request" }>>;
+  }
+}
+
+interface FamilyScenario {
+  readonly family: CurrentMcpCatalogueFamily;
+  readonly method: string;
+  readonly resultField: string;
+  readonly capability: ControlObject;
+  readonly listChanged: string;
+  readonly otherListChanged: string;
+  readonly first: ControlObject;
+  readonly second: ControlObject;
+  readonly stale: ControlObject;
+  readonly fresh: ControlObject;
+  readonly replacement: ControlObject;
+  readonly identity: string;
+  readonly identityField: string;
+  readonly otherIdentityField: string;
+}
+
+const scenarios: readonly FamilyScenario[] = [
+  {
+    family: "resources",
+    method: "resources/list",
+    resultField: "resources",
+    capability: { resources: { listChanged: true } },
+    listChanged: "notifications/resources/list_changed",
+    otherListChanged: "notifications/prompts/list_changed",
+    first: {
+      uri: "file:///project/README.md",
+      name: "readme",
+      title: "Project README",
+      description: "A metadata-only resource entry",
+      mimeType: "text/markdown",
+      size: 42,
+      icons: [{ src: "https://example.invalid/readme.svg", mimeType: "image/svg+xml" }],
+      annotations: {
+        audience: ["user"],
+        priority: 0.8,
+        lastModified: "2025-01-12T15:00:58Z",
+      },
+      extension: { note: "untrusted metadata" },
+    },
+    second: { uri: "file:///project/notes.txt", name: "notes" },
+    stale: { uri: "file:///stale.txt", name: "stale" },
+    fresh: { uri: "file:///fresh.txt", name: "fresh" },
+    replacement: { uri: "file:///replacement.txt", name: "replacement" },
+    identity: "file:///project/README.md",
+    identityField: "uri",
+    otherIdentityField: "uriTemplate",
+  },
+  {
+    family: "resourceTemplates",
+    method: "resources/templates/list",
+    resultField: "resourceTemplates",
+    capability: { resources: { listChanged: true } },
+    listChanged: "notifications/resources/list_changed",
+    otherListChanged: "notifications/prompts/list_changed",
+    first: {
+      uriTemplate:
+        "file:///project/{+path:9999}{#fragment}{.ext}{/segments*}{;param}{?q,ids*}{&more}{=reserved}{,comma}{!future}{@future}{|future}{%66oo.bar}",
+      name: "project-file",
+      title: "Project file",
+      description: "Parameterized URI metadata",
+      mimeType: "text/plain",
+      icons: [{ src: "https://example.invalid/file.svg" }],
+      annotations: { audience: ["assistant"], priority: 0.3 },
+    },
+    second: { uriTemplate: "file:///project/{path}/history", name: "history" },
+    stale: { uriTemplate: "file:///stale/{path}", name: "stale" },
+    fresh: { uriTemplate: "file:///fresh/{path}", name: "fresh" },
+    replacement: { uriTemplate: "file:///replacement/{path}", name: "replacement" },
+    identity:
+      "file:///project/{+path:9999}{#fragment}{.ext}{/segments*}{;param}{?q,ids*}{&more}{=reserved}{,comma}{!future}{@future}{|future}{%66oo.bar}",
+    identityField: "uriTemplate",
+    otherIdentityField: "uri",
+  },
+  {
+    family: "prompts",
+    method: "prompts/list",
+    resultField: "prompts",
+    capability: { prompts: { listChanged: true } },
+    listChanged: "notifications/prompts/list_changed",
+    otherListChanged: "notifications/resources/list_changed",
+    first: {
+      name: "review",
+      title: "Request review",
+      description: "A user-selected prompt entry",
+      arguments: [
+        { name: "code", title: "Source code", description: "Source text", required: true },
+      ],
+      icons: [{ src: "https://example.invalid/review.svg", sizes: ["any"] }],
+      extension: { note: "untrusted metadata" },
+    },
+    second: { name: "summarize", arguments: [{ name: "text" }] },
+    stale: { name: "stale" },
+    fresh: { name: "fresh", arguments: [{ name: "topic", required: false }] },
+    replacement: { name: "replacement" },
+    identity: "review",
+    identityField: "name",
+    otherIdentityField: "uri",
+  },
+];
+
+function configureServer(transport: FramedTransport, capabilities: ControlObject): void {
+  transport.onSend = (message) => {
+    if (message.kind !== "request" || message.method !== "initialize") return;
+    transport.push(
+      encodeRpcResponse(message.id, {
+        result: {
+          protocolVersion: "2025-11-25",
+          serverInfo: { name: "metadata-peer", version: "1" },
+          capabilities,
+        },
+      }),
+    );
+  };
+}
+
+function scope(
+  source: unknown,
+  transport: FramedTransport,
+  isCurrentAuthority: () => boolean = () => true,
+  generation = "generation-a",
+): CurrentMcpCatalogueScope {
+  return {
+    source,
+    context: { id: "context-a" },
+    account: { id: "account-a" },
+    version: "trusted-version",
+    generation,
+    enabled: true,
+    signal: new AbortController().signal,
+    isCurrentAuthority,
+    createTransport: () => transport,
+  };
+}
+
+function listResult(
+  field: string,
+  entries: readonly ControlValue[],
+  nextCursor?: string,
+): ControlObject {
+  return {
+    [field]: entries,
+    ...(nextCursor === undefined ? {} : { nextCursor }),
+  };
+}
+
+function response(transport: FramedTransport, id: string | number, result: ControlObject): void {
+  transport.push(encodeRpcResponse(id, { result }));
+}
+
+async function rejectedList(
+  family: CurrentMcpCatalogueFamily,
+  entries: readonly ControlValue[],
+  expectedMessage: string,
+): Promise<void> {
+  const scenario = scenarios.find((entry) => entry.family === family);
+  if (!scenario) throw new Error(`Missing ${family} catalogue test scenario`);
+
+  const transport = new FramedTransport();
+  configureServer(transport, scenario.capability);
+  const catalogue = new CurrentMcpCatalogue(family);
+  const requestWait = transport.waitForRequest(scenario.method);
+  const enabling = catalogue.enable(scope(`${family}-rejected-source`, transport));
+  const request = await requestWait;
+  response(transport, request.id, listResult(scenario.resultField, entries));
+  await expect(enabling).rejects.toThrow(expectedMessage);
+  expect(catalogue.entries).toBeUndefined();
+  expect(transport.closeCount).toBe(1);
+}
+
+it("current MCP resource and prompt catalogues preserve scoped lifecycle", async () => {
+  for (const scenario of scenarios) {
+    const transport = new FramedTransport();
+    configureServer(transport, scenario.capability);
+    let invalidated = deferred<void>();
+    const catalogue = new CurrentMcpCatalogue(scenario.family, {
+      onChange: (entries) => {
+        if (entries === undefined) invalidated.resolve();
+      },
+    });
+    const source = { id: `${scenario.family}-source-a` };
+    const firstPageWait = transport.waitForRequest(scenario.method);
+    const enabling = catalogue.enable(scope(source, transport));
+    const firstPage = await firstPageWait;
+    expect(firstPage.params).toBeUndefined();
+    response(
+      transport,
+      firstPage.id,
+      listResult(scenario.resultField, [scenario.first], "page-two"),
+    );
+
+    const secondPage = await transport.waitForRequest(scenario.method, transport.sent.length);
+    expect(secondPage.params).toEqual({ cursor: "page-two" });
+    response(transport, secondPage.id, listResult(scenario.resultField, [scenario.second]));
+
+    const loaded = await enabling;
+    expect(loaded).toHaveLength(2);
+    expect(catalogue.entries).toBe(loaded);
+    expect(loaded[0]?.provenance).toMatchObject({
+      source,
+      context: { id: "context-a" },
+      account: { id: "account-a" },
+      version: "trusted-version",
+      generation: "generation-a",
+      family: scenario.family,
+    });
+    expect(loaded[0]?.provenance).toHaveProperty(scenario.identityField, scenario.identity);
+    expect(loaded[0]?.provenance).not.toHaveProperty(scenario.otherIdentityField);
+    expect(loaded[0]?.descriptor).toEqual(scenario.first);
+    expect(
+      transport.sent
+        .filter((message) => message.kind === "request")
+        .map((message) => message.method),
+    ).toEqual(["initialize", scenario.method, scenario.method]);
+
+    const pingResponse = transport.waitForSent(
+      (message) => message.kind === "response" && message.id === "unrelated-notification-control",
+    );
+    transport.push(encodeRpcNotification(scenario.otherListChanged));
+    transport.push(encodeRpcRequest("ping", "unrelated-notification-control"));
+    await pingResponse;
+    expect(catalogue.entries).toBe(loaded);
+
+    invalidated = deferred<void>();
+    const requestsBeforeChange = transport.sent.filter(
+      (message) => message.kind === "request" && message.method === scenario.method,
+    ).length;
+    transport.push(encodeRpcNotification(scenario.listChanged));
+    await invalidated.promise;
+    expect(catalogue.entries).toBeUndefined();
+    expect(
+      transport.sent.filter(
+        (message) => message.kind === "request" && message.method === scenario.method,
+      ),
+    ).toHaveLength(requestsBeforeChange);
+
+    const stalePageWait = transport.waitForRequest(scenario.method, transport.sent.length);
+    const staleRefresh = catalogue.refresh();
+    const stalePage = await stalePageWait;
+    const staleOutcome = staleRefresh.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    invalidated = deferred<void>();
+    transport.push(encodeRpcNotification(scenario.listChanged));
+    await invalidated.promise;
+
+    const queuedPageWait = transport.waitForRequest(scenario.method, transport.sent.length);
+    const queuedRefresh = catalogue.refresh();
+    response(transport, stalePage.id, listResult(scenario.resultField, [scenario.stale]));
+    const staleResult = await staleOutcome;
+    expect(staleResult).toHaveProperty("error");
+    const queuedPage = await queuedPageWait;
+    expect(queuedPage.id).not.toBe(stalePage.id);
+    response(transport, queuedPage.id, listResult(scenario.resultField, [scenario.fresh]));
+    const fresh = await queuedRefresh;
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]?.descriptor).not.toMatchObject(scenario.stale);
+    expect(catalogue.entries).toBe(fresh);
+
+    const replacementTransport = new FramedTransport();
+    configureServer(replacementTransport, scenario.capability);
+    let replacementAuthorized = true;
+    const replacementSource = { id: `${scenario.family}-source-b` };
+    const replacementPageWait = replacementTransport.waitForRequest(scenario.method);
+    const replacing = catalogue.enable(
+      scope(replacementSource, replacementTransport, () => replacementAuthorized, "generation-b"),
+    );
+    expect(catalogue.entries).toBeUndefined();
+    expect(transport.closeCount).toBe(1);
+    const replacementPage = await replacementPageWait;
+    response(
+      replacementTransport,
+      replacementPage.id,
+      listResult(scenario.resultField, [scenario.replacement]),
+    );
+    const replaced = await replacing;
+    expect(replaced[0]?.provenance).toMatchObject({
+      source: replacementSource,
+      generation: "generation-b",
+    });
+
+    replacementAuthorized = false;
+    expect(catalogue.entries).toBeUndefined();
+    expect(replacementTransport.closeCount).toBe(1);
+    expect(catalogue.disable()).toBeUndefined();
+    expect(catalogue.entries).toBeUndefined();
+  }
+
+  const unsupportedTransport = new FramedTransport();
+  configureServer(unsupportedTransport, { resources: { listChanged: true } });
+  const unsupported = new CurrentMcpCatalogue("prompts");
+  await expect(
+    unsupported.enable(scope("unsupported-source", unsupportedTransport)),
+  ).rejects.toThrow("did not advertise prompts capability");
+  expect(
+    unsupportedTransport.sent.some(
+      (message) => message.kind === "request" && message.method === "prompts/list",
+    ),
+  ).toBe(false);
+  expect(unsupportedTransport.closeCount).toBe(1);
+
+  await rejectedList(
+    "resources",
+    [
+      { uri: "file:///duplicate", name: "one" },
+      { uri: "file:///duplicate", name: "two" },
+    ],
+    "duplicate resource identities",
+  );
+  await rejectedList(
+    "prompts",
+    [{ name: "bad-arguments", arguments: [{ name: "query", title: 7 }] }],
+    "invalid prompt descriptor",
+  );
+
+  for (const uriTemplate of [
+    "file:///project/{path",
+    "file:///project/path}",
+    "file:///project/{}",
+    "file:///project/{{path}}",
+    "file:///project/{?}",
+    "file:///project/{q,,ids}",
+    "file:///project/{path:0}",
+    "file:///project/{path:10000}",
+    "file:///project/{path.}",
+    "file:///project/{path%2}",
+  ]) {
+    await rejectedList(
+      "resourceTemplates",
+      [{ uriTemplate, name: "malformed-template" }],
+      "invalid resource template descriptor",
+    );
+  }
+});

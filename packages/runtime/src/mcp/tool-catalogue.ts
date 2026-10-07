@@ -17,31 +17,46 @@ import { initializeCurrentMcp, type CurrentMcpTransport } from "./current-lifecy
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
-const MAX_TOOL_PAGES = 32;
-const MAX_TOOLS = 500;
+const MAX_CATALOGUE_PAGES = 32;
+const MAX_CATALOGUE_ITEMS = 500;
 const MAX_CATALOGUE_BYTES = 4 * MAX_CONTROL_FRAME_BYTES;
 const MAX_DISCOVERY_FRAMES = 256;
 const DISCOVERY_YIELD_INTERVAL = 16;
 const TASK_SUPPORT = new Set(["forbidden", "optional", "required"]);
+const URI_TEMPLATE_OPERATORS = "+#./;?&=,!@|";
+const URI_TEMPLATE_VAR_NAME =
+  /^(?:[A-Za-z0-9_]|%[A-Fa-f0-9]{2})(?:\.?(?:[A-Za-z0-9_]|%[A-Fa-f0-9]{2}))*$/;
+const URI_TEMPLATE_PREFIX = /^[1-9][0-9]{0,3}$/;
 
-type ToolResponse = Extract<RpcResponseEnvelope, { readonly kind: "response" }>;
+type CatalogueResponse = Extract<RpcResponseEnvelope, { readonly kind: "response" }>;
 
-interface ToolProvenance {
+export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";
+
+interface CatalogueProvenance {
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;
   readonly version: string;
   readonly generation: string | number;
-  readonly name: string;
 }
 
-export interface CurrentMcpTool {
+type CatalogueIdentity =
+  | { readonly family: "tools"; readonly name: string }
+  | { readonly family: "resources"; readonly uri: string }
+  | { readonly family: "resourceTemplates"; readonly uriTemplate: string }
+  | { readonly family: "prompts"; readonly name: string };
+
+interface CatalogueEntryFor<F extends CurrentMcpCatalogueFamily> {
   /** Peer-supplied JSON metadata. Extensions remain untrusted and are never executed. */
   readonly descriptor: ControlObject;
-  readonly provenance: ToolProvenance;
+  readonly provenance: CatalogueProvenance & Extract<CatalogueIdentity, { readonly family: F }>;
 }
 
-export interface CurrentMcpToolScope {
+export type CurrentMcpCatalogueEntry<
+  F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily,
+> = F extends CurrentMcpCatalogueFamily ? CatalogueEntryFor<F> : never;
+
+export interface CurrentMcpCatalogueScope {
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;
@@ -65,7 +80,7 @@ interface Deferred<T> {
 
 interface PendingRequest {
   readonly id: RpcId;
-  readonly result: Deferred<ToolResponse>;
+  readonly result: Deferred<CatalogueResponse>;
 }
 
 interface DiscoveryBudget {
@@ -75,22 +90,62 @@ interface DiscoveryBudget {
 }
 
 interface ActiveCatalogue {
-  readonly scope: CurrentMcpToolScope;
+  readonly scope: CurrentMcpCatalogueScope;
   readonly controller: AbortController;
   readonly timeoutMs: number;
-  readonly provenance: Omit<ToolProvenance, "name">;
+  readonly provenance: CatalogueProvenance;
   ready: boolean;
   transport?: CurrentMcpTransport;
   closeTransport?: () => void;
   abortListener?: () => void;
   listChanged: boolean;
   revision: number;
-  tools?: readonly CurrentMcpTool[];
+  entries?: readonly CurrentMcpCatalogueEntry[];
   pending?: PendingRequest;
-  refresh?: Promise<readonly CurrentMcpTool[]>;
+  refresh?: Promise<readonly CurrentMcpCatalogueEntry[]>;
   refreshRevision?: number;
   discovery?: DiscoveryBudget;
 }
+
+const CATALOGUE_FAMILIES = {
+  tools: {
+    capability: "tools",
+    method: "tools/list",
+    resultField: "tools",
+    label: "tool",
+    listChanged: "notifications/tools/list_changed",
+  },
+  resources: {
+    capability: "resources",
+    method: "resources/list",
+    resultField: "resources",
+    label: "resource",
+    listChanged: "notifications/resources/list_changed",
+  },
+  resourceTemplates: {
+    capability: "resources",
+    method: "resources/templates/list",
+    resultField: "resourceTemplates",
+    label: "resource template",
+    listChanged: "notifications/resources/list_changed",
+  },
+  prompts: {
+    capability: "prompts",
+    method: "prompts/list",
+    resultField: "prompts",
+    label: "prompt",
+    listChanged: "notifications/prompts/list_changed",
+  },
+} satisfies Record<
+  CurrentMcpCatalogueFamily,
+  {
+    readonly capability: string;
+    readonly method: string;
+    readonly resultField: string;
+    readonly label: string;
+    readonly listChanged: string;
+  }
+>;
 
 class CatalogueInvalidatedError extends Error {}
 
@@ -201,6 +256,234 @@ function toolDescriptor(value: ControlValue): {
   return { descriptor, name };
 }
 
+function validResourceUri(value: ControlValue | undefined): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.trim() !== value ||
+    /[\p{Cc}\s]/u.test(value)
+  ) {
+    return false;
+  }
+  try {
+    return new URL(value).protocol.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+function validUriTemplateVarSpec(value: string): boolean {
+  if (value.endsWith("*")) return URI_TEMPLATE_VAR_NAME.test(value.slice(0, -1));
+  const modifier = value.lastIndexOf(":");
+  return modifier < 0
+    ? URI_TEMPLATE_VAR_NAME.test(value)
+    : URI_TEMPLATE_VAR_NAME.test(value.slice(0, modifier)) &&
+        URI_TEMPLATE_PREFIX.test(value.slice(modifier + 1));
+}
+
+function validUriTemplateExpression(value: string): boolean {
+  const first = value[0] ?? "";
+  const variables = URI_TEMPLATE_OPERATORS.includes(first) ? value.slice(1) : value;
+  return variables.length > 0 && variables.split(",").every(validUriTemplateVarSpec);
+}
+
+function validUriTemplateLiteral(codePoint: number): boolean {
+  return (
+    codePoint === 0x21 ||
+    (codePoint >= 0x23 && codePoint <= 0x24) ||
+    codePoint === 0x26 ||
+    (codePoint >= 0x28 && codePoint <= 0x3b) ||
+    codePoint === 0x3d ||
+    (codePoint >= 0x3f && codePoint <= 0x5b) ||
+    codePoint === 0x5d ||
+    codePoint === 0x5f ||
+    (codePoint >= 0x61 && codePoint <= 0x7a) ||
+    codePoint === 0x7e ||
+    (codePoint >= 0x00a0 && codePoint <= 0xd7ff) ||
+    (codePoint >= 0xe000 && codePoint <= 0xf8ff) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfdcf) ||
+    (codePoint >= 0xfdf0 && codePoint <= 0xffef) ||
+    (codePoint >= 0x10000 && codePoint <= 0xdfffd && codePoint % 0x10000 <= 0xfffd) ||
+    (codePoint >= 0xe1000 && codePoint <= 0xefffd) ||
+    (codePoint >= 0xf0000 && codePoint <= 0xffffd) ||
+    (codePoint >= 0x100000 && codePoint <= 0x10fffd)
+  );
+}
+
+function validUriTemplate(value: ControlValue | undefined): value is string {
+  if (typeof value !== "string" || value.length === 0) return false;
+
+  for (let index = 0; index < value.length;) {
+    const character = value.charAt(index);
+    if (character === "{") {
+      const closingBrace = value.indexOf("}", index + 1);
+      if (closingBrace < 0) return false;
+      const expression = value.slice(index + 1, closingBrace);
+      if (expression.includes("{") || !validUriTemplateExpression(expression)) return false;
+      index = closingBrace + 1;
+      continue;
+    }
+    if (character === "}") return false;
+    if (character === "%") {
+      if (!/^[A-Fa-f0-9]{2}$/.test(value.slice(index + 1, index + 3))) return false;
+      index += 3;
+      continue;
+    }
+    const codePoint = value.codePointAt(index);
+    if (codePoint === undefined) return false;
+    if (!validUriTemplateLiteral(codePoint)) return false;
+    index += codePoint > 0xffff ? 2 : 1;
+  }
+  return true;
+}
+
+function validResourceAnnotations(value: ControlValue | undefined): boolean {
+  const annotations = object(value);
+  if (!annotations) return false;
+  if (
+    Object.hasOwn(annotations, "audience") &&
+    (!Array.isArray(annotations["audience"]) ||
+      annotations["audience"].some((audience) => audience !== "user" && audience !== "assistant"))
+  ) {
+    return false;
+  }
+  if (
+    Object.hasOwn(annotations, "priority") &&
+    (typeof annotations["priority"] !== "number" ||
+      !Number.isFinite(annotations["priority"]) ||
+      annotations["priority"] < 0 ||
+      annotations["priority"] > 1)
+  ) {
+    return false;
+  }
+  if (Object.hasOwn(annotations, "lastModified")) {
+    const lastModified = annotations["lastModified"];
+    if (
+      typeof lastModified !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(lastModified) ||
+      !Number.isFinite(Date.parse(lastModified))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function validPromptArguments(value: ControlValue | undefined): boolean {
+  if (!Array.isArray(value)) return false;
+  const names = new Set<string>();
+  return value.every((candidate) => {
+    const argument = object(candidate);
+    const name = argument?.["name"];
+    if (
+      !argument ||
+      typeof name !== "string" ||
+      name.length === 0 ||
+      !optionalString(argument, "title") ||
+      !optionalString(argument, "description") ||
+      (Object.hasOwn(argument, "required") && typeof argument["required"] !== "boolean") ||
+      names.has(name)
+    ) {
+      return false;
+    }
+    names.add(name);
+    return true;
+  });
+}
+
+interface ValidatedCatalogueDescriptor {
+  readonly descriptor: ControlObject;
+  readonly identity: CatalogueIdentity;
+  readonly key: string;
+}
+
+function catalogueDescriptor(
+  family: CurrentMcpCatalogueFamily,
+  value: ControlValue,
+): ValidatedCatalogueDescriptor {
+  if (family === "tools") {
+    const { descriptor, name } = toolDescriptor(value);
+    return { descriptor, identity: { family, name }, key: name };
+  }
+
+  const descriptor = object(value);
+  const name = descriptor?.["name"];
+  if (family === "resources") {
+    const uri = descriptor?.["uri"];
+    if (
+      !descriptor ||
+      !validResourceUri(uri) ||
+      typeof name !== "string" ||
+      name.length === 0 ||
+      !optionalString(descriptor, "title") ||
+      !optionalString(descriptor, "description") ||
+      !optionalString(descriptor, "mimeType") ||
+      (Object.hasOwn(descriptor, "size") &&
+        (typeof descriptor["size"] !== "number" ||
+          !Number.isSafeInteger(descriptor["size"]) ||
+          descriptor["size"] < 0)) ||
+      (Object.hasOwn(descriptor, "icons") && !validIcons(descriptor["icons"])) ||
+      (Object.hasOwn(descriptor, "annotations") &&
+        !validResourceAnnotations(descriptor["annotations"])) ||
+      (Object.hasOwn(descriptor, "_meta") && object(descriptor["_meta"]) === undefined)
+    ) {
+      throw new TypeError("MCP server returned an invalid resource descriptor");
+    }
+    return { descriptor, identity: { family, uri }, key: uri };
+  }
+
+  if (family === "resourceTemplates") {
+    const uriTemplate = descriptor?.["uriTemplate"];
+    if (
+      !descriptor ||
+      !validUriTemplate(uriTemplate) ||
+      typeof name !== "string" ||
+      name.length === 0 ||
+      !optionalString(descriptor, "title") ||
+      !optionalString(descriptor, "description") ||
+      !optionalString(descriptor, "mimeType") ||
+      (Object.hasOwn(descriptor, "icons") && !validIcons(descriptor["icons"])) ||
+      (Object.hasOwn(descriptor, "annotations") &&
+        !validResourceAnnotations(descriptor["annotations"])) ||
+      (Object.hasOwn(descriptor, "_meta") && object(descriptor["_meta"]) === undefined)
+    ) {
+      throw new TypeError("MCP server returned an invalid resource template descriptor");
+    }
+    return { descriptor, identity: { family, uriTemplate }, key: uriTemplate };
+  }
+
+  if (
+    !descriptor ||
+    typeof name !== "string" ||
+    name.length === 0 ||
+    !optionalString(descriptor, "title") ||
+    !optionalString(descriptor, "description") ||
+    (Object.hasOwn(descriptor, "icons") && !validIcons(descriptor["icons"])) ||
+    (Object.hasOwn(descriptor, "arguments") && !validPromptArguments(descriptor["arguments"])) ||
+    (Object.hasOwn(descriptor, "_meta") && object(descriptor["_meta"]) === undefined)
+  ) {
+    throw new TypeError("MCP server returned an invalid prompt descriptor");
+  }
+  return { descriptor, identity: { family, name }, key: name };
+}
+
+function catalogueEntry(
+  descriptor: ControlObject,
+  provenance: CatalogueProvenance,
+  identity: CatalogueIdentity,
+): CurrentMcpCatalogueEntry {
+  switch (identity.family) {
+    case "tools":
+      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+    case "resources":
+      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+    case "resourceTemplates":
+      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+    case "prompts":
+      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+  }
+}
+
 function freezeMetadata(value: ControlValue): ControlValue {
   if (value !== null && typeof value === "object") {
     if (Array.isArray(value)) {
@@ -245,27 +528,35 @@ function validTimeout(value: number | undefined): number {
 }
 
 /** Owns one selected source connection and exposes metadata only. */
-export class CurrentMcpToolCatalogue {
-  readonly #onChange: (tools: readonly CurrentMcpTool[] | undefined) => void;
+export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily> {
+  readonly #family: F;
+  readonly #onChange: (entries: readonly CurrentMcpCatalogueEntry<F>[] | undefined) => void;
   readonly #onError: (error: Error) => void;
   #active: ActiveCatalogue | undefined;
 
   constructor(
+    family: F,
     options: {
-      readonly onChange?: (tools: readonly CurrentMcpTool[] | undefined) => void;
+      readonly onChange?: (entries: readonly CurrentMcpCatalogueEntry<F>[] | undefined) => void;
       readonly onError?: (error: Error) => void;
     } = {},
   ) {
+    if (!Object.hasOwn(CATALOGUE_FAMILIES, family)) {
+      throw new TypeError("MCP catalogue family is not supported");
+    }
+    this.#family = family;
     this.#onChange = options.onChange ?? (() => {});
     this.#onError = options.onError ?? (() => {});
   }
 
-  get tools(): readonly CurrentMcpTool[] | undefined {
+  get entries(): readonly CurrentMcpCatalogueEntry<F>[] | undefined {
     const active = this.#active;
-    return active && this.#isCurrent(active) ? active.tools : undefined;
+    return active && this.#isCurrent(active)
+      ? (active.entries as readonly CurrentMcpCatalogueEntry<F>[] | undefined)
+      : undefined;
   }
 
-  async enable(scope: CurrentMcpToolScope): Promise<readonly CurrentMcpTool[]> {
+  async enable(scope: CurrentMcpCatalogueScope): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {
     const { timeoutMs, ...scopeValues } = scope;
     const selectedScope = Object.freeze({
       ...scopeValues,
@@ -276,15 +567,23 @@ export class CurrentMcpToolCatalogue {
       throw new Error("Previous MCP catalogue transport did not close cleanly", {
         cause: closeError,
       });
-    if (this.#active) throw new Error("MCP tool catalogue changed during source replacement");
+    if (this.#active)
+      throw new Error(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue changed during source replacement`,
+      );
     if (
       !selectedScope.enabled ||
       selectedScope.signal.aborted ||
       !this.#authorized(selectedScope)
     ) {
-      throw new Error("MCP tool catalogue is disabled or not authorized");
+      throw new Error(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not authorized`,
+      );
     }
-    if (this.#active) throw new Error("MCP tool catalogue changed during authorization check");
+    if (this.#active)
+      throw new Error(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue changed during authorization check`,
+      );
 
     const active: ActiveCatalogue = {
       scope: selectedScope,
@@ -322,7 +621,9 @@ export class CurrentMcpToolCatalogue {
         } catch (error) {
           this.#report(asError(error));
         }
-        throw new Error("MCP tool catalogue is disabled or not current");
+        throw new Error(
+          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
+        );
       }
       active.transport = wrapped.transport;
       active.closeTransport = wrapped.close;
@@ -332,9 +633,11 @@ export class CurrentMcpToolCatalogue {
         timeoutMs: active.timeoutMs,
       });
       this.#assertCurrent(active);
-      const toolsCapability = object(initialization.capabilities["tools"]);
-      if (!toolsCapability) throw new Error("MCP server did not advertise tools capability");
-      active.listChanged = toolsCapability["listChanged"] === true;
+      const contract = CATALOGUE_FAMILIES[this.#family];
+      const capability = object(initialization.capabilities[contract.capability]);
+      if (!capability)
+        throw new Error(`MCP server did not advertise ${contract.capability} capability`);
+      active.listChanged = capability["listChanged"] === true;
       active.ready = true;
       void this.#readLoop(active);
       return await this.refresh();
@@ -347,17 +650,25 @@ export class CurrentMcpToolCatalogue {
   }
 
   /** Explicitly refreshes metadata; list-changed notifications never trigger this automatically. */
-  refresh(): Promise<readonly CurrentMcpTool[]> {
+  refresh(): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {
     const active = this.#active;
     if (!active || !active.ready || !this.#isCurrent(active) || !active.transport) {
-      return Promise.reject(new Error("MCP tool catalogue is disabled or not current"));
+      return Promise.reject(
+        new Error(
+          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
+        ),
+      );
     }
-    return this.#refresh(active);
+    return this.#refresh(active) as Promise<readonly CurrentMcpCatalogueEntry<F>[]>;
   }
 
-  #refresh(active: ActiveCatalogue): Promise<readonly CurrentMcpTool[]> {
+  #refresh(active: ActiveCatalogue): Promise<readonly CurrentMcpCatalogueEntry[]> {
     if (this.#active !== active || !active.ready || !this.#isCurrent(active) || !active.transport) {
-      return Promise.reject(new Error("MCP tool catalogue is disabled or not current"));
+      return Promise.reject(
+        new Error(
+          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
+        ),
+      );
     }
     if (active.refresh) {
       if (active.refreshRevision === active.revision) return active.refresh;
@@ -371,8 +682,8 @@ export class CurrentMcpToolCatalogue {
       bytes: 0,
     };
     active.discovery = discovery;
-    const work = this.#loadTools(active, revision, discovery);
-    let request: Promise<readonly CurrentMcpTool[]>;
+    const work = this.#loadEntries(active, revision, discovery);
+    let request: Promise<readonly CurrentMcpCatalogueEntry[]>;
     request = this.#withTimeout(active, work)
       .catch((error: unknown) => {
         if (!(error instanceof CatalogueInvalidatedError) && this.#active === active) {
@@ -397,82 +708,99 @@ export class CurrentMcpToolCatalogue {
     return this.#active ? this.#stop(this.#active, new Error("MCP catalogue disabled")) : undefined;
   }
 
-  async #loadTools(
+  async #loadEntries(
     active: ActiveCatalogue,
     revision: number,
     discovery: DiscoveryBudget,
-  ): Promise<readonly CurrentMcpTool[]> {
-    const tools: CurrentMcpTool[] = [];
-    const names = new Set<string>();
+  ): Promise<readonly CurrentMcpCatalogueEntry[]> {
+    const entries: CurrentMcpCatalogueEntry[] = [];
+    const identities = new Set<string>();
     const cursors = new Set<string>();
     let cursor: string | undefined;
 
-    for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+    for (let page = 0; page < MAX_CATALOGUE_PAGES; page++) {
       this.#assertCurrent(active);
       this.#checkDiscovery(discovery);
-      const response = await this.#requestTools(active, cursor, discovery);
+      const response = await this.#requestPage(active, cursor, discovery);
       this.#assertCurrent(active);
       this.#checkDiscovery(discovery);
       if (active.revision !== revision)
-        throw new CatalogueInvalidatedError("MCP tool list changed during refresh");
-      if ("error" in response) throw new Error(`MCP tools/list failed: ${response.error.message}`);
+        throw new CatalogueInvalidatedError(
+          `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+        );
+      const contract = CATALOGUE_FAMILIES[this.#family];
+      if ("error" in response)
+        throw new Error(`MCP ${contract.method} failed: ${response.error.message}`);
 
       const result = object(response.result);
-      if (!result || !Array.isArray(result["tools"])) {
-        throw new TypeError("MCP server returned an invalid tools/list result");
+      const pageEntries = result?.[contract.resultField];
+      if (!result || !Array.isArray(pageEntries)) {
+        throw new TypeError(`MCP server returned an invalid ${contract.method} result`);
       }
-      const pageTools = result["tools"];
-      if (tools.length + pageTools.length > MAX_TOOLS) {
-        throw new RangeError("MCP tool catalogue exceeded its item limit");
+      if (entries.length + pageEntries.length > MAX_CATALOGUE_ITEMS) {
+        throw new RangeError(`MCP ${contract.label} catalogue exceeded its item limit`);
       }
-      for (const value of pageTools) {
+      for (const value of pageEntries) {
         this.#checkDiscovery(discovery);
-        const { descriptor, name } = toolDescriptor(value);
-        if (names.has(name)) throw new TypeError("MCP server returned duplicate tool names");
-        names.add(name);
-        tools.push({
-          descriptor: freezeMetadata(descriptor) as ControlObject,
-          provenance: Object.freeze({ ...active.provenance, name }),
-        });
+        const { descriptor, identity, key } = catalogueDescriptor(this.#family, value);
+        if (identities.has(key)) {
+          throw new TypeError(
+            this.#family === "tools"
+              ? "MCP server returned duplicate tool names"
+              : `MCP server returned duplicate ${contract.label} identities`,
+          );
+        }
+        identities.add(key);
+        entries.push(
+          catalogueEntry(freezeMetadata(descriptor) as ControlObject, active.provenance, identity),
+        );
       }
 
       if (!Object.hasOwn(result, "nextCursor")) break;
       const nextCursor = result["nextCursor"];
       if (typeof nextCursor !== "string" || cursors.has(nextCursor)) {
-        throw new TypeError("MCP server returned an invalid or cyclic tool cursor");
+        throw new TypeError(`MCP server returned an invalid or cyclic ${contract.label} cursor`);
       }
       cursors.add(nextCursor);
       cursor = nextCursor;
-      if (page === MAX_TOOL_PAGES - 1) {
-        throw new RangeError("MCP tool catalogue exceeded its page limit");
+      if (page === MAX_CATALOGUE_PAGES - 1) {
+        throw new RangeError(`MCP ${contract.label} catalogue exceeded its page limit`);
       }
     }
 
     this.#assertCurrent(active);
     this.#checkDiscovery(discovery);
     if (active.revision !== revision)
-      throw new CatalogueInvalidatedError("MCP tool list changed during refresh");
-    active.tools = Object.freeze(tools);
-    this.#notify(active.tools);
+      throw new CatalogueInvalidatedError(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+      );
+    active.entries = Object.freeze(entries);
+    this.#notify(active.entries);
     this.#assertCurrent(active);
     if (active.revision !== revision)
-      throw new CatalogueInvalidatedError("MCP tool list changed during refresh");
-    return active.tools;
+      throw new CatalogueInvalidatedError(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+      );
+    return active.entries;
   }
 
-  async #requestTools(
+  async #requestPage(
     active: ActiveCatalogue,
     cursor: string | undefined,
     discovery: DiscoveryBudget,
-  ): Promise<ToolResponse> {
+  ): Promise<CatalogueResponse> {
     this.#assertCurrent(active);
     this.#checkDiscovery(discovery);
     if (!active.ready || !active.transport || active.pending)
       throw new Error("MCP catalogue already has a pending request");
     const id = randomUUID();
-    const frame = encodeRpcRequest("tools/list", id, cursor === undefined ? undefined : { cursor });
+    const frame = encodeRpcRequest(
+      CATALOGUE_FAMILIES[this.#family].method,
+      id,
+      cursor === undefined ? undefined : { cursor },
+    );
     this.#countDiscoveryFrame(discovery, frame);
-    const result = deferred<ToolResponse>();
+    const result = deferred<CatalogueResponse>();
     const pending: PendingRequest = { id, result };
     active.pending = pending;
 
@@ -540,9 +868,12 @@ export class CurrentMcpToolCatalogue {
           continue;
         }
         if (message.kind === "notification") {
-          if (message.method === "notifications/tools/list_changed" && active.listChanged) {
+          if (
+            message.method === CATALOGUE_FAMILIES[this.#family].listChanged &&
+            active.listChanged
+          ) {
             active.revision++;
-            delete active.tools;
+            delete active.entries;
             this.#notify(undefined);
           }
           continue;
@@ -558,7 +889,7 @@ export class CurrentMcpToolCatalogue {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        const error = new Error("MCP tools/list timed out");
+        const error = new Error(`MCP ${CATALOGUE_FAMILIES[this.#family].method} timed out`);
         this.#fail(active, error);
         reject(error);
       }, active.timeoutMs);
@@ -571,24 +902,27 @@ export class CurrentMcpToolCatalogue {
   }
 
   #checkDiscovery(discovery: DiscoveryBudget): void {
-    if (performance.now() >= discovery.deadline) throw new Error("MCP tools/list timed out");
+    if (performance.now() >= discovery.deadline) {
+      throw new Error(`MCP ${CATALOGUE_FAMILIES[this.#family].method} timed out`);
+    }
   }
 
   #countDiscoveryFrame(discovery: DiscoveryBudget, frame: Uint8Array): void {
     this.#checkDiscovery(discovery);
+    const contract = CATALOGUE_FAMILIES[this.#family];
     if (++discovery.frames > MAX_DISCOVERY_FRAMES) {
-      throw new RangeError("MCP tools/list exceeded its frame limit");
+      throw new RangeError(`MCP ${contract.method} exceeded its frame limit`);
     }
     if (frame.byteLength > MAX_CONTROL_FRAME_BYTES) {
-      throw new RangeError("MCP tools/list frame exceeded its byte limit");
+      throw new RangeError(`MCP ${contract.method} frame exceeded its byte limit`);
     }
     discovery.bytes += frame.byteLength;
     if (discovery.bytes > MAX_CATALOGUE_BYTES) {
-      throw new RangeError("MCP tool catalogue exceeded its byte limit");
+      throw new RangeError(`MCP ${contract.label} catalogue exceeded its byte limit`);
     }
   }
 
-  #authorized(scope: CurrentMcpToolScope): boolean {
+  #authorized(scope: CurrentMcpCatalogueScope): boolean {
     try {
       return scope.isCurrentAuthority();
     } catch {
@@ -603,7 +937,9 @@ export class CurrentMcpToolCatalogue {
     if (active.scope.signal.aborted || !authorized) {
       const closeError = this.#stop(
         active,
-        new Error("MCP tool catalogue is no longer authorized"),
+        new Error(
+          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is no longer authorized`,
+        ),
       );
       if (closeError) this.#report(closeError);
       return false;
@@ -612,7 +948,11 @@ export class CurrentMcpToolCatalogue {
   }
 
   #assertCurrent(active: ActiveCatalogue): void {
-    if (!this.#isCurrent(active)) throw new Error("MCP tool catalogue is disabled or not current");
+    if (!this.#isCurrent(active)) {
+      throw new Error(
+        `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
+      );
+    }
   }
 
   #stop(active: ActiveCatalogue, reason: Error): Error | undefined {
@@ -621,7 +961,7 @@ export class CurrentMcpToolCatalogue {
     active.revision++;
     active.ready = false;
     delete active.discovery;
-    delete active.tools;
+    delete active.entries;
     if (active.abortListener)
       active.scope.signal.removeEventListener("abort", active.abortListener);
     if (!active.controller.signal.aborted) active.controller.abort(reason);
@@ -645,9 +985,9 @@ export class CurrentMcpToolCatalogue {
     if (closeError) this.#report(closeError);
   }
 
-  #notify(tools: readonly CurrentMcpTool[] | undefined): void {
+  #notify(entries: readonly CurrentMcpCatalogueEntry[] | undefined): void {
     try {
-      this.#onChange(tools);
+      this.#onChange(entries as readonly CurrentMcpCatalogueEntry<F>[] | undefined);
     } catch (error) {
       this.#report(asError(error));
     }
