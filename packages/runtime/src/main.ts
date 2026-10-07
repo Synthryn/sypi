@@ -9,6 +9,7 @@ import {
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeProvider,
 } from "./service/application.ts";
+import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
 
@@ -41,6 +42,8 @@ interface RuntimeCommandOptions {
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
   readonly fixtureProvider: boolean;
+  readonly provider?: PrivateRuntimeProvider;
+  readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly commandPolicy?: RuntimeCommandPolicy;
 }
 
@@ -86,6 +89,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
   let fixtureProvider = false;
+  const providerArguments: string[] = [];
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
   let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
@@ -162,9 +166,13 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
+    } else if (option?.startsWith("--provider-")) {
+      if (value === undefined) throw new Error("provider launch option requires a value");
+      providerArguments.push(option, value);
+      index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -172,6 +180,10 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     throw new Error(
       "--state-directory is required; create it with mode 0700 outside the workspace",
     );
+  if (fixtureProvider && providerArguments.length > 0) {
+    throw new Error("--fixture-provider cannot be combined with configured providers");
+  }
+  const providerBindings = createHeadlessProviderBindings(providerArguments);
   const anyReviewerSetting =
     reviewerProvider !== undefined ||
     reviewerModel !== undefined ||
@@ -226,6 +238,10 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
     fixtureProvider,
+    ...(providerBindings.provider === undefined ? {} : { provider: providerBindings.provider }),
+    ...(providerBindings.additionalProviders === undefined
+      ? {}
+      : { additionalProviders: providerBindings.additionalProviders }),
     ...(commandPolicy === undefined ? {} : { commandPolicy }),
   };
 }
@@ -302,7 +318,7 @@ export async function runPrivateHeadlessRuntime(
 
 async function main(): Promise<void> {
   const parsed = parseArguments(process.argv.slice(2));
-  const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : undefined;
+  const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : parsed.provider;
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
@@ -311,6 +327,9 @@ async function main(): Promise<void> {
       ? {}
       : { lastUserDetachGraceMs: parsed.lastUserDetachGraceMs }),
     ...(provider === undefined ? {} : { provider }),
+    ...(parsed.fixtureProvider || parsed.additionalProviders === undefined
+      ? {}
+      : { additionalProviders: parsed.additionalProviders }),
     ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}

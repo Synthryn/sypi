@@ -156,6 +156,47 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
+For a configured provider, omit `--fixture-provider`, set the named API-key
+environment variable before launch, and pass one complete provider group. The
+key itself is never a command-line value:
+
+```sh
+node dist/packages/runtime/src/main.js \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace" \
+  --provider-kind responses \
+  --provider-account personal \
+  --provider-model gpt-4.1 \
+  --provider-credential-reference openai-personal \
+  --provider-model-reference gpt-4.1 \
+  --provider-label 'OpenAI personal' \
+  --provider-key-env SYPI_OPENAI_API_KEY
+```
+
+Repeat the complete group to add bindings to the existing profile selector.
+Only the first group initializes a newly created default profile; saved profile
+references are not rewritten. Every non-local provider requires its explicitly
+selected, non-empty key environment variable. Anonymous local Chat Completions
+uses this `--provider-options` value and omits `--provider-key-env`:
+
+```json
+{
+  "chat-completions": {
+    "service": "local",
+    "local": { "endpoint": "http://127.0.0.1:11434/v1/chat/completions", "capabilities": "none" }
+  }
+}
+```
+
+Other advanced settings use a provider-namespaced JSON object capped at 16,384
+bytes and validated by the selected provider's existing option rules. Supported
+kinds are `responses`, `xai-responses`, `messages`, `generate-content`, and
+`chat-completions`. Chat Completions must explicitly set its `service`, for
+example `{"chat-completions":{"service":"mistral"}}`; Messages and Generate
+Content require `{"messages":{"maxOutputTokens":8192}}` and
+`{"generate-content":{"maxOutputTokens":8192}}`, respectively. Unsupported
+options are rejected rather than ignored.
+
 The headless runtime defaults to `--last-user-detach continue`, so admitted work
 continues under the same runtime owner when the last authenticated user client
 disconnects. To stop active work after a reconnect grace period, pass
