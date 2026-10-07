@@ -607,6 +607,39 @@ existing local permission checks and pairing only; they do not qualify Venice
 tool interoperability, live access, account entitlement, model availability,
 billing, or privacy. No live or paid request was made.
 
+CoreWeave Serverless uses only
+`https://api.inference.wandb.ai/v1/chat/completions` and requires the trusted
+caller to select a Forge team and Weights & Biases project explicitly:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "coreweave",
+  coreweave: { team: "your-team", project: "your-project" },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+Both values must be non-empty ASCII header segments of at most 128 characters
+(`A-Z`, `a-z`, digits, `.`, `_`, and `-`, beginning with a letter or digit);
+slashes, whitespace, and control characters are rejected. SyPi sends the exact
+`OpenAI-Project: team/project` header and never infers either value from the
+account or uses CoreWeave's optional default entity/project. Requests use
+`stream: false`, `application/json`, and manual redirects through the existing
+bounded completion-JSON decoder. Unsupported reasoning, remote-tool, media, or
+other request controls are rejected rather than silently dropped.
+
+CoreWeave's [Serverless API reference](https://docs.coreweave.com/products/inference/serverless/api-reference)
+documents the fixed base URL and bearer authentication; its [Chat Completions
+reference](https://docs.coreweave.com/products/inference/serverless/api-reference/chat-completions)
+documents the OpenAI-project header and a complete JSON text response. Those
+pages do not establish native function-call history or per-model support.
+Synthetic strict-format fixtures exercise only SyPi's existing local tool
+permissions, result pairing, and project-bound opaque history; they do not
+qualify live tool interoperability, model availability, entitlement, privacy,
+retention, or billing. No live or paid request was made.
+
 OpenRouter uses only `https://openrouter.ai/api/v1/chat/completions` and must be
 selected by the trusted runtime caller with explicit routing and data choices:
 

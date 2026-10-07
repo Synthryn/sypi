@@ -277,6 +277,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly fireworks?: ChatCompletionsOptions["fireworks"];
   readonly openrouter?: ChatCompletionsOptions["openrouter"];
   readonly venice?: ChatCompletionsOptions["venice"];
+  readonly coreweave?: ChatCompletionsOptions["coreweave"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -302,6 +303,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
       ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
       ...(input.venice === undefined ? {} : { venice: input.venice }),
+      ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
     },
     selection.model,
   );
@@ -345,7 +347,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                   ]
                 : options.service === "venice"
                   ? [options.venice.includeSystemPrompt]
-                  : [null, null]),
+                  : options.service === "coreweave"
+                    ? [options.coreweave.team, options.coreweave.project]
+                    : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -650,6 +654,7 @@ async function requestRound(input: {
       ...(input.options.service === "fireworks" ? { fireworks: input.options.fireworks } : {}),
       ...(input.options.service === "openrouter" ? { openrouter: input.options.openrouter } : {}),
       ...(input.options.service === "venice" ? { venice: input.options.venice } : {}),
+      ...(input.options.service === "coreweave" ? { coreweave: input.options.coreweave } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

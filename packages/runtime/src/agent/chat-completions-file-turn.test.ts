@@ -677,6 +677,184 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
   }
 });
 
+it("CoreWeave tools preserve authority and project-bound history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-coreweave-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Synthetic CoreWeave fixture note\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "coreweave-read-edit", "session-coreweave-tools");
+    const calls = [
+      {
+        id: "coreweave-read-call",
+        type: "function",
+        function: { name: "read", arguments: JSON.stringify({ path: "allowed/notes.txt" }) },
+      },
+      {
+        id: "coreweave-edit-call",
+        type: "function",
+        function: {
+          name: "edit",
+          arguments: JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision(before),
+            replacement: "must remain unchanged\n",
+          }),
+        },
+      },
+    ] satisfies ControlObject[];
+    const requests: {
+      readonly url: string;
+      readonly redirect: RequestInit["redirect"];
+      readonly headers: Headers;
+      readonly body: ControlObject;
+    }[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("CoreWeave body was not serialized");
+      requests.push({
+        url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        redirect: init.redirect,
+        headers: new Headers(init.headers),
+        body: object(JSON.parse(init.body)) as ControlObject,
+      });
+      if (requests.length === 1) {
+        return cnCompletion(
+          "coreweave-tool-response",
+          {
+            role: "assistant",
+            content: "I will read the note and try the denied edit.",
+            tool_calls: calls,
+          },
+          "tool_calls",
+        );
+      }
+      if (requests.length === 2) {
+        return cnCompletion(
+          "coreweave-final-response",
+          { role: "assistant", content: "Read permitted; edit denied." },
+          "stop",
+        );
+      }
+      throw new Error("CoreWeave provider request was unexpectedly repeated");
+    };
+    const coreweave = { team: "team-31", project: "project-31" };
+    const turnPromise = runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      service: "coreweave",
+      coreweave,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+    Reflect.set(coreweave, "project", "mutated-project");
+    const turn = await turnPromise;
+
+    expect(turn).toMatchObject({ status: "completed", text: "Read permitted; edit denied." });
+    expect(turn.responses[0]).toMatchObject({ provider: "coreweave-chat-completions" });
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "coreweave-read-call",
+        result: { status: "completed", operation: "read", text: before },
+      },
+      { callId: "coreweave-edit-call", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requests).toHaveLength(2);
+    expect(
+      requests.map(({ url, redirect, headers }) => ({
+        url,
+        redirect,
+        project: headers.get("openai-project"),
+        accept: headers.get("accept"),
+      })),
+    ).toEqual(
+      [1, 2].map(() => ({
+        url: "https://api.inference.wandb.ai/v1/chat/completions",
+        redirect: "manual",
+        project: "team-31/project-31",
+        accept: "application/json",
+      })),
+    );
+    expect(requests.every(({ body }) => body["stream"] === false)).toBe(true);
+    const messages = requests[1]?.body["messages"];
+    if (!Array.isArray(messages)) throw new Error("CoreWeave continuation omitted messages");
+    expect(object(messages[1])).toEqual({
+      role: "assistant",
+      content: "I will read the note and try the denied edit.",
+      tool_calls: calls,
+    });
+    expect(object(messages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "coreweave-read-call",
+    });
+    expect(JSON.parse(object(messages[2])?.["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(object(messages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "coreweave-edit-call",
+    });
+    expect(JSON.parse(object(messages[3])?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    const history = await journal.conversation.readRequestCut(
+      { ...admitted.admission.scope, profileId: admitted.admission.profileId },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    if (!history) throw new Error("CoreWeave continuation omitted its request cut");
+    expect(history.providerId).toMatch(/^coreweave-chat-completions:[a-f0-9]{64}$/u);
+    expect(history.accountBindingId).toBe(selection.accountId);
+
+    const changed = await admitControlMessage(
+      runtime,
+      "coreweave-changed-project",
+      "session-coreweave-tools",
+      { text: "Do not reuse history from another project." },
+    );
+    let reachedNetwork = false;
+    const changedTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: changed,
+      selection,
+      service: "coreweave",
+      coreweave: { team: "team-31", project: "another-project" },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        reachedNetwork = true;
+        throw new Error("changed CoreWeave project reused opaque history");
+      },
+    });
+    expect(changedTurn).toMatchObject({ status: "context-unavailable" });
+    expect(reachedNetwork).toBe(false);
+    expect(requests).toHaveLength(2);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("OpenRouter tools preserve authority and settings-bound history", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-openrouter-turn-"));
   const workspace = join(temporary, "workspace");

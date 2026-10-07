@@ -24,7 +24,8 @@ export type ChatCompletionsService =
   | "cerebras"
   | "groq"
   | "fireworks"
-  | "venice";
+  | "venice"
+  | "coreweave";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
@@ -63,6 +64,11 @@ export interface OpenRouterChatCompletionsSettings {
   readonly allowFallbacks: boolean;
 }
 
+export interface CoreWeaveChatCompletionsSettings {
+  readonly team: string;
+  readonly project: string;
+}
+
 interface VeniceChatCompletionsSettings {
   readonly includeSystemPrompt: boolean;
 }
@@ -78,6 +84,7 @@ export interface ChatCompletionsOptions {
   readonly fireworks?: FireworksChatCompletionsSettings;
   readonly openrouter?: OpenRouterChatCompletionsSettings;
   readonly venice?: VeniceChatCompletionsSettings;
+  readonly coreweave?: CoreWeaveChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -113,6 +120,10 @@ export type CapturedChatCompletionsOptions =
   | {
       readonly service: "venice";
       readonly venice: VeniceChatCompletionsSettings;
+    }
+  | {
+      readonly service: "coreweave";
+      readonly coreweave: CoreWeaveChatCompletionsSettings;
     };
 
 export function captureChatCompletionsOptions(
@@ -136,7 +147,8 @@ export function captureChatCompletionsOptions(
         key !== "groq" &&
         key !== "fireworks" &&
         key !== "openrouter" &&
-        key !== "venice",
+        key !== "venice" &&
+        key !== "coreweave",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -160,6 +172,7 @@ export function captureChatCompletionsOptions(
     service !== "groq" &&
     service !== "fireworks" &&
     service !== "venice" &&
+    service !== "coreweave" &&
     service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
@@ -169,6 +182,56 @@ export function captureChatCompletionsOptions(
   }
   if (service !== "venice" && options.venice !== undefined) {
     throw new TypeError("Venice system-prompt choice requires the Venice service");
+  }
+  if (service !== "coreweave" && options.coreweave !== undefined) {
+    throw new TypeError("CoreWeave team and project require the CoreWeave service");
+  }
+  if (service === "coreweave") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("CoreWeave reasoning controls are unsupported");
+    }
+    const rawCoreWeave = options.coreweave;
+    if (
+      rawCoreWeave === undefined ||
+      rawCoreWeave === null ||
+      typeof rawCoreWeave !== "object" ||
+      (Object.getPrototypeOf(rawCoreWeave) !== Object.prototype &&
+        Object.getPrototypeOf(rawCoreWeave) !== null)
+    ) {
+      throw new TypeError("CoreWeave requires an explicit team and project");
+    }
+    const coreWeaveKeys = Reflect.ownKeys(rawCoreWeave);
+    if (
+      coreWeaveKeys.length !== 2 ||
+      coreWeaveKeys.some((key) => key !== "team" && key !== "project")
+    ) {
+      throw new TypeError("CoreWeave team and project choices contain unsupported fields");
+    }
+    const values = new Map<string, unknown>();
+    for (const key of coreWeaveKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawCoreWeave, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("CoreWeave team and project choices must contain data values");
+      }
+      values.set(key as string, descriptor.value);
+    }
+    const team = text(values.get("team"), "CoreWeave team", 128);
+    const project = text(values.get("project"), "CoreWeave project", 128);
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(team) ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(project)
+    ) {
+      throw new TypeError("CoreWeave team and project must be unambiguous header segments");
+    }
+    return Object.freeze({
+      service,
+      coreweave: Object.freeze({ team, project }),
+    });
   }
   if (service === "openrouter") {
     if (
@@ -804,7 +867,8 @@ export function serializeChatCompletionsRequestBody(
       options.service === "mistral" ||
       options.service === "together" ||
       options.service === "groq" ||
-      options.service === "venice")
+      options.service === "venice" ||
+      options.service === "coreweave")
       ? toolsWithoutStrict(tools)
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
         ? cerebrasQwenStrictTools(tools)
@@ -816,7 +880,8 @@ export function serializeChatCompletionsRequestBody(
     stream:
       options.service !== "siliconflow-cn" &&
       options.service !== "openrouter" &&
-      options.service !== "venice",
+      options.service !== "venice" &&
+      options.service !== "coreweave",
     ...(options.service === "openrouter"
       ? {
           provider: {
@@ -852,14 +917,16 @@ export function serializeChatCompletionsRequestBody(
                   enable_x_search: false,
                 },
               }
-            : options.service === "siliconflow-cn" ||
-                options.service === "deepinfra" ||
-                options.service === "mistral" ||
-                options.service === "together" ||
-                options.service === "nvidia" ||
-                options.service === "openrouter"
+            : options.service === "coreweave"
               ? {}
-              : { stream_options: { include_usage: true } }),
+              : options.service === "siliconflow-cn" ||
+                  options.service === "deepinfra" ||
+                  options.service === "mistral" ||
+                  options.service === "together" ||
+                  options.service === "nvidia" ||
+                  options.service === "openrouter"
+                ? {}
+                : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },

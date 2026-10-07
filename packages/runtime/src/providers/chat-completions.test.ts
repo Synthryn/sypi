@@ -3100,3 +3100,93 @@ it("Venice JSON preserves explicit prompt choice and fixed origin", async () => 
   });
   expect(JSON.stringify(protectedMetadata)).not.toContain(selection.apiKey);
 });
+
+it("CoreWeave JSON binds explicit project and selected origin", async () => {
+  let unexpectedNetwork = false;
+  const noNetwork: typeof fetch = async () => {
+    unexpectedNetwork = true;
+    throw new Error("invalid CoreWeave settings reached the network");
+  };
+  await expect(
+    requestChatCompletions({ selection, body: requestBody, service: "coreweave" }, noNetwork),
+  ).rejects.toThrow("CoreWeave requires an explicit team and project");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "coreweave",
+        coreweave: { team: "team/other", project: "project-17" },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("CoreWeave team and project must be unambiguous header segments");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "coreweave",
+        coreweave: { team: "team-17", project: "project-17\r\nX-Injected: yes" },
+      },
+      noNetwork,
+    ),
+  ).rejects.toThrow("CoreWeave project must be a non-empty bounded string");
+  expect(unexpectedNetwork).toBe(false);
+
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const raw = JSON.stringify({
+    id: "coreweave-completion-17",
+    object: "chat.completion",
+    created: 1_800_000_017,
+    model: selection.model,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: "The selected response is complete." },
+        finish_reason: "stop",
+      },
+    ],
+    usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+  });
+  const response = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "coreweave",
+      coreweave: { team: "team-17", project: "project_17" },
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return new Response(raw, {
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "coreweave-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    text: "The selected response is complete.",
+    usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    url: "https://api.inference.wandb.ai/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+  });
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.headers.get("accept")).toBe("application/json");
+  expect(requests[0]?.headers.get("openai-project")).toBe("team-17/project_17");
+  expect(requests[0]?.body).toMatchObject({
+    model: selection.model,
+    stream: false,
+    messages: requestBody.messages,
+    tools: requestBody.tools,
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  expect(JSON.stringify(requests[0]?.body)).not.toContain(selection.apiKey);
+});

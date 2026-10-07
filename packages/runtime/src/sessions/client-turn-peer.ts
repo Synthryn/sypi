@@ -259,6 +259,7 @@ export function createRuntimeClientPeer(
             ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
             ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
             ...(input.venice === undefined ? {} : { venice: input.venice }),
+            ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
           },
           selection.model,
         )
@@ -396,6 +397,9 @@ export function createRuntimeClientPeer(
                   : {}),
                 ...(chatCompletionsOptions.service === "venice"
                   ? { venice: chatCompletionsOptions.venice }
+                  : {}),
+                ...(chatCompletionsOptions.service === "coreweave"
+                  ? { coreweave: chatCompletionsOptions.coreweave }
                   : {}),
               }),
           journal,

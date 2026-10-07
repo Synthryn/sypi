@@ -20,6 +20,7 @@ import {
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
   type ChatCompletionsService,
+  type CoreWeaveChatCompletionsSettings,
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
   type OpenRouterChatCompletionsSettings,
@@ -37,6 +38,7 @@ export type {
   ChatCompletionsOptions,
   ChatCompletionsSelection,
   ChatCompletionsService,
+  CoreWeaveChatCompletionsSettings,
   DeepSeekReasoningEffort,
   FireworksChatCompletionsSettings,
   FireworksReasoningEffort,
@@ -59,6 +61,7 @@ const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const VENICE_ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
+const COREWEAVE_ENDPOINT = "https://api.inference.wandb.ai/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -75,6 +78,7 @@ export interface ChatCompletionsRequest {
   readonly fireworks?: FireworksChatCompletionsSettings;
   readonly openrouter?: OpenRouterChatCompletionsSettings;
   readonly venice?: ChatCompletionsOptions["venice"];
+  readonly coreweave?: CoreWeaveChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -123,7 +127,8 @@ interface ResultBase {
     | "groq-chat-completions"
     | "fireworks-chat-completions"
     | "openrouter-chat-completions"
-    | "venice-chat-completions";
+    | "venice-chat-completions"
+    | "coreweave-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -312,7 +317,9 @@ function base(
                           ? "openrouter-chat-completions"
                           : state.options.service === "venice"
                             ? "venice-chat-completions"
-                            : "openai-chat-completions",
+                            : state.options.service === "coreweave"
+                              ? "coreweave-chat-completions"
+                              : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -1141,6 +1148,7 @@ export async function requestChatCompletions(
       ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
       ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
       ...(request.venice === undefined ? {} : { venice: request.venice }),
+      ...(request.coreweave === undefined ? {} : { coreweave: request.coreweave }),
     },
     selection.model,
   );
@@ -1189,7 +1197,9 @@ export async function requestChatCompletions(
                           ? OPENROUTER_ENDPOINT
                           : options.service === "venice"
                             ? VENICE_ENDPOINT
-                            : OPENAI_ENDPOINT;
+                            : options.service === "coreweave"
+                              ? COREWEAVE_ENDPOINT
+                              : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
@@ -1197,10 +1207,14 @@ export async function requestChatCompletions(
         accept:
           options.service === "siliconflow-cn" ||
           options.service === "openrouter" ||
-          options.service === "venice"
+          options.service === "venice" ||
+          options.service === "coreweave"
             ? "application/json"
             : "text/event-stream",
         "content-type": "application/json",
+        ...(options.service === "coreweave"
+          ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }
+          : {}),
       },
       body,
       redirect: "manual",
@@ -1239,7 +1253,8 @@ export async function requestChatCompletions(
   if (
     options.service === "siliconflow-cn" ||
     options.service === "openrouter" ||
-    options.service === "venice"
+    options.service === "venice" ||
+    options.service === "coreweave"
   ) {
     return readCompletionJson(response, state, signal);
   }

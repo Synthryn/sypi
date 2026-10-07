@@ -51,6 +51,7 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
 const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
 const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
 const VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "venice-chat-completions:";
+const COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "coreweave-chat-completions:";
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
 const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
@@ -96,6 +97,13 @@ function providerIdFor(
       .update(JSON.stringify([model, options.venice.includeSystemPrompt]))
       .digest("hex");
     return `${VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (service === "coreweave") {
+    if (!model || options?.service !== "coreweave") throw contextUnavailable();
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([model, options.coreweave.team, options.coreweave.project]))
+      .digest("hex");
+    return `${COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
   }
   if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
@@ -287,7 +295,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
           ? generateContentPlaintext(opaque)
           : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
               /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-              /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
+              /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+              /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
             ? chatCompletionsPlaintext(opaque)
             : undefined;
   return text !== undefined && text === recordText(record);
