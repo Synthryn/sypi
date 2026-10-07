@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { runAdmittedChatCompletionsFileLoop } from "../agent/chat-completions-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
@@ -13,9 +14,10 @@ import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { appendAdmittedUserMessage } from "./request-context.ts";
 
-type ProviderFamily = "responses" | "messages" | "generate-content";
+type ProviderFamily = "responses" | "messages" | "generate-content" | "chat-completions";
+type ExistingProviderFamily = Exclude<ProviderFamily, "chat-completions">;
 
-const families: readonly ProviderFamily[] = ["responses", "messages", "generate-content"];
+const families: readonly ExistingProviderFamily[] = ["responses", "messages", "generate-content"];
 const profileId = "profile-unsupported-history";
 const identity = { runtimeId: "runtime-unsupported-history", historyId: "history-unsupported" };
 const schemas: SectionSchemas = {
@@ -108,7 +110,9 @@ function requestIdFor(family: ProviderFamily): string {
       ? "__sypi_file_loop_provider_round_"
       : family === "messages"
         ? "__sypi_messages_file_loop_round_"
-        : "__sypi_generate_content_file_loop_round_";
+        : family === "generate-content"
+          ? "__sypi_generate_content_file_loop_round_"
+          : "__sypi_chat_completions_file_loop_round_";
   return `${prefix}1__`;
 }
 
@@ -135,6 +139,16 @@ async function runLoop(
       journal,
       maxModelRequests: 1,
       maxOutputTokens: 32,
+      fetcher,
+    });
+  }
+  if (family === "chat-completions") {
+    return runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      service: "mistral",
+      journal,
+      maxModelRequests: 1,
       fetcher,
     });
   }
@@ -210,6 +224,18 @@ function reply(family: ProviderFamily, id: string): string {
       event("message_stop", {}),
     ].join("");
   }
+  if (family === "chat-completions") {
+    return [
+      `data: ${JSON.stringify({
+        id,
+        object: "chat.completion.chunk",
+        created: 1_800_000_000,
+        model: "provider-reported-model",
+        choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }],
+      })}\n\n`,
+      "data: [DONE]\n\n",
+    ].join("");
+  }
   return `data: ${JSON.stringify({
     candidates: [{ index: 0, content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }],
   })}\n\n`;
@@ -247,13 +273,12 @@ function captureFetcher(family: ProviderFamily, requests: CapturedRequest[]): ty
 }
 
 function expectedHistory(family: ProviderFamily, text: string): readonly ControlValue[] {
-  if (family === "responses") return [{ role: "user", content: text }];
-  if (family === "messages") return [{ role: "user", content: text }];
+  if (family !== "generate-content") return [{ role: "user", content: text }];
   return [{ role: "user", parts: [{ text }] }];
 }
 
 function historyField(family: ProviderFamily): string {
-  return family === "responses" ? "input" : family === "messages" ? "messages" : "contents";
+  return family === "responses" ? "input" : family === "generate-content" ? "contents" : "messages";
 }
 
 function providerId(family: ProviderFamily): string {
@@ -261,7 +286,9 @@ function providerId(family: ProviderFamily): string {
     ? "openai-responses"
     : family === "messages"
       ? "anthropic-messages"
-      : "google-generate-content";
+      : family === "generate-content"
+        ? "google-generate-content"
+        : "mistral-chat-completions";
 }
 
 async function appendAssistantHistory(
@@ -270,6 +297,7 @@ async function appendAssistantHistory(
   family: ProviderFamily,
   text: string,
   opaque: ControlValue,
+  sourceProviderId = providerId(family),
 ): Promise<void> {
   const scope = scopeOf(admitted);
   await appendAdmittedUserMessage(journal, admitted);
@@ -279,7 +307,7 @@ async function appendAssistantHistory(
     kind: "assistant-message",
     content: { text },
     provider: {
-      providerId: providerId(family),
+      providerId: sourceProviderId,
       accountBindingId: selectionFor(family).accountId,
       opaque,
     },
@@ -290,7 +318,7 @@ async function appendAssistantHistory(
 }
 
 function credentialHeader(family: ProviderFamily): string {
-  return family === "responses"
+  return family === "responses" || family === "chat-completions"
     ? "authorization"
     : family === "messages"
       ? "x-api-key"
@@ -310,12 +338,12 @@ it("existing provider families refuse lossy historical content", async () => {
       attachments: [{ type: "image", mediaType: "image/png", data: "AQID" }],
     } satisfies ControlObject;
     const continuation = { text: "Continue with a text-only request." } satisfies ControlObject;
-    const denied: Record<ProviderFamily, number> = {
+    const denied: Record<ExistingProviderFamily, number> = {
       responses: 0,
       messages: 0,
       "generate-content": 0,
     };
-    const unreachable: Record<ProviderFamily, typeof fetch> = {
+    const unreachable: Record<ExistingProviderFamily, typeof fetch> = {
       responses: async () => {
         denied.responses++;
         throw new Error("unsupported history must not reach the provider");
@@ -542,7 +570,12 @@ it("plain native assistant history crosses configured provider bindings without 
       });
     }
 
-    const refusedCases = [
+    const refusedCases: readonly {
+      readonly source: "responses" | "messages";
+      readonly target: "responses" | "messages";
+      readonly text: string;
+      readonly opaque: ControlValue;
+    }[] = [
       {
         source: "responses",
         target: "messages",
@@ -604,6 +637,200 @@ it("plain native assistant history crosses configured provider bindings without 
         text: priorText,
       });
       await appendAssistantHistory(journal, prior, scenario.source, scenario.text, scenario.opaque);
+      const next = await admit(runtime, scenario.target, sessionId, `${sessionId}-continue`, {
+        text: nextText,
+      });
+      let fetches = 0;
+      const turn = await runLoop(scenario.target, next, journal, async () => {
+        fetches++;
+        throw new Error("unverified native history must not reach the provider");
+      });
+      expect(turn).toMatchObject({ status: "context-unavailable" });
+      expect(fetches).toBe(0);
+      expect((await journal.readSubmission(scopeOf(next)))?.effects).toEqual([]);
+    }
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("remaining native plaintext origins preserve canonical history and refuse opaque content", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-native-plaintext-history-"));
+  const workspaceRoot = join(temporary, "workspace");
+  mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const runtime = createRuntime(journal, workspaceRoot);
+    const priorText = "Earlier question.";
+    const assistantText = "Earlier answer.";
+    const nextText = "Continue this conversation.";
+    const acceptedCases = [
+      {
+        source: "generate-content",
+        target: "chat-completions",
+        opaque: { role: "model", parts: [{ text: "Earlier " }, { text: "answer." }] },
+        assistant: { role: "assistant", content: assistantText },
+      },
+      {
+        source: "chat-completions",
+        target: "generate-content",
+        opaque: { role: "assistant", content: assistantText },
+        assistant: { role: "model", parts: [{ text: assistantText }] },
+      },
+      {
+        source: "generate-content",
+        target: "generate-content",
+        opaque: {
+          role: "model",
+          parts: [{ text: assistantText, thoughtSignature: "same-binding-signature" }],
+        },
+        assistant: {
+          role: "model",
+          parts: [{ text: assistantText, thoughtSignature: "same-binding-signature" }],
+        },
+      },
+    ] as const satisfies readonly {
+      readonly source: ProviderFamily;
+      readonly target: ProviderFamily;
+      readonly opaque: ControlValue;
+      readonly assistant: ControlValue;
+    }[];
+
+    for (const [index, scenario] of acceptedCases.entries()) {
+      const sessionId = `native-plaintext-history-${index}`;
+      const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
+        text: priorText,
+      });
+      await appendAssistantHistory(journal, prior, scenario.source, assistantText, scenario.opaque);
+      const next = await admit(runtime, scenario.target, sessionId, `${sessionId}-continue`, {
+        text: nextText,
+      });
+      const requests: CapturedRequest[] = [];
+      const turn = await runLoop(
+        scenario.target,
+        next,
+        journal,
+        captureFetcher(scenario.target, requests),
+      );
+      expect(turn).toMatchObject({ status: "completed" });
+      expect(requests).toHaveLength(1);
+      const request = requests[0];
+      if (!request) throw new Error("plaintext continuation did not reach the destination");
+      expect(request.body[historyField(scenario.target)]).toEqual([
+        ...expectedHistory(scenario.target, priorText),
+        scenario.assistant,
+        ...expectedHistory(scenario.target, nextText),
+      ]);
+      const cut = await journal.conversation.readRequestCut(
+        scopeOf(next),
+        requestIdFor(scenario.target),
+      );
+      const assistant = cut?.records.find((record) => record.kind === "assistant-message");
+      expect(assistant && { content: assistant.content, provider: assistant.provider }).toEqual({
+        content: { text: assistantText },
+        provider: {
+          providerId: providerId(scenario.source),
+          accountBindingId: selectionFor(scenario.source).accountId,
+          opaque: scenario.opaque,
+        },
+      });
+    }
+
+    const refusedCases: readonly {
+      readonly source: ProviderFamily;
+      readonly target: ProviderFamily;
+      readonly sourceProviderId?: string;
+      readonly text: string;
+      readonly opaque: ControlValue;
+    }[] = [
+      {
+        source: "generate-content",
+        target: "messages",
+        text: assistantText,
+        opaque: {
+          role: "model",
+          parts: [{ text: assistantText }, { functionCall: { name: "read", args: {} } }],
+        },
+      },
+      {
+        source: "generate-content",
+        target: "messages",
+        text: assistantText,
+        opaque: { role: "model", parts: [{ text: assistantText, thought: true }] },
+      },
+      {
+        source: "generate-content",
+        target: "messages",
+        text: assistantText,
+        opaque: { role: "model", parts: [{ text: assistantText, thoughtSignature: "unverified" }] },
+      },
+      {
+        source: "generate-content",
+        target: "messages",
+        text: assistantText,
+        opaque: {
+          role: "model",
+          parts: [{ text: assistantText, inlineData: { mimeType: "image/png", data: "AQID" } }],
+        },
+      },
+      {
+        source: "generate-content",
+        target: "messages",
+        text: assistantText,
+        opaque: { role: "model", parts: [{ text: assistantText }], providerExtension: "unknown" },
+      },
+      {
+        source: "generate-content",
+        target: "messages",
+        text: "Different canonical text.",
+        opaque: { role: "model", parts: [{ text: assistantText }] },
+      },
+      {
+        source: "chat-completions",
+        target: "generate-content",
+        text: assistantText,
+        opaque: { role: "assistant", content: assistantText, reasoning_content: "hidden" },
+      },
+      {
+        source: "chat-completions",
+        target: "generate-content",
+        text: assistantText,
+        opaque: {
+          role: "assistant",
+          content: assistantText,
+          tool_calls: [{ id: "call-1", type: "function", function: { name: "read" } }],
+        },
+      },
+      {
+        source: "chat-completions",
+        target: "generate-content",
+        text: assistantText,
+        opaque: { role: "assistant", content: assistantText, providerExtension: "unknown" },
+      },
+      {
+        source: "chat-completions",
+        target: "generate-content",
+        sourceProviderId: "future-chat-completions",
+        text: assistantText,
+        opaque: { role: "assistant", content: assistantText },
+      },
+    ];
+
+    for (const [index, scenario] of refusedCases.entries()) {
+      const sessionId = `refused-native-plaintext-history-${index}`;
+      const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
+        text: priorText,
+      });
+      await appendAssistantHistory(
+        journal,
+        prior,
+        scenario.source,
+        scenario.text,
+        scenario.opaque,
+        scenario.sourceProviderId,
+      );
       const next = await admit(runtime, scenario.target, sessionId, `${sessionId}-continue`, {
         text: nextText,
       });

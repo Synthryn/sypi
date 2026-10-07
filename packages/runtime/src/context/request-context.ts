@@ -50,6 +50,16 @@ const TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID = "together-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
 const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
 const FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID = "fireworks-chat-completions";
+const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
+  PROVIDER_IDS["chat-completions"],
+  DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID,
+  MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID,
+  DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID,
+  TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID,
+  CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID,
+  GROQ_CHAT_COMPLETIONS_PROVIDER_ID,
+  FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID,
+]);
 
 function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
@@ -198,6 +208,35 @@ function messagesPlaintext(opaque: ControlValue): string | undefined {
   return text;
 }
 
+function generateContentPlaintext(opaque: ControlValue): string | undefined {
+  if (
+    !isObject(opaque) ||
+    !hasExactKeys(opaque, ["role", "parts"]) ||
+    opaque["role"] !== "model" ||
+    !Array.isArray(opaque["parts"]) ||
+    opaque["parts"].length === 0
+  ) {
+    return undefined;
+  }
+  let text = "";
+  for (const part of opaque["parts"]) {
+    if (!isObject(part) || !hasExactKeys(part, ["text"]) || typeof part["text"] !== "string") {
+      return undefined;
+    }
+    text += part["text"];
+  }
+  return text;
+}
+
+function chatCompletionsPlaintext(opaque: ControlValue): string | undefined {
+  return isObject(opaque) &&
+    hasExactKeys(opaque, ["role", "content"]) &&
+    opaque["role"] === "assistant" &&
+    typeof opaque["content"] === "string"
+    ? opaque["content"]
+    : undefined;
+}
+
 function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
   const binding = record.provider;
   if (record.kind !== "assistant-message" || binding?.opaque === undefined) return false;
@@ -207,7 +246,11 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
       ? responsesPlaintext(opaque)
       : binding.providerId === PROVIDER_IDS.messages
         ? messagesPlaintext(opaque)
-        : undefined;
+        : binding.providerId === PROVIDER_IDS["generate-content"]
+          ? generateContentPlaintext(opaque)
+          : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId)
+            ? chatCompletionsPlaintext(opaque)
+            : undefined;
   return text !== undefined && text === recordText(record);
 }
 

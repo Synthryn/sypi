@@ -3711,3 +3711,147 @@ it("private profile binding selection preserves admitted requests and saved choi
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("private Google and Chat bindings continue plaintext history without replay or fallback", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-google-chat-history-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const googleRequests: CapturedRequest[] = [];
+  const chatRequests: CapturedRequest[] = [];
+  const firstQuestion = "Question for Google.";
+  const googleAnswer = "Google kept this earlier answer.";
+  const chatQuestion = "Continue with Mistral Chat.";
+  const chatAnswer = "Chat kept its earlier answer.";
+  const finalQuestion = "Return to Google with full history.";
+  const googleProvider: PrivateRuntimeProvider = {
+    label: "Synthetic Google",
+    credentialReference: "credential-google",
+    modelReference: "model-google",
+    kind: "generate-content",
+    selection: {
+      accountId: "account-google",
+      apiKey: "synthetic-key-google",
+      model: "model-google",
+    },
+    maxOutputTokens,
+    fetcher: async (input, init) => {
+      googleRequests.push(captureRequest(input, init));
+      return response(generateEvent([{ text: googleAnswer }]));
+    },
+  };
+  const chatProvider: PrivateRuntimeProvider = {
+    label: "Synthetic Mistral Chat",
+    credentialReference: "credential-mistral",
+    modelReference: "model-mistral",
+    kind: "chat-completions",
+    service: "mistral",
+    selection: {
+      accountId: "account-mistral",
+      apiKey: "synthetic-key-mistral",
+      model: "model-mistral",
+    },
+    fetcher: async (input, init) => {
+      chatRequests.push(captureRequest(input, init));
+      return response(
+        `${data({
+          id: "mistral-history-answer",
+          object: "chat.completion.chunk",
+          created: 1_800_000_000,
+          model: "provider-reported-model",
+          choices: [{ index: 0, delta: { content: chatAnswer }, finish_reason: "stop" }],
+        })}data: [DONE]\n\n`,
+      );
+    },
+  };
+
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: googleProvider,
+      additionalProviders: [chatProvider],
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+    const connection = client;
+    const notificationEvents = notifications;
+    if (!connection || !notificationEvents)
+      throw new Error("private runtime user connection is unavailable");
+    const peer = createRemoteProfilePeer(connection);
+    const opened = object(result(await rpc(connection, "client.runtime.open", {})));
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("runtime snapshot omitted its profile id");
+
+    const submit = async (submissionId: string, text: string): Promise<void> => {
+      const ready = object(result(await rpc(connection, "client.runtime.open", {})));
+      const terminal = notificationEvents.wait("runtime.session.terminal");
+      const accepted = waitForAdmittedTarget(notificationEvents, submissionId);
+      const pending = connection.sendFrame(
+        encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
+          sequenceId: submissionId,
+          payload: { text },
+          execution: executionOf(ready),
+        }),
+      );
+      const [frame, target, notice] = await Promise.all([pending, accepted, terminal]);
+      expect(result(parseRpcEnvelope(frame))).toMatchObject({ status: "admitted" });
+      expect(object(target["execution"])["profileId"]).toBe(profileId);
+      expect(object(notice.params)).toMatchObject({ submissionId, status: "completed" });
+    };
+
+    await submit("google-history-first", firstQuestion);
+    expect(googleRequests).toHaveLength(1);
+    expect(chatRequests).toHaveLength(0);
+
+    await peer.selectProviderBinding(profileId, "credential-mistral", "model-mistral");
+    expect((await peer.saveDraft(profileId)).status).toBe("saved");
+    await submit("chat-history-middle", chatQuestion);
+    expect(googleRequests).toHaveLength(1);
+    expect(chatRequests).toHaveLength(1);
+
+    await peer.selectProviderBinding(profileId, "credential-google", "model-google");
+    expect((await peer.saveDraft(profileId)).status).toBe("saved");
+    await submit("google-history-last", finalQuestion);
+    expect(googleRequests).toHaveLength(2);
+    expect(chatRequests).toHaveLength(1);
+
+    expect(googleRequests[0]?.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/model-google:streamGenerateContent?alt=sse",
+    );
+    expect(googleRequests[0]?.body["contents"]).toEqual([
+      { role: "user", parts: [{ text: firstQuestion }] },
+    ]);
+    expect(chatRequests[0]?.url).toBe("https://api.mistral.ai/v1/chat/completions");
+    expect(chatRequests[0]?.headers.get("authorization")).toBe("Bearer synthetic-key-mistral");
+    expect(chatRequests[0]?.body["model"]).toBe("model-mistral");
+    expect(chatRequests[0]?.body["messages"]).toEqual([
+      { role: "user", content: firstQuestion },
+      { role: "assistant", content: googleAnswer },
+      { role: "user", content: chatQuestion },
+    ]);
+    expect(googleRequests[1]?.body["contents"]).toEqual([
+      { role: "user", parts: [{ text: firstQuestion }] },
+      { role: "model", parts: [{ text: googleAnswer }] },
+      { role: "user", parts: [{ text: chatQuestion }] },
+      { role: "model", parts: [{ text: chatAnswer }] },
+      { role: "user", parts: [{ text: finalQuestion }] },
+    ]);
+  } finally {
+    notifications?.close();
+    await client?.close().catch(() => undefined);
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
