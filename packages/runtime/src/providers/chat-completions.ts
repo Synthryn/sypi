@@ -13,6 +13,7 @@ import {
   MAX_TOOL_CALLS,
   object,
   serializeChatCompletionsRequestBody,
+  supportedOpenRouterReasoningDetails,
   text,
   type CapturedChatCompletionsOptions,
   type CerebrasChatCompletionsSettings,
@@ -21,6 +22,7 @@ import {
   type ChatCompletionsService,
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
+  type OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
 export {
@@ -42,6 +44,7 @@ export type {
   GroqChatCompletionsSettings,
   GroqReasoningEffort,
   GroqReasoningFormat,
+  OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
@@ -54,6 +57,7 @@ const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions";
+const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -68,6 +72,7 @@ export interface ChatCompletionsRequest {
   readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly groq?: GroqChatCompletionsSettings;
   readonly fireworks?: FireworksChatCompletionsSettings;
+  readonly openrouter?: OpenRouterChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -114,11 +119,16 @@ interface ResultBase {
     | "deepseek-chat-completions"
     | "cerebras-chat-completions"
     | "groq-chat-completions"
-    | "fireworks-chat-completions";
+    | "fireworks-chat-completions"
+    | "openrouter-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
   readonly reasoningContent?: string | null;
+  readonly reasoningDetails?: readonly ControlValue[];
+  readonly reportedModel?: string;
+  readonly openrouterMetadata?: ControlObject;
+  readonly serviceTier?: string | null;
   readonly toolCalls: readonly ChatCompletionsToolCall[];
   readonly usage: ControlObject | null;
   readonly events: readonly ChatCompletionsRawEvent[];
@@ -245,6 +255,10 @@ interface StreamState {
   hasReasoning: boolean;
   hasNullReasoning: boolean;
   completionId?: string;
+  reportedModel?: string;
+  openrouterMetadata?: ControlObject;
+  serviceTier?: string | null;
+  reasoningDetails?: readonly ControlValue[];
   finishReason?: string;
   usage: ControlObject | null;
 }
@@ -291,7 +305,9 @@ function base(
                       ? "groq-chat-completions"
                       : state.options.service === "fireworks"
                         ? "fireworks-chat-completions"
-                        : "openai-chat-completions",
+                        : state.options.service === "openrouter"
+                          ? "openrouter-chat-completions"
+                          : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -300,6 +316,12 @@ function base(
       : state.hasNullReasoning
         ? { reasoningContent: null }
         : {}),
+    ...(state.reasoningDetails === undefined ? {} : { reasoningDetails: state.reasoningDetails }),
+    ...(state.reportedModel === undefined ? {} : { reportedModel: state.reportedModel }),
+    ...(state.openrouterMetadata === undefined
+      ? {}
+      : { openrouterMetadata: state.openrouterMetadata }),
+    ...(state.serviceTier === undefined ? {} : { serviceTier: state.serviceTier }),
     toolCalls: Object.freeze([...toolCalls]),
     usage: state.usage,
     events: Object.freeze([...state.events]),
@@ -711,15 +733,9 @@ function processEvent(
 }
 
 function processCompletionJson(state: StreamState, raw: string): ChatCompletionsResult {
-  const event: ChatCompletionsRawEvent = freezeTree({
-    type: "completion-json",
-    sseEvent: null,
-    id: null,
-    data: raw,
-    raw,
-    payload: null,
-  });
-  state.events.push(event);
+  if (reflectsSelectedCredential(raw, state.selection.apiKey)) {
+    protocolError("credential-reflected-in-response");
+  }
 
   let payload: ControlObject;
   try {
@@ -737,7 +753,21 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     if (error instanceof ChatCompletionsProtocolError) throw error;
     protocolError("malformed-completion-json");
   }
-  state.events[state.events.length - 1] = freezeTree({ ...event, payload });
+  const normalizedJson = JSON.stringify(payload);
+  if (normalizedJson === undefined) protocolError("malformed-completion-json");
+  if (reflectsSelectedCredential(normalizedJson, state.selection.apiKey)) {
+    protocolError("credential-reflected-in-response");
+  }
+  state.events.push(
+    freezeTree({
+      type: "completion-json",
+      sseEvent: null,
+      id: null,
+      data: raw,
+      raw,
+      payload,
+    }),
+  );
 
   if (
     hasUnsupportedFields(payload, [
@@ -748,23 +778,45 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "choices",
       "usage",
       "system_fingerprint",
+      ...(state.options.service === "openrouter" ? ["openrouter_metadata", "service_tier"] : []),
     ])
   ) {
     protocolError("unsupported-completion-field");
   }
   if (payload["object"] !== "chat.completion") protocolError("unexpected-completion-object");
   state.completionId = requiredText(payload["id"], "malformed-completion-id");
-  requiredText(payload["model"], "malformed-completion-model");
+  const reportedModel = requiredText(payload["model"], "malformed-completion-model");
+  if (state.options.service === "openrouter") state.reportedModel = reportedModel;
   const created = payload["created"];
   if (typeof created !== "number" || !Number.isSafeInteger(created) || created < 0) {
     protocolError("malformed-completion-created");
   }
-  if (
-    Object.hasOwn(payload, "system_fingerprint") &&
-    (typeof payload["system_fingerprint"] !== "string" ||
-      payload["system_fingerprint"].length > 256)
-  ) {
-    protocolError("malformed-system-fingerprint");
+  if (Object.hasOwn(payload, "system_fingerprint")) {
+    const fingerprint = payload["system_fingerprint"];
+    if (
+      (typeof fingerprint !== "string" || fingerprint.length > 256) &&
+      !(state.options.service === "openrouter" && fingerprint === null)
+    ) {
+      protocolError("malformed-system-fingerprint");
+    }
+  } else if (state.options.service === "openrouter") {
+    protocolError("missing-system-fingerprint");
+  }
+  if (Object.hasOwn(payload, "openrouter_metadata")) {
+    if (state.options.service !== "openrouter" || !isObject(payload["openrouter_metadata"])) {
+      protocolError("malformed-openrouter-metadata");
+    }
+    state.openrouterMetadata = freezeTree(payload["openrouter_metadata"]);
+  }
+  if (Object.hasOwn(payload, "service_tier")) {
+    const serviceTier = payload["service_tier"];
+    if (
+      state.options.service !== "openrouter" ||
+      (serviceTier !== null && (typeof serviceTier !== "string" || serviceTier.length > 256))
+    ) {
+      protocolError("malformed-service-tier");
+    }
+    state.serviceTier = serviceTier as string | null;
   }
   if (Object.hasOwn(payload, "usage") && !isObject(payload["usage"])) {
     protocolError("malformed-usage");
@@ -789,7 +841,12 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   const message = object(choice["message"]);
   if (
     !message ||
-    hasUnsupportedFields(message, ["role", "content", "tool_calls"]) ||
+    hasUnsupportedFields(message, [
+      "role",
+      "content",
+      "tool_calls",
+      ...(state.options.service === "openrouter" ? ["reasoning_details"] : []),
+    ]) ||
     message["role"] !== "assistant" ||
     !Object.hasOwn(message, "content") ||
     (message["content"] !== null && typeof message["content"] !== "string")
@@ -803,6 +860,15 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     state.textParts.push(content);
   }
   const toolCalls = message["tool_calls"];
+  if (Object.hasOwn(message, "reasoning_details")) {
+    if (
+      state.options.service !== "openrouter" ||
+      !supportedOpenRouterReasoningDetails(message["reasoning_details"])
+    ) {
+      protocolError("unsupported-reasoning-details");
+    }
+    state.reasoningDetails = freezeTree(message["reasoning_details"]);
+  }
   if (toolCalls !== undefined) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
       protocolError("malformed-tool-calls");
@@ -1036,6 +1102,7 @@ export async function requestChatCompletions(
       ...(request.cerebras === undefined ? {} : { cerebras: request.cerebras }),
       ...(request.groq === undefined ? {} : { groq: request.groq }),
       ...(request.fireworks === undefined ? {} : { fireworks: request.fireworks }),
+      ...(request.openrouter === undefined ? {} : { openrouter: request.openrouter }),
     },
     selection.model,
   );
@@ -1080,12 +1147,17 @@ export async function requestChatCompletions(
                       ? GROQ_ENDPOINT
                       : options.service === "fireworks"
                         ? FIREWORKS_ENDPOINT
-                        : OPENAI_ENDPOINT;
+                        : options.service === "openrouter"
+                          ? OPENROUTER_ENDPOINT
+                          : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,
-        accept: options.service === "siliconflow-cn" ? "application/json" : "text/event-stream",
+        accept:
+          options.service === "siliconflow-cn" || options.service === "openrouter"
+            ? "application/json"
+            : "text/event-stream",
         "content-type": "application/json",
       },
       body,
@@ -1122,7 +1194,7 @@ export async function requestChatCompletions(
     }
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
   }
-  if (options.service === "siliconflow-cn") {
+  if (options.service === "siliconflow-cn" || options.service === "openrouter") {
     return readCompletionJson(response, state, signal);
   }
   if (

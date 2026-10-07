@@ -572,6 +572,49 @@ SiliconFlow's [Chat Completions API](https://docs.siliconflow.cn/docs/api/chat-c
 and [reasoning guide](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning)
 for the provider contract and its documented limitations.
 
+OpenRouter uses only `https://openrouter.ai/api/v1/chat/completions` and must be
+selected by the trusted runtime caller with explicit routing and data choices:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "openrouter",
+  openrouter: {
+    only: ["anthropic", "google-vertex"],
+    dataCollection: "deny",
+    allowFallbacks: false,
+  },
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+All three choices are required; `only` must be a non-empty list of provider
+slugs. They map to OpenRouter's `provider.only`, `provider.data_collection`,
+and `provider.allow_fallbacks` fields. These are request-level choices, not a
+claim that an account-wide policy permits the route, that an upstream provider
+will honor a data policy, or that any vendor guarantees retention behavior.
+Account settings may further narrow routing. Each bounded local tool-loop
+request is a non-streaming JSON completion to the fixed gateway origin and
+uses manual redirects. This slice does not request streaming, server-side tools, media, router
+model aliases, `:online` web-search variants, model-list fallback, or
+undocumented controls. Function tools remain local and pass through SyPi's
+existing permission and result checks.
+
+OpenRouter's documented `reasoning_details` is retained and sent back unchanged
+with the assistant/tool continuation for the same model, account, and captured
+routing/data settings. Changing any of these bindings refuses stale opaque
+history rather than flattening or reusing it. Returned model and routing
+metadata, when present, are vendor-reported evidence; SyPi does not claim a
+verified underlying provider identity. Synthetic fixtures only: this does not
+qualify live access, account entitlement, billing, retention, model availability,
+or every provider/model/tool combination. See OpenRouter's [Chat Completions
+API](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion),
+[provider routing](https://openrouter.ai/docs/guides/routing/provider-selection),
+and [reasoning details](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens).
+OpenRouter's [`:online` variant](https://openrouter.ai/docs/guides/routing/model-variants/online)
+is intentionally not admitted because it can enable server-side web search.
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,

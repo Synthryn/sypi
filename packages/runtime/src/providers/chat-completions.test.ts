@@ -2652,3 +2652,257 @@ it("mistral fragments preserve selected identity and finalized tools", async () 
     ),
   ).rejects.toThrow("Mistral reasoning controls are unsupported");
 });
+
+it("OpenRouter JSON binds explicit routing and preserves native details", async () => {
+  const settings: {
+    only: string[];
+    dataCollection: "allow" | "deny";
+    allowFallbacks: boolean;
+  } = {
+    only: ["anthropic", "google-vertex/us-east5"],
+    dataCollection: "deny",
+    allowFallbacks: false,
+  };
+  const reasoningDetails: ControlObject[] = [
+    {
+      type: "reasoning.encrypted",
+      data: "opaque-envelope",
+      id: "reasoning-encrypted-1",
+      format: "anthropic-claude-v1",
+      index: 0,
+    },
+    {
+      type: "reasoning.text",
+      text: "redacted fixture",
+      signature: null,
+      id: "reasoning-text-1",
+      format: "anthropic-claude-v1",
+      index: 1,
+    },
+  ];
+  const vendorMetadata = {
+    attempt: 1,
+    endpoints: {
+      available: [{ model: "anthropic/claude-test", provider: "Anthropic", selected: true }],
+      total: 1,
+    },
+    generation_time: 3,
+    is_byok: false,
+    requested: "anthropic/claude-test",
+    strategy: "direct",
+    summary: "available=1, selected=Anthropic",
+  };
+  const raw = JSON.stringify({
+    id: "gen-openrouter-1",
+    object: "chat.completion",
+    created: 1_800_000_017,
+    model: "anthropic/claude-test",
+    system_fingerprint: null,
+    openrouter_metadata: vendorMetadata,
+    service_tier: "default",
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: "assistant",
+          content: "Read complete.",
+          reasoning_details: reasoningDetails,
+        },
+        finish_reason: "stop",
+      },
+    ],
+    usage: {
+      prompt_tokens: 9,
+      completion_tokens: 6,
+      total_tokens: 15,
+      completion_tokens_details: { reasoning_tokens: 3 },
+      prompt_tokens_details: { cached_tokens: 2 },
+      cost: 0.00012,
+      cost_details: {
+        upstream_inference_completions_cost: 0.00008,
+        upstream_inference_cost: null,
+        upstream_inference_prompt_cost: 0.00004,
+      },
+      is_byok: false,
+    },
+  });
+  let captured: ReturnType<typeof requestCapture> | undefined;
+  const response = await requestChatCompletions(
+    {
+      selection,
+      body: {
+        messages: requestBody.messages,
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "read",
+              description: "Read one admitted workspace file.",
+              parameters: { type: "object", properties: { path: { type: "string" } } },
+              strict: true,
+            },
+          },
+        ],
+      },
+      service: "openrouter",
+      openrouter: settings,
+    },
+    async (input, init) => {
+      captured = requestCapture(input, init);
+      settings.only[0] = "later-provider";
+      settings.dataCollection = "allow";
+      settings.allowFallbacks = true;
+      return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8" } });
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "openrouter-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    reportedModel: "anthropic/claude-test",
+    text: "Read complete.",
+    reasoningDetails,
+    openrouterMetadata: vendorMetadata,
+    serviceTier: "default",
+    usage: {
+      prompt_tokens: 9,
+      completion_tokens: 6,
+      total_tokens: 15,
+      completion_tokens_details: { reasoning_tokens: 3 },
+      prompt_tokens_details: { cached_tokens: 2 },
+      cost: 0.00012,
+    },
+  });
+  expect(JSON.stringify(response)).not.toContain(selection.apiKey);
+  expect(response.events).toMatchObject([
+    { type: "completion-json", data: raw, raw, payload: { openrouter_metadata: vendorMetadata } },
+  ]);
+  expect(captured).toMatchObject({
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+    body: {
+      model: selection.model,
+      stream: false,
+      provider: {
+        only: ["anthropic", "google-vertex/us-east5"],
+        data_collection: "deny",
+        allow_fallbacks: false,
+      },
+    },
+  });
+  expect(captured?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(captured?.headers.get("accept")).toBe("application/json");
+  expect(captured?.headers.get("content-type")).toBe("application/json");
+  expect(captured?.body).not.toHaveProperty("stream_options");
+  const sentTools = captured?.body["tools"];
+  if (!Array.isArray(sentTools)) throw new Error("OpenRouter request omitted local function tools");
+  expect(object(object(sentTools[0])["function"])).not.toHaveProperty("strict");
+  expect(captured?.body).not.toHaveProperty("models");
+  expect(captured?.body).not.toHaveProperty("plugins");
+
+  let unexpectedNetwork = false;
+  const escapedApiKey = selection.apiKey
+    .split("")
+    .map((character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .join("");
+  const secretMetadataRaw = raw.replace(
+    '"summary":"available=1, selected=Anthropic"',
+    `"summary":"${escapedApiKey}"`,
+  );
+  expect(secretMetadataRaw).not.toContain(selection.apiKey);
+  const secretMetadata = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "openrouter",
+      openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
+    },
+    async () =>
+      new Response(secretMetadataRaw, { headers: { "content-type": "application/json" } }),
+  );
+  expect(secretMetadata).toMatchObject({
+    status: "unknown",
+    events: [],
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(JSON.stringify(secretMetadata)).not.toContain(selection.apiKey);
+
+  await expect(
+    requestChatCompletions({ selection, body: requestBody, service: "openrouter" }, async () => {
+      unexpectedNetwork = true;
+      throw new Error("missing OpenRouter choices reached the network");
+    }),
+  ).rejects.toThrow("OpenRouter routing choices must be a plain object");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "openrouter",
+        openrouter: { only: [], dataCollection: "deny", allowFallbacks: false },
+      },
+      async () => {
+        unexpectedNetwork = true;
+        throw new Error("malformed OpenRouter choices reached the network");
+      },
+    ),
+  ).rejects.toThrow("OpenRouter only must be a non-empty provider-slug list");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "anthropic/claude-test:online" },
+        body: requestBody,
+        service: "openrouter",
+        openrouter: {
+          only: ["anthropic"],
+          dataCollection: "deny",
+          allowFallbacks: false,
+        },
+      },
+      async () => {
+        unexpectedNetwork = true;
+        throw new Error("OpenRouter online web-search variant reached the network");
+      },
+    ),
+  ).rejects.toThrow("OpenRouter online model variants are unsupported");
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "openrouter/auto" },
+        body: requestBody,
+        service: "openrouter",
+        openrouter: {
+          only: ["anthropic"],
+          dataCollection: "deny",
+          allowFallbacks: false,
+        },
+      },
+      async () => {
+        unexpectedNetwork = true;
+        throw new Error("router model alias reached the network");
+      },
+    ),
+  ).rejects.toThrow("OpenRouter router model aliases are unsupported");
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: { messages: requestBody.messages, models: ["anthropic/claude-test"] },
+        service: "openrouter",
+        openrouter: {
+          only: ["anthropic"],
+          dataCollection: "deny",
+          allowFallbacks: false,
+        },
+      },
+      async () => {
+        unexpectedNetwork = true;
+        throw new Error("unsupported OpenRouter model fallback reached the network");
+      },
+    ),
+  ).rejects.toThrow("chat completions supports only selected text messages and function tools");
+  expect(unexpectedNetwork).toBe(false);
+});

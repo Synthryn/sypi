@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   JournalConflictError,
   type ConversationRecord,
@@ -10,6 +11,7 @@ import type { FileTurnToolResult } from "../agent/file-turn-core.ts";
 import {
   captureChatCompletionsOptions,
   serializeChatCompletionsRequestBody,
+  supportedOpenRouterReasoningDetails,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsService,
 } from "../providers/chat-completions-request.ts";
@@ -46,6 +48,8 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
   "generate-content": "generate-content-file-turn",
   "chat-completions": "chat-completions-file-turn",
 });
+const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
+const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
 const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
@@ -68,8 +72,23 @@ const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
   FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID,
 ]);
 
-function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
+function providerIdFor(
+  provider: NativeProviderFamily,
+  service?: ChatCompletionsService,
+  model?: string,
+  options?: CapturedChatCompletionsOptions,
+): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
+  if (service === "openrouter") {
+    if (!model || options?.service !== "openrouter") throw contextUnavailable();
+    const settings = options.openrouter;
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([model, settings.only, settings.dataCollection, settings.allowFallbacks]),
+      )
+      .digest("hex");
+    return `${OPENROUTER_BINDING_ID_PREFIX}${fingerprint}`;
+  }
   if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "mistral") return MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID;
@@ -258,7 +277,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
         ? messagesPlaintext(opaque)
         : binding.providerId === PROVIDER_IDS["generate-content"]
           ? generateContentPlaintext(opaque)
-          : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId)
+          : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
+              /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
             ? chatCompletionsPlaintext(opaque)
             : undefined;
   return text !== undefined && text === recordText(record);
@@ -549,6 +569,8 @@ function chatCompletionsHistory(
       if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
       const keys = Object.keys(opaque);
       const hasToolCalls = Object.hasOwn(opaque, "tool_calls");
+      const hasReasoningDetails =
+        service === "openrouter" && Object.hasOwn(opaque, "reasoning_details");
       const reasoningField =
         service === "deepseek" || service === "fireworks"
           ? "reasoning_content"
@@ -559,14 +581,21 @@ function chatCompletionsHistory(
       if (
         keys.some(
           (key) =>
-            key !== "role" && key !== "content" && key !== "tool_calls" && key !== reasoningField,
+            key !== "role" &&
+            key !== "content" &&
+            key !== "tool_calls" &&
+            key !== reasoningField &&
+            !(service === "openrouter" && key === "reasoning_details"),
         ) ||
-        keys.length !== 2 + Number(hasToolCalls) + Number(hasReasoning) ||
+        keys.length !==
+          2 + Number(hasToolCalls) + Number(hasReasoning) + Number(hasReasoningDetails) ||
         !Object.hasOwn(opaque, "content") ||
         (hasReasoning &&
           (reasoningField === undefined ||
             (typeof opaque[reasoningField] !== "string" &&
               !(service === "groq" && opaque[reasoningField] === null)))) ||
+        (hasReasoningDetails &&
+          !supportedOpenRouterReasoningDetails(opaque["reasoning_details"])) ||
         (opaque["content"] !== null && typeof opaque["content"] !== "string")
       ) {
         throw contextUnavailable();
@@ -649,12 +678,19 @@ export async function captureProviderRequestContext(input: {
   readonly accountBindingId: string;
   readonly apiKey: string;
   readonly service?: ChatCompletionsService;
+  readonly model?: string;
+  readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
 }): Promise<{
   readonly providerId: string;
   readonly fields: ControlObject;
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
-  const providerId = providerIdFor(input.provider, service);
+  const providerId = providerIdFor(
+    input.provider,
+    service,
+    input.model,
+    input.chatCompletionsOptions,
+  );
   let cut: ConversationRequestCut;
   try {
     cut = await input.journal.conversation.captureRequestCut({
@@ -788,6 +824,8 @@ interface AssistantMessageInput {
   readonly requestId: string;
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
+  readonly model?: string;
+  readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
   readonly apiKey: string;
   readonly text: string;
@@ -801,7 +839,12 @@ function assistantMessageRecord(input: AssistantMessageInput): ConversationRecor
     kind: "assistant-message",
     content: { text: input.text },
     provider: {
-      providerId: providerIdFor(input.provider, input.service),
+      providerId: providerIdFor(
+        input.provider,
+        input.service,
+        input.model,
+        input.chatCompletionsOptions,
+      ),
       accountBindingId: input.accountBindingId,
       opaque: input.opaque,
     },
@@ -845,6 +888,8 @@ export async function appendToolResults(input: {
   readonly results: readonly FileTurnToolResult[];
   readonly provider: NativeProviderFamily;
   readonly service?: ChatCompletionsService;
+  readonly model?: string;
+  readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly accountBindingId: string;
   readonly callOpaque?: ReadonlyMap<string, ControlValue>;
 }): Promise<void> {
@@ -858,7 +903,12 @@ export async function appendToolResults(input: {
       effectId: callId,
       content: result as unknown as ControlObject,
       provider: {
-        providerId: providerIdFor(input.provider, input.service),
+        providerId: providerIdFor(
+          input.provider,
+          input.service,
+          input.model,
+          input.chatCompletionsOptions,
+        ),
         accountBindingId: input.accountBindingId,
         ...(opaque === undefined ? {} : { opaque }),
       },

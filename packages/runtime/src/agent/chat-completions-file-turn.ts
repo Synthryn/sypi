@@ -275,6 +275,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly cerebras?: ChatCompletionsOptions["cerebras"];
   readonly groq?: ChatCompletionsOptions["groq"];
   readonly fireworks?: ChatCompletionsOptions["fireworks"];
+  readonly openrouter?: ChatCompletionsOptions["openrouter"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -298,6 +299,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.cerebras === undefined ? {} : { cerebras: input.cerebras }),
       ...(input.groq === undefined ? {} : { groq: input.groq }),
       ...(input.fireworks === undefined ? {} : { fireworks: input.fireworks }),
+      ...(input.openrouter === undefined ? {} : { openrouter: input.openrouter }),
     },
     selection.model,
   );
@@ -333,7 +335,13 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                     ? "omitted"
                     : options.fireworks.reasoningHistory,
                 ]
-              : [null, null]),
+              : options.service === "openrouter"
+                ? [
+                    options.openrouter.only,
+                    options.openrouter.dataCollection,
+                    options.openrouter.allowFallbacks,
+                  ]
+                : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -416,6 +424,8 @@ async function executeTurn(
         requestId,
         provider: "chat-completions",
         service: options.service,
+        model: selection.model,
+        chatCompletionsOptions: options,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
@@ -486,6 +496,8 @@ async function executeTurn(
         requestId,
         provider: "chat-completions",
         service: options.service,
+        model: selection.model,
+        chatCompletionsOptions: options,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         text: response.text,
@@ -535,6 +547,8 @@ async function executeTurn(
       results: execution.toolResults,
       provider: "chat-completions",
       service: options.service,
+      model: selection.model,
+      chatCompletionsOptions: options,
       accountBindingId: selection.accountId,
     });
     if (execution.status === "reconcile") {
@@ -573,13 +587,18 @@ function assistantProjection(
             : response.provider === "fireworks-chat-completions"
               ? { reasoning_content: response.reasoningContent }
               : {};
+  const nativeDetails =
+    response.provider === "openrouter-chat-completions" && response.reasoningDetails !== undefined
+      ? { reasoning_details: response.reasoningDetails }
+      : {};
   if (response.toolCalls.length === 0) {
-    return { role: "assistant", content: response.text, ...reasoning };
+    return { role: "assistant", content: response.text, ...reasoning, ...nativeDetails };
   }
   return {
     role: "assistant",
     content: response.text.length === 0 ? null : response.text,
     ...reasoning,
+    ...nativeDetails,
     tool_calls: response.toolCalls.map(({ callId, name, arguments: args }) => ({
       id: callId,
       type: "function",
@@ -625,6 +644,7 @@ async function requestRound(input: {
       ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
       ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),
       ...(input.options.service === "fireworks" ? { fireworks: input.options.fireworks } : {}),
+      ...(input.options.service === "openrouter" ? { openrouter: input.options.openrouter } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
@@ -644,6 +664,8 @@ async function requestRound(input: {
       requestId: input.requestId,
       provider: "chat-completions",
       service: input.options.service,
+      model: input.selection.model,
+      chatCompletionsOptions: input.options,
       accountBindingId: input.selection.accountId,
       apiKey: input.selection.apiKey,
       text: response.text,

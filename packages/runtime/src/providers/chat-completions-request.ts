@@ -14,6 +14,7 @@ export interface ChatCompletionsSelection {
 
 export type ChatCompletionsService =
   | "openai"
+  | "openrouter"
   | "siliconflow-cn"
   | "mistral"
   | "nvidia"
@@ -55,6 +56,12 @@ export interface FireworksChatCompletionsSettings {
   readonly reasoningHistory?: FireworksReasoningHistory | null;
 }
 
+export interface OpenRouterChatCompletionsSettings {
+  readonly only: readonly string[];
+  readonly dataCollection: "allow" | "deny";
+  readonly allowFallbacks: boolean;
+}
+
 export interface ChatCompletionsOptions {
   readonly service?: ChatCompletionsService;
   readonly thinking?: {
@@ -64,10 +71,15 @@ export interface ChatCompletionsOptions {
   readonly cerebras?: CerebrasChatCompletionsSettings;
   readonly groq?: GroqChatCompletionsSettings;
   readonly fireworks?: FireworksChatCompletionsSettings;
+  readonly openrouter?: OpenRouterChatCompletionsSettings;
 }
 
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
+  | {
+      readonly service: "openrouter";
+      readonly openrouter: OpenRouterChatCompletionsSettings;
+    }
   | { readonly service: "siliconflow-cn" }
   | { readonly service: "mistral" }
   | { readonly service: "nvidia" }
@@ -112,7 +124,8 @@ export function captureChatCompletionsOptions(
         key !== "thinking" &&
         key !== "cerebras" &&
         key !== "groq" &&
-        key !== "fireworks",
+        key !== "fireworks" &&
+        key !== "openrouter",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -134,9 +147,100 @@ export function captureChatCompletionsOptions(
     service !== "deepseek" &&
     service !== "cerebras" &&
     service !== "groq" &&
-    service !== "fireworks"
+    service !== "fireworks" &&
+    service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
+  }
+  if (service !== "openrouter" && options.openrouter !== undefined) {
+    throw new TypeError("OpenRouter routing choices require the OpenRouter service");
+  }
+  if (service === "openrouter") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("OpenRouter reasoning controls are unsupported");
+    }
+    const rawOpenRouter = options.openrouter;
+    if (
+      rawOpenRouter === undefined ||
+      rawOpenRouter === null ||
+      typeof rawOpenRouter !== "object" ||
+      (Object.getPrototypeOf(rawOpenRouter) !== Object.prototype &&
+        Object.getPrototypeOf(rawOpenRouter) !== null)
+    ) {
+      throw new TypeError("OpenRouter routing choices must be a plain object");
+    }
+    const openRouterKeys = Reflect.ownKeys(rawOpenRouter);
+    if (
+      openRouterKeys.length !== 3 ||
+      openRouterKeys.some(
+        (key) => key !== "only" && key !== "dataCollection" && key !== "allowFallbacks",
+      )
+    ) {
+      throw new TypeError(
+        "OpenRouter routing choices require only, dataCollection, and allowFallbacks",
+      );
+    }
+    for (const key of openRouterKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawOpenRouter, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("OpenRouter routing choices must contain data values");
+      }
+    }
+    const rawOnly = rawOpenRouter.only;
+    if (
+      !Array.isArray(rawOnly) ||
+      Object.getPrototypeOf(rawOnly) !== Array.prototype ||
+      rawOnly.length === 0 ||
+      rawOnly.length > 128 ||
+      Reflect.ownKeys(rawOnly).length !== rawOnly.length + 1
+    ) {
+      throw new TypeError("OpenRouter only must be a non-empty provider-slug list");
+    }
+    const only: string[] = [];
+    const seenProviders = new Set<string>();
+    for (let index = 0; index < rawOnly.length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawOnly, String(index));
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("OpenRouter only must contain provider-slug data values");
+      }
+      const slug = descriptor.value;
+      if (
+        typeof slug !== "string" ||
+        slug.length > 128 ||
+        !/^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?$/u.test(slug) ||
+        seenProviders.has(slug)
+      ) {
+        throw new TypeError("OpenRouter only contains an invalid or duplicate provider slug");
+      }
+      seenProviders.add(slug);
+      only.push(slug);
+    }
+    if (rawOpenRouter.dataCollection !== "allow" && rawOpenRouter.dataCollection !== "deny") {
+      throw new TypeError("OpenRouter dataCollection must be allow or deny");
+    }
+    if (typeof rawOpenRouter.allowFallbacks !== "boolean") {
+      throw new TypeError("OpenRouter allowFallbacks must be an explicit boolean");
+    }
+    const selectedModel = model === undefined ? undefined : text(model, "model");
+    if (selectedModel?.startsWith("openrouter/")) {
+      throw new TypeError("OpenRouter router model aliases are unsupported");
+    }
+    if (selectedModel?.endsWith(":online")) {
+      throw new TypeError("OpenRouter online model variants are unsupported");
+    }
+    return Object.freeze({
+      service,
+      openrouter: Object.freeze({
+        only: Object.freeze(only),
+        dataCollection: rawOpenRouter.dataCollection,
+        allowFallbacks: rawOpenRouter.allowFallbacks,
+      }),
+    });
   }
   if (
     service === "openai" ||
@@ -635,6 +739,7 @@ export function serializeChatCompletionsRequestBody(
   const providerTools =
     Array.isArray(tools) &&
     (options.service === "siliconflow-cn" ||
+      options.service === "openrouter" ||
       options.service === "deepseek" ||
       options.service === "deepinfra" ||
       options.service === "mistral" ||
@@ -648,7 +753,16 @@ export function serializeChatCompletionsRequestBody(
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
-    stream: options.service !== "siliconflow-cn",
+    stream: options.service !== "siliconflow-cn" && options.service !== "openrouter",
+    ...(options.service === "openrouter"
+      ? {
+          provider: {
+            only: options.openrouter.only,
+            data_collection: options.openrouter.dataCollection,
+            allow_fallbacks: options.openrouter.allowFallbacks,
+          },
+        }
+      : {}),
     ...(options.service === "cerebras"
       ? cerebrasSettings
       : options.service === "groq"
@@ -667,7 +781,8 @@ export function serializeChatCompletionsRequestBody(
               options.service === "deepinfra" ||
               options.service === "mistral" ||
               options.service === "together" ||
-              options.service === "nvidia"
+              options.service === "nvidia" ||
+              options.service === "openrouter"
             ? {}
             : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
@@ -705,8 +820,11 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
           ? "reasoning"
           : undefined;
     const hasReasoning = reasoningField !== undefined && Object.hasOwn(value, reasoningField);
+    const hasReasoningDetails =
+      service === "openrouter" && Object.hasOwn(value, "reasoning_details");
     const supportedKeys = new Set(["role", "content", "tool_calls"]);
     if (reasoningField !== undefined) supportedKeys.add(reasoningField);
+    if (service === "openrouter") supportedKeys.add("reasoning_details");
     if (
       !keys.includes("content") ||
       keys.some((key) => !supportedKeys.has(key)) ||
@@ -714,13 +832,14 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
         (reasoningField === undefined ||
           (typeof value[reasoningField] !== "string" &&
             !(service === "groq" && value[reasoningField] === null)))) ||
+      (hasReasoningDetails && !supportedOpenRouterReasoningDetails(value["reasoning_details"])) ||
       !Object.hasOwn(value, "content") ||
       (value["content"] !== null && typeof value["content"] !== "string")
     ) {
       return false;
     }
     const toolCalls = value["tool_calls"];
-    const baseKeys = 2 + (hasReasoning ? 1 : 0);
+    const baseKeys = 2 + Number(hasReasoning) + Number(hasReasoningDetails);
     return (
       (keys.length === baseKeys && toolCalls === undefined) ||
       (keys.length === baseKeys + 1 &&
@@ -747,4 +866,54 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
     );
   }
   return false;
+}
+
+const OPENROUTER_REASONING_FORMATS = new Set([
+  "unknown",
+  "openai-responses-v1",
+  "azure-openai-responses-v1",
+  "bedrock-openai-responses-v1",
+  "bedrock-xai-responses-v1",
+  "xai-responses-v1",
+  "meta-responses-v1",
+  "anthropic-claude-v1",
+  "google-gemini-v1",
+]);
+
+export function supportedOpenRouterReasoningDetails(
+  value: unknown,
+): value is readonly ControlValue[] {
+  if (!Array.isArray(value)) return false;
+  return value.every((item, index) => {
+    if (!isObject(item)) return false;
+    const type = item["type"];
+    const supported =
+      type === "reasoning.summary"
+        ? ["type", "summary", "id", "format", "index"]
+        : type === "reasoning.encrypted"
+          ? ["type", "data", "id", "format", "index"]
+          : type === "reasoning.text"
+            ? ["type", "text", "signature", "id", "format", "index"]
+            : [];
+    const keys = Reflect.ownKeys(item);
+    if (
+      supported.length === 0 ||
+      keys.some((key) => typeof key !== "string" || !supported.includes(key)) ||
+      !Object.hasOwn(item, "id") ||
+      (item["id"] !== null && typeof item["id"] !== "string") ||
+      typeof item["format"] !== "string" ||
+      !OPENROUTER_REASONING_FORMATS.has(item["format"]) ||
+      (Object.hasOwn(item, "index") && item["index"] !== index)
+    ) {
+      return false;
+    }
+    if (type === "reasoning.summary") return typeof item["summary"] === "string";
+    if (type === "reasoning.encrypted") return typeof item["data"] === "string";
+    return (
+      typeof item["text"] === "string" &&
+      (!Object.hasOwn(item, "signature") ||
+        item["signature"] === null ||
+        typeof item["signature"] === "string")
+    );
+  });
 }

@@ -178,6 +178,30 @@ function cnCompletion(
   );
 }
 
+function openrouterCompletion(
+  id: string,
+  message: ControlObject,
+  finishReason: "stop" | "tool_calls",
+): Response {
+  return new Response(
+    JSON.stringify({
+      id,
+      object: "chat.completion",
+      created: 1_800_000_303,
+      model: "anthropic/claude-test",
+      system_fingerprint: null,
+      choices: [{ index: 0, message, finish_reason: finishReason }],
+      usage: {
+        prompt_tokens: 8,
+        completion_tokens: 5,
+        total_tokens: 13,
+        completion_tokens_details: { reasoning_tokens: 2 },
+      },
+    }),
+    { headers: { "content-type": "application/json" } },
+  );
+}
+
 function stream(chunks: readonly ControlObject[]): Response {
   return new Response([...chunks.map(sse), "data: [DONE]\n\n"].join(""), {
     headers: { "content-type": "text/event-stream" },
@@ -447,6 +471,195 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
       toolResults: [],
       responses: [{ status: "unknown", error: { kind: "protocol" } }],
     });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("OpenRouter tools preserve authority and settings-bound history", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-openrouter-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "OpenRouter fixture note\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "openrouter-read-edit", "session-openrouter-tools");
+    const reasoningDetails: ControlObject[] = [
+      {
+        type: "reasoning.encrypted",
+        data: "opaque-native-data",
+        id: "openrouter-encrypted-1",
+        format: "anthropic-claude-v1",
+        index: 0,
+      },
+      {
+        type: "reasoning.text",
+        text: "unchanged native continuation fixture",
+        signature: "opaque-native-signature",
+        id: "openrouter-text-1",
+        format: "anthropic-claude-v1",
+        index: 1,
+      },
+    ];
+    const calls = [
+      {
+        id: "openrouter-read-call",
+        type: "function",
+        function: { name: "read", arguments: JSON.stringify({ path: "allowed/notes.txt" }) },
+      },
+      {
+        id: "openrouter-edit-call",
+        type: "function",
+        function: {
+          name: "edit",
+          arguments: JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision(before),
+            replacement: "must remain unchanged\n",
+          }),
+        },
+      },
+    ];
+    const requests: {
+      readonly url: string;
+      readonly redirect: RequestInit["redirect"];
+      readonly body: ControlObject;
+    }[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("OpenRouter body was not serialized");
+      requests.push({
+        url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        redirect: init.redirect,
+        body: object(JSON.parse(init.body)) as ControlObject,
+      });
+      if (requests.length === 1) {
+        return openrouterCompletion(
+          "openrouter-tool-response",
+          {
+            role: "assistant",
+            content: "I will read the note and try the denied edit.",
+            reasoning_details: reasoningDetails,
+            tool_calls: calls,
+          },
+          "tool_calls",
+        );
+      }
+      if (requests.length === 2) {
+        return openrouterCompletion(
+          "openrouter-final-response",
+          { role: "assistant", content: "Read permitted; edit denied." },
+          "stop",
+        );
+      }
+      throw new Error("OpenRouter producer was unexpectedly replayed");
+    };
+    const options = {
+      only: ["anthropic"],
+      dataCollection: "deny" as const,
+      allowFallbacks: false,
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      service: "openrouter",
+      openrouter: options,
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({ status: "completed", text: "Read permitted; edit denied." });
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "openrouter-read-call",
+        result: { status: "completed", operation: "read", text: before },
+      },
+      { callId: "openrouter-edit-call", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(turn.responses[0]).toMatchObject({
+      provider: "openrouter-chat-completions",
+      reasoningDetails,
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requests).toHaveLength(2);
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://openrouter.ai/api/v1/chat/completions",
+      "https://openrouter.ai/api/v1/chat/completions",
+    ]);
+    expect(requests.map(({ redirect }) => redirect)).toEqual(["manual", "manual"]);
+    expect(requests.map(({ body }) => body["provider"])).toEqual([
+      { only: ["anthropic"], data_collection: "deny", allow_fallbacks: false },
+      { only: ["anthropic"], data_collection: "deny", allow_fallbacks: false },
+    ]);
+    expect(requests[0]?.body).not.toHaveProperty("stream_options");
+    expect(requests[0]?.body).not.toHaveProperty("plugins");
+    const messages = requests[1]?.body["messages"];
+    if (!Array.isArray(messages)) throw new Error("OpenRouter continuation omitted messages");
+    expect(object(messages[1])).toMatchObject({
+      role: "assistant",
+      reasoning_details: reasoningDetails,
+      tool_calls: calls,
+    });
+    expect(object(messages[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "openrouter-read-call",
+    });
+    expect(object(messages[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "openrouter-edit-call",
+    });
+    const history = await journal.conversation.readRequestCut(
+      {
+        identity: { ...identity, sessionId: "session-openrouter-tools" },
+        clientId: "client-chat",
+        profileId: execution.profileId,
+        submissionId: "openrouter-read-edit",
+      },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    if (!history) throw new Error("OpenRouter continuation omitted its request cut");
+    expect(history.providerId).toMatch(/^openrouter-chat-completions:[a-f0-9]{64}$/u);
+    expect(history.accountBindingId).toBe(selection.accountId);
+    const changed = await admitControlMessage(
+      runtime,
+      "openrouter-changed-route",
+      "session-openrouter-tools",
+      { text: "Do not reuse reasoning from a changed route." },
+    );
+    let reachedNetwork = false;
+    const changedTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: changed,
+      selection,
+      service: "openrouter",
+      openrouter: { ...options, only: ["google"] },
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        reachedNetwork = true;
+        throw new Error("changed OpenRouter routing reused opaque history");
+      },
+    });
+    expect(changedTurn).toMatchObject({ status: "context-unavailable" });
+    expect(reachedNetwork).toBe(false);
+    expect(requests).toHaveLength(2);
     expect(readFileSync(file, "utf8")).toBe(before);
   } finally {
     await journal?.close();
