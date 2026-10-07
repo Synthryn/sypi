@@ -4220,3 +4220,260 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("Moonshot tool turns preserve thinking history and file authority", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-moonshot-file-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "Moonshot may read this note.\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  let editApprovals = 0;
+  try {
+    const activeJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = activeJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        editApprovals++;
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: activeJournal,
+    });
+    const moonshotSelection = {
+      accountId: "moonshot-account-31",
+      apiKey: "private-moonshot-key-31",
+      model: "kimi-k2.6",
+    } as const;
+    const admitted = await admit(runtime, "moonshot-tool-turn", "session-moonshot-tool-turn");
+    const calls = [
+      toolCall(0, "moonshot-read-call", "read", { path: "allowed/notes.txt" }),
+      toolCall(1, "moonshot-edit-call", "edit", {
+        path: "allowed/notes.txt",
+        expectedRevision: revision(before),
+        replacement: "the read-only grant must deny this edit\n",
+      }),
+    ];
+    const requests: { readonly url: string; readonly body: ControlObject }[] = [];
+    let requestCount = 0;
+    let signalFirstProviderRequest: (() => void) | undefined;
+    const firstProviderRequest = new Promise<void>((resolve) => {
+      signalFirstProviderRequest = resolve;
+    });
+    let releaseFirstProviderResponse: ((response: Response) => void) | undefined;
+    const firstProviderResponse = new Promise<Response>((resolve) => {
+      releaseFirstProviderResponse = resolve;
+    });
+    const fetcher: typeof fetch = async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+      const parsed = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(parsed)) throw new Error("provider request body was not an object");
+      requests.push({
+        url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        body: parsed,
+      });
+      requestCount++;
+      if (requestCount === 1) {
+        signalFirstProviderRequest?.();
+        return firstProviderResponse;
+      }
+      if (requestCount === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "The read succeeded and the edit was denied.",
+                content: "The note remains unchanged.",
+              },
+              finish_reason: "stop",
+            },
+            "moonshot-final",
+          ),
+        ]);
+      }
+      if (requestCount === 3) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                reasoning_content: "Use the retained provider history.",
+                content: "Later answer.",
+              },
+              finish_reason: "stop",
+            },
+            "moonshot-followup",
+          ),
+        ]);
+      }
+      throw new Error("Moonshot tool turn issued an unexpected provider request");
+    };
+    const moonshot = {
+      service: "moonshot" as const,
+      moonshot: {
+        thinking: { type: "enabled", keep: "all" },
+        maxCompletionTokens: 32_768,
+        responseMode: "sse" as const,
+        cacheWriteTtl: "1h" as const,
+      },
+    } as const;
+    const turnInput = {
+      admitted,
+      selection: moonshotSelection,
+      ...moonshot,
+      journal: activeJournal,
+      maxModelRequests: 2,
+      fetcher,
+    };
+    const originalPromise = runAdmittedChatCompletionsFileLoop(turnInput);
+    await firstProviderRequest;
+    const repeatedPromise = runAdmittedChatCompletionsFileLoop(turnInput);
+    const samePromise = repeatedPromise === originalPromise;
+    const release = releaseFirstProviderResponse;
+    if (!release) throw new Error("Moonshot provider response was not ready to release");
+    release(
+      stream([
+        chatChunk(
+          {
+            index: 0,
+            delta: {
+              role: "assistant",
+              reasoning_content: "Read the note; the edit is not authorized.",
+              tool_calls: calls,
+            },
+            finish_reason: "tool_calls",
+          },
+          "moonshot-tools",
+        ),
+      ]),
+    );
+    const [turn, repeatedTurn] = await Promise.all([originalPromise, repeatedPromise]);
+    expect(samePromise).toBe(true);
+    expect(repeatedTurn).toBe(turn);
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note remains unchanged.",
+      toolResults: [
+        {
+          callId: "moonshot-read-call",
+          result: { status: "completed", operation: "read", text: before },
+        },
+        { callId: "moonshot-edit-call", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(requestCount).toBe(2);
+    expect(requests.every(({ url }) => url === "https://api.moonshot.ai/v1/chat/completions")).toBe(
+      true,
+    );
+    expect(requests.every(({ body }) => body["model"] === "kimi-k2.6")).toBe(true);
+    expect(requests.map(({ body }) => body)).toMatchObject([
+      {
+        thinking: { type: "enabled", keep: "all" },
+        max_completion_tokens: 32_768,
+        prompt_cache_options: { mode: "implicit", ttl: "1h" },
+        stream_options: { include_usage: true },
+      },
+      {
+        thinking: { type: "enabled", keep: "all" },
+        max_completion_tokens: 32_768,
+        prompt_cache_options: { mode: "implicit", ttl: "1h" },
+        stream_options: { include_usage: true },
+      },
+    ]);
+    expect(requests.every(({ body }) => body["stream"] === true)).toBe(true);
+    expect(requests.every(({ body }) => !Object.hasOwn(body, "max_tokens"))).toBe(true);
+    expect(editApprovals).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const continuation = requests[1]?.body["messages"];
+    if (!Array.isArray(continuation)) throw new Error("Moonshot continuation omitted history");
+    expect(record(continuation[1])).toMatchObject({
+      role: "assistant",
+      content: "",
+      reasoning_content: "Read the note; the edit is not authorized.",
+      tool_calls: [
+        { id: "moonshot-read-call", function: { name: "read" } },
+        { id: "moonshot-edit-call", function: { name: "edit" } },
+      ],
+    });
+    expect(record(continuation[2])).toMatchObject({
+      role: "tool",
+      tool_call_id: "moonshot-read-call",
+    });
+    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(continuation[3])).toMatchObject({
+      role: "tool",
+      tool_call_id: "moonshot-edit-call",
+    });
+    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+
+    const later = await admitControlMessage(
+      runtime,
+      "moonshot-followup",
+      "session-moonshot-tool-turn",
+      {
+        text: "Continue this conversation.",
+      },
+    );
+    const laterTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: later,
+      selection: moonshotSelection,
+      ...moonshot,
+      journal: activeJournal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(laterTurn).toMatchObject({ status: "completed", text: "Later answer." });
+    expect(requestCount).toBe(3);
+    const laterMessages = requests[2]?.body["messages"];
+    if (!Array.isArray(laterMessages)) throw new Error("Moonshot later turn omitted history");
+    expect(
+      laterMessages.filter((message) => isObject(message) && message["role"] === "assistant"),
+    ).toMatchObject([
+      { reasoning_content: "Read the note; the edit is not authorized." },
+      { reasoning_content: "The read succeeded and the edit was denied." },
+    ]);
+
+    const changedSettings = await admitControlMessage(
+      runtime,
+      "moonshot-changed-cache-ttl",
+      "session-moonshot-tool-turn",
+      { text: "Do not reuse opaque history under changed provider settings." },
+    );
+    const unavailable = await runAdmittedChatCompletionsFileLoop({
+      admitted: changedSettings,
+      selection: moonshotSelection,
+      ...moonshot,
+      moonshot: { ...moonshot.moonshot, cacheWriteTtl: "5m" },
+      journal: activeJournal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(unavailable).toMatchObject({ status: "context-unavailable" });
+    expect(requestCount).toBe(3);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

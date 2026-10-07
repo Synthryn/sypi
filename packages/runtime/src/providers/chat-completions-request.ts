@@ -27,8 +27,10 @@ export type ChatCompletionsService =
   | "fireworks"
   | "venice"
   | "coreweave"
-  | "novita";
+  | "novita"
+  | "moonshot";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
+export type MoonshotReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
 export type GroqReasoningFormat = "parsed" | "hidden";
@@ -75,6 +77,17 @@ export interface NovitaChatCompletionsSettings {
   readonly maxOutputTokens: number;
 }
 
+export interface MoonshotChatCompletionsSettings {
+  readonly reasoningEffort?: MoonshotReasoningEffort;
+  readonly thinking?: {
+    readonly type: "enabled" | "disabled";
+    readonly keep: null | "all";
+  };
+  readonly maxCompletionTokens: number;
+  readonly responseMode: "json" | "sse";
+  readonly cacheWriteTtl: "5m" | "1h";
+}
+
 interface VeniceChatCompletionsSettings {
   readonly includeSystemPrompt: boolean;
 }
@@ -93,6 +106,7 @@ export interface ChatCompletionsOptions {
   readonly venice?: VeniceChatCompletionsSettings;
   readonly coreweave?: CoreWeaveChatCompletionsSettings;
   readonly novita?: NovitaChatCompletionsSettings;
+  readonly moonshot?: MoonshotChatCompletionsSettings;
 }
 
 export interface LocalChatCompletionsSettings {
@@ -142,7 +156,107 @@ export type CapturedChatCompletionsOptions =
       readonly service: "coreweave";
       readonly coreweave: CoreWeaveChatCompletionsSettings;
     }
-  | { readonly service: "novita"; readonly novita: NovitaChatCompletionsSettings };
+  | { readonly service: "novita"; readonly novita: NovitaChatCompletionsSettings }
+  | { readonly service: "moonshot"; readonly moonshot: MoonshotChatCompletionsSettings };
+
+function captureMoonshotSettings(value: unknown): MoonshotChatCompletionsSettings {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value !== "object" ||
+    (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
+  ) {
+    throw new TypeError("Moonshot requires explicit model, response, cache, and token settings");
+  }
+  const keys = Reflect.ownKeys(value);
+  if (
+    keys.some(
+      (key) =>
+        key !== "reasoningEffort" &&
+        key !== "thinking" &&
+        key !== "maxCompletionTokens" &&
+        key !== "responseMode" &&
+        key !== "cacheWriteTtl",
+    ) ||
+    !["maxCompletionTokens", "responseMode", "cacheWriteTtl"].every((key) => keys.includes(key))
+  ) {
+    throw new TypeError("Moonshot settings contain unsupported or missing fields");
+  }
+  const values = new Map<string, unknown>();
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("Moonshot settings must contain data values");
+    }
+    values.set(key as string, descriptor.value);
+  }
+  const reasoningEffort = values.get("reasoningEffort");
+  const rawThinking = values.get("thinking");
+  if (
+    (reasoningEffort === undefined) === (rawThinking === undefined) ||
+    (reasoningEffort !== undefined &&
+      reasoningEffort !== "low" &&
+      reasoningEffort !== "high" &&
+      reasoningEffort !== "max")
+  ) {
+    throw new TypeError("Moonshot requires exactly one documented reasoning control");
+  }
+
+  let thinking: MoonshotChatCompletionsSettings["thinking"];
+  if (rawThinking !== undefined) {
+    if (
+      rawThinking === null ||
+      typeof rawThinking !== "object" ||
+      (Object.getPrototypeOf(rawThinking) !== Object.prototype &&
+        Object.getPrototypeOf(rawThinking) !== null)
+    ) {
+      throw new TypeError("Moonshot thinking settings must be a plain object");
+    }
+    const thinkingKeys = Reflect.ownKeys(rawThinking);
+    if (thinkingKeys.length !== 2 || thinkingKeys.some((key) => key !== "type" && key !== "keep")) {
+      throw new TypeError("Moonshot thinking settings require type and keep");
+    }
+    const thinkingValues = new Map<string, unknown>();
+    for (const key of thinkingKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawThinking, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError("Moonshot thinking settings must contain data values");
+      }
+      thinkingValues.set(key as string, descriptor.value);
+    }
+    const type = thinkingValues.get("type");
+    const keep = thinkingValues.get("keep");
+    if ((type !== "enabled" && type !== "disabled") || (keep !== null && keep !== "all")) {
+      throw new TypeError("Moonshot thinking settings are unsupported");
+    }
+    thinking = Object.freeze({ type, keep });
+  }
+
+  const maxCompletionTokens = values.get("maxCompletionTokens");
+  if (
+    typeof maxCompletionTokens !== "number" ||
+    !Number.isSafeInteger(maxCompletionTokens) ||
+    maxCompletionTokens < 1 ||
+    maxCompletionTokens > 1_048_576
+  ) {
+    throw new TypeError("Moonshot maxCompletionTokens must be a positive bounded integer");
+  }
+  const responseMode = values.get("responseMode");
+  if (responseMode !== "json" && responseMode !== "sse") {
+    throw new TypeError("Moonshot responseMode must be json or sse");
+  }
+  const cacheWriteTtl = values.get("cacheWriteTtl");
+  if (cacheWriteTtl !== "5m" && cacheWriteTtl !== "1h") {
+    throw new TypeError("Moonshot cacheWriteTtl must be 5m or 1h");
+  }
+  return Object.freeze({
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    ...(thinking === undefined ? {} : { thinking }),
+    maxCompletionTokens,
+    responseMode,
+    cacheWriteTtl,
+  });
+}
 
 export function captureChatCompletionsOptions(
   options: ChatCompletionsOptions = {},
@@ -168,7 +282,8 @@ export function captureChatCompletionsOptions(
         key !== "openrouter" &&
         key !== "venice" &&
         key !== "coreweave" &&
-        key !== "novita",
+        key !== "novita" &&
+        key !== "moonshot",
     )
   ) {
     throw new TypeError("chat completions options contain an unsupported field");
@@ -195,6 +310,7 @@ export function captureChatCompletionsOptions(
     service !== "venice" &&
     service !== "coreweave" &&
     service !== "novita" &&
+    service !== "moonshot" &&
     service !== "openrouter"
   ) {
     throw new TypeError("chat completions service is unsupported");
@@ -213,6 +329,9 @@ export function captureChatCompletionsOptions(
   }
   if (service !== "novita" && options.novita !== undefined) {
     throw new TypeError("Novita output token settings require the Novita service");
+  }
+  if (service !== "moonshot" && options.moonshot !== undefined) {
+    throw new TypeError("Moonshot request settings require the Moonshot service");
   }
   if (service === "coreweave") {
     if (
@@ -465,6 +584,17 @@ export function captureChatCompletionsOptions(
       throw new TypeError("local Chat Completions capabilities must be functions or none");
     }
     return Object.freeze({ service, local: Object.freeze({ endpoint, capabilities }) });
+  }
+  if (service === "moonshot") {
+    if (
+      options.thinking !== undefined ||
+      options.cerebras !== undefined ||
+      options.groq !== undefined ||
+      options.fireworks !== undefined
+    ) {
+      throw new TypeError("Moonshot settings require the Moonshot namespace");
+    }
+    return Object.freeze({ service, moonshot: captureMoonshotSettings(options.moonshot) });
   }
   if (
     service === "openai" ||
@@ -908,6 +1038,63 @@ function validateVeniceModel(model: string): void {
   }
 }
 
+const MOONSHOT_K2_MODELS = new Set(["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]);
+
+export function moonshotThinkingEnabled(
+  model: string,
+  settings: MoonshotChatCompletionsSettings,
+): boolean {
+  return model !== "kimi-k2.6" || settings.thinking?.type === "enabled";
+}
+
+export function moonshotReasoningRequired(
+  model: string,
+  settings: MoonshotChatCompletionsSettings,
+): boolean {
+  return (
+    model === "kimi-k2.7-code" ||
+    model === "kimi-k2.7-code-highspeed" ||
+    (model === "kimi-k2.6" && settings.thinking?.type === "enabled")
+  );
+}
+
+function validateMoonshotSettingsForModel(
+  model: string,
+  settings: MoonshotChatCompletionsSettings,
+): void {
+  const maxCompletionTokens =
+    model === "kimi-k3" ? 1_048_576 : MOONSHOT_K2_MODELS.has(model) ? 256_000 : undefined;
+  if (maxCompletionTokens === undefined) {
+    throw new TypeError("Moonshot model is unsupported by the documented API contract");
+  }
+  if (settings.maxCompletionTokens > maxCompletionTokens) {
+    throw new TypeError("Moonshot maxCompletionTokens exceeds the selected model context limit");
+  }
+  if (model === "kimi-k3") {
+    if (settings.reasoningEffort === undefined || settings.thinking !== undefined) {
+      throw new TypeError("Moonshot kimi-k3 requires reasoningEffort and does not accept thinking");
+    }
+    return;
+  }
+  if (settings.reasoningEffort !== undefined || settings.thinking === undefined) {
+    throw new TypeError(
+      "Moonshot K2 models require explicit thinking settings, not reasoningEffort",
+    );
+  }
+  if (model === "kimi-k2.6" && settings.thinking.type === "disabled") {
+    if (settings.thinking.keep !== null) {
+      throw new TypeError("Moonshot kimi-k2.6 disabled thinking cannot preserve reasoning history");
+    }
+    return;
+  }
+  if (
+    model !== "kimi-k2.6" &&
+    (settings.thinking.type !== "enabled" || settings.thinking.keep !== "all")
+  ) {
+    throw new TypeError("Moonshot kimi-k2.7-code requires enabled, preserved thinking");
+  }
+}
+
 export function validateChatCompletionsOptionsForModel(
   model: string,
   options: CapturedChatCompletionsOptions,
@@ -926,6 +1113,9 @@ export function validateChatCompletionsOptionsForModel(
   }
   if (options.service === "groq") groqRequestSettings(text(model, "model"), options.groq);
   if (options.service === "venice") validateVeniceModel(text(model, "model"));
+  if (options.service === "moonshot") {
+    validateMoonshotSettingsForModel(text(model, "model"), options.moonshot);
+  }
 }
 
 function groqRequestSettings(model: string, settings: GroqChatCompletionsSettings): ControlObject {
@@ -996,7 +1186,8 @@ export function serializeChatCompletionsRequestBody(
   if (!fields || !Array.isArray(fields["messages"]) || fields["messages"].length === 0) {
     throw new TypeError("chat completions request requires messages");
   }
-  if (!fields["messages"].every((message) => supportedMessage(message, options.service))) {
+  const selectedModel = text(model, "model");
+  if (!fields["messages"].every((message) => supportedMessage(message, options, selectedModel))) {
     throw new TypeError("chat completions supports only text messages and function-tool history");
   }
   const tools = fields["tools"];
@@ -1021,7 +1212,6 @@ export function serializeChatCompletionsRequestBody(
   ) {
     throw new TypeError("chat completions supports only function tools");
   }
-  const selectedModel = text(model, "model");
   validateChatCompletionsOptionsForModel(selectedModel, options);
   const cerebrasSettings =
     options.service === "cerebras"
@@ -1037,6 +1227,7 @@ export function serializeChatCompletionsRequestBody(
       options.service === "deepinfra" ||
       options.service === "mistral" ||
       options.service === "together" ||
+      options.service === "moonshot" ||
       options.service === "groq" ||
       options.service === "venice" ||
       options.service === "coreweave")
@@ -1049,12 +1240,14 @@ export function serializeChatCompletionsRequestBody(
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
     stream:
-      options.service !== "local" &&
-      options.service !== "siliconflow-cn" &&
-      options.service !== "openrouter" &&
-      options.service !== "venice" &&
-      options.service !== "coreweave" &&
-      options.service !== "novita",
+      options.service === "moonshot"
+        ? options.moonshot.responseMode === "sse"
+        : options.service !== "local" &&
+          options.service !== "siliconflow-cn" &&
+          options.service !== "openrouter" &&
+          options.service !== "venice" &&
+          options.service !== "coreweave" &&
+          options.service !== "novita",
     ...(options.service === "openrouter"
       ? {
           provider: {
@@ -1092,16 +1285,33 @@ export function serializeChatCompletionsRequestBody(
               }
             : options.service === "coreweave"
               ? {}
-              : options.service === "local" ||
-                  options.service === "siliconflow-cn" ||
-                  options.service === "deepinfra" ||
-                  options.service === "mistral" ||
-                  options.service === "together" ||
-                  options.service === "nvidia" ||
-                  options.service === "openrouter" ||
-                  options.service === "novita"
-                ? {}
-                : { stream_options: { include_usage: true } }),
+              : options.service === "moonshot"
+                ? {
+                    ...(options.moonshot.reasoningEffort === undefined
+                      ? {}
+                      : { reasoning_effort: options.moonshot.reasoningEffort }),
+                    ...(options.moonshot.thinking === undefined
+                      ? {}
+                      : { thinking: options.moonshot.thinking }),
+                    max_completion_tokens: options.moonshot.maxCompletionTokens,
+                    prompt_cache_options: {
+                      mode: "implicit",
+                      ttl: options.moonshot.cacheWriteTtl,
+                    },
+                    ...(options.moonshot.responseMode === "sse"
+                      ? { stream_options: { include_usage: true } }
+                      : {}),
+                  }
+                : options.service === "local" ||
+                    options.service === "siliconflow-cn" ||
+                    options.service === "deepinfra" ||
+                    options.service === "mistral" ||
+                    options.service === "together" ||
+                    options.service === "nvidia" ||
+                    options.service === "openrouter" ||
+                    options.service === "novita"
+                  ? {}
+                  : { stream_options: { include_usage: true } }),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
@@ -1123,8 +1333,13 @@ function toolsWithoutStrict(tools: readonly ControlValue[]): ControlValue[] {
   });
 }
 
-function supportedMessage(value: ControlValue, service: ChatCompletionsService): boolean {
+function supportedMessage(
+  value: ControlValue,
+  options: CapturedChatCompletionsOptions,
+  model: string,
+): boolean {
   if (!isObject(value)) return false;
+  const service = options.service;
   const role = value["role"];
   if (role === "system" || role === "user") {
     return Object.keys(value).length === 2 && typeof value["content"] === "string";
@@ -1132,7 +1347,7 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
   if (role === "assistant") {
     const keys = Object.keys(value);
     const reasoningField =
-      service === "deepseek" || service === "fireworks"
+      service === "deepseek" || service === "fireworks" || service === "moonshot"
         ? "reasoning_content"
         : service === "cerebras" || service === "groq"
           ? "reasoning"
@@ -1150,9 +1365,14 @@ function supportedMessage(value: ControlValue, service: ChatCompletionsService):
         (reasoningField === undefined ||
           (typeof value[reasoningField] !== "string" &&
             !(service === "groq" && value[reasoningField] === null)))) ||
+      (service === "moonshot" &&
+        hasReasoning &&
+        !moonshotThinkingEnabled(model, options.moonshot)) ||
       (hasReasoningDetails && !supportedOpenRouterReasoningDetails(value["reasoning_details"])) ||
       !Object.hasOwn(value, "content") ||
-      (value["content"] !== null && typeof value["content"] !== "string")
+      (service === "moonshot"
+        ? typeof value["content"] !== "string"
+        : value["content"] !== null && typeof value["content"] !== "string")
     ) {
       return false;
     }

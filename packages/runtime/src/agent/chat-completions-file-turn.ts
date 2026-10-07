@@ -280,6 +280,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly venice?: ChatCompletionsOptions["venice"];
   readonly coreweave?: ChatCompletionsOptions["coreweave"];
   readonly novita?: ChatCompletionsOptions["novita"];
+  readonly moonshot?: ChatCompletionsOptions["moonshot"];
   readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -308,6 +309,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       ...(input.venice === undefined ? {} : { venice: input.venice }),
       ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
       ...(input.novita === undefined ? {} : { novita: input.novita }),
+      ...(input.moonshot === undefined ? {} : { moonshot: input.moonshot }),
     },
     selection.model,
   );
@@ -367,7 +369,16 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                       ? [options.novita.maxOutputTokens]
                       : options.service === "local"
                         ? [options.local.endpoint, options.local.capabilities]
-                        : [null, null]),
+                        : options.service === "moonshot"
+                          ? [
+                              options.moonshot.reasoningEffort ?? null,
+                              options.moonshot.thinking?.type ?? null,
+                              options.moonshot.thinking?.keep ?? null,
+                              options.moonshot.maxCompletionTokens,
+                              options.moonshot.responseMode,
+                              options.moonshot.cacheWriteTtl,
+                            ]
+                          : [null, null]),
       descriptions.read,
       descriptions.edit,
       descriptions.write,
@@ -624,7 +635,9 @@ function assistantProjection(
             ? { reasoning: response.reasoningContent }
             : response.provider === "fireworks-chat-completions"
               ? { reasoning_content: response.reasoningContent }
-              : {};
+              : response.provider === "moonshot-chat-completions"
+                ? { reasoning_content: response.reasoningContent }
+                : {};
   const nativeDetails =
     response.provider === "openrouter-chat-completions" && response.reasoningDetails !== undefined
       ? { reasoning_details: response.reasoningDetails }
@@ -634,7 +647,12 @@ function assistantProjection(
   }
   return {
     role: "assistant",
-    content: response.text.length === 0 ? null : response.text,
+    content:
+      response.provider === "moonshot-chat-completions"
+        ? response.text
+        : response.text.length === 0
+          ? null
+          : response.text,
     ...reasoning,
     ...nativeDetails,
     tool_calls: response.toolCalls.map(({ callId, name, arguments: args }) => ({
@@ -687,6 +705,7 @@ async function requestRound(input: {
       ...(input.options.service === "venice" ? { venice: input.options.venice } : {}),
       ...(input.options.service === "coreweave" ? { coreweave: input.options.coreweave } : {}),
       ...(input.options.service === "novita" ? { novita: input.options.novita } : {}),
+      ...(input.options.service === "moonshot" ? { moonshot: input.options.moonshot } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };

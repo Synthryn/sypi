@@ -84,6 +84,7 @@ export type ClientTurnUsageCall =
       readonly totalTokens: number | null;
       readonly cachedPromptTokens: number | null;
       readonly reasoningTokens: number | null;
+      readonly cacheWritePromptTokens?: number | null;
     };
 
 export interface ClientTurnUsage {
@@ -215,7 +216,23 @@ function chatCompletionsUsageCalls(
         promptTokens: reportedField(usage, "prompt_tokens"),
         completionTokens: reportedField(usage, "completion_tokens"),
         totalTokens: reportedField(usage, "total_tokens"),
-        cachedPromptTokens: reportedNestedField(usage, "prompt_tokens_details", "cached_tokens"),
+        cachedPromptTokens:
+          isRecord(usage) &&
+          isRecord(usage["prompt_tokens_details"]) &&
+          Object.hasOwn(usage["prompt_tokens_details"], "cached_tokens")
+            ? reportedNestedField(usage, "prompt_tokens_details", "cached_tokens")
+            : reportedField(usage, "cached_tokens"),
+        ...(isRecord(usage) &&
+        isRecord(usage["prompt_tokens_details"]) &&
+        Object.hasOwn(usage["prompt_tokens_details"], "cache_write_tokens")
+          ? {
+              cacheWritePromptTokens: reportedNestedField(
+                usage,
+                "prompt_tokens_details",
+                "cache_write_tokens",
+              ),
+            }
+          : {}),
         reasoningTokens: reportedNestedField(
           usage,
           "completion_tokens_details",
@@ -262,6 +279,7 @@ export function createRuntimeClientPeer(
             ...(input.venice === undefined ? {} : { venice: input.venice }),
             ...(input.coreweave === undefined ? {} : { coreweave: input.coreweave }),
             ...(input.novita === undefined ? {} : { novita: input.novita }),
+            ...(input.moonshot === undefined ? {} : { moonshot: input.moonshot }),
           },
           selection.model,
         )
@@ -413,6 +431,9 @@ export function createRuntimeClientPeer(
                   : {}),
                 ...(chatCompletionsOptions.service === "novita"
                   ? { novita: chatCompletionsOptions.novita }
+                  : {}),
+                ...(chatCompletionsOptions.service === "moonshot"
+                  ? { moonshot: chatCompletionsOptions.moonshot }
                   : {}),
               }),
           journal,

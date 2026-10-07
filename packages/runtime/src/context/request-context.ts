@@ -53,6 +53,7 @@ const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}
 const VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "venice-chat-completions:";
 const COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "coreweave-chat-completions:";
 const NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "novita-chat-completions:";
+const MOONSHOT_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "moonshot-chat-completions:";
 const LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "local-chat-completions:";
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
@@ -120,6 +121,23 @@ function providerIdFor(
       .update(JSON.stringify([model, options.novita.maxOutputTokens]))
       .digest("hex");
     return `${NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
+  }
+  if (service === "moonshot") {
+    if (!model || options?.service !== "moonshot") throw contextUnavailable();
+    const settings = options.moonshot;
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          model,
+          settings.reasoningEffort ?? null,
+          settings.thinking ?? null,
+          settings.maxCompletionTokens,
+          settings.responseMode,
+          settings.cacheWriteTtl,
+        ]),
+      )
+      .digest("hex");
+    return `${MOONSHOT_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
   }
   if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
@@ -314,6 +332,7 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
               /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^novita-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
+              /^moonshot-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
               /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
             ? chatCompletionsPlaintext(opaque)
             : undefined;
@@ -341,7 +360,7 @@ function containsControlCharacter(value: string): boolean {
 
 function contextUnavailable(): ProviderRequestContextError {
   return new ProviderRequestContextError(
-    "Saved conversation includes provider-specific history from another provider or account. Continue with its original provider/account, or start a new session; no history was retagged or omitted.",
+    "Saved conversation includes provider-specific history from another provider, account, model, or provider settings. Continue with its original binding, or start a new session; no history was retagged or omitted.",
   );
 }
 
@@ -608,7 +627,7 @@ function chatCompletionsHistory(
       const hasReasoningDetails =
         service === "openrouter" && Object.hasOwn(opaque, "reasoning_details");
       const reasoningField =
-        service === "deepseek" || service === "fireworks"
+        service === "deepseek" || service === "fireworks" || service === "moonshot"
           ? "reasoning_content"
           : service === "cerebras" || service === "groq"
             ? "reasoning"

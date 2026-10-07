@@ -3423,6 +3423,168 @@ it("Novita JSON preserves selected text-only destination", async () => {
   expect(redirected).toMatchObject({ status: "rejected", error: { kind: "redirect" } });
 });
 
+it("Moonshot preserves explicit model controls, tool deltas, and cache usage", async () => {
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const kimi3 = await requestChatCompletions(
+    {
+      selection: { ...selection, model: "kimi-k3" },
+      body: requestBody,
+      service: "moonshot",
+      moonshot: {
+        reasoningEffort: "low",
+        maxCompletionTokens: 32_768,
+        responseMode: "sse",
+        cacheWriteTtl: "1h",
+      },
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return streamResponse(
+        [
+          event({
+            ...chunk(
+              {
+                index: 0,
+                delta: {
+                  role: "assistant",
+                  reasoning_content: "Choose the permitted read tool.",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "kimi-read-call",
+                      type: "function",
+                      function: {
+                        name: "read",
+                        arguments: '{"path":"allowed/notes.txt"}',
+                      },
+                    },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+              "kimi-k3-tools",
+            ),
+            usage: {
+              prompt_tokens: 20,
+              completion_tokens: 10,
+              total_tokens: 30,
+              cached_tokens: 4,
+              prompt_tokens_details: { cached_tokens: 4, cache_write_tokens: 8 },
+            },
+          }),
+          "data: [DONE]\n\n",
+        ].join(""),
+      );
+    },
+  );
+
+  expect(kimi3).toMatchObject({
+    status: "completed",
+    provider: "moonshot-chat-completions",
+    reasoningContent: "Choose the permitted read tool.",
+    toolCalls: [{ callId: "kimi-read-call", name: "read" }],
+    usage: {
+      prompt_tokens_details: { cached_tokens: 4, cache_write_tokens: 8 },
+    },
+  });
+  expect(requests[0]).toMatchObject({
+    url: "https://api.moonshot.ai/v1/chat/completions",
+    method: "POST",
+    redirect: "manual",
+    body: {
+      model: "kimi-k3",
+      stream: true,
+      reasoning_effort: "low",
+      max_completion_tokens: 32_768,
+      prompt_cache_options: { mode: "implicit", ttl: "1h" },
+      stream_options: { include_usage: true },
+    },
+  });
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.headers.get("accept")).toBe("text/event-stream");
+  expect(requests[0]?.body).not.toHaveProperty("max_tokens");
+  expect(JSON.stringify(requests[0]?.body)).not.toContain(selection.apiKey);
+
+  const kimi26 = await requestChatCompletions(
+    {
+      selection: { ...selection, model: "kimi-k2.6" },
+      body: { messages: [{ role: "user", content: "Answer without reasoning." }] },
+      service: "moonshot",
+      moonshot: {
+        thinking: { type: "disabled", keep: null },
+        maxCompletionTokens: 4_096,
+        responseMode: "json",
+        cacheWriteTtl: "5m",
+      },
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return new Response(
+        JSON.stringify({
+          id: "kimi-k26-json",
+          object: "chat.completion",
+          created: 1_800_000_018,
+          model: "kimi-k2.6",
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "Reasoning is disabled." },
+              finish_reason: "stop",
+            },
+          ],
+          usage: {
+            prompt_tokens: 9,
+            completion_tokens: 5,
+            total_tokens: 14,
+            prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 3 },
+          },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  );
+  expect(kimi26).toMatchObject({
+    status: "completed",
+    text: "Reasoning is disabled.",
+    usage: { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 3 } },
+  });
+  expect(kimi26).not.toHaveProperty("reasoningContent");
+  expect(requests[1]).toMatchObject({
+    url: "https://api.moonshot.ai/v1/chat/completions",
+    body: {
+      model: "kimi-k2.6",
+      stream: false,
+      thinking: { type: "disabled", keep: null },
+      max_completion_tokens: 4_096,
+      prompt_cache_options: { mode: "implicit", ttl: "5m" },
+    },
+  });
+  expect(requests[1]?.headers.get("accept")).toBe("application/json");
+  expect(requests[1]?.body).not.toHaveProperty("stream_options");
+
+  let sends = 0;
+  await expect(
+    requestChatCompletions(
+      {
+        selection: { ...selection, model: "kimi-k3-fast" },
+        body: { messages: [{ role: "user", content: "Do not guess this model." }] },
+        service: "moonshot",
+        moonshot: {
+          reasoningEffort: "high",
+          maxCompletionTokens: 4_096,
+          responseMode: "json",
+          cacheWriteTtl: "5m",
+        },
+      },
+      async () => {
+        sends++;
+        throw new Error("unsupported Moonshot model reached fetch");
+      },
+    ),
+  ).rejects.toThrow("Moonshot model is unsupported by the documented API contract");
+  expect(sends).toBe(0);
+});
+
 it("selected anonymous loopback endpoint rejects unapproved destinations", async () => {
   const localSelection = { ...selection, apiKey: "" };
   const rejectedEndpoints = [

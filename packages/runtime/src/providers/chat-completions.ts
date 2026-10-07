@@ -11,6 +11,8 @@ import {
   cerebrasDefaultReasoning,
   isObject,
   MAX_TOOL_CALLS,
+  moonshotReasoningRequired,
+  moonshotThinkingEnabled,
   object,
   serializeChatCompletionsRequestBody,
   supportedOpenRouterReasoningDetails,
@@ -25,6 +27,7 @@ import {
   type FireworksChatCompletionsSettings,
   type GroqChatCompletionsSettings,
   type LocalChatCompletionsSettings,
+  type MoonshotChatCompletionsSettings,
   type NovitaChatCompletionsSettings,
   type OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
@@ -50,6 +53,8 @@ export type {
   LocalChatCompletionsSettings,
   GroqReasoningEffort,
   GroqReasoningFormat,
+  MoonshotChatCompletionsSettings,
+  MoonshotReasoningEffort,
   NovitaChatCompletionsSettings,
   OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
@@ -68,6 +73,7 @@ const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const VENICE_ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const COREWEAVE_ENDPOINT = "https://api.inference.wandb.ai/v1/chat/completions";
 const NOVITA_ENDPOINT = "https://api.novita.ai/openai/v1/chat/completions";
+const MOONSHOT_ENDPOINT = "https://api.moonshot.ai/v1/chat/completions";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
@@ -87,6 +93,7 @@ export interface ChatCompletionsRequest {
   readonly venice?: ChatCompletionsOptions["venice"];
   readonly coreweave?: CoreWeaveChatCompletionsSettings;
   readonly novita?: NovitaChatCompletionsSettings;
+  readonly moonshot?: MoonshotChatCompletionsSettings;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
@@ -138,7 +145,8 @@ interface ResultBase {
     | "openrouter-chat-completions"
     | "venice-chat-completions"
     | "coreweave-chat-completions"
-    | "novita-chat-completions";
+    | "novita-chat-completions"
+    | "moonshot-chat-completions";
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -341,9 +349,11 @@ function base(
                               ? "coreweave-chat-completions"
                               : state.options.service === "novita"
                                 ? "novita-chat-completions"
-                                : state.options.service === "local"
-                                  ? "local-chat-completions"
-                                  : "openai-chat-completions",
+                                : state.options.service === "moonshot"
+                                  ? "moonshot-chat-completions"
+                                  : state.options.service === "local"
+                                    ? "local-chat-completions"
+                                    : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -429,14 +439,18 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (value === undefined) return;
   if (value === null) {
     if (state.options.service === "groq") state.hasNullReasoning = true;
+    else if (state.options.service === "moonshot") protocolError("malformed-reasoning-content");
     return;
   }
   if (
     (state.options.service !== "deepseek" &&
+      state.options.service !== "moonshot" &&
       state.options.service !== "cerebras" &&
       state.options.service !== "groq" &&
       state.options.service !== "fireworks") ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
+    (state.options.service === "moonshot" &&
+      !moonshotThinkingEnabled(state.selection.model, state.options.moonshot)) ||
     (state.options.service === "cerebras" &&
       cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === false) ||
     (state.options.service === "groq" &&
@@ -584,9 +598,11 @@ function finish(state: StreamState): ChatCompletionsResult {
   const reasoningExpected =
     state.options.service === "deepseek"
       ? state.options.thinking.enabled
-      : state.options.service === "cerebras"
-        ? cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === true
-        : false;
+      : state.options.service === "moonshot"
+        ? moonshotReasoningRequired(state.selection.model, state.options.moonshot)
+        : state.options.service === "cerebras"
+          ? cerebrasReasoningExpected(state.selection.model, state.options.cerebras) === true
+          : false;
   if (reasoningExpected && !state.hasReasoning) {
     return failure(state.selection, state, "incomplete", {
       kind: "provider-incomplete",
@@ -705,7 +721,9 @@ function processEvent(
         key !== "tool_calls" &&
         !(
           key === "reasoning_content" &&
-          (state.options.service === "deepseek" || state.options.service === "fireworks")
+          (state.options.service === "deepseek" ||
+            state.options.service === "fireworks" ||
+            state.options.service === "moonshot")
         ) &&
         !(
           key === "reasoning" &&
@@ -740,8 +758,13 @@ function processEvent(
     if (!state.projectProgress(partialText(state)))
       protocolError("credential-reflected-in-response");
   }
+  if (state.options.service === "moonshot" && content === null) {
+    protocolError("unsupported-message-content");
+  }
   const reasoningField =
-    state.options.service === "deepseek" || state.options.service === "fireworks"
+    state.options.service === "deepseek" ||
+    state.options.service === "fireworks" ||
+    state.options.service === "moonshot"
       ? "reasoning_content"
       : state.options.service === "cerebras" || state.options.service === "groq"
         ? "reasoning"
@@ -911,12 +934,15 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "role",
       "content",
       "tool_calls",
+      ...(state.options.service === "moonshot" ? ["reasoning_content"] : []),
       ...(state.options.service === "venice" ? ["reasoning_content"] : []),
       ...(state.options.service === "openrouter" ? ["reasoning_details"] : []),
     ]) ||
     message["role"] !== "assistant" ||
     !Object.hasOwn(message, "content") ||
-    (message["content"] !== null && typeof message["content"] !== "string")
+    (state.options.service === "moonshot"
+      ? typeof message["content"] !== "string"
+      : message["content"] !== null && typeof message["content"] !== "string")
   ) {
     protocolError("unsupported-completion-message");
   }
@@ -926,6 +952,9 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     message["reasoning_content"] !== null
   ) {
     protocolError("unsupported-reasoning-content");
+  }
+  if (state.options.service === "moonshot" && Object.hasOwn(message, "reasoning_content")) {
+    appendReasoningDelta(state, message["reasoning_content"]);
   }
   const content = message["content"];
   if (typeof content === "string") {
@@ -1182,6 +1211,7 @@ export async function requestChatCompletions(
     ...(request.venice === undefined ? {} : { venice: request.venice }),
     ...(request.coreweave === undefined ? {} : { coreweave: request.coreweave }),
     ...(request.novita === undefined ? {} : { novita: request.novita }),
+    ...(request.moonshot === undefined ? {} : { moonshot: request.moonshot }),
   });
   const selection = pinSelection(request.selection, options.service);
   validateChatCompletionsOptionsForModel(selection.model, options);
@@ -1237,22 +1267,28 @@ export async function requestChatCompletions(
                               ? COREWEAVE_ENDPOINT
                               : options.service === "novita"
                                 ? NOVITA_ENDPOINT
-                                : options.service === "local"
-                                  ? options.local.endpoint
-                                  : OPENAI_ENDPOINT;
+                                : options.service === "moonshot"
+                                  ? MOONSHOT_ENDPOINT
+                                  : options.service === "local"
+                                    ? options.local.endpoint
+                                    : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         ...(options.service === "local" ? {} : { authorization: `Bearer ${selection.apiKey}` }),
         accept:
-          options.service === "local" ||
-          options.service === "siliconflow-cn" ||
-          options.service === "openrouter" ||
-          options.service === "venice" ||
-          options.service === "coreweave" ||
-          options.service === "novita"
-            ? "application/json"
-            : "text/event-stream",
+          options.service === "moonshot"
+            ? options.moonshot.responseMode === "json"
+              ? "application/json"
+              : "text/event-stream"
+            : options.service === "local" ||
+                options.service === "siliconflow-cn" ||
+                options.service === "openrouter" ||
+                options.service === "venice" ||
+                options.service === "coreweave" ||
+                options.service === "novita"
+              ? "application/json"
+              : "text/event-stream",
         "content-type": "application/json",
         ...(options.service === "coreweave"
           ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }
@@ -1299,7 +1335,8 @@ export async function requestChatCompletions(
     options.service === "openrouter" ||
     options.service === "venice" ||
     options.service === "coreweave" ||
-    options.service === "novita"
+    options.service === "novita" ||
+    (options.service === "moonshot" && options.moonshot.responseMode === "json")
   ) {
     return readCompletionJson(response, state, signal);
   }

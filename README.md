@@ -301,6 +301,57 @@ beta server-side `strict` mode is not requested; SyPi still locally validates
 tool arguments and permissions before effects. Required or named tool choices
 are not sent, and DeepSeek does not support them in thinking mode.
 
+Moonshot's global Kimi API uses the fixed
+`https://api.moonshot.ai/v1/chat/completions` endpoint through the same private
+Chat Completions provider. This is direct API-key access only; it does not
+establish support for Kimi Code plans, China-region services, or other account
+paths. Select one of the documented models explicitly:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "moonshot",
+  moonshot: {
+    reasoningEffort: "high", // kimi-k3 only
+    maxCompletionTokens: 32_768,
+    responseMode: "sse",
+    cacheWriteTtl: "1h",
+  },
+  selection: { accountId, apiKey, model: "kimi-k3" },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+`kimi-k3` requires an explicit `reasoningEffort` of `low`, `high`, or `max`.
+`kimi-k2.6` instead requires `thinking: { type: "enabled" | "disabled",
+keep: null | "all" }`; disabled thinking requires `keep: null`. `kimi-k2.7-code`
+and `kimi-k2.7-code-highspeed` require `thinking: { type: "enabled", keep:
+"all" }`. Controls for unknown models or mismatched model families are refused
+before sending. The selected output budget is capped at 1,048,576 tokens for
+K3 and 256,000 for K2; the prompt plus output must still fit the selected
+model's context window. For K2 thinking tasks, the provider recommends at least
+16,000 tokens; smaller selected budgets can truncate reasoning or content.
+`max_completion_tokens` is used instead of deprecated `max_tokens`.
+
+Choose `responseMode` as `"json"` or `"sse"`. SSE requests ask for final-chunk
+usage. Cache writes use the provider's `implicit` mode, which cannot be
+disabled through this API; the selected `cacheWriteTtl` is `"5m"` or `"1h"`.
+The provider may bill cache writes; the setting is not a billing estimate or
+guarantee. The API does not echo the applied cache TTL. Native
+`reasoning_content`, tool-call IDs, and paired tool results remain in history
+for the same account, model, and settings; incompatible opaque history is
+refused rather than retagged or silently dropped. Tools continue through
+SyPi's local argument, permission, revocation, and receipt checks. This path
+supports selected text and function tools only; it does not claim vision or
+structured-output support.
+
+See the current [Kimi Chat Completions API](https://platform.kimi.ai/docs/api/chat),
+[model parameter reference](https://platform.kimi.ai/docs/api/models-overview),
+[thinking guide](https://platform.kimi.ai/docs/guide/use-thinking-models), and
+[tool-calling guide](https://platform.kimi.ai/docs/guide/use-kimi-api-to-complete-tool-calls).
+Synthetic fetcher tests qualify the local request and tool loop only, not live
+account entitlement, model availability, or vendor interoperability.
+
 Cerebras uses only the fixed official
 `https://api.cerebras.ai/v1/chat/completions` origin and may be selected without
 changing the Chat Completions protocol family or client wire fields:
