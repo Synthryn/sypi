@@ -268,6 +268,8 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       recordResult: (scope, effectId, outcome) =>
         openedJournal.recordResult(scope, effectId, outcome),
       readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: (historyIdentity, targetClientId) =>
+        openedJournal.discoverSubmissions(historyIdentity, targetClientId),
       lastSequence: () => openedJournal.lastSequence(),
       close: () => openedJournal.close(),
     };

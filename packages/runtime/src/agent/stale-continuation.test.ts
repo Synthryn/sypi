@@ -392,6 +392,8 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
       recordResult: (scope, effectId, outcome) =>
         openedJournal.recordResult(scope, effectId, outcome),
       readSubmission: (scope) => openedJournal.readSubmission(scope),
+      discoverSubmissions: (historyIdentity, targetClientId) =>
+        openedJournal.discoverSubmissions(historyIdentity, targetClientId),
       lastSequence: () => openedJournal.lastSequence(),
       close: () => openedJournal.close(),
     };
