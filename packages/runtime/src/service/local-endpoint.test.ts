@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -122,6 +122,101 @@ function completion(): Response {
     }),
     { headers: { "content-type": "application/json" } },
   );
+}
+
+function event(value: ControlObject): string {
+  return `data: ${JSON.stringify(value)}\n\n`;
+}
+
+function chunk(choice: ControlObject, id: string): ControlObject {
+  return {
+    id,
+    object: "chat.completion.chunk",
+    created: 1_800_000_323,
+    model,
+    choices: [choice],
+  };
+}
+
+function stream(chunks: readonly ControlObject[]): Response {
+  return new Response([...chunks.map(event), "data: [DONE]\n\n"].join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function holdLocalStream(
+  first: string,
+  signal: AbortSignal,
+): {
+  readonly response: Response;
+  readonly ready: Promise<void>;
+  readonly signalAborted: boolean;
+  finishAbort(): void;
+} {
+  let ready!: () => void;
+  let release!: () => void;
+  let stopped = false;
+  let finished = false;
+  const readyPromise = new Promise<void>((resolve) => (ready = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const abort = () => {
+    stopped = true;
+    release();
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(first));
+    },
+    async pull(controller) {
+      ready();
+      await gate;
+      if (finished) return;
+      finished = true;
+      signal.removeEventListener("abort", abort);
+      if (stopped || signal.aborted) controller.error(new Error("local reader stopped"));
+      else controller.close();
+    },
+    cancel() {
+      finished = true;
+      release();
+      signal.removeEventListener("abort", abort);
+    },
+  });
+  return {
+    response: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    ready: readyPromise,
+    get signalAborted() {
+      return signal.aborted;
+    },
+    finishAbort() {
+      abort();
+    },
+  };
+}
+
+async function admittedTarget(
+  client: PrivateLocalConnection,
+  submissionId: string,
+): Promise<ControlObject> {
+  for (;;) {
+    const notice = await notification(client, "runtime.session.event");
+    const frame = object(notice.params)["frame"];
+    if (typeof frame !== "string") continue;
+    const envelope = object(parseControlFrame(new TextEncoder().encode(frame)).value);
+    const lifecycle = object(envelope["event"]);
+    if (lifecycle["kind"] !== "submission.accepted" || lifecycle["submissionId"] !== submissionId) {
+      continue;
+    }
+    if (lifecycle["disposition"] !== "started" || lifecycle["execution"] === null) {
+      throw new Error("accepted submission omitted its execution identity");
+    }
+    return {
+      identity: object(envelope["identity"]),
+      submissionId,
+      execution: object(lifecycle["execution"]),
+    };
+  }
 }
 
 it("private anonymous local profiles preserve receipts and replay", async () => {
@@ -303,6 +398,201 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
     expect(await journal.readSubmission(scope)).toEqual(receipt);
     expect(requests).toHaveLength(2);
   } finally {
+    await client?.close().catch(() => undefined);
+    await journal?.close();
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("private local streaming publishes progress before completion and stops effects", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-local-streaming-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const file = join(workspaceDirectory, "allowed", "notes.txt");
+  const contents = "Read once before stopping the local stream.\n";
+  const submissionId = "anonymous-local-streaming-submission";
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+  writeFileSync(file, contents);
+
+  const local = {
+    endpoint,
+    capabilities: "functions" as "functions" | "none",
+    responseMode: "sse" as "json" | "sse",
+  };
+  const selection = { accountId, apiKey: "", model };
+  const requests: CapturedRequest[] = [];
+  let held: ReturnType<typeof holdLocalStream> | undefined;
+  const provider: PrivateRuntimeProvider = {
+    kind: "chat-completions",
+    service: "local",
+    local,
+    label: "Synthetic anonymous local stream",
+    credentialReference: "anonymous-local-stream-binding",
+    modelReference: "anonymous-local-stream-model",
+    selection,
+    fetcher: async (input, init) => {
+      requests.push(captureRequest(input, init));
+      if (requests.length === 1) {
+        return stream([
+          chunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "local-stream-read-call",
+                    type: "function",
+                    function: {
+                      name: "read",
+                      arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "local-stream-tool-completion",
+          ),
+        ]);
+      }
+      if (requests.length === 2) {
+        if (!init?.signal) throw new Error("local stream request omitted its stop signal");
+        held = holdLocalStream(
+          event(
+            chunk(
+              {
+                index: 0,
+                delta: { role: "assistant", content: "A partial local answer." },
+                finish_reason: null,
+              },
+              "local-stream-pending-completion",
+            ),
+          ),
+          init.signal,
+        );
+        return held.response;
+      }
+      throw new Error("local stream request was unexpectedly replayed");
+    },
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let stopClient: PrivateLocalConnection | undefined;
+  let journal: OpenJournal | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+      grants: [{ id: "local-read", directory: "allowed", operations: ["read"] }],
+    });
+    local.responseMode = "json";
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const controlClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    stopClient = controlClient;
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const execution = executionFrom(opened);
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
+
+    const targetPromise = admittedTarget(client, submissionId);
+    const progressPromise = notification(client, "runtime.session.progress");
+    const terminalPromise = notification(client, "runtime.session.terminal");
+    let terminalSeen = false;
+    void terminalPromise.then(() => (terminalSeen = true));
+    const submittedPromise = client.sendFrame(
+      encodeRpcRequest("client.session.submit", "anonymous-local-stream-submit", {
+        sequenceId: submissionId,
+        payload: { text: "Read the note, then answer." },
+        execution,
+      }),
+    );
+    const target = await targetPromise;
+    const progress = await progressPromise;
+    expect(progress.params).toMatchObject({
+      submissionId,
+      text: "A partial local answer.",
+    });
+    if (!held) throw new Error("local stream response was not created");
+    await held.ready;
+    expect(terminalSeen).toBe(false);
+    expect(requests).toHaveLength(2);
+    expect(requests.map(({ body }) => body["stream"])).toEqual([true, true]);
+    expect(requests.map(({ headers }) => headers.get("accept"))).toEqual([
+      "text/event-stream",
+      "text/event-stream",
+    ]);
+    expect(requests.map(({ url }) => url)).toEqual([endpoint, endpoint]);
+    expect(requests.every(({ headers }) => headers.get("authorization") === null)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(contents);
+
+    expect(result(await rpc(controlClient, "client.session.stop", target))).toMatchObject({
+      status: "pending",
+    });
+    expect(held.signalAborted).toBe(true);
+    const terminal = await terminalPromise;
+    expect(terminal.params).toMatchObject({ submissionId, status: "stopped" });
+    expect(result(parseRpcEnvelope(await submittedPromise))).toMatchObject({ status: "admitted" });
+    expect(requests).toHaveLength(2);
+    expect(readFileSync(file, "utf8")).toBe(contents);
+
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const terminalParams = object(terminal.params);
+    const identity = object(terminalParams["identity"]);
+    const runtimeId = identity["runtimeId"];
+    const historyId = identity["historyId"];
+    const sessionId = identity["sessionId"];
+    if (
+      typeof runtimeId !== "string" ||
+      typeof historyId !== "string" ||
+      typeof sessionId !== "string"
+    ) {
+      throw new Error("terminal notification omitted its history identity");
+    }
+    const scope = {
+      identity: { runtimeId, historyId, sessionId } satisfies EventHistoryIdentity,
+      clientId: "private-user",
+      submissionId,
+    };
+    const receipt = await journal.readSubmission(scope);
+    expect(receipt?.effects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          effectId: "__sypi_chat_completions_file_loop_round_1__",
+          outcome: "completed",
+        }),
+        expect.objectContaining({ effectId: "local-stream-read-call", outcome: "completed" }),
+      ]),
+    );
+
+    const lastSequence = await journal.lastSequence();
+    const reopened = object(result(await rpc(client, "client.runtime.open", {})));
+    const duplicate = await client.sendFrame(
+      encodeRpcRequest("client.session.submit", "anonymous-local-stream-duplicate", {
+        sequenceId: submissionId,
+        payload: { text: "Read the note, then answer." },
+        execution: executionFrom(reopened),
+      }),
+    );
+    expect(result(parseRpcEnvelope(duplicate))).toMatchObject({ status: "admitted" });
+    expect(await journal.lastSequence()).toBe(lastSequence);
+    expect(await journal.readSubmission(scope)).toEqual(receipt);
+    expect(requests).toHaveLength(2);
+  } finally {
+    held?.finishAbort();
+    await stopClient?.close().catch(() => undefined);
     await client?.close().catch(() => undefined);
     await journal?.close();
     if (application) {

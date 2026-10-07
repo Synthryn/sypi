@@ -162,7 +162,14 @@ function providerIdFor(
   if (service === "local") {
     if (!model || options?.service !== "local") throw contextUnavailable();
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([model, options.local.endpoint, options.local.capabilities]))
+      .update(
+        JSON.stringify([
+          model,
+          options.local.endpoint,
+          options.local.capabilities,
+          options.local.responseMode,
+        ]),
+      )
       .digest("hex");
     return `${LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
   }

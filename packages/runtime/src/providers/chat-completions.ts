@@ -1195,6 +1195,20 @@ async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined);
 }
 
+function localStreamProgress(onProgress?: (text: string) => void): (text: string) => boolean {
+  let published = "";
+  return (progressText) => {
+    if (progressText.length <= published.length) return true;
+    published = progressText;
+    try {
+      onProgress?.(progressText);
+    } catch {
+      // A presentation failure does not change the local provider outcome.
+    }
+    return true;
+  };
+}
+
 /** Internal Chat Completions boundary; it never executes, stores, retries, or falls back. */
 export async function requestChatCompletions(
   request: ChatCompletionsRequest,
@@ -1222,7 +1236,9 @@ export async function requestChatCompletions(
     options,
     projectProgress:
       selection.apiKey === ""
-        ? () => true
+        ? options.service === "local" && options.local.responseMode === "sse"
+          ? localStreamProgress(request.onProgress)
+          : () => true
         : createSafeProgress(selection.apiKey, request.onProgress),
     events: [],
     textParts: [],
@@ -1281,14 +1297,17 @@ export async function requestChatCompletions(
             ? options.moonshot.responseMode === "json"
               ? "application/json"
               : "text/event-stream"
-            : options.service === "local" ||
-                options.service === "siliconflow-cn" ||
-                options.service === "openrouter" ||
-                options.service === "venice" ||
-                options.service === "coreweave" ||
-                options.service === "novita"
-              ? "application/json"
-              : "text/event-stream",
+            : options.service === "local"
+              ? options.local.responseMode === "json"
+                ? "application/json"
+                : "text/event-stream"
+              : options.service === "siliconflow-cn" ||
+                  options.service === "openrouter" ||
+                  options.service === "venice" ||
+                  options.service === "coreweave" ||
+                  options.service === "novita"
+                ? "application/json"
+                : "text/event-stream",
         "content-type": "application/json",
         ...(options.service === "coreweave"
           ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }
@@ -1330,7 +1349,7 @@ export async function requestChatCompletions(
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
   }
   if (
-    options.service === "local" ||
+    (options.service === "local" && options.local.responseMode === "json") ||
     options.service === "siliconflow-cn" ||
     options.service === "openrouter" ||
     options.service === "venice" ||

@@ -188,6 +188,8 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 }
 ```
 
+Local `responseMode` may be `json` or `sse`; omission preserves JSON mode.
+
 Other advanced settings use a provider-namespaced JSON object capped at 16,384
 bytes and validated by the selected provider's existing option rules. Supported
 kinds are `responses`, `xai-responses`, `meta-responses`, `azure-responses`, `messages`,
@@ -847,6 +849,7 @@ private runtime provider boundary:
   local: {
     endpoint: "http://127.0.0.1:1234/v1/chat/completions",
     capabilities: "functions", // or "none"
+    responseMode: "sse", // optional; defaults to "json"
   },
   selection: { accountId, apiKey: "", model },
   // label, credentialReference, modelReference, and fetcher are also required
@@ -860,14 +863,16 @@ and proxy/fallback behavior are not supported. The service sends no
 authorization or cookie headers and requires an empty API key; other providers
 keep their existing credential rules. `functions` reuses SyPi's local
 permission-checked tools. `none` sends no tool schemas and refuses unsolicited
-function calls before local tool execution. Both modes use one non-streaming
-JSON completion; reasoning controls are unsupported. The selected endpoint,
-model, and capability mode bind local history, so changing them does not reuse
-stale provider-specific history. This declares a supported request contract,
-not that a particular local engine implements it; no engine interoperability,
-live endpoint, or model availability is qualified. See the standard [Chat
-Completions reference](https://developers.openai.com/api/reference/resources/chat)
-for the chosen JSON protocol shape.
+function calls before local tool execution. JSON mode sends and decodes one JSON
+completion; SSE mode sends an explicit stream request and publishes bounded text
+progress before completion. Both modes reject mismatched response content
+types; reasoning controls are unsupported. The selected endpoint, model,
+capability, and response modes bind local history, so changing them does not
+reuse stale provider-specific history. This declares a supported request
+contract, not that a particular local engine implements it; no engine
+interoperability, live endpoint, or model availability is qualified. See the
+standard [Chat Completions reference](https://developers.openai.com/api/reference/resources/chat)
+for the chosen protocol shape.
 
 OpenRouter uses only `https://openrouter.ai/api/v1/chat/completions` and must be
 selected by the trusted runtime caller with explicit routing and data choices:

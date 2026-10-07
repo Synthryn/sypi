@@ -254,7 +254,7 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
   return object(value);
 }
 
-it("local capabilities preserve tool authority and history", async () => {
+it("local streaming preserves tool authority and changed-mode history", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-local-chat-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -283,43 +283,53 @@ it("local capabilities preserve tool authority and history", async () => {
       if (typeof init?.body !== "string") throw new Error("local request body was not JSON");
       requestBodies.push(object(JSON.parse(init.body)));
       if (requestBodies.length === 1) {
-        return cnCompletion(
-          "local-tool-response",
-          {
-            role: "assistant",
-            content: "I will inspect the note.",
-            tool_calls: [
-              {
-                id: "local-read-call",
-                type: "function",
-                function: {
-                  name: "read",
-                  arguments: JSON.stringify({ path: "allowed/notes.txt" }),
-                },
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "local-read-call",
+                    type: "function",
+                    function: {
+                      name: "read",
+                      arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                    },
+                  },
+                  {
+                    index: 1,
+                    id: "local-edit-call",
+                    type: "function",
+                    function: {
+                      name: "edit",
+                      arguments: JSON.stringify({
+                        path: "allowed/notes.txt",
+                        expectedRevision: revision(before),
+                        replacement: "must remain unchanged\n",
+                      }),
+                    },
+                  },
+                ],
               },
-              {
-                id: "local-edit-call",
-                type: "function",
-                function: {
-                  name: "edit",
-                  arguments: JSON.stringify({
-                    path: "allowed/notes.txt",
-                    expectedRevision: revision(before),
-                    replacement: "must remain unchanged\n",
-                  }),
-                },
-              },
-            ],
-          },
-          "tool_calls",
-        );
+              finish_reason: "tool_calls",
+            },
+            "local-tool-response",
+          ),
+        ]);
       }
       if (requestBodies.length === 2) {
-        return cnCompletion(
-          "local-final-response",
-          { role: "assistant", content: "The note was read and the edit was denied." },
-          "stop",
-        );
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { role: "assistant", content: "The note was read and the edit was denied." },
+              finish_reason: "stop",
+            },
+            "local-final-response",
+          ),
+        ]);
       }
       throw new Error("local Chat Completions request was unexpectedly replayed");
     };
@@ -329,7 +339,7 @@ it("local capabilities preserve tool authority and history", async () => {
       admitted,
       selection: localSelection,
       service: "local",
-      local: { endpoint, capabilities: "functions" },
+      local: { endpoint, capabilities: "functions", responseMode: "sse" },
       journal,
       maxModelRequests: 2,
       fetcher,
@@ -350,7 +360,7 @@ it("local capabilities preserve tool authority and history", async () => {
     if (!firstBody || !Array.isArray(firstBody["tools"])) {
       throw new Error("functions capability omitted its local function schemas");
     }
-    expect(firstBody["stream"]).toBe(false);
+    expect(firstBody["stream"]).toBe(true);
     expect(firstBody["tools"].map((tool) => object(object(tool)["function"])["name"])).toContain(
       "read",
     );
@@ -389,11 +399,28 @@ it("local capabilities preserve tool authority and history", async () => {
     for (const [sequenceId, local, model] of [
       [
         "local-target-changed",
-        { endpoint: "http://127.0.0.1:1235/v1/chat/completions", capabilities: "functions" },
+        {
+          endpoint: "http://127.0.0.1:1235/v1/chat/completions",
+          capabilities: "functions",
+          responseMode: "sse",
+        },
         selection.model,
       ],
-      ["local-capabilities-changed", { endpoint, capabilities: "none" }, selection.model],
-      ["local-model-changed", { endpoint, capabilities: "functions" }, "another-local-model"],
+      [
+        "local-capabilities-changed",
+        { endpoint, capabilities: "none", responseMode: "sse" },
+        selection.model,
+      ],
+      [
+        "local-mode-changed",
+        { endpoint, capabilities: "functions", responseMode: "json" },
+        selection.model,
+      ],
+      [
+        "local-model-changed",
+        { endpoint, capabilities: "functions", responseMode: "sse" },
+        "another-local-model",
+      ],
     ] as const) {
       const changed = await admit(runtime, sequenceId, "session-local-functions");
       const refused = await runAdmittedChatCompletionsFileLoop({
@@ -415,30 +442,35 @@ it("local capabilities preserve tool authority and history", async () => {
       admitted: noneAdmission,
       selection: localSelection,
       service: "local",
-      local: { endpoint, capabilities: "none" },
+      local: { endpoint, capabilities: "none", responseMode: "sse" },
       journal,
       maxModelRequests: 1,
       fetcher: async (_input, init) => {
         if (typeof init?.body !== "string") throw new Error("local none request body was not JSON");
         noneBody = object(JSON.parse(init.body));
-        return cnCompletion(
-          "local-unsolicited-tool",
-          {
-            role: "assistant",
-            content: "Unexpected function call.",
-            tool_calls: [
-              {
-                id: "local-unsolicited-read",
-                type: "function",
-                function: {
-                  name: "read",
-                  arguments: JSON.stringify({ path: "allowed/notes.txt" }),
-                },
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                content: "Unexpected function call.",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "local-unsolicited-read",
+                    type: "function",
+                    function: {
+                      name: "read",
+                      arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                    },
+                  },
+                ],
               },
-            ],
-          },
-          "tool_calls",
-        );
+              finish_reason: "tool_calls",
+            },
+            "local-unsolicited-tool",
+          ),
+        ]);
       },
     });
     expect(noneTurn).toMatchObject({
@@ -448,6 +480,7 @@ it("local capabilities preserve tool authority and history", async () => {
     });
     expect(noneBody).not.toHaveProperty("tools");
     expect(noneBody).not.toHaveProperty("tool_choice");
+    expect(noneBody).toMatchObject({ stream: true });
     expect(readFileSync(file, "utf8")).toBe(before);
   } finally {
     await journal?.close();

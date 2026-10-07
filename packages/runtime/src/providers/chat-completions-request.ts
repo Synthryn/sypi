@@ -112,12 +112,17 @@ export interface ChatCompletionsOptions {
 export interface LocalChatCompletionsSettings {
   readonly endpoint: string;
   readonly capabilities: "functions" | "none";
+  readonly responseMode?: "json" | "sse";
 }
 
 export type CapturedChatCompletionsOptions =
   | {
       readonly service: "local";
-      readonly local: { readonly endpoint: string; readonly capabilities: "functions" | "none" };
+      readonly local: {
+        readonly endpoint: string;
+        readonly capabilities: "functions" | "none";
+        readonly responseMode: "json" | "sse";
+      };
     }
   | { readonly service: "openai" }
   | {
@@ -565,8 +570,10 @@ export function captureChatCompletionsOptions(
     }
     const localKeys = Reflect.ownKeys(rawLocal);
     if (
-      localKeys.length !== 2 ||
-      localKeys.some((key) => key !== "endpoint" && key !== "capabilities")
+      localKeys.some(
+        (key) => key !== "endpoint" && key !== "capabilities" && key !== "responseMode",
+      ) ||
+      !["endpoint", "capabilities"].every((key) => localKeys.includes(key))
     ) {
       throw new TypeError("local Chat Completions settings contain unsupported fields");
     }
@@ -583,7 +590,14 @@ export function captureChatCompletionsOptions(
     if (capabilities !== "functions" && capabilities !== "none") {
       throw new TypeError("local Chat Completions capabilities must be functions or none");
     }
-    return Object.freeze({ service, local: Object.freeze({ endpoint, capabilities }) });
+    const responseMode = localKeys.includes("responseMode") ? values.get("responseMode") : "json";
+    if (responseMode !== "json" && responseMode !== "sse") {
+      throw new TypeError("local Chat Completions responseMode must be json or sse");
+    }
+    return Object.freeze({
+      service,
+      local: Object.freeze({ endpoint, capabilities, responseMode }),
+    });
   }
   if (service === "moonshot") {
     if (
@@ -1242,12 +1256,13 @@ export function serializeChatCompletionsRequestBody(
     stream:
       options.service === "moonshot"
         ? options.moonshot.responseMode === "sse"
-        : options.service !== "local" &&
-          options.service !== "siliconflow-cn" &&
-          options.service !== "openrouter" &&
-          options.service !== "venice" &&
-          options.service !== "coreweave" &&
-          options.service !== "novita",
+        : options.service === "local"
+          ? options.local.responseMode === "sse"
+          : options.service !== "siliconflow-cn" &&
+            options.service !== "openrouter" &&
+            options.service !== "venice" &&
+            options.service !== "coreweave" &&
+            options.service !== "novita",
     ...(options.service === "openrouter"
       ? {
           provider: {

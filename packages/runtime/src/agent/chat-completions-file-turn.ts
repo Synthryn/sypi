@@ -368,7 +368,11 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                     : options.service === "novita"
                       ? [options.novita.maxOutputTokens]
                       : options.service === "local"
-                        ? [options.local.endpoint, options.local.capabilities]
+                        ? [
+                            options.local.endpoint,
+                            options.local.capabilities,
+                            options.local.responseMode,
+                          ]
                         : options.service === "moonshot"
                           ? [
                               options.moonshot.reasoningEffort ?? null,

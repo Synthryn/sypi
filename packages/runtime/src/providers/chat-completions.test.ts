@@ -3749,3 +3749,189 @@ it("selected anonymous loopback endpoint rejects unapproved destinations", async
   );
   expect(redirected).toMatchObject({ status: "rejected", error: { kind: "redirect" } });
 });
+
+it("selected local response modes preserve bounded streaming and cancellation", async () => {
+  const localSelection = { ...selection, apiKey: "" };
+  const endpoint = "http://127.0.0.17:1234/v1/chat/completions";
+  const captured: ReturnType<typeof requestCapture>[] = [];
+  const defaultOptions = captureChatCompletionsOptions({
+    service: "local",
+    local: { endpoint, capabilities: "functions" },
+  });
+  if (defaultOptions.service !== "local") throw new Error("local options changed service");
+  expect(defaultOptions.local.responseMode).toBe("json");
+
+  const json = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: requestBody,
+      service: "local",
+      local: { endpoint, capabilities: "functions", responseMode: "json" },
+    },
+    async (input, init) => {
+      captured.push(requestCapture(input, init));
+      expect(init?.credentials).toBe("omit");
+      return new Response(
+        JSON.stringify({
+          id: "local-json-completion",
+          object: "chat.completion",
+          created: 1_800_000_323,
+          model: selection.model,
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "Local JSON response." },
+              finish_reason: "stop",
+            },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  );
+  expect(json).toMatchObject({ status: "completed", text: "Local JSON response." });
+  expect(captured[0]).toMatchObject({
+    url: endpoint,
+    redirect: "manual",
+    body: { model: selection.model, stream: false },
+  });
+  expect(captured[0]?.headers.get("accept")).toBe("application/json");
+  expect(captured[0]?.headers.get("authorization")).toBeNull();
+  expect(captured[0]?.headers.get("cookie")).toBeNull();
+
+  const progress: string[] = [];
+  const sse = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: requestBody,
+      service: "local",
+      local: { endpoint, capabilities: "functions", responseMode: "sse" },
+      onProgress: (value) => progress.push(value),
+    },
+    async (input, init) => {
+      captured.push(requestCapture(input, init));
+      expect(init?.credentials).toBe("omit");
+      return streamResponse(
+        [
+          event(
+            chunk({
+              index: 0,
+              delta: { role: "assistant", content: "Local " },
+              finish_reason: null,
+            }),
+          ),
+          event(
+            chunk({
+              index: 0,
+              delta: { content: "SSE response." },
+              finish_reason: "stop",
+            }),
+          ),
+          "data: [DONE]\n\n",
+        ].join(""),
+        2,
+      );
+    },
+  );
+  expect(sse).toMatchObject({ status: "completed", text: "Local SSE response." });
+  expect(progress).toEqual(["Local ", "Local SSE response."]);
+  expect(captured[1]).toMatchObject({
+    url: endpoint,
+    redirect: "manual",
+    body: { model: selection.model, stream: true },
+  });
+  expect(captured[1]?.headers.get("accept")).toBe("text/event-stream");
+  expect(captured[1]?.headers.get("authorization")).toBeNull();
+  expect(captured[1]?.headers.get("cookie")).toBeNull();
+
+  const jsonModeWithSse = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: { endpoint, capabilities: "none", responseMode: "json" },
+    },
+    async () => streamResponse("data: [DONE]\n\n"),
+  );
+  expect(jsonModeWithSse).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unexpected-content-type" },
+  });
+
+  const sseModeWithJson = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: { endpoint, capabilities: "none", responseMode: "sse" },
+    },
+    async () => new Response("{}", { headers: { "content-type": "application/json" } }),
+  );
+  expect(sseModeWithJson).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "unexpected-content-type" },
+  });
+
+  const truncated = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: { endpoint, capabilities: "none", responseMode: "sse" },
+    },
+    async () =>
+      streamResponse(
+        event(
+          chunk({
+            index: 0,
+            delta: { content: "partial only" },
+            finish_reason: null,
+          }),
+        ),
+      ),
+  );
+  expect(truncated).toMatchObject({
+    status: "unknown",
+    error: { kind: "transport", phase: "stream" },
+  });
+
+  const controller = new AbortController();
+  const cancelled = await requestChatCompletions(
+    {
+      selection: localSelection,
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: { endpoint, capabilities: "none", responseMode: "sse" },
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    },
+    async (_input, init) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("local stream request omitted its signal");
+      const body = new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.enqueue(
+            new TextEncoder().encode(
+              event(
+                chunk({
+                  index: 0,
+                  delta: { content: "abort after progress" },
+                  finish_reason: null,
+                }),
+              ),
+            ),
+          );
+          signal.addEventListener("abort", () => streamController.error(new Error("aborted")), {
+            once: true,
+          });
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    },
+  );
+  expect(controller.signal.aborted).toBe(true);
+  expect(cancelled).toMatchObject({
+    status: "unknown",
+    error: { kind: "cancelled", phase: "stream" },
+  });
+});
