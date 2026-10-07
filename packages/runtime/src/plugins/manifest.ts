@@ -128,10 +128,17 @@ function parseVersion(value: string): readonly [number, number, number] | undefi
 
 function validPinnedVersion(value: string): boolean {
   const match =
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u.exec(
       value,
     );
-  return match !== null && parseVersion(`${match[1]}.${match[2]}.${match[3]}`) !== undefined;
+  return (
+    match !== null &&
+    parseVersion(`${match[1]}.${match[2]}.${match[3]}`) !== undefined &&
+    (match[4]?.split(".") ?? []).every(
+      (identifier) =>
+        !/^\d+$/u.test(identifier) || identifier === "0" || !identifier.startsWith("0"),
+    )
+  );
 }
 
 // ponytail: accept exact/caret/x ranges only; extend when a private manifest needs more.

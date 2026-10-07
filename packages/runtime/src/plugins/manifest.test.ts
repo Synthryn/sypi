@@ -154,6 +154,98 @@ function barrier(): { readonly promise: Promise<void>; readonly release: () => v
   return { promise, release: () => resolve() };
 }
 
+it("private manifest pins reject malformed version suffixes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-private-plugin-versions-"));
+  try {
+    const sentinel = join(root, "entry-ran");
+    const processEntry = join(root, "entry.mjs");
+    await writeFile(
+      processEntry,
+      `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinel)}, "ran");`,
+    );
+
+    const cases = [
+      { version: "1.0.0", valid: true },
+      { version: "1.0.0-alpha.1", valid: true },
+      { version: "1.0.0-alpha-beta", valid: true },
+      { version: "1.0.0-alpha2", valid: true },
+      { version: "1.0.0-alpha.1+build.001", valid: true },
+      { version: "1.0.0-alpha..1", valid: false },
+      { version: "1.0.0+build..1", valid: false },
+      { version: "1.0.0-01", valid: false },
+      { version: "1.0.0-alpha.01", valid: false },
+    ] as const;
+    const paths = ["metadata/plugin.json", "metadata/dependency.json"] as const;
+    const outcomes: {
+      readonly valid: boolean;
+      readonly version: string;
+      readonly root: Awaited<ReturnType<typeof read>>;
+      readonly dependency: Awaited<ReturnType<typeof read>>;
+    }[] = [];
+
+    for (const [index, { version, valid }] of cases.entries()) {
+      const pluginIdentity = { ...identity(`plugin-${index}`), version };
+      const dependencyIdentity = { ...identity(`dependency-${index}`), version };
+      const plugin: PluginManifest = {
+        ...manifest(pluginIdentity.id, [dependencyIdentity]),
+        identity: pluginIdentity,
+        entry: { kind: "process", command: process.execPath, args: [processEntry] },
+      };
+      const dependency: PluginManifest = {
+        ...manifest(dependencyIdentity.id),
+        identity: dependencyIdentity,
+      };
+      await writeManifests(root, [
+        { path: paths[0], value: plugin },
+        { path: paths[1], value: dependency },
+      ]);
+      const rootDisclosure = await read(root, paths, [pluginIdentity]);
+
+      const malformedDependencyIdentity = { ...dependencyIdentity, id: `malformed-${index}` };
+      const dependentRoot: PluginManifest = {
+        ...manifest(`valid-root-${index}`, [malformedDependencyIdentity]),
+        entry: { kind: "process", command: process.execPath, args: [processEntry] },
+      };
+      const malformedDependency: PluginManifest = {
+        ...manifest(malformedDependencyIdentity.id),
+        identity: malformedDependencyIdentity,
+      };
+      await writeManifests(root, [
+        { path: paths[0], value: dependentRoot },
+        { path: paths[1], value: malformedDependency },
+      ]);
+      const dependencyDisclosure = await read(root, paths, [dependentRoot.identity]);
+      outcomes.push({ valid, version, root: rootDisclosure, dependency: dependencyDisclosure });
+    }
+
+    expect(
+      outcomes.map(({ root: plugin, dependency }) => [plugin.status, dependency.status]),
+    ).toEqual(
+      cases.map(({ valid }) => (valid ? ["disclosed", "disclosed"] : ["rejected", "rejected"])),
+    );
+    expect(
+      outcomes.map(({ root: plugin }) =>
+        plugin.status === "rejected" ? plugin.reason : undefined,
+      ),
+    ).toEqual(cases.map(({ valid }) => (valid ? undefined : "invalid-metadata")));
+    expect(
+      outcomes.map(({ dependency }) =>
+        dependency.status === "rejected" ? dependency.reason : undefined,
+      ),
+    ).toEqual(cases.map(({ valid }) => (valid ? undefined : "invalid-metadata")));
+    expect(
+      outcomes.flatMap(({ root: plugin, valid }) =>
+        valid && plugin.status === "disclosed"
+          ? plugin.manifests.map(({ identity: item }) => item.version)
+          : [],
+      ),
+    ).toEqual(cases.filter(({ valid }) => valid).flatMap(({ version }) => [version, version]));
+    expect(existsSync(sentinel)).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("private manifests disclose pinned dependency impact without executing code", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-private-manifests-"));
   try {
