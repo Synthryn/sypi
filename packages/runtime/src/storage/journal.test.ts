@@ -211,3 +211,93 @@ try {
     }
   }
 });
+
+it("bounded journal discovery isolates interrupted session submissions", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-journal-discovery-"));
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(join(root, "journal.sqlite"));
+    const identity = {
+      runtimeId: "runtime-target",
+      historyId: "history-target",
+      sessionId: "profile-target",
+    };
+    const targetScope = (submissionId: string): JournalScope => ({
+      identity,
+      clientId: "client-target",
+      submissionId,
+    });
+
+    for (let index = 0; index < 63; index++) {
+      const submissionId = `prior-${index.toString().padStart(2, "0")}`;
+      await journal.admit({
+        scope: targetScope(submissionId),
+        payload: { message: "private payload sentinel" },
+      });
+    }
+    const pendingScope = targetScope("interrupted-pending");
+    await journal.admit({ scope: pendingScope, payload: { message: "private pending payload" } });
+    const unknownScope = targetScope("interrupted-unknown");
+    await journal.admit({ scope: unknownScope, payload: { message: "private unknown payload" } });
+    await journal.recordIntent(unknownScope, "private-effect-id", {
+      operation: "private-operation-payload",
+    });
+
+    for (const otherIdentity of [
+      { ...identity, runtimeId: "runtime-other" },
+      { ...identity, historyId: "history-other" },
+      { ...identity, sessionId: "profile-other" },
+    ]) {
+      await journal.admit({
+        scope: { ...targetScope("other-identity"), identity: otherIdentity },
+        payload: { message: "must stay outside target scope" },
+      });
+    }
+    await journal.admit({
+      scope: { ...targetScope("other-client"), clientId: "client-other" },
+      payload: { message: "must stay outside target client" },
+    });
+
+    const discovered = await journal.discoverSubmissions(identity, "client-target");
+    expect(discovered).toMatchObject({ truncated: true });
+    expect(discovered.submissions).toHaveLength(64);
+    expect(discovered.submissions[0]).toMatchObject({
+      scope: { identity, clientId: "client-target", submissionId: "prior-01" },
+      admissionSequence: "2",
+      recovery: "pending",
+    });
+    expect(discovered.submissions.at(-2)).toMatchObject({
+      scope: { identity, clientId: "client-target", submissionId: "interrupted-pending" },
+      recovery: "pending",
+    });
+    expect(discovered.submissions.at(-1)).toMatchObject({
+      scope: { identity, clientId: "client-target", submissionId: "interrupted-unknown" },
+      recovery: "outcome-unknown",
+    });
+    expect(JSON.stringify(discovered)).not.toContain("private payload");
+    expect(JSON.stringify(discovered)).not.toContain("private-operation-payload");
+    expect(JSON.stringify(discovered)).not.toContain("private-effect-id");
+    for (const submission of discovered.submissions) {
+      expect(Object.keys(submission).toSorted()).toEqual([
+        "admissionSequence",
+        "recovery",
+        "scope",
+      ]);
+      expect(Object.keys(submission.scope).toSorted()).toEqual([
+        "clientId",
+        "identity",
+        "submissionId",
+      ]);
+    }
+    expect(await journal.discoverSubmissions(identity, "client-target")).toEqual(discovered);
+    await expect(
+      journal.discoverSubmissions({ ...identity, sessionId: "" }, "client-target"),
+    ).rejects.toThrow("journal discovery identity is invalid");
+  } finally {
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

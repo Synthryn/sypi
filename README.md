@@ -81,6 +81,13 @@ location, pre-create an owner-only directory with mode `0700` outside the
 selected workspace and replace `$demo_root/state` in the commands below with
 that path. Existing data is not migrated.
 
+On startup, the private runtime checks at most the 64 newest journal
+submissions for each existing profile and surfaces entries without a saved
+terminal view as interrupted/unknown in the private transcript. The transcript
+holds at most 32 entries, so older work may not appear. This status-only view
+does not expose operation details or approvals, resume work, or establish that
+retrying is safe or external effects were rolled back.
+
 To use the installed commands from the private archive, create an isolated
 prefix and install the local archive without registry access or lifecycle
 scripts. Run this from the repository root after the build above:

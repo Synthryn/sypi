@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { isAbsolute, resolve } from "node:path";
+import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
 import {
@@ -21,6 +22,8 @@ import {
 } from "./conversation.ts";
 import type {
   ConversationCompletion,
+  JournalDiscoveryBatch,
+  JournalDiscoverySubmission,
   JournalBuild,
   JournalCommand,
   JournalEffect,
@@ -44,10 +47,14 @@ export type {
   ConversationStore,
   EffectOutcome,
   JournalBuild,
+  JournalDiscoveryBatch,
+  JournalDiscoverySubmission,
   JournalEffect,
   JournalScope,
   JournalSubmission,
 };
+
+export const MAX_JOURNAL_DISCOVERY_RESULTS = journalWorkerModule.MAX_JOURNAL_DISCOVERY_RESULTS;
 
 export interface Journal {
   readonly build: JournalBuild;
@@ -67,6 +74,10 @@ export interface Journal {
     outcome: EffectOutcome,
   ): Promise<JournalTransition>;
   readSubmission(scope: JournalScope): Promise<JournalSubmission | undefined>;
+  discoverSubmissions(
+    identity: EventHistoryIdentity,
+    clientId: string,
+  ): Promise<JournalDiscoveryBatch>;
   lastSequence(): Promise<string>;
   close(): Promise<void>;
 }
@@ -134,6 +145,113 @@ function responseError(name: string, message: string): Error {
   const error = new Error(message);
   error.name = name;
   return error;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value);
+  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function validIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
+  );
+}
+
+function validSequence(value: unknown): value is string {
+  return typeof value === "string" && /^(?:[1-9]\d{0,127})$/u.test(value);
+}
+
+function checkedDiscoveryTarget(
+  identity: EventHistoryIdentity,
+  clientId: string,
+): { readonly identity: EventHistoryIdentity; readonly clientId: string } {
+  if (
+    !isRecord(identity) ||
+    !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
+    !validIdentifier(identity["runtimeId"]) ||
+    !validIdentifier(identity["historyId"]) ||
+    !validIdentifier(identity["sessionId"]) ||
+    !validIdentifier(clientId)
+  ) {
+    throw new TypeError("journal discovery identity is invalid");
+  }
+  return {
+    identity: {
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    },
+    clientId,
+  };
+}
+
+function checkedDiscoveryBatch(
+  value: unknown,
+  target: { readonly identity: EventHistoryIdentity; readonly clientId: string },
+): JournalDiscoveryBatch {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["submissions", "truncated"]) ||
+    !Array.isArray(value["submissions"]) ||
+    value["submissions"].length > MAX_JOURNAL_DISCOVERY_RESULTS ||
+    typeof value["truncated"] !== "boolean" ||
+    (value["truncated"] && value["submissions"].length !== MAX_JOURNAL_DISCOVERY_RESULTS)
+  ) {
+    throw new Error("journal worker returned an invalid discovery batch");
+  }
+  const seen = new Set<string>();
+  let priorSequence = 0n;
+  const submissions: JournalDiscoverySubmission[] = [];
+  for (const candidate of value["submissions"]) {
+    if (
+      !isRecord(candidate) ||
+      !exactKeys(candidate, ["scope", "admissionSequence", "recovery"]) ||
+      !isRecord(candidate["scope"]) ||
+      !exactKeys(candidate["scope"], ["identity", "clientId", "submissionId"]) ||
+      !isRecord(candidate["scope"]["identity"]) ||
+      !exactKeys(candidate["scope"]["identity"], ["runtimeId", "historyId", "sessionId"])
+    ) {
+      throw new Error("journal worker returned invalid discovery metadata");
+    }
+    const scopeIdentity = candidate["scope"]["identity"];
+    const scope = candidate["scope"];
+    const admissionSequence = candidate["admissionSequence"];
+    const recovery = candidate["recovery"];
+    const submissionId = scope["submissionId"];
+    if (
+      scopeIdentity["runtimeId"] !== target.identity.runtimeId ||
+      scopeIdentity["historyId"] !== target.identity.historyId ||
+      scopeIdentity["sessionId"] !== target.identity.sessionId ||
+      scope["clientId"] !== target.clientId ||
+      !validIdentifier(submissionId) ||
+      !validSequence(admissionSequence) ||
+      !["pending", "outcome-unknown", "completed", "terminal"].includes(recovery as string) ||
+      seen.has(submissionId)
+    ) {
+      throw new Error("journal worker returned discovery data outside its requested identity");
+    }
+    const numericSequence = BigInt(admissionSequence);
+    if (numericSequence <= priorSequence) {
+      throw new Error("journal worker returned discovery data out of order");
+    }
+    priorSequence = numericSequence;
+    seen.add(submissionId);
+    submissions.push({
+      scope: {
+        identity: { ...target.identity },
+        clientId: target.clientId,
+        submissionId,
+      },
+      admissionSequence,
+      recovery: recovery as JournalDiscoverySubmission["recovery"],
+    });
+  }
+  return Object.freeze({ submissions: Object.freeze(submissions), truncated: value["truncated"] });
 }
 
 /**
@@ -309,6 +427,11 @@ export async function openJournal(databasePath: string): Promise<OpenJournal> {
     readSubmission: async (unverifiedScope) => {
       const scope = checkedScope(unverifiedScope);
       return request<JournalSubmission | undefined>({ type: "read", scope });
+    },
+    discoverSubmissions: async (unverifiedIdentity, unverifiedClientId) => {
+      const target = checkedDiscoveryTarget(unverifiedIdentity, unverifiedClientId);
+      const value = await request<unknown>({ type: "discover", ...target });
+      return checkedDiscoveryBatch(value, target);
     },
     lastSequence: () => request<string>({ type: "last-sequence" }),
     close: () => {

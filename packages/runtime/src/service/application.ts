@@ -60,7 +60,13 @@ import {
   type PrivateLocalPrincipal,
   type PrivateLocalService,
 } from "./local-service.ts";
-import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
+import {
+  MAX_JOURNAL_DISCOVERY_RESULTS,
+  openJournal,
+  type Journal,
+  type JournalDiscoveryBatch,
+  type OpenJournal,
+} from "../storage/journal.ts";
 import {
   openSessionViewStore,
   type SavedSessionView,
@@ -527,6 +533,14 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function sessionIdentity(stateDirectory: string, profileId: string): EventHistoryIdentity {
+  return Object.freeze({
+    runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
+    historyId: HISTORY_ID,
+    sessionId: profileId,
+  });
+}
+
 function privateStatePrecondition(stateDirectory: string): void {
   let stat;
   try {
@@ -817,20 +831,77 @@ function matchesCommandApprovalTarget(
   );
 }
 
-function transcript(views: readonly SavedSessionView[]) {
-  return views.slice(-MAX_HISTORY_ENTRIES).map((view) => ({
-    id: `assistant-${view.submissionId}`,
-    kind: "assistant" as const,
-    status: view.status === "completed" ? ("completed" as const) : ("failed" as const),
-    title: view.status === "completed" ? "assistant" : "saved run status",
-    content:
-      view.text?.slice(0, MAX_HISTORY_TEXT) ??
-      (view.effectStatus === "outcome-unknown"
-        ? "Operation outcome unknown. No automatic replay was attempted."
-        : view.status === "provider-failed"
-          ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
-          : view.status),
+function transcript(
+  views: readonly SavedSessionView[],
+  currentSubmissionIds: ReadonlySet<string>,
+  recovery?: JournalDiscoveryBatch,
+): PrivateRuntimeSnapshot["transcript"] {
+  const savedSubmissionIds = new Set(
+    views.filter((view) => view.clientId === CLIENT_ID).map((view) => view.submissionId),
+  );
+  const entries: {
+    readonly sequence: string;
+    readonly submissionId: string;
+    readonly entry: PrivateRuntimeSnapshot["transcript"][number];
+  }[] = views.map((view) => ({
+    sequence: view.sequence,
+    submissionId: view.submissionId,
+    entry: {
+      id: `assistant-${view.submissionId}`,
+      kind: "assistant" as const,
+      status: view.status === "completed" ? ("completed" as const) : ("failed" as const),
+      title: view.status === "completed" ? "assistant" : "saved run status",
+      content:
+        view.text?.slice(0, MAX_HISTORY_TEXT) ??
+        (view.effectStatus === "outcome-unknown"
+          ? "Operation outcome unknown. No automatic replay was attempted."
+          : view.status === "provider-failed"
+            ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+            : view.status),
+    },
   }));
+  for (const submission of recovery?.submissions ?? []) {
+    if (
+      savedSubmissionIds.has(submission.scope.submissionId) ||
+      currentSubmissionIds.has(submission.scope.submissionId)
+    ) {
+      continue;
+    }
+    entries.push({
+      sequence: submission.admissionSequence,
+      submissionId: submission.scope.submissionId,
+      entry: {
+        id: `interrupted-${digest(submission.scope.submissionId)}`,
+        kind: "assistant" as const,
+        status: "failed" as const,
+        title: "interrupted work",
+        content:
+          "No terminal view was saved for this submission. Its final result is unknown; external effects may already have occurred. No automatic replay was attempted.",
+      },
+    });
+  }
+  entries.sort((left, right) => {
+    const leftSequence = BigInt(left.sequence);
+    const rightSequence = BigInt(right.sequence);
+    if (leftSequence !== rightSequence) return leftSequence < rightSequence ? -1 : 1;
+    return left.submissionId < right.submissionId
+      ? -1
+      : left.submissionId > right.submissionId
+        ? 1
+        : 0;
+  });
+  const visible = entries.slice(-MAX_HISTORY_ENTRIES).map(({ entry }) => entry);
+  if (!recovery?.truncated) return visible;
+  return [
+    ...visible,
+    {
+      id: "journal-recovery-limit",
+      kind: "assistant" as const,
+      status: "failed" as const,
+      title: "recovery limit",
+      content: `Only the latest ${MAX_JOURNAL_DISCOVERY_RESULTS} journal submissions were checked for missing terminal views; older submissions may not appear here.`,
+    },
+  ].slice(-MAX_HISTORY_ENTRIES);
 }
 
 function initialSession(
@@ -838,11 +909,7 @@ function initialSession(
   profile: ProfileDefinition,
   canSubmit: boolean,
 ): SessionContext {
-  const identity: EventHistoryIdentity = Object.freeze({
-    runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
-    historyId: HISTORY_ID,
-    sessionId: profile.id,
-  });
+  const identity = sessionIdentity(stateDirectory, profile.id);
   const execution = Object.freeze({
     profileId: profile.id,
     runId: randomUUID(),
@@ -913,7 +980,7 @@ function appendEvent(
   return notify(sendFrame, "runtime.session.event", { frame: new TextDecoder().decode(frame) });
 }
 
-function snapshotFor(
+function makeSnapshotFor(
   session: SessionContext,
   catalog: ReturnType<typeof openPrivateProfileCatalog>,
   views: SessionViewStore,
@@ -921,6 +988,7 @@ function snapshotFor(
   profileDraftClientId: string,
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
+  recovery?: JournalDiscoveryBatch,
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
@@ -933,7 +1001,11 @@ function snapshotFor(
     frame: new TextDecoder().decode(currentFrame),
     profile: { id: session.profile.id, label: session.profile.displayName },
     profiles: catalog.listProfiles().map(profileSummary),
-    transcript: transcript(persisted),
+    transcript: transcript(
+      persisted,
+      new Set(session.projection.submissions.map((submission) => submission.submissionId)),
+      recovery,
+    ),
     providerLabel:
       provider?.label ??
       (providers.length === 0 ? "No provider binding configured" : "Provider binding unavailable"),
@@ -1068,6 +1140,40 @@ export async function startPrivateRuntimeApplication(
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
   } catch (error) {
     throw new Error("could not open the private runtime journal", { cause: error });
+  }
+  const startupRecovery = new Map<string, JournalDiscoveryBatch>();
+  try {
+    for (const profile of profileCatalog.listProfiles()) {
+      const identity = sessionIdentity(stateDirectory, profile.id);
+      const discovery = await journal.discoverSubmissions(identity, CLIENT_ID);
+      startupRecovery.set(profile.id, {
+        submissions: discovery.submissions,
+        truncated: discovery.truncated,
+      });
+    }
+  } catch (error) {
+    await journal.close().catch(() => undefined);
+    throw new Error("could not discover private runtime journal submissions", { cause: error });
+  }
+  function snapshotFor(
+    session: SessionContext,
+    catalog: ReturnType<typeof openPrivateProfileCatalog>,
+    viewStore: SessionViewStore,
+    configuredProviders: readonly PrivateRuntimeProvider[],
+    profileDraftClientId: string,
+    pendingApproval?: PrivateRuntimeApproval,
+    activeStop?: PrivateRuntimeSnapshot["activeStop"],
+  ): PrivateRuntimeSnapshot {
+    return makeSnapshotFor(
+      session,
+      catalog,
+      viewStore,
+      configuredProviders,
+      profileDraftClientId,
+      pendingApproval,
+      activeStop,
+      startupRecovery.get(session.profile.id),
+    );
   }
   const activeSessions = new Set<string>();
   const activeDispatches = new Set<Promise<void>>();

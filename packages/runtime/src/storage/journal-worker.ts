@@ -16,6 +16,7 @@ const SQLITE_SOURCE_ID =
 const FORMAT = "journal-candidate-v1";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
+export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
 const MAX_CONVERSATION_RECORDS = 128;
 const MAX_CONVERSATION_BYTES = 4 * 1_048_576;
 const CONVERSATION_TABLES = [
@@ -31,6 +32,17 @@ const CONVERSATION_INDEXES = [
 
 export type EffectOutcome = "completed" | "failed" | "cancelled";
 export type RecoveryState = "pending" | "outcome-unknown" | "completed" | "terminal";
+
+export interface JournalDiscoverySubmission {
+  readonly scope: JournalScope;
+  readonly admissionSequence: string;
+  readonly recovery: RecoveryState;
+}
+
+export interface JournalDiscoveryBatch {
+  readonly submissions: readonly JournalDiscoverySubmission[];
+  readonly truncated: boolean;
+}
 
 export interface JournalScope {
   readonly identity: EventHistoryIdentity;
@@ -88,6 +100,11 @@ export type JournalCommand =
       readonly outcome: EffectOutcome;
     }
   | { readonly type: "read"; readonly scope: JournalScope }
+  | {
+      readonly type: "discover";
+      readonly identity: EventHistoryIdentity;
+      readonly clientId: string;
+    }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
   | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
@@ -124,6 +141,12 @@ interface RawEffect {
   readonly intent_sequence: string;
   readonly result_sequence: string | null;
   readonly outcome: EffectOutcome | null;
+}
+
+interface RawDiscoverySubmission {
+  readonly submission_id: string;
+  readonly admission_sequence: string;
+  readonly recovery: RecoveryState;
 }
 
 interface RawSequence {
@@ -286,6 +309,87 @@ function readSubmission(database: Database, scope: JournalScope): JournalSubmiss
     admissionSequence: row.admission_sequence,
     recovery,
     effects,
+  };
+}
+
+function discoverSubmissions(
+  database: Database,
+  identity: EventHistoryIdentity,
+  clientId: string,
+): JournalDiscoveryBatch {
+  const fields = [identity.runtimeId, identity.historyId, identity.sessionId, clientId];
+  if (
+    fields.some(
+      (value) =>
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        value.includes("\0"),
+    )
+  ) {
+    throw new TypeError("journal discovery identity is invalid");
+  }
+  const rows = database
+    .prepare(
+      `SELECT submission.submission_id, submission.admission_sequence,
+         CASE
+           WHEN NOT EXISTS (
+             SELECT 1 FROM journal_effects AS effect
+             WHERE effect.runtime_id = submission.runtime_id
+               AND effect.history_id = submission.history_id
+               AND effect.session_id = submission.session_id
+               AND effect.client_id = submission.client_id
+               AND effect.submission_id = submission.submission_id
+           ) THEN 'pending'
+           WHEN EXISTS (
+             SELECT 1 FROM journal_effects AS effect
+             WHERE effect.runtime_id = submission.runtime_id
+               AND effect.history_id = submission.history_id
+               AND effect.session_id = submission.session_id
+               AND effect.client_id = submission.client_id
+               AND effect.submission_id = submission.submission_id
+               AND effect.outcome IS NULL
+           ) THEN 'outcome-unknown'
+           WHEN NOT EXISTS (
+             SELECT 1 FROM journal_effects AS effect
+             WHERE effect.runtime_id = submission.runtime_id
+               AND effect.history_id = submission.history_id
+               AND effect.session_id = submission.session_id
+               AND effect.client_id = submission.client_id
+               AND effect.submission_id = submission.submission_id
+               AND effect.outcome <> 'completed'
+           ) THEN 'completed'
+           ELSE 'terminal'
+         END AS recovery
+       FROM journal_submissions AS submission
+       WHERE submission.runtime_id = ? AND submission.history_id = ?
+         AND submission.session_id = ? AND submission.client_id = ?
+       ORDER BY length(submission.admission_sequence) DESC,
+         submission.admission_sequence DESC, submission.submission_id DESC
+       LIMIT ?`,
+    )
+    .all(
+      identity.runtimeId,
+      identity.historyId,
+      identity.sessionId,
+      clientId,
+      MAX_JOURNAL_DISCOVERY_RESULTS + 1,
+    ) as unknown as RawDiscoverySubmission[];
+  const truncated = rows.length > MAX_JOURNAL_DISCOVERY_RESULTS;
+  return {
+    submissions: rows
+      .slice(0, MAX_JOURNAL_DISCOVERY_RESULTS)
+      .toReversed()
+      .map((row) => ({
+        scope: {
+          identity: { ...identity },
+          clientId,
+          submissionId: row.submission_id,
+        },
+        admissionSequence: row.admission_sequence,
+        recovery: row.recovery,
+      })),
+    truncated,
   };
 }
 
@@ -1292,6 +1396,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "read":
             value = readSubmission(database, message.scope);
+            break;
+          case "discover":
+            value = discoverSubmissions(database, message.identity, message.clientId);
             break;
           case "conversation-append":
             value = appendConversationRecord(database, message.write);

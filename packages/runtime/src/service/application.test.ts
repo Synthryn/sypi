@@ -37,6 +37,7 @@ import {
   type SectionSchemas,
 } from "../profiles/resolve.ts";
 import { openJournal } from "../storage/journal.ts";
+import { openSessionViewStore } from "../storage/session-views.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   startPrivateRuntimeApplication,
@@ -728,6 +729,10 @@ function transcript(snapshot: ControlObject): readonly ControlValue[] {
   const value = snapshot["transcript"];
   if (!Array.isArray(value)) throw new Error("runtime view omitted its transcript");
   return value;
+}
+
+function recoveryTranscriptId(submissionId: string): string {
+  return `interrupted-${createHash("sha256").update(submissionId).digest("hex")}`;
 }
 
 function uncheckedProvider(value: unknown): PrivateRuntimeProvider {
@@ -4045,4 +4050,310 @@ it("private Google and Chat bindings continue plaintext history without replay o
     }
     rmSync(temporary, { recursive: true, force: true });
   }
+}, 20_000);
+
+it("private runtime reopen surfaces interrupted work without replay or approval revival", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-interrupted-reopen-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const originalFile = join(workspaceDirectory, "allowed", "notes.txt");
+  const originalBytes = "unchanged original\n";
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+  writeFileSync(originalFile, originalBytes);
+
+  const profileId = "profile-recovery-target";
+  const otherProfileId = "profile-recovery-other";
+  const boundedProfileId = "profile-recovery-bounded";
+  const liveProfileId = "profile-recovery-live-control";
+  const profileStore = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  for (const [id, displayName] of [
+    [profileId, "Recovery target"],
+    [otherProfileId, "Recovery other"],
+    [boundedProfileId, "Recovery bounded"],
+    [liveProfileId, "Fresh live control"],
+  ] as const) {
+    expect(
+      profileStore.create({ id, displayName, revision: `saved:${id}`, sections: {} }, []),
+    ).toEqual([]);
+  }
+
+  const identity = {
+    runtimeId: `private-${createHash("sha256").update(realpathSync(stateDirectory)).digest("hex").slice(0, 32)}`,
+    historyId: "private-history-v1",
+    sessionId: profileId,
+  };
+  const otherIdentity = { ...identity, sessionId: otherProfileId };
+  const boundedIdentity = { ...identity, sessionId: boundedProfileId };
+  const clientId = "private-user";
+  const databasePath = join(stateDirectory, "journal.sqlite");
+  const journal = await openJournal(databasePath);
+  let seededLastSequence = "0";
+  try {
+    const pendingScope = { identity, clientId, submissionId: "interrupted-before-effect" };
+    await journal.admit({ scope: pendingScope, payload: { message: "private pending input" } });
+    const unknownScope = { identity, clientId, submissionId: "interrupted-unknown-effect" };
+    await journal.admit({ scope: unknownScope, payload: { message: "private unknown input" } });
+    await journal.recordIntent(unknownScope, "private-file-effect", {
+      operation: "private replacement payload",
+    });
+    const savedScope = { identity, clientId, submissionId: "saved-terminal-view" };
+    const savedAdmission = await journal.admit({
+      scope: savedScope,
+      payload: { message: "private saved input" },
+    });
+    const savedIntent = await journal.recordIntent(savedScope, "saved-control-effect", {
+      operation: "completed control",
+    });
+    const savedResult = await journal.recordResult(savedScope, "saved-control-effect", "completed");
+    const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    expect(
+      views.saveSessionView({
+        identity,
+        clientId,
+        submissionId: savedScope.submissionId,
+        profileId,
+        sequence: savedAdmission.sequence,
+        status: "completed",
+        text: "Saved terminal response",
+        journal: savedResult.submission,
+      }),
+    ).toBe("saved");
+    expect(savedIntent.submission.recovery).toBe("outcome-unknown");
+
+    const otherScope = { identity: otherIdentity, clientId, submissionId: "other-profile-only" };
+    await journal.admit({ scope: otherScope, payload: { message: "other profile input" } });
+    await journal.admit({
+      scope: {
+        identity: boundedIdentity,
+        clientId,
+        submissionId: "older-unchecked-interruption",
+      },
+      payload: { message: "older interrupted input" },
+    });
+    for (let index = 0; index < 64; index++) {
+      const submissionId = `saved-cap-${index.toString().padStart(2, "0")}`;
+      const saved = await journal.admit({
+        scope: { identity: boundedIdentity, clientId, submissionId },
+        payload: { message: "saved terminal control" },
+      });
+      expect(
+        views.saveSessionView({
+          identity: boundedIdentity,
+          clientId,
+          submissionId,
+          profileId: boundedProfileId,
+          sequence: saved.sequence,
+          status: "provider-failed",
+          journal: saved.submission,
+        }),
+      ).toBe("saved");
+    }
+    seededLastSequence = await journal.lastSequence();
+  } finally {
+    await journal.close();
+  }
+
+  let providerCalls = 0;
+  let releaseProvider!: (value: Response) => void;
+  let providerStarted!: () => void;
+  const pendingProviderResponse = new Promise<Response>((resolveResponse) => {
+    releaseProvider = resolveResponse;
+  });
+  const providerRequestStarted = new Promise<void>((resolveStarted) => {
+    providerStarted = resolveStarted;
+  });
+  const provider = createProvider(
+    "responses",
+    async (input, init) => {
+      providerCalls++;
+      captureRequest(input, init);
+      providerStarted();
+      return pendingProviderResponse;
+    },
+    {},
+  );
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let controlClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let liveSubmission: Promise<Uint8Array> | undefined;
+  let liveCompleted = false;
+  let finalJournalSequence: string | undefined;
+
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    controlClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+
+    const boundedSnapshot = object(
+      result(await rpc(client, "client.profile.select", { profileId: boundedProfileId })),
+    );
+    const boundedTranscript = transcript(boundedSnapshot).map(object);
+    expect(boundedTranscript).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "journal-recovery-limit",
+          title: "recovery limit",
+          content: expect.stringContaining("latest 64 journal submissions"),
+        }),
+        expect.objectContaining({ id: "assistant-saved-cap-63", status: "failed" }),
+      ]),
+    );
+    expect(boundedTranscript.map((entry) => entry["id"])).not.toContain(
+      recoveryTranscriptId("older-unchecked-interruption"),
+    );
+
+    const targetSnapshot = object(
+      result(await rpc(client, "client.profile.select", { profileId })),
+    );
+    const recovered = transcript(targetSnapshot).map(object);
+    expect(recovered).toEqual(
+      expect.arrayContaining([
+        {
+          id: recoveryTranscriptId("interrupted-before-effect"),
+          kind: "assistant",
+          status: "failed",
+          title: "interrupted work",
+          content:
+            "No terminal view was saved for this submission. Its final result is unknown; external effects may already have occurred. No automatic replay was attempted.",
+        },
+        {
+          id: recoveryTranscriptId("interrupted-unknown-effect"),
+          kind: "assistant",
+          status: "failed",
+          title: "interrupted work",
+          content:
+            "No terminal view was saved for this submission. Its final result is unknown; external effects may already have occurred. No automatic replay was attempted.",
+        },
+        {
+          id: "assistant-saved-terminal-view",
+          kind: "assistant",
+          status: "completed",
+          title: "assistant",
+          content: "Saved terminal response",
+        },
+      ]),
+    );
+    expect(
+      recovered.filter((entry) => entry["id"] === "assistant-saved-terminal-view"),
+    ).toHaveLength(1);
+    expect(JSON.stringify(targetSnapshot)).not.toContain("private pending input");
+    expect(JSON.stringify(targetSnapshot)).not.toContain("private replacement payload");
+    expect(JSON.stringify(targetSnapshot)).not.toContain("private-file-effect");
+    expect(JSON.stringify(targetSnapshot)).not.toContain("interrupted-before-effect");
+    expect(JSON.stringify(targetSnapshot)).not.toContain("interrupted-unknown-effect");
+    expect(targetSnapshot).not.toHaveProperty("pendingApproval");
+    expect(providerCalls).toBe(0);
+    expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
+
+    const staleApproval = {
+      approvalId: "approval-from-previous-runtime",
+      approvalBinding: "binding-from-previous-runtime",
+      operation: "replace",
+      principal: { kind: "model", provider: "responses", model: "synthetic-model" },
+      execution: {
+        profileId,
+        runId: "previous-run",
+        generation: "previous-generation",
+        configRevision: "sha256:previous-revision",
+      },
+      grantId: "previous-grant",
+      path: "allowed/notes.txt",
+      resourcePath: "allowed/notes.txt",
+      expectedRevision: "sha256:previous-file",
+      replacementDigest: "sha256:previous-replacement",
+      replacement: "must not execute",
+    };
+    expect(
+      await rpc(client, "client.approval.decide", { approval: staleApproval, decision: "approve" }),
+    ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    expect(providerCalls).toBe(0);
+    expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
+
+    const otherSnapshot = object(
+      result(await rpc(client, "client.profile.select", { profileId: otherProfileId })),
+    );
+    expect(transcript(otherSnapshot).map(object)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: recoveryTranscriptId("other-profile-only"),
+          title: "interrupted work",
+        }),
+      ]),
+    );
+    expect(JSON.stringify(transcript(otherSnapshot))).not.toContain("interrupted-before-effect");
+
+    const selectedAgain = object(
+      result(await rpc(client, "client.profile.select", { profileId: liveProfileId })),
+    );
+    expect(selectedAgain["nextDestination"]).toEqual({
+      profileId: liveProfileId,
+      status: "configured",
+      family: "responses",
+      model: "model-responses",
+    });
+    const liveSubmissionId = "current-live-submission";
+    liveSubmission = client.sendFrame(
+      encodeRpcRequest("client.session.submit", `submit-${liveSubmissionId}`, {
+        sequenceId: liveSubmissionId,
+        payload: { text: "A fresh submission" },
+        execution: executionOf(selectedAgain),
+      }),
+    );
+    expect(
+      await Promise.race([
+        providerRequestStarted.then(() => true),
+        liveSubmission.then(
+          () => false,
+          () => false,
+        ),
+      ]),
+    ).toBe(true);
+    const liveSnapshot = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    expect(
+      transcript(liveSnapshot)
+        .map(object)
+        .some((entry) => entry["id"] === recoveryTranscriptId(liveSubmissionId)),
+    ).toBe(false);
+    expect(JSON.stringify(transcript(liveSnapshot))).not.toContain(liveSubmissionId);
+    expect(providerCalls).toBe(1);
+    expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
+
+    const terminalNotice = notifications.wait("runtime.session.terminal");
+    releaseProvider(response(providerEvents("responses", "final").join("")));
+    expect(result(parseRpcEnvelope(await liveSubmission))).toMatchObject({ status: "admitted" });
+    expect(object((await terminalNotice).params)).toMatchObject({
+      submissionId: liveSubmissionId,
+      status: "completed",
+    });
+    liveCompleted = true;
+    expect(providerCalls).toBe(1);
+    expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
+  } finally {
+    releaseProvider(response(providerEvents("responses", "final").join("")));
+    await liveSubmission?.catch(() => undefined);
+    await closeRuntime(client, controlClient, notifications, application);
+    if (liveCompleted) {
+      const reopenedJournal = await openJournal(databasePath);
+      try {
+        finalJournalSequence = await reopenedJournal.lastSequence();
+      } finally {
+        await reopenedJournal.close();
+      }
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+  expect(finalJournalSequence).toBe((BigInt(seededLastSequence) + 3n).toString());
 }, 20_000);
