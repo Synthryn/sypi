@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlObject,
+} from "../../../protocol/src/session-contract.ts";
 import {
   requestChatCompletions,
   type FireworksChatCompletionsSettings,
@@ -293,6 +296,231 @@ it("fragmented chat completions preserve selected identity and finalized tools",
     toolCalls: [],
     error: { kind: "protocol", reason: "malformed-tool-call-id" },
   });
+});
+
+it("SiliconFlow CN completion preserves JSON identity and fixed origin", async () => {
+  const toolArguments = '{"path":"allowed/notes.txt"}';
+  const raw = JSON.stringify(
+    {
+      id: "cn-completion-17",
+      object: "chat.completion",
+      created: 1_800_000_017,
+      model: selection.model,
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: "I will read the note.",
+            tool_calls: [
+              {
+                id: "cn-read-call-17",
+                type: "function",
+                function: { name: "read", arguments: toolArguments },
+              },
+            ],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+      usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+      system_fingerprint: "",
+    },
+    null,
+    2,
+  );
+  const requests: ReturnType<typeof requestCapture>[] = [];
+  const progress: string[] = [];
+  const response = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "siliconflow-cn",
+      onProgress: (value) => progress.push(value),
+    },
+    async (input, init) => {
+      requests.push(requestCapture(input, init));
+      return new Response(raw, {
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    },
+  );
+
+  expect(response).toMatchObject({
+    status: "completed",
+    provider: "siliconflow-cn-chat-completions",
+    accountId: selection.accountId,
+    model: selection.model,
+    text: "I will read the note.",
+    toolCalls: [
+      {
+        itemId: "cn-read-call-17",
+        callId: "cn-read-call-17",
+        name: "read",
+        arguments: toolArguments,
+      },
+    ],
+    usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+  });
+  expect(response.events).toMatchObject([
+    {
+      type: "completion-json",
+      sseEvent: null,
+      id: null,
+      data: raw,
+      raw,
+      payload: {
+        id: "cn-completion-17",
+        object: "chat.completion",
+        choices: [{ message: { tool_calls: [{ id: "cn-read-call-17" }] } }],
+      },
+    },
+  ]);
+  expect(progress).toEqual(["I will read the note."]);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.siliconflow.cn/v1/chat/completions");
+  expect(requests[0]?.redirect).toBe("manual");
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+  expect(requests[0]?.headers.get("accept")).toBe("application/json");
+  expect(requests[0]?.headers.get("content-type")).toBe("application/json");
+  expect(requests[0]?.body).toMatchObject({
+    model: selection.model,
+    stream: false,
+    messages: requestBody.messages,
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read",
+          description: "Read one admitted workspace file.",
+          parameters: { type: "object", properties: { path: { type: "string" } } },
+        },
+      },
+    ],
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+
+  const invalid = [
+    {
+      raw: raw.slice(0, -1),
+      reason: "malformed-completion-json",
+    },
+    {
+      raw: raw.replace('"id": "cn-completion-17"', '"id": "cn-first",\n  "id": "cn-second"'),
+      reason: "malformed-completion-json",
+    },
+    {
+      raw: JSON.stringify({
+        ...JSON.parse(raw),
+        choices: [
+          {
+            ...JSON.parse(raw).choices[0],
+            message: {
+              ...JSON.parse(raw).choices[0].message,
+              tool_calls: [
+                JSON.parse(raw).choices[0].message.tool_calls[0],
+                JSON.parse(raw).choices[0].message.tool_calls[0],
+              ],
+            },
+          },
+        ],
+      }),
+      reason: "incomplete-tool-call",
+    },
+    {
+      raw: JSON.stringify({
+        ...JSON.parse(raw),
+        choices: [
+          {
+            ...JSON.parse(raw).choices[0],
+            message: {
+              ...JSON.parse(raw).choices[0].message,
+              tool_calls: [
+                {
+                  type: "function",
+                  function: JSON.parse(raw).choices[0].message.tool_calls[0].function,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      reason: "malformed-tool-call",
+    },
+    {
+      raw: JSON.stringify({
+        ...JSON.parse(raw),
+        choices: [
+          {
+            ...JSON.parse(raw).choices[0],
+            message: { ...JSON.parse(raw).choices[0].message, reasoning_content: null },
+          },
+        ],
+      }),
+      reason: "unsupported-completion-message",
+    },
+  ];
+  for (const candidate of invalid) {
+    const rejected = await requestChatCompletions(
+      { selection, body: requestBody, service: "siliconflow-cn" },
+      async () => new Response(candidate.raw, { headers: { "content-type": "application/json" } }),
+    );
+    const actual =
+      rejected.status === "unknown"
+        ? `${rejected.status}/${rejected.error.kind}/${rejected.error.kind === "protocol" ? rejected.error.reason : "no-protocol-reason"}`
+        : `${rejected.status}/no-protocol-reason`;
+    expect(
+      rejected,
+      `expected unknown/protocol/${candidate.reason}; received ${actual}`,
+    ).toMatchObject({
+      status: "unknown",
+      toolCalls: [],
+      error: { kind: "protocol", reason: candidate.reason },
+    });
+  }
+
+  const oversized = await requestChatCompletions(
+    { selection, body: requestBody, service: "siliconflow-cn" },
+    async () =>
+      new Response(" ".repeat(MAX_CONTROL_FRAME_BYTES), {
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  expect(oversized).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "protocol", reason: "completion-json-limit-exceeded" },
+  });
+
+  const streamed = await requestChatCompletions(
+    { selection, body: requestBody, service: "siliconflow-cn" },
+    async () =>
+      streamResponse(
+        `${event(chunk({ index: 0, delta: { content: "not streamed" }, finish_reason: "stop" }))}data: [DONE]\n\n`,
+      ),
+  );
+  expect(streamed).toMatchObject({
+    status: "unknown",
+    events: [],
+    error: { kind: "protocol", reason: "unexpected-content-type" },
+  });
+
+  let sentUnsupportedControl = false;
+  await expect(
+    requestChatCompletions(
+      {
+        selection,
+        body: requestBody,
+        service: "siliconflow-cn",
+        thinking: { enabled: false },
+      },
+      async () => {
+        sentUnsupportedControl = true;
+        return new Response(raw, { headers: { "content-type": "application/json" } });
+      },
+    ),
+  ).rejects.toThrow("SiliconFlow CN reasoning controls are unsupported");
+  expect(sentUnsupportedControl).toBe(false);
 });
 
 it("deepinfra service preserves selected identity and bounded tool output", async () => {

@@ -14,6 +14,7 @@ export interface ChatCompletionsSelection {
 
 export type ChatCompletionsService =
   | "openai"
+  | "siliconflow-cn"
   | "mistral"
   | "nvidia"
   | "deepinfra"
@@ -67,6 +68,7 @@ export interface ChatCompletionsOptions {
 
 export type CapturedChatCompletionsOptions =
   | { readonly service: "openai" }
+  | { readonly service: "siliconflow-cn" }
   | { readonly service: "mistral" }
   | { readonly service: "nvidia" }
   | { readonly service: "deepinfra" }
@@ -124,6 +126,7 @@ export function captureChatCompletionsOptions(
   const service = options.service === undefined ? "openai" : options.service;
   if (
     service !== "openai" &&
+    service !== "siliconflow-cn" &&
     service !== "mistral" &&
     service !== "nvidia" &&
     service !== "deepinfra" &&
@@ -137,6 +140,7 @@ export function captureChatCompletionsOptions(
   }
   if (
     service === "openai" ||
+    service === "siliconflow-cn" ||
     service === "together" ||
     service === "mistral" ||
     service === "nvidia"
@@ -148,13 +152,15 @@ export function captureChatCompletionsOptions(
       options.fireworks !== undefined
     ) {
       throw new TypeError(
-        service === "together"
-          ? "Together reasoning controls are unsupported"
-          : service === "mistral"
-            ? "Mistral reasoning controls are unsupported"
-            : service === "nvidia"
-              ? "NVIDIA hosted reasoning controls are unsupported"
-              : "service-specific reasoning options require their matching service",
+        service === "siliconflow-cn"
+          ? "SiliconFlow CN reasoning controls are unsupported"
+          : service === "together"
+            ? "Together reasoning controls are unsupported"
+            : service === "mistral"
+              ? "Mistral reasoning controls are unsupported"
+              : service === "nvidia"
+                ? "NVIDIA hosted reasoning controls are unsupported"
+                : "service-specific reasoning options require their matching service",
       );
     }
     return Object.freeze({ service });
@@ -628,7 +634,8 @@ export function serializeChatCompletionsRequestBody(
     options.service === "groq" ? groqRequestSettings(selectedModel, options.groq) : undefined;
   const providerTools =
     Array.isArray(tools) &&
-    (options.service === "deepseek" ||
+    (options.service === "siliconflow-cn" ||
+      options.service === "deepseek" ||
       options.service === "deepinfra" ||
       options.service === "mistral" ||
       options.service === "together" ||
@@ -641,7 +648,7 @@ export function serializeChatCompletionsRequestBody(
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
-    stream: true,
+    stream: options.service !== "siliconflow-cn",
     ...(options.service === "cerebras"
       ? cerebrasSettings
       : options.service === "groq"
@@ -656,7 +663,8 @@ export function serializeChatCompletionsRequestBody(
                 ? {}
                 : { reasoning_history: options.fireworks.reasoningHistory }),
             }
-          : options.service === "deepinfra" ||
+          : options.service === "siliconflow-cn" ||
+              options.service === "deepinfra" ||
               options.service === "mistral" ||
               options.service === "together" ||
               options.service === "nvidia"

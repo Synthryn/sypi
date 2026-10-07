@@ -545,6 +545,33 @@ live access, billing, account entitlement, model availability, or remote
 reasoning behavior. See Mistral's [Chat Completions API](https://docs.mistral.ai/api/endpoint/chat)
 and [streaming chat completion documentation](https://docs.mistral.ai/studio/conversations/chat-completion).
 
+SiliconFlow CN uses only the fixed
+`https://api.siliconflow.cn/v1/chat/completions` endpoint through the same
+private boundary and must be selected explicitly:
+
+```ts
+{
+  kind: "chat-completions",
+  service: "siliconflow-cn",
+  selection: { accountId, apiKey, model },
+  // label, credentialReference, modelReference, and fetcher are also required
+}
+```
+
+This path sends `stream: false` and decodes one bounded `application/json`
+completion. It preserves the actual response JSON and server tool-call IDs in
+the private result; it does not create synthetic SSE events or claim token
+streaming. Complete function calls use the existing local tool loop, and the
+assistant call plus matching `tool_call_id` result remain paired in native
+history. Reasoning controls and reasoning fields are unsupported and refused;
+this does not claim remote thinking is disabled. Media, streaming tool
+reconstruction, live account/model availability, and billing are not qualified.
+There is no `.com` fallback, credential borrowing, or automatic migration. See
+SiliconFlow's [Chat Completions API](https://docs.siliconflow.cn/docs/api/chat-completions-post),
+[function-calling guide](https://docs.siliconflow.cn/docs/userguide/guides/function-calling),
+and [reasoning guide](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning)
+for the provider contract and its documented limitations.
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,

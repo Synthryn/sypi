@@ -160,6 +160,24 @@ function chatChunk(choice: ControlObject, id: string): ControlObject {
   };
 }
 
+function cnCompletion(
+  id: string,
+  message: ControlObject,
+  finishReason: "stop" | "tool_calls",
+): Response {
+  return new Response(
+    JSON.stringify({
+      id,
+      object: "chat.completion",
+      created: 1_800_000_000,
+      model: selection.model,
+      choices: [{ index: 0, message, finish_reason: finishReason }],
+      usage: { prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 },
+    }),
+    { headers: { "content-type": "application/json" } },
+  );
+}
+
 function stream(chunks: readonly ControlObject[]): Response {
   return new Response([...chunks.map(sse), "data: [DONE]\n\n"].join(""), {
     headers: { "content-type": "text/event-stream" },
@@ -211,6 +229,230 @@ function completedCommandResult(): CommandToolResult {
 function record(value: ControlValue | undefined): Record<string, unknown> {
   return object(value);
 }
+
+it("SiliconFlow CN completion tools preserve authority and native pairing", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-siliconflow-cn-turn-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  const before = "CN fixture note\n";
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(file, before);
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }] },
+      owner,
+      profiles: profiles(),
+      journal,
+    });
+    const admitted = await admit(runtime, "cn-read-and-deny", "session-cn-read-and-deny");
+    const readCall = {
+      id: "cn-read-call",
+      type: "function",
+      function: { name: "read", arguments: JSON.stringify({ path: "allowed/notes.txt" }) },
+    };
+    const calls = [
+      readCall,
+      {
+        id: "cn-edit-call",
+        type: "function",
+        function: {
+          name: "edit",
+          arguments: JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision(before),
+            replacement: "must remain unchanged\n",
+          }),
+        },
+      },
+    ];
+    const requests: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("provider request body was not serialized");
+      requests.push(object(JSON.parse(init.body)));
+      if (requests.length === 1) {
+        return cnCompletion(
+          "cn-tool-response",
+          { role: "assistant", content: "I will inspect the note.", tool_calls: calls },
+          "tool_calls",
+        );
+      }
+      if (requests.length === 2) {
+        return cnCompletion(
+          "cn-text-response",
+          { role: "assistant", content: "The note was read; the edit was denied." },
+          "stop",
+        );
+      }
+      throw new Error("private CN provider request was unexpectedly replayed");
+    };
+    const turn = await runAdmittedChatCompletionsFileLoop({
+      admitted,
+      selection,
+      service: "siliconflow-cn",
+      journal,
+      maxModelRequests: 2,
+      fetcher,
+    });
+
+    expect(turn).toMatchObject({
+      status: "completed",
+      text: "The note was read; the edit was denied.",
+    });
+    expect(turn.toolResults).toMatchObject([
+      { callId: "cn-read-call", result: { status: "completed", operation: "read", text: before } },
+      { callId: "cn-edit-call", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ stream: false });
+    expect(requests[0]).not.toHaveProperty("stream_options");
+    const messages = requests[1]?.["messages"];
+    if (!Array.isArray(messages)) throw new Error("CN continuation omitted native history");
+    expect(record(messages[1])).toEqual({
+      role: "assistant",
+      content: "I will inspect the note.",
+      tool_calls: calls,
+    });
+    expect(record(messages[2])).toMatchObject({ role: "tool", tool_call_id: "cn-read-call" });
+    expect(JSON.parse(record(messages[2])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    expect(record(messages[3])).toMatchObject({ role: "tool", tool_call_id: "cn-edit-call" });
+    expect(JSON.parse(record(messages[3])["content"] as string)).toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    const history = await journal.conversation.readRequestCut(
+      { ...admitted.admission.scope, profileId: admitted.admission.profileId },
+      "__sypi_chat_completions_file_loop_round_2__",
+    );
+    expect(history).toMatchObject({
+      providerId: "siliconflow-cn-chat-completions",
+      accountBindingId: selection.accountId,
+      records: [
+        { kind: "user-message" },
+        {
+          kind: "assistant-message",
+          provider: {
+            providerId: "siliconflow-cn-chat-completions",
+            accountBindingId: selection.accountId,
+          },
+        },
+        { kind: "tool-result", effectId: "cn-read-call" },
+        { kind: "tool-result", effectId: "cn-edit-call" },
+      ],
+    });
+
+    const foreignAccount = await admit(runtime, "cn-foreign-account", "session-cn-read-and-deny");
+    const beforeForeignCall = requests.length;
+    const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignAccount,
+      selection: { ...selection, accountId: "another-cn-account" },
+      service: "siliconflow-cn",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignAccountTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requests).toHaveLength(beforeForeignCall);
+
+    const foreignProvider = await admit(runtime, "cn-foreign-provider", "session-cn-read-and-deny");
+    const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
+      admitted: foreignProvider,
+      selection,
+      service: "openai",
+      journal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(foreignProviderTurn).toMatchObject({ status: "context-unavailable" });
+    expect(requests).toHaveLength(beforeForeignCall);
+
+    const invalidBatchAdmission = await admit(
+      runtime,
+      "cn-invalid-tool-batch",
+      "session-cn-invalid",
+    );
+    const invalidBatch = await runAdmittedChatCompletionsFileLoop({
+      admitted: invalidBatchAdmission,
+      selection,
+      service: "siliconflow-cn",
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () =>
+        cnCompletion(
+          "cn-invalid-tool-batch-response",
+          {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              readCall,
+              {
+                type: "function",
+                function: {
+                  name: "read",
+                  arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+                },
+              },
+            ],
+          },
+          "tool_calls",
+        ),
+    });
+    const invalidResponse = invalidBatch.responses[0];
+    const actual =
+      invalidResponse?.status === "unknown"
+        ? `${invalidResponse.error.kind}/${invalidResponse.error.kind === "protocol" ? invalidResponse.error.reason : "no-protocol-reason"}`
+        : (invalidResponse?.status ?? "missing-response");
+    expect(
+      invalidBatch,
+      `expected reconciliation-required/unknown/protocol/malformed-tool-call; received ${invalidBatch.status}/${actual}`,
+    ).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      responses: [
+        { status: "unknown", error: { kind: "protocol", reason: "malformed-tool-call" } },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const malformedAdmission = await admit(runtime, "cn-malformed-last", "session-cn-malformed");
+    const malformed = await runAdmittedChatCompletionsFileLoop({
+      admitted: malformedAdmission,
+      selection,
+      service: "siliconflow-cn",
+      journal,
+      maxModelRequests: 1,
+      fetcher: async () =>
+        new Response('{"object":"chat.completion","choices":[', {
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    expect(malformed).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      responses: [{ status: "unknown", error: { kind: "protocol" } }],
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("chat completions keeps admitted file and command history", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-chat-file-turn-"));

@@ -45,6 +45,7 @@ export type {
 } from "./chat-completions-request.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const SILICONFLOW_CN_ENDPOINT = "https://api.siliconflow.cn/v1/chat/completions";
 const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
 const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
 const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
@@ -57,6 +58,7 @@ const MAX_STREAM_BYTES = 4 * 1_048_576;
 const MAX_EVENTS = 4096;
 const MAX_TEXT_BYTES = 1_048_576;
 const MAX_ARGUMENT_BYTES = 1_048_576;
+const MAX_COMPLETION_JSON_BYTES = MAX_CONTROL_FRAME_BYTES - 1;
 
 export interface ChatCompletionsRequest {
   readonly selection: ChatCompletionsSelection;
@@ -104,6 +106,7 @@ type ChatCompletionsError =
 interface ResultBase {
   readonly provider:
     | "openai-chat-completions"
+    | "siliconflow-cn-chat-completions"
     | "mistral-chat-completions"
     | "nvidia-chat-completions"
     | "deepinfra-chat-completions"
@@ -272,21 +275,23 @@ function base(
     provider:
       state.options.service === "deepseek"
         ? "deepseek-chat-completions"
-        : state.options.service === "mistral"
-          ? "mistral-chat-completions"
-          : state.options.service === "nvidia"
-            ? "nvidia-chat-completions"
-            : state.options.service === "deepinfra"
-              ? "deepinfra-chat-completions"
-              : state.options.service === "together"
-                ? "together-chat-completions"
-                : state.options.service === "cerebras"
-                  ? "cerebras-chat-completions"
-                  : state.options.service === "groq"
-                    ? "groq-chat-completions"
-                    : state.options.service === "fireworks"
-                      ? "fireworks-chat-completions"
-                      : "openai-chat-completions",
+        : state.options.service === "siliconflow-cn"
+          ? "siliconflow-cn-chat-completions"
+          : state.options.service === "mistral"
+            ? "mistral-chat-completions"
+            : state.options.service === "nvidia"
+              ? "nvidia-chat-completions"
+              : state.options.service === "deepinfra"
+                ? "deepinfra-chat-completions"
+                : state.options.service === "together"
+                  ? "together-chat-completions"
+                  : state.options.service === "cerebras"
+                    ? "cerebras-chat-completions"
+                    : state.options.service === "groq"
+                      ? "groq-chat-completions"
+                      : state.options.service === "fireworks"
+                        ? "fireworks-chat-completions"
+                        : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -705,6 +710,194 @@ function processEvent(
   return undefined;
 }
 
+function processCompletionJson(state: StreamState, raw: string): ChatCompletionsResult {
+  const event: ChatCompletionsRawEvent = freezeTree({
+    type: "completion-json",
+    sseEvent: null,
+    id: null,
+    data: raw,
+    raw,
+    payload: null,
+  });
+  state.events.push(event);
+
+  let payload: ControlObject;
+  try {
+    const decoded: unknown = JSON.parse(raw);
+    if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded)) {
+      protocolError("completion-json-not-object");
+    }
+    // JSON.parse proves raw CR/LF are only whitespace; the strict parser also rejects duplicate keys.
+    const normalized = parseControlFrame(
+      new TextEncoder().encode(`${raw.replace(/[\r\n]/gu, "")}\n`),
+    ).value;
+    if (!isObject(normalized)) protocolError("completion-json-not-object");
+    payload = normalized;
+  } catch (error) {
+    if (error instanceof ChatCompletionsProtocolError) throw error;
+    protocolError("malformed-completion-json");
+  }
+  state.events[state.events.length - 1] = freezeTree({ ...event, payload });
+
+  if (
+    hasUnsupportedFields(payload, [
+      "id",
+      "object",
+      "created",
+      "model",
+      "choices",
+      "usage",
+      "system_fingerprint",
+    ])
+  ) {
+    protocolError("unsupported-completion-field");
+  }
+  if (payload["object"] !== "chat.completion") protocolError("unexpected-completion-object");
+  state.completionId = requiredText(payload["id"], "malformed-completion-id");
+  requiredText(payload["model"], "malformed-completion-model");
+  const created = payload["created"];
+  if (typeof created !== "number" || !Number.isSafeInteger(created) || created < 0) {
+    protocolError("malformed-completion-created");
+  }
+  if (
+    Object.hasOwn(payload, "system_fingerprint") &&
+    (typeof payload["system_fingerprint"] !== "string" ||
+      payload["system_fingerprint"].length > 256)
+  ) {
+    protocolError("malformed-system-fingerprint");
+  }
+  if (Object.hasOwn(payload, "usage") && !isObject(payload["usage"])) {
+    protocolError("malformed-usage");
+  }
+  updateUsage(state, payload["usage"]);
+
+  const choices = payload["choices"];
+  if (!Array.isArray(choices) || choices.length !== 1) {
+    protocolError("unsupported-choice-count");
+  }
+  const choice = object(choices[0]);
+  if (
+    !choice ||
+    hasUnsupportedFields(choice, ["index", "message", "finish_reason", "logprobs"]) ||
+    choice["index"] !== 0
+  ) {
+    protocolError("unsupported-choice-field");
+  }
+  if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
+    protocolError("unsupported-logprobs");
+  }
+  const message = object(choice["message"]);
+  if (
+    !message ||
+    hasUnsupportedFields(message, ["role", "content", "tool_calls"]) ||
+    message["role"] !== "assistant" ||
+    !Object.hasOwn(message, "content") ||
+    (message["content"] !== null && typeof message["content"] !== "string")
+  ) {
+    protocolError("unsupported-completion-message");
+  }
+  const content = message["content"];
+  if (typeof content === "string") {
+    state.textBytes = bytes(content);
+    if (state.textBytes > MAX_TEXT_BYTES) protocolError("text-limit-exceeded");
+    state.textParts.push(content);
+  }
+  const toolCalls = message["tool_calls"];
+  if (toolCalls !== undefined) {
+    if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
+      protocolError("malformed-tool-calls");
+    }
+    for (const [index, rawCall] of toolCalls.entries()) {
+      const call = object(rawCall);
+      if (
+        !call ||
+        Reflect.ownKeys(call).length !== 3 ||
+        hasUnsupportedFields(call, ["id", "type", "function"]) ||
+        call["type"] !== "function"
+      ) {
+        protocolError("malformed-tool-call");
+      }
+      appendToolDelta(state, { index, ...call }, new Set());
+    }
+  }
+  const reason = choice["finish_reason"];
+  if (typeof reason !== "string") protocolError("malformed-finish-reason");
+  state.finishReason = reason;
+  return finish(state);
+}
+
+async function readCompletionJson(
+  response: Response,
+  state: StreamState,
+  signal: AbortSignal | undefined,
+): Promise<ChatCompletionsResult> {
+  if (
+    response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
+    "application/json"
+  ) {
+    await cancelBody(response);
+    return failureBase(state.selection, state, "unknown", {
+      kind: "protocol",
+      reason: "unexpected-content-type",
+    });
+  }
+  if (!response.body) {
+    return failureBase(state.selection, state, "unknown", {
+      kind: "protocol",
+      reason: "missing-response-body",
+    });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const parts: string[] = [];
+  let receivedBytes = 0;
+  let ended = false;
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        return failureBase(state.selection, state, "unknown", {
+          kind: "cancelled",
+          phase: "stream",
+        });
+      }
+      const next = await reader.read();
+      if (next.done) {
+        ended = true;
+        try {
+          parts.push(decoder.decode());
+        } catch {
+          protocolError("invalid-completion-utf8");
+        }
+        return processCompletionJson(state, parts.join(""));
+      }
+      receivedBytes += next.value.byteLength;
+      if (receivedBytes > MAX_COMPLETION_JSON_BYTES) {
+        protocolError("completion-json-limit-exceeded");
+      }
+      try {
+        parts.push(decoder.decode(next.value, { stream: true }));
+      } catch {
+        protocolError("invalid-completion-utf8");
+      }
+    }
+  } catch (error) {
+    if (error instanceof ChatCompletionsProtocolError) {
+      return failureBase(state.selection, state, "unknown", {
+        kind: "protocol",
+        reason: error.reason,
+      });
+    }
+    return failureBase(state.selection, state, "unknown", {
+      kind: signal?.aborted ? "cancelled" : "transport",
+      phase: "stream",
+    });
+  } finally {
+    if (!ended) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 interface SseParserOptions {
   readonly onEvent: (event: ChatCompletionsRawEvent) => boolean;
 }
@@ -869,28 +1062,30 @@ export async function requestChatCompletions(
   let response: Response;
   try {
     const endpoint =
-      options.service === "deepseek"
-        ? DEEPSEEK_ENDPOINT
-        : options.service === "mistral"
-          ? MISTRAL_ENDPOINT
-          : options.service === "nvidia"
-            ? NVIDIA_ENDPOINT
-            : options.service === "deepinfra"
-              ? DEEPINFRA_ENDPOINT
-              : options.service === "together"
-                ? TOGETHER_ENDPOINT
-                : options.service === "cerebras"
-                  ? CEREBRAS_ENDPOINT
-                  : options.service === "groq"
-                    ? GROQ_ENDPOINT
-                    : options.service === "fireworks"
-                      ? FIREWORKS_ENDPOINT
-                      : OPENAI_ENDPOINT;
+      options.service === "siliconflow-cn"
+        ? SILICONFLOW_CN_ENDPOINT
+        : options.service === "deepseek"
+          ? DEEPSEEK_ENDPOINT
+          : options.service === "mistral"
+            ? MISTRAL_ENDPOINT
+            : options.service === "nvidia"
+              ? NVIDIA_ENDPOINT
+              : options.service === "deepinfra"
+                ? DEEPINFRA_ENDPOINT
+                : options.service === "together"
+                  ? TOGETHER_ENDPOINT
+                  : options.service === "cerebras"
+                    ? CEREBRAS_ENDPOINT
+                    : options.service === "groq"
+                      ? GROQ_ENDPOINT
+                      : options.service === "fireworks"
+                        ? FIREWORKS_ENDPOINT
+                        : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
         authorization: `Bearer ${selection.apiKey}`,
-        accept: "text/event-stream",
+        accept: options.service === "siliconflow-cn" ? "application/json" : "text/event-stream",
         "content-type": "application/json",
       },
       body,
@@ -926,6 +1121,9 @@ export async function requestChatCompletions(
       return failureBase(selection, state, "unknown", { kind: "http", status: response.status });
     }
     return failureBase(selection, state, "rejected", { kind: "http", status: response.status });
+  }
+  if (options.service === "siliconflow-cn") {
+    return readCompletionJson(response, state, signal);
   }
   if (
     response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==

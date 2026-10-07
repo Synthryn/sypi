@@ -54,8 +54,10 @@ const TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID = "together-chat-completions";
 const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
 const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
 const FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID = "fireworks-chat-completions";
+const SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID = "siliconflow-cn-chat-completions";
 const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
   PROVIDER_IDS["chat-completions"],
+  SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID,
   DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID,
   MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID,
   NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID,
@@ -68,6 +70,7 @@ const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
 
 function providerIdFor(provider: NativeProviderFamily, service?: ChatCompletionsService): string {
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
+  if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "mistral") return MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "nvidia") return NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID;
