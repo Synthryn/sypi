@@ -267,6 +267,17 @@ export async function startPrivateLocalService(input: {
     input.stateDirectory,
     input.workspaceDirectory,
   );
+  const socketPath = resolve(statePath, SOCKET_NAME);
+  const maxSocketPathBytes =
+    process.platform === "darwin" ? 103 : process.platform === "linux" ? 107 : undefined;
+  if (
+    maxSocketPathBytes !== undefined &&
+    Buffer.byteLength(socketPath, "utf8") > maxSocketPathBytes
+  ) {
+    throw new Error(
+      "private runtime socket path exceeds the platform limit; choose a shorter state directory",
+    );
+  }
   const credentialPaths = Object.freeze({
     user: resolve(statePath, TOKEN_NAMES.user),
     model: resolve(statePath, TOKEN_NAMES.model),
@@ -299,7 +310,6 @@ export async function startPrivateLocalService(input: {
       credentials.push(await createCredential(credentialPaths[principal], principal, uid));
     }
 
-    const socketPath = resolve(statePath, SOCKET_NAME);
     const activeServer = createServer((socket) => {
       if (stopping) {
         socket.destroy();

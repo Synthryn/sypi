@@ -4,7 +4,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -62,6 +64,116 @@ async function authenticate(socket: Socket, token: string) {
   socket.write(encodeRpcRequest("runtime.private.authenticate", "private-auth", { token }));
   return parseRpcEnvelope(await nextFrame(socket));
 }
+
+const dispatchSocketPathControl: PrivateLocalDispatcher = async (frame, principal) => {
+  const call = parseRpcEnvelope(frame);
+  if (
+    principal !== "user" ||
+    call.kind !== "request" ||
+    call.method !== "test.socket-path.control"
+  ) {
+    return undefined;
+  }
+  return encodeRpcResponse(call.id, { result: { accepted: true } });
+};
+
+it("private local service rejects oversized socket paths without startup effects", async () => {
+  const temporary = realpathSync(mkdtempSync(join("/tmp", "sypi-socket-path-")));
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const maxSocketPathBytes =
+    process.platform === "darwin" ? 103 : process.platform === "linux" ? 107 : undefined;
+  if (maxSocketPathBytes === undefined) {
+    throw new Error("socket pathname limit is only documented here for Darwin and Linux");
+  }
+  const realUid = process.getuid?.();
+  if (realUid === undefined) throw new Error("private local socket tests require POSIX ownership");
+
+  const stateDirectoryBytes = maxSocketPathBytes - Buffer.byteLength("/runtime.sock") + 1;
+  const componentBytes =
+    stateDirectoryBytes - Buffer.byteLength(temporary) - Buffer.byteLength("/");
+  expect(componentBytes).toBeGreaterThan(2);
+  const oversizedCases = [
+    {
+      stateDirectory: join(temporary, "a".repeat(componentBytes)),
+      characterLength: maxSocketPathBytes + 1,
+    },
+    {
+      stateDirectory: join(temporary, `${"a".repeat(componentBytes - 2)}é`),
+      characterLength: maxSocketPathBytes,
+    },
+  ];
+
+  let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+  let client: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+  try {
+    for (const { stateDirectory, characterLength } of oversizedCases) {
+      mkdirSync(stateDirectory, { mode: 0o700 });
+      const preserved = join(stateDirectory, "preserved.json");
+      writeFileSync(preserved, "preserve\n");
+      const entriesBefore = readdirSync(stateDirectory).toSorted();
+      const socketPath = join(stateDirectory, "runtime.sock");
+      expect(Buffer.byteLength(socketPath, "utf8")).toBe(maxSocketPathBytes + 1);
+      expect(socketPath.length).toBe(characterLength);
+
+      await expect(
+        startPrivateLocalService({
+          stateDirectory,
+          workspaceDirectory,
+          dispatch: dispatchSocketPathControl,
+        }),
+      ).rejects.toThrow(/choose a shorter state directory/u);
+      expect(readdirSync(stateDirectory).toSorted()).toEqual(entriesBefore);
+      expect(readFileSync(preserved, "utf8")).toBe("preserve\n");
+    }
+
+    const stateDirectory = join(temporary, "short-state");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    const unrelated = join(stateDirectory, "unrelated.json");
+    writeFileSync(unrelated, "preserve\n");
+    service = await startPrivateLocalService({
+      stateDirectory,
+      workspaceDirectory,
+      dispatch: dispatchSocketPathControl,
+    });
+    const socketPath = service.socketPath;
+    const credentialPaths = Object.values(service.credentialPaths);
+    const socketInfo = statSync(socketPath);
+    expect(Buffer.byteLength(socketPath, "utf8")).toBeLessThanOrEqual(maxSocketPathBytes);
+    expect(socketInfo.isSocket()).toBe(true);
+    expect(socketInfo.uid).toBe(realUid);
+    expect(socketInfo.mode & 0o077).toBe(0);
+    for (const path of credentialPaths) {
+      const credentialInfo = statSync(path);
+      expect(credentialInfo.isFile()).toBe(true);
+      expect(credentialInfo.uid).toBe(realUid);
+      expect(credentialInfo.mode & 0o077).toBe(0);
+    }
+
+    client = await connectPrivateLocalService({
+      socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    expect(
+      parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("test.socket-path.control", "control", {})),
+      ),
+    ).toMatchObject({ kind: "response", id: "control", result: { accepted: true } });
+
+    await client.close();
+    client = undefined;
+    await service.close();
+    service = undefined;
+    expect(existsSync(socketPath)).toBe(false);
+    expect(credentialPaths.every((path) => !existsSync(path))).toBe(true);
+    expect(readdirSync(stateDirectory).toSorted()).toEqual(["unrelated.json"]);
+    expect(readFileSync(unrelated, "utf8")).toBe("preserve\n");
+  } finally {
+    await client?.close().catch(() => undefined);
+    await service?.close().catch(() => undefined);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("private local runtime binds clients and prevents a second owner", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-private-local-"));
