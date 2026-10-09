@@ -542,6 +542,7 @@ it("profile copies preserve sources and reject reused identities", () => {
     { profileId: "retired-id", section: "permissionRequests", reason: "deleted-source" },
     { profileId: "retired-id", section: "pluginConfiguration", reason: "deleted-source" },
     { profileId: "retired-id", section: "instructions", reason: "deleted-source" },
+    { profileId: "retired-id", section: "skills", reason: "deleted-source" },
   ]);
   expect(retired.sections.appearance.values["theme"]).toBe("day");
   expect(retired.sections.instructions.values["text"]).toBe("");

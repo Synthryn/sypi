@@ -1,13 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { openPrivateProfileCatalog } from "../profiles/private-store.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
+import { canonicalSkillProjectIdentity, SkillSettingsStore } from "../skills/settings.ts";
 import { RuntimeSubmissionAdmission } from "./admission.ts";
 
-const schemas: SectionSchemas = {
+const admissionSchemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
   permissionRequests: { kind: "object", fields: {} },
@@ -26,7 +30,7 @@ function catalog(): ProfileDraftCatalog {
   ]);
   return new ProfileDraftCatalog({
     profiles,
-    schemas,
+    schemas: admissionSchemas,
     builtin: {
       revision: "builtin:1",
       sections: {
@@ -40,7 +44,7 @@ function catalog(): ProfileDraftCatalog {
   });
 }
 
-const scope: JournalScope = {
+const admissionScope: JournalScope = {
   identity: { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" },
   clientId: "client-1",
   submissionId: "request-1",
@@ -55,15 +59,15 @@ it("admission captures profiles and deduplicates client requests", async () => {
     const profiles = catalog();
     const admissions = new RuntimeSubmissionAdmission({ profiles, journal });
     const message = { text: "captured" };
-    const input = { scope, profileId: "profile-a", message };
+    const input = { scope: admissionScope, profileId: "profile-a", message };
     const firstPending = admissions.admit(input);
     message.text = "mutated after submit";
-    profiles.openDraft(scope.clientId, "profile-a");
-    profiles.updateDraft(scope.clientId, "profile-a", {
+    profiles.openDraft(admissionScope.clientId, "profile-a");
+    profiles.updateDraft(admissionScope.clientId, "profile-a", {
       appearance: { local: { theme: "night" } },
     });
     const concurrentPending = admissions.admit({
-      scope,
+      scope: admissionScope,
       profileId: "profile-a",
       message: { text: "captured" },
     });
@@ -74,22 +78,35 @@ it("admission captures profiles and deduplicates client requests", async () => {
     expect(first.admission.message).toEqual({ text: "captured" });
     expect(first.admission.profile.profile.sections.appearance.values["theme"]).toBe("day");
     expect(
-      await admissions.admit({ scope, profileId: "profile-a", message: { text: "captured" } }),
+      await admissions.admit({
+        scope: admissionScope,
+        profileId: "profile-a",
+        message: { text: "captured" },
+      }),
     ).toBe(first);
 
     const changed = await admissions.admit({
-      scope,
+      scope: admissionScope,
       profileId: "profile-a",
       message: { text: "changed" },
     });
     expect(changed).toEqual({ status: "conflict", reason: "payload-mismatch" });
 
     const otherScopes: JournalScope[] = [
-      { ...scope, identity: { ...scope.identity, runtimeId: "runtime-2" } },
-      { ...scope, identity: { ...scope.identity, historyId: "history-2" } },
-      { ...scope, identity: { ...scope.identity, sessionId: "session-2" } },
-      { ...scope, clientId: "client-2" },
-      { ...scope, submissionId: "request-2" },
+      {
+        ...admissionScope,
+        identity: { ...admissionScope.identity, runtimeId: "runtime-2" },
+      },
+      {
+        ...admissionScope,
+        identity: { ...admissionScope.identity, historyId: "history-2" },
+      },
+      {
+        ...admissionScope,
+        identity: { ...admissionScope.identity, sessionId: "session-2" },
+      },
+      { ...admissionScope, clientId: "client-2" },
+      { ...admissionScope, submissionId: "request-2" },
     ];
     for (const otherScope of otherScopes) {
       expect(
@@ -108,7 +125,7 @@ it("admission captures profiles and deduplicates client requests", async () => {
     journal = await openJournal(databasePath);
     const reopened = new RuntimeSubmissionAdmission({ profiles, journal });
     const recovered = await reopened.admit({
-      scope,
+      scope: admissionScope,
       profileId: "profile-a",
       message: { text: "captured" },
     });
@@ -120,11 +137,15 @@ it("admission captures profiles and deduplicates client requests", async () => {
     });
     expect("admission" in recovered).toBe(false);
     expect(
-      await reopened.admit({ scope, profileId: "profile-a", message: { text: "captured" } }),
+      await reopened.admit({
+        scope: admissionScope,
+        profileId: "profile-a",
+        message: { text: "captured" },
+      }),
     ).toBe(recovered);
 
     const changedAfterRestart = await new RuntimeSubmissionAdmission({ profiles, journal }).admit({
-      scope,
+      scope: admissionScope,
       profileId: "profile-a",
       message: { text: "changed" },
     });
@@ -139,7 +160,7 @@ it("admission captures profiles and deduplicates client requests", async () => {
     await expect(
       failed
         .admit({
-          scope: { ...scope, submissionId: "request-failed" },
+          scope: { ...admissionScope, submissionId: "request-failed" },
           profileId: "profile-a",
           message: { text: "must not start" },
         })
@@ -152,5 +173,135 @@ it("admission captures profiles and deduplicates client requests", async () => {
   } finally {
     await journal?.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const schemas: SectionSchemas = {
+  authReferences: {
+    kind: "object",
+    fields: {
+      credentialReference: { kind: "string", required: true, binding: "credential" },
+      modelReference: { kind: "string", required: true, binding: "model" },
+    },
+  },
+  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  permissionRequests: { kind: "object", fields: {} },
+  pluginConfiguration: { kind: "namespaces" },
+};
+
+it("failed admission retries retain the captured profile and Skill settings bundle", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-skills-"));
+  const workspaceDirectory = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "state");
+  const settingsRoot = join(temporary, "settings");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(settingsRoot, { mode: 0o700 });
+
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  let restoreJournalAdmit: (() => void) | undefined;
+  try {
+    const profileCatalog = openPrivateProfileCatalog({
+      profiles: new Map(),
+      schemas,
+      builtin: {
+        revision: "builtin:1",
+        sections: {
+          authReferences: { credentialReference: "credential", modelReference: "model" },
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(["credential"]), model: new Set(["model"]) },
+      stateDirectory,
+      workspaceDirectory,
+    });
+    const profileId = randomUUID();
+    expect(
+      profileCatalog.createProfile(profileId, "Default", {
+        skills: { local: { selectedSkillIds: ["reader"] } },
+      }).status,
+    ).toBe("created");
+    const settings = new SkillSettingsStore({ rootDirectory: settingsRoot, workspaceDirectory });
+    const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
+    expect(
+      settings.update("global", workspaceIdentity, 0, { selectedSkillIds: ["reader"] }).status,
+    ).toBe("updated");
+
+    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const originalAdmit = journal.admit.bind(journal);
+    let attempts = 0;
+    const journalAdmit = vi.spyOn(journal, "admit").mockImplementation((input) => {
+      attempts++;
+      if (attempts === 1) return Promise.reject(new Error("controlled receipt write failure"));
+      return originalAdmit(input);
+    });
+    restoreJournalAdmit = () => journalAdmit.mockRestore();
+    const admission = new RuntimeSubmissionAdmission({ profiles: profileCatalog, journal });
+    const input = {
+      scope: {
+        identity: {
+          runtimeId: "runtime-a",
+          historyId: "history-a",
+          sessionId: profileId,
+        },
+        clientId: "client-a",
+        submissionId: "submission-a",
+      },
+      profileId,
+      message: { text: "use saved Skill guidance" },
+    };
+    const firstAttempt = settings.withSnapshot((snapshot) =>
+      admission.admit(input, "client-a", snapshot),
+    );
+    await expect(firstAttempt).rejects.toThrow("controlled receipt write failure");
+
+    const draft = profileCatalog.openDraft("editor", profileId);
+    profileCatalog.updateDraft("editor", profileId, {
+      ...draft.sections,
+      skills: { local: { selectedSkillIds: ["helper"] } },
+    });
+    expect(profileCatalog.saveDraft("editor", profileId).status).toBe("saved");
+    expect(
+      settings.update("global", workspaceIdentity, 1, { selectedSkillIds: ["helper"] }).status,
+    ).toBe("updated");
+
+    const retry = await settings.withSnapshot((snapshot) =>
+      admission.admit(input, "client-a", snapshot),
+    );
+    expect(retry.status).toBe("admitted");
+    if (retry.status !== "admitted") throw new Error("same-scope retry was not admitted");
+    expect(retry.admission.profile.profile.sections.skills.values["selectedSkillIds"]).toEqual([
+      "reader",
+    ]);
+    expect(retry.admission.skillSettingsSnapshot).toMatchObject({
+      revision: 1,
+      global: { selectedSkillIds: ["reader"] },
+    });
+
+    const nextAdmission = await settings.withSnapshot((snapshot) =>
+      admission.admit(
+        {
+          ...input,
+          scope: { ...input.scope, submissionId: "submission-b" },
+        },
+        "client-a",
+        snapshot,
+      ),
+    );
+    expect(nextAdmission.status).toBe("admitted");
+    if (nextAdmission.status !== "admitted") throw new Error("future submission was not admitted");
+    expect(
+      nextAdmission.admission.profile.profile.sections.skills.values["selectedSkillIds"],
+    ).toEqual(["helper"]);
+    expect(nextAdmission.admission.skillSettingsSnapshot).toMatchObject({
+      revision: 2,
+      global: { selectedSkillIds: ["helper"] },
+    });
+  } finally {
+    restoreJournalAdmit?.();
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

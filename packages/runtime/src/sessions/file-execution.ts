@@ -15,6 +15,12 @@ import {
 import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { SkillDocumentInspection } from "../skills/discovery.ts";
 import {
+  canonicalSkillProjectIdentity,
+  resolveEffectiveSkillSettings,
+  type SkillSettingsSnapshot,
+  type SkillSettingsStore,
+} from "../skills/settings.ts";
+import {
   RuntimeSubmissionAdmission,
   type AcceptedRuntimeSubmission,
   type RuntimeSubmissionAdmissionResult,
@@ -68,11 +74,17 @@ function copyPolicy(policy: ManagedFileUserPolicy): ManagedFileUserPolicy {
   });
 }
 
-function configRevision(snapshot: ProfileAdmissionSnapshot): string {
+function configRevision(
+  snapshot: ProfileAdmissionSnapshot,
+  settingsRevision = 0,
+  workspaceIdentity = "",
+): string {
   const configuration = JSON.stringify([
     snapshot.profile.profileId,
     snapshot.revisions,
     snapshot.profile.sections,
+    settingsRevision,
+    workspaceIdentity,
   ]);
   return `sha256:${createHash("sha256").update(configuration).digest("hex")}`;
 }
@@ -242,7 +254,17 @@ export class RuntimeFileExecutionOwner {
   readonly #policy: ManagedFileUserPolicy;
   readonly #owner: ManagedFileOwnerPort;
   readonly #journal: Journal;
-  readonly #selectedSkillIds: readonly string[];
+  readonly #selectedSkillIds: readonly string[] | undefined;
+  readonly #skillSettings: SkillSettingsStore | undefined;
+  readonly #workspaceIdentity: string | undefined;
+  readonly #skillSelections = new WeakMap<
+    AcceptedRuntimeSubmission,
+    {
+      readonly selectedSkillIds: readonly string[];
+      readonly disabledSkillIds: readonly string[];
+      readonly settingsRevision: number;
+    }
+  >();
   // Admission reuses its result object for an identical reconnect, pinning one tool owner/run.
   readonly #executions = new WeakMap<
     AcceptedRuntimeSubmission,
@@ -257,6 +279,8 @@ export class RuntimeFileExecutionOwner {
     readonly profiles: ProfileDraftCatalog;
     readonly journal: Journal;
     readonly selectedSkillIds?: readonly string[];
+    readonly skillSettings?: SkillSettingsStore;
+    readonly workspaceIdentity?: string;
   }) {
     if (!isAbsolute(input.workspaceRoot) || input.workspaceRoot.includes("\0")) {
       throw new TypeError("workspace root must be an absolute path");
@@ -272,6 +296,10 @@ export class RuntimeFileExecutionOwner {
     this.#policy = copyPolicy(input.policy);
     this.#owner = input.owner;
     this.#journal = input.journal;
+    this.#skillSettings = input.skillSettings;
+    this.#workspaceIdentity = input.workspaceIdentity;
+    if (input.skillSettings && (!input.workspaceIdentity || !isAbsolute(input.workspaceIdentity)))
+      throw new TypeError("Skill settings require the canonical workspace identity");
     if (
       input.selectedSkillIds !== undefined &&
       (!Array.isArray(input.selectedSkillIds) ||
@@ -279,7 +307,10 @@ export class RuntimeFileExecutionOwner {
     ) {
       throw new TypeError("selected Skill IDs must be strings");
     }
-    this.#selectedSkillIds = Object.freeze([...new Set(input.selectedSkillIds ?? [])]);
+    this.#selectedSkillIds =
+      input.selectedSkillIds === undefined
+        ? undefined
+        : Object.freeze([...new Set(input.selectedSkillIds)]);
     this.#admission = new RuntimeSubmissionAdmission({
       profiles: input.profiles,
       journal: input.journal,
@@ -290,58 +321,133 @@ export class RuntimeFileExecutionOwner {
     input: RuntimeSubmissionInput,
     profileDraftClientId?: string,
   ): Promise<RuntimeFileExecutionResult> {
-    return this.#admission.admit(input, profileDraftClientId).then((result) => {
-      if (result.status !== "admitted") return result;
+    if (this.#skillSettings && this.#workspaceIdentity) {
+      try {
+        if (canonicalSkillProjectIdentity(this.#workspaceRoot) !== this.#workspaceIdentity)
+          throw new TypeError("workspace identity changed after Skills settings bootstrap");
+      } catch (error) {
+        return Promise.resolve({
+          status: "invalid",
+          error: error instanceof Error ? error.message : "workspace identity is unavailable",
+        });
+      }
+    }
+    const admit = (settings?: SkillSettingsSnapshot): Promise<RuntimeFileExecutionResult> =>
+      this.#admission.admit(input, profileDraftClientId, settings).then((result) => {
+        if (result.status !== "admitted") return result;
 
-      const existing = this.#executions.get(result.admission);
-      if (existing) return existing;
+        const existing = this.#executions.get(result.admission);
+        if (existing) return existing;
 
-      const created = Promise.resolve().then(async () => {
-        const admission = result.admission;
-        const profileId = admission.profile.profile.profileId;
-        if (profileId !== admission.profileId) {
-          throw new TypeError("admitted profile identity does not match its snapshot");
-        }
-        const execution = Object.freeze({
-          profileId,
-          runId: randomUUID(),
-          generation: randomUUID(),
-          configRevision: configRevision(admission.profile),
+        const selection =
+          this.#skillSelections.get(result.admission) ?? this.#captureSelection(result.admission);
+        this.#skillSelections.set(result.admission, selection);
+
+        const created = Promise.resolve().then(async () => {
+          const admission = result.admission;
+          const profileId = admission.profile.profile.profileId;
+          if (profileId !== admission.profileId) {
+            throw new TypeError("admitted profile identity does not match its snapshot");
+          }
+          const execution = Object.freeze({
+            profileId,
+            runId: randomUUID(),
+            generation: randomUUID(),
+            configRevision: configRevision(
+              admission.profile,
+              selection.settingsRevision,
+              this.#workspaceIdentity ?? "",
+            ),
+          });
+          const originalStore =
+            this.#originalsDirectory === undefined
+              ? undefined
+              : createOriginalStore({
+                  directory: this.#originalsDirectory,
+                  scope: admission.scope,
+                  journal: this.#journal,
+                });
+          const tools = await createManagedFileTools({
+            root: this.#workspaceRoot,
+            execution,
+            scope: admission.scope,
+            policy: this.#policy,
+            owner: this.#owner,
+            journal: this.#journal,
+            ...(originalStore === undefined ? {} : { originalStore }),
+          });
+          const skillInstructions =
+            selection.disabledSkillIds.length > 0
+              ? unavailableSkillInstructions()
+              : await captureSkillInstructions({
+                  workspaceRoot: this.#workspaceRoot,
+                  selectedSkillIds: selection.selectedSkillIds,
+                  policy: this.#policy,
+                  owner: this.#owner,
+                  execution,
+                });
+          return Object.freeze({
+            status: "admitted" as const,
+            admission,
+            tools,
+            execution,
+            skillInstructions,
+          });
         });
-        const originalStore =
-          this.#originalsDirectory === undefined
-            ? undefined
-            : createOriginalStore({
-                directory: this.#originalsDirectory,
-                scope: admission.scope,
-                journal: this.#journal,
-              });
-        const tools = await createManagedFileTools({
-          root: this.#workspaceRoot,
-          execution,
-          scope: admission.scope,
-          policy: this.#policy,
-          owner: this.#owner,
-          journal: this.#journal,
-          ...(originalStore === undefined ? {} : { originalStore }),
-        });
-        const skillInstructions = await captureSkillInstructions({
-          workspaceRoot: this.#workspaceRoot,
-          selectedSkillIds: this.#selectedSkillIds,
-          policy: this.#policy,
-          owner: this.#owner,
-          execution,
-        });
-        return Object.freeze({
-          status: "admitted" as const,
-          admission,
-          tools,
-          execution,
-          skillInstructions,
-        });
+        this.#executions.set(result.admission, created);
+        return created;
       });
-      this.#executions.set(result.admission, created);
-      return created;
+    if (
+      !this.#skillSettings ||
+      (this.#selectedSkillIds !== undefined && this.#selectedSkillIds.length === 0)
+    ) {
+      return admit();
+    }
+    try {
+      return this.#skillSettings.withSnapshot((settings) => admit(settings));
+    } catch (error) {
+      return Promise.resolve({
+        status: "invalid",
+        error: error instanceof Error ? error.message : "Skill settings are unavailable",
+      });
+    }
+  }
+
+  #captureSelection(admission: AcceptedRuntimeSubmission) {
+    if (this.#selectedSkillIds !== undefined && this.#selectedSkillIds.length === 0) {
+      return Object.freeze({
+        selectedSkillIds: Object.freeze([]),
+        disabledSkillIds: Object.freeze([]),
+        settingsRevision: 0,
+      });
+    }
+    if (!this.#skillSettings || !this.#workspaceIdentity) {
+      return Object.freeze({
+        selectedSkillIds: this.#selectedSkillIds ?? Object.freeze([]),
+        disabledSkillIds: Object.freeze([]),
+        settingsRevision: 0,
+      });
+    }
+    const settings = admission.skillSettingsSnapshot;
+    if (!settings) throw new TypeError("admitted Skill settings snapshot is unavailable");
+    const profileId = admission.profile.profile.profileId;
+    const profileRevision = admission.profile.revisions.find(
+      (revision) => revision.profileId === profileId && revision.status === "available",
+    );
+    if (!profileRevision || profileRevision.status !== "available")
+      throw new TypeError("admitted profile revision is unavailable");
+    const effective = resolveEffectiveSkillSettings({
+      snapshot: settings,
+      workspaceIdentity: this.#workspaceIdentity,
+      profileId,
+      profileRevision: profileRevision.revision,
+      profileSkills: admission.profile.profile.sections.skills,
+      ...(this.#selectedSkillIds === undefined ? {} : { cliSelection: this.#selectedSkillIds }),
+    });
+    return Object.freeze({
+      selectedSkillIds: effective.enabledSkillIds,
+      disabledSkillIds: effective.disabledSkillIds,
+      settingsRevision: settings.revision,
     });
   }
 }

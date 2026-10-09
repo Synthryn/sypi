@@ -1,4 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
 
 // Internal resolution DTOs, not an editable or persisted profile format.
 const CONFIGURATION_SECTIONS = [
@@ -8,7 +9,7 @@ const CONFIGURATION_SECTIONS = [
   "pluginConfiguration",
 ] as const;
 
-export const PROFILE_SECTIONS = [...CONFIGURATION_SECTIONS, "instructions"] as const;
+export const PROFILE_SECTIONS = [...CONFIGURATION_SECTIONS, "instructions", "skills"] as const;
 
 type ConfigurationSection = (typeof CONFIGURATION_SECTIONS)[number];
 export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
@@ -28,6 +29,11 @@ const INSTRUCTIONS_SCHEMA: FieldSchema = {
   fields: { text: { kind: "string", required: true } },
 };
 const EMPTY_INSTRUCTIONS: ControlObject = { text: "" };
+const SKILLS_SCHEMA: FieldSchema = {
+  kind: "object",
+  fields: { selectedSkillIds: { kind: "array", item: { kind: "string" } } },
+};
+const EMPTY_SKILLS: ControlObject = {};
 
 export const REMOVE = Symbol("remove profile field");
 export interface PatchObject {
@@ -316,6 +322,17 @@ function validate(
         bindings,
         complete,
       );
+    if (schema === SKILLS_SCHEMA && fields["selectedSkillIds"] !== undefined) {
+      const ids = fields["selectedSkillIds"];
+      if (
+        !Array.isArray(ids) ||
+        ids.length > MAX_SKILL_SELECTIONS ||
+        ids.some((id) => !isSkillName(id)) ||
+        new Set(ids).size !== ids.length
+      ) {
+        throw new TypeError("invalid or duplicate selected Skill IDs");
+      }
+    }
   } else if (schema.kind === "namespaces") copyJson(object(value));
   else if (schema.kind === "array" || schema.kind === "collection") {
     if (!Array.isArray(value)) throw new TypeError(`expected array at ${path}`);
@@ -398,14 +415,23 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         profile && profileId === input.profileId ? draft?.sections[section] : undefined;
       const source = currentDraft?.source ?? saved?.source;
       const snapshot = source?.kind === "snapshot" ? source.section : undefined;
-      const schema = section === "instructions" ? INSTRUCTIONS_SCHEMA : input.schemas[section];
+      const schema =
+        section === "instructions"
+          ? INSTRUCTIONS_SCHEMA
+          : section === "skills"
+            ? SKILLS_SCHEMA
+            : input.schemas[section];
       const provenance: Record<string, FieldProvenance> = Object.create(null);
       let values = snapshot
         ? (copyJson(snapshot.values) as ControlObject)
         : (merge(
             schema,
             undefined,
-            section === "instructions" ? EMPTY_INSTRUCTIONS : input.builtin.sections[section],
+            section === "instructions"
+              ? EMPTY_INSTRUCTIONS
+              : section === "skills"
+                ? EMPTY_SKILLS
+                : input.builtin.sections[section],
             "",
             provenance,
             {
@@ -439,7 +465,7 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             orphaned,
           ) as ControlObject;
       };
-      if (!snapshot && section !== "instructions")
+      if (!snapshot && section !== "instructions" && section !== "skills")
         apply(
           input.configured?.sections[section],
           "configured",
@@ -480,7 +506,11 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
   ) as Record<ProfileSection, ResolvedSection>;
   for (const section of PROFILE_SECTIONS)
     validate(
-      section === "instructions" ? INSTRUCTIONS_SCHEMA : input.schemas[section],
+      section === "instructions"
+        ? INSTRUCTIONS_SCHEMA
+        : section === "skills"
+          ? SKILLS_SCHEMA
+          : input.schemas[section],
       sections[section].values,
       "",
       input.bindings,

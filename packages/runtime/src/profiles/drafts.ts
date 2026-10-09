@@ -161,6 +161,10 @@ export type ProfileDraftInstructionsFollowResult =
       readonly error: string;
     };
 
+export type ProfileDraftSkillsFollowResult = ProfileDraftInstructionsFollowResult;
+export type ProfileDraftSkillsFreezeResult = ProfileDraftInstructionsFreezeResult;
+export type ProfileDraftSkillsDetachResult = ProfileDraftInstructionsDetachResult;
+
 interface DraftRecord {
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
@@ -413,6 +417,28 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const source = this.#draftRecord(clientId, profileId)?.draft.sections.instructions?.source;
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
+  getSkillsSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    const entry = this.#profiles.get(profileId);
+    const source =
+      draft?.sections.skills?.source ??
+      (entry?.status === "available" ? entry.definition.sections.skills?.source : undefined);
+    return draft || entry?.status === "available" ? (source?.kind ?? "none") : undefined;
+  }
+
+  getSkillsFollowSourceId(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    const entry = this.#profiles.get(profileId);
+    const source =
+      draft?.sections.skills?.source ??
+      (entry?.status === "available" ? entry.definition.sections.skills?.source : undefined);
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
@@ -710,99 +736,37 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftInstructionsFollowResult {
-    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, "instructions");
-    if (check.status !== "ready") return check;
-    const { record } = check;
+    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "instructions");
+  }
 
-    const sections = {
-      ...record.draft.sections,
-      instructions: {
-        ...record.draft.sections.instructions,
-        source: {
-          kind: "follow" as const,
-          profileId: sourceProfileId,
-          section: "instructions" as const,
-        },
-      },
-    };
-    const candidate = this.#makeDraft(sections);
-    const resolved = this.#resolve(profileId, candidate);
-    if (resolved.draftError)
-      return {
-        status: "invalid",
-        reason: resolved.draftError.startsWith("section inheritance cycle at ")
-          ? "cycle"
-          : "invalid-draft",
-        error: resolved.draftError,
-      };
-
-    this.updateDraft(clientId, profileId, sections);
-    return { status: "updated" };
+  setSkillsFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftSkillsFollowResult {
+    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "skills");
   }
 
   freezeFollowedInstructions(
     clientId: string,
     profileId: string,
   ): ProfileDraftInstructionsFreezeResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
+    return this.#freezeFollowedSection(clientId, profileId, "instructions");
+  }
 
-    try {
-      if (this.#resolve(profileId, record.draft).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      const instructions = record.draft.sections.instructions;
-      const source = instructions?.source;
-      if (source?.kind !== "follow") return { status: "not-followed" };
-      if (source.section !== "instructions")
-        return { status: "invalid", error: "instructions source uses another section" };
-
-      this.#editableDefinition(source.profileId);
-      const followed = this.#resolve(source.profileId);
-      const sections = {
-        ...record.draft.sections,
-        instructions: {
-          ...instructions,
-          source: {
-            kind: "snapshot" as const,
-            section: snapshotSection(followed.sections.instructions),
-          },
-        },
-      };
-      const candidate = this.#makeDraft(sections);
-      if (this.#resolve(profileId, candidate).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      this.updateDraft(clientId, profileId, sections);
-      return { status: "frozen" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+  freezeFollowedSkills(clientId: string, profileId: string): ProfileDraftSkillsFreezeResult {
+    return this.#freezeFollowedSection(clientId, profileId, "skills");
   }
 
   detachInstructionsSource(
     clientId: string,
     profileId: string,
   ): ProfileDraftInstructionsDetachResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
+    return this.#detachSectionSource(clientId, profileId, "instructions");
+  }
 
-    try {
-      const instructions = record.draft.sections.instructions;
-      if (!instructions?.source || instructions.source.kind === "none")
-        return { status: "not-attached" };
-      this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        instructions: { ...instructions, source: { kind: "none" } },
-      });
-      return { status: "detached" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+  detachSkillsSource(clientId: string, profileId: string): ProfileDraftSkillsDetachResult {
+    return this.#detachSectionSource(clientId, profileId, "skills");
   }
 
   hasUnsavedChanges(clientId: string, profileId: string): boolean {
@@ -1088,6 +1052,99 @@ export class ProfileDraftCatalog {
       };
 
     return { status: "ready", record };
+  }
+
+  #setSectionFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+    section: ProfileSection,
+  ): ProfileDraftInstructionsFollowResult {
+    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, section);
+    if (check.status !== "ready") return check;
+    const sections = {
+      ...check.record.draft.sections,
+      [section]: {
+        ...check.record.draft.sections[section],
+        source: { kind: "follow" as const, profileId: sourceProfileId, section },
+      },
+    } as ProfileDefinition["sections"];
+    const candidate = this.#makeDraft(sections);
+    const resolved = this.#resolve(profileId, candidate);
+    if (resolved.draftError)
+      return {
+        status: "invalid",
+        reason: resolved.draftError.startsWith("section inheritance cycle at ")
+          ? "cycle"
+          : "invalid-draft",
+        error: resolved.draftError,
+      };
+    this.updateDraft(clientId, profileId, sections);
+    return { status: "updated" };
+  }
+
+  #freezeFollowedSection(
+    clientId: string,
+    profileId: string,
+    section: ProfileSection,
+  ): ProfileDraftInstructionsFreezeResult {
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
+    try {
+      if (this.#resolve(profileId, record.draft).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+      const definition = record.draft.sections[section];
+      const source = definition?.source;
+      if (source?.kind !== "follow") return { status: "not-followed" };
+      if (source.section !== section)
+        return { status: "invalid", error: `${section} source uses another section` };
+
+      this.#editableDefinition(source.profileId);
+      const followed = this.#resolve(source.profileId);
+      const sections = {
+        ...record.draft.sections,
+        [section]: {
+          ...definition,
+          source: {
+            kind: "snapshot" as const,
+            section: snapshotSection(followed.sections[section]),
+          },
+        },
+      } as ProfileDefinition["sections"];
+      const candidate = this.#makeDraft(sections);
+      if (this.#resolve(profileId, candidate).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+      this.updateDraft(clientId, profileId, sections);
+      return { status: "frozen" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  #detachSectionSource(
+    clientId: string,
+    profileId: string,
+    section: ProfileSection,
+  ): ProfileDraftInstructionsDetachResult {
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
+    try {
+      const definition = record.draft.sections[section];
+      if (!definition?.source || definition.source.kind === "none")
+        return { status: "not-attached" };
+      const sections = {
+        ...record.draft.sections,
+        [section]: { ...definition, source: { kind: "none" as const } },
+      } as ProfileDefinition["sections"];
+      this.updateDraft(clientId, profileId, sections);
+      return { status: "detached" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
   }
 
   #checkSourceMutation(clientId: string, profileId: string): SourceMutationCheck {

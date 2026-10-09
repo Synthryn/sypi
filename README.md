@@ -312,14 +312,49 @@ private operator RPC, not a CLI command or a public SDK promise, and does not
 protect against other software running as the same account.
 
 The headless runtime can include explicitly selected Skill instructions with
-repeated `--skill <id>` flags. Each ID names a `SKILL.md` directory beneath an
-existing `--allow-files` read grant; selection defaults to empty and does not
-load other Skills, resources, or scripts. The runtime captures the bounded
-document at request admission, validates its metadata, and reuses that body for
-later provider rounds. A duplicate ID across read-grant roots, malformed
-metadata, or an unsafe/unavailable file refuses the request. Skill text and
-`allowed-tools` metadata never grant file or command access. Explicit revocation of the selected read grant refuses further use of its
-captured Skill instructions; previously completed effects remain unchanged.
+repeated `--skill <id>` flags. The explicit list replaces saved selections;
+`--no-skills` explicitly selects none. With neither flag, selections inherit
+from the profile, project, then global settings, defaulting to empty. Availability
+is per Skill ID and defaults to enabled; an explicit project `false` overrides
+global availability. Disabled Skills are not discovered or injected, and a CLI
+request for a disabled Skill is refused rather than silently ignored.
+
+The runtime stores global and project preferences in the owner-only
+`skills/settings.json` beneath the private `--state-directory`. To share those
+preferences between already-running runtimes for different workspaces, pass the
+same owner-only `--skills-settings-root-directory <dir>` at startup. The shared
+root must be outside each workspace; each runtime validates it against its own
+actual workspace. This shares preferences only: every runtime remains bound to
+its bootstrap workspace and state directory, with no in-app project switching.
+Project overrides use the canonical real workspace path; profile selections
+remain in that runtime's own profile files. No workspace or filesystem root can
+be selected through the Skills settings RPCs.
+
+Authenticated-user RPC controls are `client.skills.settings.get` with
+`{ "profileId": "...", "discoverSkillIds": ["..."] }` (the discovery list is
+optional), `client.skills.settings.set` with a chosen scope, for example
+`{ "scope": "global", "expectedRevision": 0, "selectedSkillIds": [],
+"enabled": { "reader": false } }`,
+and `client.skills.settings.clear` with `{ "scope": "project",
+"expectedRevision": 1, "selectedSkillIds": true, "enabledSkillIds": ["reader"] }`.
+Omitting an update field leaves it unchanged; clear removes that override and
+resumes inheritance. Reads return effective values and their source, plus
+metadata only for enabled IDs beneath existing file-read grants. Updates use
+revision checks and complete atomic replacement before acknowledgment; this is
+not a power-loss durability guarantee. Profile selection is edited
+with `client.profile.skills.set`/`clear` and saved through the normal profile
+flow; `client.profile.skills.follow`/`freeze`/`detach` use existing profile
+inheritance behavior.
+
+Each ID names a `SKILL.md` directory beneath an existing `--allow-files` read
+grant. The runtime captures the bounded document at request admission, validates
+its metadata, and reuses that body for later provider rounds. A duplicate ID
+across read-grant roots, malformed metadata, or an unsafe/unavailable file
+refuses the request. Skill text and `allowed-tools` metadata never grant file or
+command access. Explicit revocation of the selected read grant refuses further
+use of its captured Skill instructions; previously completed effects remain
+unchanged. Ordinary settings changes affect future admissions, not admitted
+instructions or their authority callback.
 
 ### Configure direct command execution
 

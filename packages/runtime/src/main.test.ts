@@ -13,6 +13,7 @@ import {
 } from "../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlObject } from "../../protocol/src/session-contract.ts";
+import { canonicalSkillProjectIdentity, SkillSettingsStore } from "./skills/settings.ts";
 
 const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));
 let rpcId = 0;
@@ -149,15 +150,25 @@ function terminalNotification(client: PrivateLocalConnection) {
   };
 }
 
-it("private runtime Skill selection is explicit and default empty", async () => {
+it("private runtime CLI Skill selection replaces shared defaults and supports none", async () => {
   // Load the CLI graph so the supervisor also fingerprints the child process inputs.
   await import("./main.ts");
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cli-skill-"));
   const workspace = join(temporary, "workspace");
   const selectedState = join(temporary, "selected-state");
   const defaultState = join(temporary, "default-state");
+  const overrideState = join(temporary, "override-state");
+  const noSkillsState = join(temporary, "no-skills-state");
   const invalidState = join(temporary, "invalid-state");
-  for (const state of [selectedState, defaultState, invalidState]) {
+  const sharedSettingsRoot = join(temporary, "shared-settings");
+  for (const state of [
+    selectedState,
+    defaultState,
+    overrideState,
+    noSkillsState,
+    invalidState,
+    sharedSettingsRoot,
+  ]) {
     mkdirSync(state, { mode: 0o700 });
   }
   const selectedBodies = {
@@ -239,10 +250,22 @@ it("private runtime Skill selection is explicit and default empty", async () => 
       "allowed",
       ...providerArgs,
     ];
-    const run = async (stateDirectory: string, skills: readonly string[]) => {
+    const settings = new SkillSettingsStore({
+      rootDirectory: sharedSettingsRoot,
+      workspaceDirectory: workspace,
+    });
+
+    const run = async (
+      stateDirectory: string,
+      skills: readonly string[],
+      extraArgs: readonly string[] = [],
+    ) => {
       const requestIndex = requests.length;
       const cli = startCli([
         ...baseArgs(stateDirectory),
+        "--skills-settings-root-directory",
+        sharedSettingsRoot,
+        ...extraArgs,
         ...skills.flatMap((id) => ["--skill", id]),
       ]);
       const { child } = cli;
@@ -349,11 +372,28 @@ it("private runtime Skill selection is explicit and default empty", async () => 
     expect(selectedPrompt).not.toContain(selectedBodies.unused);
     expect(selectedPrompt).not.toContain("private metadata");
 
-    const unselected = await run(defaultState, []);
-    const unselectedMessages = JSON.stringify(unselected["messages"] ?? null);
-    expect(unselectedMessages).not.toContain(selectedBodies.reader);
-    expect(unselectedMessages).not.toContain(selectedBodies.helper);
-    expect(unselectedMessages).not.toContain(selectedBodies.unused);
+    const unconfiguredDefault = await run(defaultState, []);
+    const unconfiguredMessages = JSON.stringify(unconfiguredDefault["messages"] ?? null);
+    expect(unconfiguredMessages).not.toContain(selectedBodies.reader);
+    expect(unconfiguredMessages).not.toContain(selectedBodies.helper);
+    expect(unconfiguredMessages).not.toContain(selectedBodies.unused);
+
+    expect(
+      settings.update("global", canonicalSkillProjectIdentity(workspace), 0, {
+        selectedSkillIds: ["unused"],
+      }),
+    ).toMatchObject({ status: "updated", snapshot: { revision: 1 } });
+    const explicitReplacement = await run(overrideState, [], ["--skill", "reader"]);
+    const replacementPrompt = skillPrompt(explicitReplacement);
+    expect(replacementPrompt).toContain(selectedBodies.reader);
+    expect(replacementPrompt).not.toContain(selectedBodies.helper);
+    expect(replacementPrompt).not.toContain(selectedBodies.unused);
+
+    const explicitNone = await run(noSkillsState, [], ["--no-skills"]);
+    const explicitNoneMessages = JSON.stringify(explicitNone["messages"] ?? null);
+    expect(explicitNoneMessages).not.toContain(selectedBodies.reader);
+    expect(explicitNoneMessages).not.toContain(selectedBodies.helper);
+    expect(explicitNoneMessages).not.toContain(selectedBodies.unused);
 
     const invalidCli = startCli([
       "--state-directory",
@@ -386,7 +426,7 @@ it("private runtime Skill selection is explicit and default empty", async () => 
     if (invalidExit.error) throw invalidExit.error;
     expect(invalidExit).toMatchObject({ code: 1, signal: null });
     expect(invalidStderr).toContain("--skill requires a valid Skill ID");
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(4);
   } finally {
     if (server.listening) {
       await new Promise<void>((resolve, reject) => {

@@ -38,6 +38,9 @@ import {
   type ProfileDraftInstructionsDetachResult,
   type ProfileDraftInstructionsFreezeResult,
   type ProfileDraftInstructionsFollowResult,
+  type ProfileDraftSkillsDetachResult,
+  type ProfileDraftSkillsFreezeResult,
+  type ProfileDraftSkillsFollowResult,
   type ProfileDraftCopyResult,
   type ProfileDraftCreateResult,
   type ProfileDraftNameResult,
@@ -73,6 +76,13 @@ import {
   type SessionViewStore,
 } from "../storage/session-views.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import {
+  canonicalSkillProjectIdentity,
+  resolveEffectiveSkillSettings,
+  SkillSettingsStore,
+  validateSkillIds,
+} from "../skills/settings.ts";
+import { discoverSkillMetadata } from "../skills/discovery.ts";
 import {
   projectRuntimeCommandResult,
   RuntimeCommandExecutionOwner,
@@ -202,6 +212,7 @@ type RuntimePeerSelection =
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
+  readonly skillsSettingsRootDirectory?: string;
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
   readonly provider?: PrivateRuntimeProvider;
@@ -549,6 +560,22 @@ function objectParams(
   return value;
 }
 
+function objectParamsWithOptional(
+  value: RpcParams | undefined,
+  required: readonly string[],
+  optional: readonly string[],
+): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined;
+  const allowed = new Set([...required, ...optional]);
+  if (
+    required.some((key) => !Object.hasOwn(value, key)) ||
+    Object.keys(value).some((key) => !allowed.has(key))
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
 function stopTarget(value: RpcParams | undefined): PrivateRuntimeStopTarget | undefined {
   const params = objectParams(value, ["identity", "submissionId", "execution"]);
   const identity = params?.["identity"];
@@ -823,6 +850,8 @@ function resolvedView(
       catalog.getPluginConfigurationFollowSourceId(clientId, profileId) ?? null,
     instructionsSourceKind: catalog.getInstructionsSourceKind(clientId, profileId) ?? "none",
     instructionsFollowSourceId: catalog.getInstructionsFollowSourceId(clientId, profileId) ?? null,
+    skillsSourceKind: catalog.getSkillsSourceKind(clientId, profileId) ?? "none",
+    skillsFollowSourceId: catalog.getSkillsFollowSourceId(clientId, profileId) ?? null,
     hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),
   };
 }
@@ -1267,6 +1296,15 @@ export async function startPrivateRuntimeApplication(
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
+  const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
+  const cliSkillSelection =
+    options.selectedSkillIds === undefined
+      ? undefined
+      : validateSkillIds(options.selectedSkillIds, "CLI selectedSkillIds");
+  const skillSettingsStore = new SkillSettingsStore({
+    rootDirectory: resolve(options.skillsSettingsRootDirectory ?? stateDirectory),
+    workspaceDirectory,
+  });
   const refs = defaultBindings(providers);
   const profileCatalog = openPrivateProfileCatalog({
     profiles: new Map(),
@@ -1488,15 +1526,23 @@ export async function startPrivateRuntimeApplication(
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
+  let skillSettingsGeneration = 0;
+  const workspaceIdentityIsCurrent = (): boolean => {
+    try {
+      return canonicalSkillProjectIdentity(workspaceDirectory) === workspaceIdentity;
+    } catch {
+      return false;
+    }
+  };
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: workspaceDirectory,
     originalsDirectory: join(stateDirectory, "originals"),
     policy: filePolicy,
     profiles: profileCatalog,
     journal,
-    ...(options.selectedSkillIds === undefined
-      ? {}
-      : { selectedSkillIds: options.selectedSkillIds }),
+    skillSettings: skillSettingsStore,
+    workspaceIdentity,
+    ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
     owner: {
       requestEdit: async (request) => {
         const approval = await requestApproval(request, "edit");
@@ -1533,6 +1579,9 @@ export async function startPrivateRuntimeApplication(
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
       "client.runtime.open",
+      "client.skills.settings.get",
+      "client.skills.settings.set",
+      "client.skills.settings.clear",
       "client.profile.list",
       "client.profile.providerBindings.list",
       "client.profile.open",
@@ -1553,6 +1602,11 @@ export async function startPrivateRuntimeApplication(
       "client.profile.instructions.follow",
       "client.profile.instructions.freeze",
       "client.profile.instructions.detach",
+      "client.profile.skills.set",
+      "client.profile.skills.clear",
+      "client.profile.skills.follow",
+      "client.profile.skills.freeze",
+      "client.profile.skills.detach",
       "client.profile.theme.revert",
       "client.profile.discard",
       "client.profile.save",
@@ -1589,6 +1643,157 @@ export async function startPrivateRuntimeApplication(
               activeStopSnapshot(),
             ),
           );
+        case "client.skills.settings.get": {
+          const params = objectParamsWithOptional(call.params, ["profileId"], ["discoverSkillIds"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const captured = skillSettingsStore.withSnapshot((settings) => ({
+            settings,
+            profile: profileCatalog.admit(connectionId, profileId),
+            generation: skillSettingsGeneration,
+          }));
+          if (captured.profile.status !== "admitted")
+            return rpcError(call, -32008, "Skill settings or profile changed; read them again");
+          const profile = captured.profile.snapshot.profile;
+          const profileRevision = captured.profile.snapshot.revisions.find(
+            (revision) => revision.profileId === profileId && revision.status === "available",
+          );
+          if (!profileRevision || profileRevision.status !== "available")
+            return rpcError(call, -32004, "profile revision is unavailable");
+          const projectSettings = captured.settings.projects[workspaceIdentity];
+          const requestedDiscovery =
+            params["discoverSkillIds"] === undefined
+              ? []
+              : validateSkillIds(params["discoverSkillIds"], "discoverSkillIds");
+          const availabilitySkillIds = [
+            ...captured.settings.global.selectedSkillIds,
+            ...Object.keys(captured.settings.global.enabled),
+            ...(projectSettings?.selectedSkillIds ?? []),
+            ...Object.keys(projectSettings?.enabled ?? {}),
+            ...requestedDiscovery,
+          ];
+          const effective = resolveEffectiveSkillSettings({
+            snapshot: captured.settings,
+            workspaceIdentity,
+            profileId,
+            profileRevision: profileRevision.revision,
+            profileSkills: profile.sections.skills,
+            availabilitySkillIds,
+            ...(cliSkillSelection === undefined ? {} : { cliSelection: cliSkillSelection }),
+          });
+          const metadataIds = Object.entries(effective.enablement)
+            .filter(([, state]) => state.enabled)
+            .map(([id]) => id);
+          const skillRoots = filePolicy.grants
+            .filter((grant) => grant.operations.includes("read"))
+            .map((grant) => join(workspaceDirectory, grant.directory));
+          const metadata = await discoverSkillMetadata({
+            declaredRoots: skillRoots,
+            effectiveEnabledSkillIds: metadataIds,
+          });
+          const latestSettings = skillSettingsStore.read();
+          const latestProfile = profileCatalog.admit(connectionId, profileId);
+          if (
+            captured.generation !== skillSettingsGeneration ||
+            captured.settings.revision !== latestSettings.revision ||
+            latestProfile.status !== "admitted" ||
+            !workspaceIdentityIsCurrent() ||
+            JSON.stringify(captured.profile.snapshot.revisions) !==
+              JSON.stringify(latestProfile.snapshot.revisions)
+          ) {
+            return rpcError(call, -32008, "Skill settings changed during metadata discovery");
+          }
+          return response(call, {
+            projectIdentity: workspaceIdentity,
+            profileId,
+            revision: captured.settings.revision,
+            global: captured.settings.global,
+            project: projectSettings ?? {},
+            effective,
+            skills: metadata.skills,
+            diagnostics:
+              skillRoots.length === 0 && metadataIds.length > 0
+                ? metadataIds.map((skillId) => ({ skillId, reason: "unavailable-root" }))
+                : metadata.diagnostics,
+          });
+        }
+        case "client.skills.settings.set": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["scope", "expectedRevision"],
+            ["selectedSkillIds", "enabled"],
+          );
+          if (
+            !params ||
+            (params["scope"] !== "global" && params["scope"] !== "project") ||
+            !Number.isSafeInteger(params["expectedRevision"])
+          ) {
+            return rpcError(call, -32602, "invalid Skill settings update");
+          }
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const scope = params["scope"];
+          const patch = {
+            ...(params["selectedSkillIds"] === undefined
+              ? {}
+              : { selectedSkillIds: validateSkillIds(params["selectedSkillIds"]) }),
+            ...(params["enabled"] === undefined
+              ? {}
+              : { enabled: params["enabled"] as Readonly<Record<string, boolean>> }),
+          };
+          const result = skillSettingsStore.update(
+            scope,
+            workspaceIdentity,
+            params["expectedRevision"] as number,
+            patch,
+          );
+          if (result.status === "updated") skillSettingsGeneration++;
+          return response(call, {
+            status: result.status,
+            revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
+            scope,
+          });
+        }
+        case "client.skills.settings.clear": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["scope", "expectedRevision"],
+            ["selectedSkillIds", "enabledSkillIds"],
+          );
+          if (
+            !params ||
+            (params["scope"] !== "global" && params["scope"] !== "project") ||
+            !Number.isSafeInteger(params["expectedRevision"]) ||
+            (params["selectedSkillIds"] !== undefined && params["selectedSkillIds"] !== true)
+          ) {
+            return rpcError(call, -32602, "invalid Skill settings clear");
+          }
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const scope = params["scope"];
+          const result = skillSettingsStore.clear(
+            scope,
+            workspaceIdentity,
+            params["expectedRevision"] as number,
+            {
+              ...(params["selectedSkillIds"] === true ? { selectedSkillIds: true } : {}),
+              ...(params["enabledSkillIds"] === undefined
+                ? {}
+                : { enabledSkillIds: validateSkillIds(params["enabledSkillIds"]) }),
+            },
+          );
+          if (result.status === "updated") skillSettingsGeneration++;
+          return response(call, {
+            status: result.status,
+            revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
+            scope,
+          });
+        }
         case "client.profile.providerBindings.list":
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { bindings: providerBindingSummaries(providers) });
@@ -1898,6 +2103,107 @@ export async function startPrivateRuntimeApplication(
           });
           return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
         }
+        case "client.profile.skills.set": {
+          const params = objectParams(call.params, ["profileId", "selectedSkillIds"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile Skill selection");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const selectedSkillIds = validateSkillIds(params["selectedSkillIds"]);
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            skills: {
+              ...draft.sections.skills,
+              local: { ...draft.sections.skills?.local, selectedSkillIds },
+            },
+          });
+          skillSettingsGeneration++;
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+        }
+        case "client.profile.skills.clear": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
+          const previous = draft.sections.skills ?? {};
+          if (!Object.hasOwn(previous.local ?? {}, "selectedSkillIds"))
+            return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          const local = { ...previous.local };
+          Reflect.deleteProperty(local, "selectedSkillIds");
+          const skills = { ...previous };
+          if (Object.keys(local).length === 0) Reflect.deleteProperty(skills, "local");
+          else skills.local = local;
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            skills,
+          });
+          skillSettingsGeneration++;
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+        }
+        case "client.profile.skills.follow": {
+          const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
+            return rpcError(call, -32602, "invalid Skills profile source");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftSkillsFollowResult = profileCatalog.setSkillsFollowSource(
+            connectionId,
+            profileId,
+            params["sourceProfileId"],
+          );
+          if (result.status === "updated") skillSettingsGeneration++;
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+          });
+        }
+        case "client.profile.skills.freeze": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftSkillsFreezeResult = profileCatalog.freezeFollowedSkills(
+            connectionId,
+            profileId,
+          );
+          if (result.status === "frozen") skillSettingsGeneration++;
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+          });
+        }
+        case "client.profile.skills.detach": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftSkillsDetachResult = profileCatalog.detachSkillsSource(
+            connectionId,
+            profileId,
+          );
+          if (result.status === "detached") skillSettingsGeneration++;
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+          });
+        }
         case "client.profile.instructions.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
           if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
@@ -1972,7 +2278,10 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid profile identity");
           const profileId = params["profileId"];
           const discarded = profileCatalog.discardDraft(connectionId, profileId);
-          if (discarded) profileCatalog.openDraft(connectionId, profileId);
+          if (discarded) {
+            profileCatalog.openDraft(connectionId, profileId);
+            skillSettingsGeneration++;
+          }
           return response(call, {
             discarded,
             ...resolvedView(profileCatalog, connectionId, profileId, providers),
@@ -1986,6 +2295,7 @@ export async function startPrivateRuntimeApplication(
             connectionId,
             params["profileId"],
           );
+          if (result.status === "saved") skillSettingsGeneration++;
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2029,6 +2339,7 @@ export async function startPrivateRuntimeApplication(
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           profileCatalog.deleteProfile(params["profileId"]);
+          skillSettingsGeneration++;
           if (selectedId === params["profileId"]) {
             const fallback = profileCatalog.listProfiles()[0];
             if (!fallback) {
@@ -2070,6 +2381,7 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           selectedId = params["profileId"];
+          skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);
           session = initialSession(stateDirectory, entry.definition, providers.length > 0);
           return response(

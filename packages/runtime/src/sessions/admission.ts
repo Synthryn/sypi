@@ -7,6 +7,7 @@ import {
   type JournalSubmission,
 } from "../storage/journal.ts";
 import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { SkillSettingsSnapshot } from "../skills/settings.ts";
 
 export interface RuntimeSubmissionInput {
   readonly scope: JournalScope;
@@ -19,6 +20,7 @@ export interface AcceptedRuntimeSubmission {
   readonly profileId: string;
   readonly message: ControlValue;
   readonly profile: ProfileAdmissionSnapshot;
+  readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
   readonly receipt: JournalSubmission;
   readonly sequence: string;
 }
@@ -46,6 +48,7 @@ interface Entry {
   readonly message: ControlValue;
   readonly payload: ControlValue;
   readonly profile?: ProfileAdmissionSnapshot;
+  readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
   pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
   result: RuntimeSubmissionAdmissionResult | undefined;
 }
@@ -138,6 +141,7 @@ export class RuntimeSubmissionAdmission {
   admit(
     input: RuntimeSubmissionInput,
     profileDraftClientId = input.scope.clientId,
+    skillSettingsSnapshot?: SkillSettingsSnapshot,
   ): Promise<RuntimeSubmissionAdmissionResult> {
     const scope = freezeScope(input.scope);
     if (typeof input.profileId !== "string" || input.profileId.length === 0)
@@ -192,6 +196,7 @@ export class RuntimeSubmissionAdmission {
       message,
       payload,
       profile: profileAdmission.snapshot,
+      ...(skillSettingsSnapshot === undefined ? {} : { skillSettingsSnapshot }),
       pending: undefined,
       result: undefined,
     };
@@ -212,6 +217,9 @@ export class RuntimeSubmissionAdmission {
                   profileId: entry.profileId,
                   message: entry.message,
                   profile: entry.profile,
+                  ...(entry.skillSettingsSnapshot === undefined
+                    ? {}
+                    : { skillSettingsSnapshot: entry.skillSettingsSnapshot }),
                   receipt: transition.submission,
                   sequence: transition.sequence,
                 }),

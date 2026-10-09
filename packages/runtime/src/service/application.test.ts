@@ -612,6 +612,20 @@ function result(envelope: RpcEnvelope): ControlValue {
   return envelope.result;
 }
 
+async function waitForBarrier(promise: Promise<void>, name: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${name} barrier was not reached`)), 5_000);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function executionOf(snapshot: ControlObject): ControlObject {
   const frame = snapshot["frame"];
   if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
@@ -781,6 +795,14 @@ async function closeRuntime(
     await application.waitForActiveDispatches();
     await application.close();
   }
+}
+
+async function closeRuntimeApplication(
+  application: PrivateRuntimeApplication | undefined,
+): Promise<void> {
+  if (!application) return;
+  await application.waitForActiveDispatches();
+  await application.close();
 }
 
 function pluginConfigurationValuesAt(view: unknown): ControlObject {
@@ -1150,6 +1172,420 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
+}, 20_000);
+
+it("live Skill settings govern future admissions without rewriting captured work", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-live-skill-settings-"));
+  const workspaceA = join(temporary, "workspace-a");
+  const workspaceB = join(temporary, "workspace-b");
+  const stateA = join(temporary, "state-a");
+  const stateB = join(temporary, "state-b");
+  const sharedRoot = join(temporary, "shared-settings");
+  for (const directory of [workspaceA, workspaceB, stateA, stateB, sharedRoot])
+    mkdirSync(directory, { mode: 0o700 });
+  for (const [workspace, instructions] of [
+    [workspaceA, "Workspace A reader instructions."],
+    [workspaceB, "Workspace B reader instructions."],
+  ] as const) {
+    const directory = join(workspace, "allowed", "reader");
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(join(directory, "SKILL.md"), skillDocument(instructions));
+    writeFileSync(join(workspace, "allowed", "notes.txt"), `${instructions}\n`);
+  }
+
+  const requestsA: CapturedRequest[] = [];
+  let releaseFirstRequest!: () => void;
+  const firstRequestGate = new Promise<void>((resolve) => (releaseFirstRequest = resolve));
+  let markFirstRequestStarted!: () => void;
+  const firstRequestStarted = new Promise<void>((resolve) => (markFirstRequestStarted = resolve));
+  const fetcherA: typeof fetch = async (input, init) => {
+    requestsA.push(captureRequest(input, init));
+    if (requestsA.length === 1) {
+      markFirstRequestStarted();
+      await firstRequestGate;
+      return response(providerEvents("messages", "final").join(""));
+    }
+    return response(providerEvents("messages", "final").join(""));
+  };
+  const fetcherB: typeof fetch = async () => response(providerEvents("messages", "final").join(""));
+  const providerA = createProvider("messages", fetcherA, {
+    read: "Read only the permitted project file.",
+  });
+  const providerB = createProvider("messages", fetcherB, {
+    read: "Read only the permitted project file.",
+  });
+  let applicationA: PrivateRuntimeApplication | undefined;
+  let applicationB: PrivateRuntimeApplication | undefined;
+  let clientA: PrivateLocalConnection | undefined;
+  let clientB: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let notificationsA: ReturnType<typeof notificationReader> | undefined;
+  let notificationsB: ReturnType<typeof notificationReader> | undefined;
+  const pendingSubmissions: Promise<Uint8Array>[] = [];
+  let pendingMetadata: Promise<RpcEnvelope> | undefined;
+  const pendingTerminalWaits: Promise<{ notification: Notification } | { error: unknown }>[] = [];
+  let releaseMetadata!: () => void;
+  const metadataGate = new Promise<void>((resolve) => (releaseMetadata = resolve));
+  let markMetadataStarted!: () => void;
+  const metadataStarted = new Promise<void>((resolve) => (markMetadataStarted = resolve));
+  let bodyError: unknown;
+  let bodyFailed = false;
+  try {
+    const grantsA = [
+      { id: "workspace-read-a", directory: "allowed", operations: ["read"] as const },
+    ];
+    const grantsB = [
+      { id: "workspace-read-b", directory: "allowed", operations: ["read"] as const },
+    ];
+    const startedA = await startPrivateRuntimeApplication({
+      stateDirectory: stateA,
+      workspaceDirectory: workspaceA,
+      skillsSettingsRootDirectory: sharedRoot,
+      provider: providerA,
+      grants: grantsA,
+    });
+    applicationA = startedA;
+    const startedB = await startPrivateRuntimeApplication({
+      stateDirectory: stateB,
+      workspaceDirectory: workspaceB,
+      skillsSettingsRootDirectory: sharedRoot,
+      provider: providerB,
+      grants: grantsB,
+    });
+    applicationB = startedB;
+    const connectedA = await connectPrivateLocalService({
+      socketPath: startedA.socketPath,
+      credentialPath: startedA.credentialPaths.user,
+    });
+    clientA = connectedA;
+    const connectedB = await connectPrivateLocalService({
+      socketPath: startedB.socketPath,
+      credentialPath: startedB.credentialPaths.user,
+    });
+    clientB = connectedB;
+    const connectedModel = await connectPrivateLocalService({
+      socketPath: startedA.socketPath,
+      credentialPath: startedA.credentialPaths.model,
+    });
+    modelClient = connectedModel;
+    const connectedPlugin = await connectPrivateLocalService({
+      socketPath: startedA.socketPath,
+      credentialPath: startedA.credentialPaths.plugin,
+    });
+    pluginClient = connectedPlugin;
+    if (!applicationA || !applicationB || !clientA || !clientB || !modelClient || !pluginClient)
+      throw new Error("live Skills runtime clients were not connected");
+    const activeApplicationA = applicationA;
+    const activeApplicationB = applicationB;
+    const activeClientA = clientA;
+    const activeClientB = clientB;
+    const activeModelClient = modelClient;
+    const activePluginClient = pluginClient;
+    const activeNotificationsA = notificationReader(activeClientA);
+    const activeNotificationsB = notificationReader(activeClientB);
+    notificationsA = activeNotificationsA;
+    notificationsB = activeNotificationsB;
+
+    const socketA = activeApplicationA.socketPath;
+    const socketB = activeApplicationB.socketPath;
+    const openedA = object(result(await rpc(activeClientA, "client.runtime.open", {})));
+    const openedB = object(result(await rpc(activeClientB, "client.runtime.open", {})));
+    const profileA = object(openedA["profile"])["id"];
+    const profileB = object(openedB["profile"])["id"];
+    if (typeof profileA !== "string" || typeof profileB !== "string")
+      throw new Error("runtime omitted its profile identity");
+    const settingRead = async (client: PrivateLocalConnection, profileId: string) =>
+      object(
+        result(
+          await rpc(client, "client.skills.settings.get", {
+            profileId,
+            discoverSkillIds: ["reader"],
+          }),
+        ),
+      );
+
+    const globalEnabled = object(
+      result(
+        await rpc(activeClientA, "client.skills.settings.set", {
+          scope: "global",
+          expectedRevision: 0,
+          selectedSkillIds: ["reader"],
+          enabled: { reader: true },
+        }),
+      ),
+    );
+    expect(globalEnabled).toMatchObject({ status: "updated", revision: 1 });
+    const initialA = await settingRead(activeClientA, profileA);
+    const initialB = await settingRead(activeClientB, profileB);
+    expect(initialA["projectIdentity"]).toBe(realpathSync(workspaceA));
+    expect(initialB["projectIdentity"]).toBe(realpathSync(workspaceB));
+    expect(object(initialA["effective"])["selectionSource"]).toEqual({ kind: "global" });
+    expect(object(initialB["effective"])["selectedSkillIds"]).toEqual(["reader"]);
+    const metadataA = object((initialA["skills"] as ControlValue[])[0]);
+    const metadataB = object((initialB["skills"] as ControlValue[])[0]);
+    expect(object(metadataA["source"])["rootDirectory"]).toBe(join(workspaceA, "allowed"));
+    expect(object(metadataB["source"])["rootDirectory"]).toBe(join(workspaceB, "allowed"));
+
+    const deniedModelUpdate = await rpc(activeModelClient, "client.skills.settings.set", {
+      scope: "project",
+      expectedRevision: 1,
+      enabled: { reader: false },
+    });
+    const deniedPluginUpdate = await rpc(activePluginClient, "client.skills.settings.set", {
+      scope: "global",
+      expectedRevision: 1,
+      selectedSkillIds: [],
+    });
+    expect(deniedModelUpdate).toMatchObject({ kind: "response", error: { code: -32001 } });
+    expect(deniedPluginUpdate).toMatchObject({ kind: "response", error: { code: -32001 } });
+    expect(
+      object(
+        result(
+          await rpc(activeClientA, "client.skills.settings.set", {
+            scope: "project",
+            expectedRevision: 1,
+            enabled: { reader: false },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 2 });
+    const disabledA = await settingRead(activeClientA, profileA);
+    const stillEnabledB = await settingRead(activeClientB, profileB);
+    expect(object(disabledA["effective"])["disabledSkillIds"]).toEqual(["reader"]);
+    expect(disabledA["skills"]).toEqual([]);
+    expect(object(stillEnabledB["effective"])["enabledSkillIds"]).toEqual(["reader"]);
+    expect((stillEnabledB["skills"] as ControlValue[]).length).toBe(1);
+
+    expect(
+      object(
+        result(
+          await rpc(activeClientA, "client.skills.settings.clear", {
+            scope: "project",
+            expectedRevision: 2,
+            enabledSkillIds: ["reader"],
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 3 });
+    expect(
+      object((await settingRead(activeClientA, profileA))["effective"])["enabledSkillIds"],
+    ).toEqual(["reader"]);
+
+    fileGrantStatBarrier.path = join(workspaceA, "allowed");
+    fileGrantStatBarrier.started = markMetadataStarted;
+    fileGrantStatBarrier.gate = metadataGate;
+    pendingMetadata = rpc(activeClientA, "client.skills.settings.get", {
+      profileId: profileA,
+      discoverSkillIds: ["reader"],
+    });
+    await waitForBarrier(metadataStarted, "Skill metadata discovery");
+    expect(
+      object(
+        result(
+          await rpc(activeClientB, "client.skills.settings.set", {
+            scope: "global",
+            expectedRevision: 3,
+            enabled: { reader: false },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 4 });
+    releaseMetadata();
+    expect(await pendingMetadata).toMatchObject({ kind: "response", error: { code: -32008 } });
+    fileGrantStatBarrier.path = undefined;
+    fileGrantStatBarrier.started = undefined;
+    fileGrantStatBarrier.gate = undefined;
+
+    const disabledB = await settingRead(activeClientB, profileB);
+    expect(object(disabledB["effective"])["enablement"]).toMatchObject({
+      reader: { enabled: false, source: "global" },
+    });
+    expect(disabledB["skills"]).toEqual([]);
+    expect(
+      object(
+        result(
+          await rpc(activeClientA, "client.skills.settings.set", {
+            scope: "project",
+            expectedRevision: 4,
+            enabled: { reader: true },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 5 });
+    expect(
+      object((await settingRead(activeClientA, profileA))["effective"])["enabledSkillIds"],
+    ).toEqual(["reader"]);
+    expect(
+      object((await settingRead(activeClientB, profileB))["effective"])["disabledSkillIds"],
+    ).toEqual(["reader"]);
+    expect(
+      object(
+        result(
+          await rpc(activeClientA, "client.skills.settings.clear", {
+            scope: "project",
+            expectedRevision: 5,
+            enabledSkillIds: ["reader"],
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 6 });
+    expect(
+      object((await settingRead(activeClientA, profileA))["effective"])["disabledSkillIds"],
+    ).toEqual(["reader"]);
+    expect(
+      object(
+        result(
+          await rpc(activeClientB, "client.skills.settings.set", {
+            scope: "global",
+            expectedRevision: 6,
+            enabled: { reader: true },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 7 });
+
+    const terminalBeforeDisable = activeNotificationsA.wait("runtime.session.terminal").then(
+      (notification) => ({ notification }),
+      (error: unknown) => ({ error }),
+    );
+    pendingTerminalWaits.push(terminalBeforeDisable);
+    const readyA = object(result(await rpc(activeClientA, "client.runtime.open", {})));
+    const submissionId = "skill-captured-before-disable";
+    const accepted = waitForAdmittedTarget(activeNotificationsA, submissionId);
+    const firstSubmission = activeClientA.sendFrame(
+      encodeRpcRequest("client.session.submit", "skill-captured-before-disable-rpc", {
+        sequenceId: submissionId,
+        payload: { text: "Use the selected reader." },
+        execution: executionOf(readyA),
+      }),
+    );
+    pendingSubmissions.push(firstSubmission);
+    await accepted;
+    await waitForBarrier(firstRequestStarted, "admitted provider request");
+    expect(JSON.stringify(requestsA[0]?.body)).toContain("Workspace A reader instructions.");
+    expect(
+      object(
+        result(
+          await rpc(activeClientB, "client.skills.settings.set", {
+            scope: "global",
+            expectedRevision: 7,
+            enabled: { reader: false },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "updated", revision: 8 });
+    releaseFirstRequest();
+    expect(result(parseRpcEnvelope(await firstSubmission))).toMatchObject({ status: "admitted" });
+    const completedTerminal = await terminalBeforeDisable;
+    if ("error" in completedTerminal) throw completedTerminal.error;
+    expect(object(completedTerminal.notification.params)["status"]).toBe("completed");
+    expect(
+      object((await settingRead(activeClientA, profileA))["effective"])["disabledSkillIds"],
+    ).toEqual(["reader"]);
+    expect(requestsA).toHaveLength(1);
+
+    const terminalWhileDisabled = activeNotificationsA.wait("runtime.session.terminal").then(
+      (notification) => ({ notification }),
+      (error: unknown) => ({ error }),
+    );
+    pendingTerminalWaits.push(terminalWhileDisabled);
+    const readyWhileDisabled = object(result(await rpc(activeClientA, "client.runtime.open", {})));
+    const disabledId = "skill-disabled-future-admission";
+    const disabledAccepted = waitForAdmittedTarget(activeNotificationsA, disabledId);
+    const disabledSubmission = activeClientA.sendFrame(
+      encodeRpcRequest("client.session.submit", "skill-disabled-future-admission-rpc", {
+        sequenceId: disabledId,
+        payload: { text: "The disabled Skill must not be sent." },
+        execution: executionOf(readyWhileDisabled),
+      }),
+    );
+    pendingSubmissions.push(disabledSubmission);
+    await disabledAccepted;
+    expect(result(parseRpcEnvelope(await disabledSubmission))).toMatchObject({
+      status: "admitted",
+    });
+    const failedTerminal = await terminalWhileDisabled;
+    if ("error" in failedTerminal) throw failedTerminal.error;
+    expect(object(failedTerminal.notification.params)["status"]).toBe("failed");
+    expect(requestsA).toHaveLength(1);
+
+    const profileList = object(result(await rpc(activeClientA, "client.profile.list", {})))[
+      "profiles"
+    ];
+    expect(Array.isArray(profileList)).toBe(true);
+    expect((profileList as ControlValue[]).map((profile) => object(profile)["id"])).toEqual([
+      profileA,
+    ]);
+    expect(activeApplicationA.socketPath).toBe(socketA);
+    expect(activeApplicationB.socketPath).toBe(socketB);
+  } catch (error) {
+    bodyFailed = true;
+    bodyError = error;
+  }
+  releaseFirstRequest();
+  releaseMetadata();
+  const cleanupErrors: unknown[] = [];
+  const pendingResults = await Promise.allSettled([
+    ...(pendingMetadata ? [pendingMetadata] : []),
+    ...pendingSubmissions,
+    ...pendingTerminalWaits,
+  ]);
+  for (const pending of pendingResults) {
+    if (pending.status === "rejected" && pending.reason !== bodyError)
+      cleanupErrors.push(pending.reason);
+  }
+  for (const terminalWait of pendingTerminalWaits) {
+    const terminal = await terminalWait;
+    if ("error" in terminal && terminal.error !== bodyError) cleanupErrors.push(terminal.error);
+  }
+  fileGrantStatBarrier.path = undefined;
+  fileGrantStatBarrier.started = undefined;
+  fileGrantStatBarrier.gate = undefined;
+  for (const notifications of [notificationsA, notificationsB]) {
+    try {
+      notifications?.close();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  const clientResultsA = await Promise.allSettled([
+    clientA?.close(),
+    modelClient?.close(),
+    pluginClient?.close(),
+  ]);
+  const clientResultsB = await Promise.allSettled([clientB?.close()]);
+  let resourcesClosed = true;
+  for (const closeOutcome of [...clientResultsA, ...clientResultsB]) {
+    if (closeOutcome.status === "rejected") {
+      resourcesClosed = false;
+      cleanupErrors.push(closeOutcome.reason);
+    }
+  }
+  const applicationResults = await Promise.allSettled([
+    closeRuntimeApplication(applicationA),
+    closeRuntimeApplication(applicationB),
+  ]);
+  for (const closeOutcome of applicationResults) {
+    if (closeOutcome.status === "rejected") {
+      resourcesClosed = false;
+      cleanupErrors.push(closeOutcome.reason);
+    }
+  }
+  if (resourcesClosed) {
+    try {
+      rmSync(temporary, { recursive: true, force: true });
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  } else {
+    cleanupErrors.push(new Error("runtime resources did not close; temporary state was retained"));
+  }
+  if (cleanupErrors.length > 0) {
+    if (bodyFailed) cleanupErrors.unshift(bodyError);
+    throw new AggregateError(cleanupErrors, "live Skill settings case cleanup failed");
+  }
+  if (bodyFailed) throw bodyError;
 }, 20_000);
 
 it("admitted requests publish only transient reported usage", async () => {

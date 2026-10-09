@@ -274,7 +274,14 @@ it("section follow and snapshots preserve provenance across deletion", () => {
   expect(admitted.sections.appearance).toEqual(sectionCopy);
   expect(
     resolveProfile({ ...input, profiles: deleteProfileDefinition(reusedName, "child") }).warnings,
-  ).toHaveLength(4);
+  ).toEqual([
+    { profileId: "child", section: "authReferences", reason: "deleted-source" },
+    { profileId: "child", section: "appearance", reason: "deleted-source" },
+    { profileId: "child", section: "permissionRequests", reason: "deleted-source" },
+    { profileId: "child", section: "pluginConfiguration", reason: "deleted-source" },
+    { profileId: "child", section: "instructions", reason: "deleted-source" },
+    { profileId: "child", section: "skills", reason: "deleted-source" },
+  ]);
 
   const deletedPermissions = deleteProfileDefinition(profiles, "permission-source");
   const permissionFallback = resolveProfile({ ...input, profiles: deletedPermissions });
