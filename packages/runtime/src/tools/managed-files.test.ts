@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  symlinkSync,
+  renameSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -379,5 +388,181 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     await secondaryJournal?.close().catch(() => undefined);
     await journal.close().catch(() => undefined);
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("managed read ranges preserve whole-read and edit authority", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-managed-range-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  const path = join(workspace, "allowed", "large.txt");
+  const window = Buffer.from("🦊/λ", "utf8");
+  const prefix = Buffer.alloc(70_000, 97);
+  writeFileSync(path, Buffer.concat([prefix, window]));
+  writeFileSync(join(workspace, "allowed", "small.txt"), "whole file");
+  writeFileSync(join(workspace, "private.txt"), "private sentinel");
+  symlinkSync(path, join(workspace, "allowed", "alias.txt"));
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const scope: JournalScope = {
+    identity: {
+      runtimeId: "range-runtime",
+      historyId: "range-history",
+      sessionId: "range-session",
+    },
+    clientId: "range-client",
+    submissionId: "range-submission",
+  };
+  const revoked = new Set<string>();
+  let approvals = 0;
+  let replaceAtFence = false;
+  const owner: ManagedFileOwnerPort = {
+    requestEdit: async () => {
+      approvals++;
+      return { approvalId: "approved-edit" };
+    },
+    isRevoked: (id) => revoked.has(id),
+    isRevokedNow: (...ids) => {
+      if (replaceAtFence) {
+        replaceAtFence = false;
+        renameSync(path, path + ".old");
+        writeFileSync(path, "replacement identity");
+      }
+      return ids.some((id) => revoked.has(id));
+    },
+  };
+  try {
+    await journal.admit({ scope, payload: { message: "read byte windows" } });
+    const tools = await createManagedFileTools({
+      root: workspace,
+      scope,
+      journal,
+      owner,
+      execution: {
+        profileId: "range-profile",
+        runId: "range-run",
+        generation: "range-generation",
+        configRevision: "range-config",
+      },
+      policy: { grants: [{ id: "access", directory: "allowed", operations: ["read", "edit"] }] },
+    });
+    const range = { offset: prefix.length, length: window.length };
+    const result = await tools.read({ callId: "window", path: "allowed/large.txt", range });
+    expect(result).toEqual({
+      status: "completed",
+      operation: "read-range",
+      offset: prefix.length,
+      requestedBytes: window.length,
+      bytesRead: window.length,
+      eof: true,
+      encoding: "utf-8",
+      text: "🦊/λ",
+    });
+    expect(result).not.toHaveProperty("revision");
+    await expect(tools.read({ callId: "whole-large", path: "allowed/large.txt" })).rejects.toThrow(
+      "must not exceed",
+    );
+    await expect(
+      tools.read({
+        callId: "split",
+        path: "allowed/large.txt",
+        range: { offset: prefix.length + 1, length: 2 },
+      }),
+    ).resolves.toMatchObject({
+      operation: "read-range",
+      encoding: "binary",
+      diagnostic: { code: "invalid-utf-8" },
+    });
+    await expect(
+      tools.read({
+        callId: "eof",
+        path: "allowed/large.txt",
+        range: { offset: prefix.length, length: 20 },
+      }),
+    ).resolves.toMatchObject({ requestedBytes: 20, bytesRead: window.length, eof: true });
+    for (const [index, invalid] of [
+      { offset: -1, length: 1 },
+      { offset: 0, length: 0 },
+      { offset: 0, length: 65_537 },
+      { offset: 0.5, length: 1 },
+      { offset: Infinity, length: 1 },
+      { offset: Number.MAX_SAFE_INTEGER, length: 1 },
+    ].entries()) {
+      await expect(
+        tools.read({ callId: `invalid-${index}`, path: "allowed/large.txt", range: invalid }),
+      ).rejects.toThrow("file read range");
+    }
+    await expect(tools.read({ callId: "private", path: "private.txt", range })).resolves.toEqual({
+      status: "denied",
+      reason: "policy",
+    });
+    await expect(tools.read({ callId: "alias", path: "allowed/alias.txt", range })).rejects.toThrow(
+      "symlinks",
+    );
+    revoked.add("access");
+    await expect(
+      tools.read({ callId: "revoked", path: "allowed/large.txt", range }),
+    ).resolves.toEqual({ status: "denied", reason: "revoked" });
+    revoked.clear();
+    await expect(
+      tools.read({ callId: "control", path: "allowed/large.txt", range }),
+    ).resolves.toEqual(result);
+    const whole = await tools.read({ callId: "whole", path: "allowed/small.txt" });
+    if (whole.status !== "completed" || whole.operation !== "read")
+      throw new Error("whole-read control failed");
+    expect(whole.text).toBe("whole file");
+    const partial = await tools.read({
+      callId: "partial",
+      path: "allowed/small.txt",
+      range: { offset: 0, length: 5 },
+    });
+    expect(partial).not.toHaveProperty("revision");
+    const partialDigest = `sha256:${createHash("sha256").update("whole").digest("hex")}`;
+    await expect(
+      tools.edit({
+        callId: "partial-edit",
+        path: "allowed/small.txt",
+        expectedRevision: partialDigest,
+        replacement: "forbidden",
+      }),
+    ).resolves.toMatchObject({ status: "stale" });
+    expect(approvals).toBe(0);
+    await expect(
+      tools.edit({
+        callId: "whole-edit",
+        path: "allowed/small.txt",
+        expectedRevision: whole.revision,
+        replacement: "permitted",
+      }),
+    ).resolves.toMatchObject({ status: "completed", operation: "edit" });
+    expect(readFileSync(join(workspace, "allowed", "small.txt"), "utf8")).toBe("permitted");
+    writeFileSync(path, "changed after completed read");
+    await expect(
+      tools.read({ callId: "window", path: "allowed/large.txt", range }),
+    ).resolves.toMatchObject({ status: "reconcile", reason: "prior-effect" });
+    await expect(
+      tools.read({ callId: "window", path: "allowed/large.txt", range: { offset: 0, length: 1 } }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    await expect(
+      tools.read({ callId: "window", path: "allowed/large.txt" }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    replaceAtFence = true;
+    await expect(
+      tools.read({
+        callId: "changed-identity",
+        path: "allowed/large.txt",
+        range: { offset: 0, length: 1 },
+      }),
+    ).rejects.toThrow("changed before range read");
+    await expect(
+      tools.read({
+        callId: "replacement-control",
+        path: "allowed/large.txt",
+        range: { offset: 0, length: 1 },
+      }),
+    ).resolves.toMatchObject({ status: "completed", text: "r" });
+    expect(readFileSync(join(workspace, "private.txt"), "utf8")).toBe("private sentinel");
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

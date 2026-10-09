@@ -10,7 +10,12 @@ import {
   type JournalEffect,
   type JournalScope,
 } from "../storage/journal.ts";
-import { MAX_FILE_READ_BYTES, readFileRange, type FileReadRange } from "./file-read.ts";
+import {
+  MAX_FILE_READ_BYTES,
+  readFileRange,
+  type FileReadRange,
+  type FileReadResult,
+} from "./file-read.ts";
 import {
   searchFileRange,
   validateFileSearchQuery,
@@ -95,7 +100,11 @@ export interface ManagedFileOwnerPort {
 }
 
 export interface ManagedFileToolPort {
-  read(input: { readonly callId: string; readonly path: string }): Promise<ManagedFileToolResult>;
+  read(input: {
+    readonly callId: string;
+    readonly path: string;
+    readonly range?: FileReadRange;
+  }): Promise<ManagedFileToolResult>;
   search(input: {
     readonly callId: string;
     readonly path: string;
@@ -142,6 +151,20 @@ export type ManagedFileToolResult =
       readonly matches: readonly number[];
       readonly truncated: boolean;
     }
+  | ({
+      readonly status: "completed";
+      readonly operation: "read-range";
+      readonly offset: number;
+      readonly requestedBytes: number;
+      readonly bytesRead: number;
+      readonly eof: boolean;
+    } & (
+      | { readonly encoding: "utf-8"; readonly text: string }
+      | {
+          readonly encoding: "binary";
+          readonly diagnostic: Extract<FileReadResult, { encoding: "binary" }>["diagnostic"];
+        }
+    ))
   | { readonly status: "completed"; readonly operation: "edit"; readonly revision: string }
   | {
       readonly status: "completed";
@@ -285,6 +308,25 @@ function hasOnlyKeys(value: unknown, keys: readonly string[]): value is Record<s
     Object.keys(value).every((key) => keys.includes(key)) &&
     keys.every((key) => Object.hasOwn(value, key))
   );
+}
+
+export function validateManagedFileReadRange(value: unknown): FileReadRange {
+  if (!hasOnlyKeys(value, ["offset", "length"]))
+    throw new TypeError("file read range contains missing or unsupported fields");
+  const offset = value["offset"];
+  const length = value["length"];
+  if (
+    typeof offset !== "number" ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    typeof length !== "number" ||
+    !Number.isSafeInteger(length) ||
+    length <= 0 ||
+    length > MAX_FILE_READ_BYTES ||
+    !Number.isSafeInteger(offset + length)
+  )
+    throw new RangeError("file read range requires a non-negative safe offset and 1–65536 bytes");
+  return Object.freeze({ offset, length });
 }
 
 function relativeParts(value: unknown, label: string, allowRoot = false): readonly string[] {
@@ -1166,8 +1208,17 @@ export async function createManagedFileTools(input: {
   };
 
   return Object.freeze({
-    read: async (untrustedInput: { readonly callId: string; readonly path: string }) => {
-      const args = validateCall(untrustedInput, ["callId", "path"]);
+    read: async (untrustedInput: {
+      readonly callId: string;
+      readonly path: string;
+      readonly range?: FileReadRange;
+    }) => {
+      const ranged = Object.hasOwn(untrustedInput, "range");
+      const args = validateCall(
+        untrustedInput,
+        ranged ? ["callId", "path", "range"] : ["callId", "path"],
+      );
+      const range = ranged ? validateManagedFileReadRange(args["range"]) : undefined;
       const callId = nonEmptyText(args["callId"], "tool call id");
       const resource = filePath(root, args["path"]);
       const grant = grantFor("read", resource.path);
@@ -1176,7 +1227,8 @@ export async function createManagedFileTools(input: {
       const identity = await identifyResource(root, resource.path);
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
       const operation = {
-        kind: "managed-file-read",
+        kind: range ? "managed-file-read-range" : "managed-file-read",
+        ...(range ? { offset: range.offset, length: range.length } : {}),
         ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
       };
       const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
@@ -1191,6 +1243,73 @@ export async function createManagedFileTools(input: {
               reason: "revoked",
             }
           );
+        }
+        if (range) {
+          let handle: Awaited<ReturnType<typeof open>> | undefined;
+          let result: FileReadResult;
+          try {
+            if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
+              throw new Error("safe managed file open is unavailable");
+            await checkPathComponents(root, resource.path);
+            handle = await open(
+              resource.path,
+              constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+            );
+            const before = await handle.stat({ bigint: true });
+            if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
+              throw new Error("managed file changed before range read");
+            if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+              return (
+                (await cancelIntent(options.journal, scope, callId)) ?? {
+                  status: "denied",
+                  reason: "revoked",
+                }
+              );
+            result = await readFileRange(handle, range);
+            const after = await handle.stat({ bigint: true });
+            await checkPathComponents(root, resource.path);
+            const afterPath = await lstat(resource.path, { bigint: true });
+            if (
+              !afterPath.isFile() ||
+              !sameResource(resourceIdentity(afterPath), identity) ||
+              !sameResource(resourceIdentity(after), identity) ||
+              before.size !== after.size ||
+              before.mtimeNs !== after.mtimeNs ||
+              before.ctimeNs !== after.ctimeNs ||
+              before.size !== afterPath.size ||
+              before.mtimeNs !== afterPath.mtimeNs ||
+              before.ctimeNs !== afterPath.ctimeNs
+            )
+              throw new Error("managed file changed during range read");
+          } catch (error) {
+            if (!(await finish(options.journal, scope, callId, "failed")))
+              return { status: "reconcile", reason: "result-unavailable" };
+            throw error;
+          } finally {
+            await handle?.close();
+          }
+          if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          if (!(await finish(options.journal, scope, callId, "completed")))
+            return { status: "reconcile", reason: "result-unavailable" };
+          if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+            return { status: "reconcile", reason: "prior-effect" };
+          return {
+            status: "completed",
+            operation: "read-range",
+            offset: result.offset,
+            requestedBytes: result.requestedBytes,
+            bytesRead: result.bytesRead,
+            eof: result.eof,
+            ...(result.encoding === "utf-8"
+              ? ({ encoding: "utf-8", text: result.text } as const)
+              : ({ encoding: "binary", diagnostic: result.diagnostic } as const)),
+          } as const;
         }
         let snapshot: FileSnapshot;
         try {

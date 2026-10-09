@@ -25,7 +25,8 @@ const execution = {
   generation: "generation-a",
   configRevision: "revision-a",
 };
-const defaultRead = "Read an authorized UTF-8 text file in the admitted workspace.";
+const defaultRead =
+  "Read an authorized workspace file, optionally as a bounded byte window without an edit revision.";
 const defaultEdit = "Replace an authorized text file after user approval and revision checking.";
 const defaultWrite =
   "Create an authorized text file or replace one only after the user approves the exact operation and target revision.";
@@ -35,8 +36,20 @@ const defaultCommand =
   "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.";
 const readSchema = {
   type: "object",
-  properties: { path: { type: "string", minLength: 1 } },
-  required: ["path"],
+  properties: {
+    path: { type: "string", minLength: 1 },
+    range: {
+      type: ["object", "null"],
+      description: "Optional byte window; use null for a whole-file read with an edit revision.",
+      properties: {
+        offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+        length: { type: "integer", minimum: 1, maximum: 65_536 },
+      },
+      required: ["offset", "length"],
+      additionalProperties: false,
+    },
+  },
+  required: ["path", "range"],
   additionalProperties: false,
 };
 const writeSchema = {

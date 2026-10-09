@@ -296,6 +296,14 @@ separate grants; attach mode cannot add runtime grants. Each edit, create, or
 replace still needs its own explicit approval. Creation refuses an existing
 target. Replacement requires explicit overwrite approval for the exact target
 and unchanged expected contents or revision; a stale replacement is refused.
+The model-facing `read` accepts a byte `range` with a non-negative safe-integer
+`offset` and a `length` of 1–65,536 bytes, including windows of larger files.
+Native tool declarations require `range: null` for a whole-file read; legacy
+omission remains accepted. Whole reads retain the 64 KiB limit and full-file
+edit revision. Range results report `read-range`, offset, requested and actual
+byte counts, EOF, and UTF-8 text or a binary diagnostic; they never provide an
+edit revision. Duplicate calls reconcile recorded outcomes without rereading.
+
 These are managed-file checks, not an OS boundary against other software
 running as the same account.
 

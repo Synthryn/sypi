@@ -12,6 +12,7 @@ import {
   validateFileSearchResultLimit,
 } from "../tools/file-search.ts";
 import {
+  validateManagedFileReadRange,
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
   type ManagedFileToolResult,
@@ -173,7 +174,12 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
 }
 
 export type FileToolCall =
-  | { readonly kind: "read"; readonly callId: string; readonly path: string }
+  | {
+      readonly kind: "read";
+      readonly callId: string;
+      readonly path: string;
+      readonly range?: FileReadRange;
+    }
   | {
       readonly kind: "search";
       readonly callId: string;
@@ -357,13 +363,21 @@ export function prepareFileToolBatch(
     }
     const path = value["path"];
     if (typeof path !== "string") return { status: "invalid", reason: "malformed-call" };
-    if (call.name === "read" && hasExactKeys(value, ["path"])) {
+    if (
+      call.name === "read" &&
+      (hasExactKeys(value, ["path"]) || hasExactKeys(value, ["path", "range"]))
+    ) {
+      let range: FileReadRange | undefined;
       try {
+        if (Object.hasOwn(value, "range") && value["range"] !== null)
+          range = validateManagedFileReadRange(value["range"]);
         validateManagedFileRelativePath(path, "file path");
       } catch {
         return { status: "invalid", reason: "malformed-call" };
       }
-      parsed.push(Object.freeze({ kind: "read", callId: call.callId, path }));
+      parsed.push(
+        Object.freeze({ kind: "read", callId: call.callId, path, ...(range ? { range } : {}) }),
+      );
       continue;
     }
     if (call.name === "edit" && hasExactKeys(value, ["path", "expectedRevision", "replacement"])) {
@@ -522,7 +536,11 @@ export async function executeFileToolBatch(
           });
         }
       } else if (call.kind === "read") {
-        toolResult = await admitted.tools.read({ callId: call.callId, path: call.path });
+        toolResult = await admitted.tools.read({
+          callId: call.callId,
+          path: call.path,
+          ...(call.range ? { range: call.range } : {}),
+        });
       } else if (call.kind === "search") {
         toolResult = await admitted.tools.search({
           callId: call.callId,
