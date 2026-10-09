@@ -819,6 +819,14 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
   writeFileSync(join(workspaceDirectory, "allowed", "notes.txt"), before);
 
   const requests: CapturedRequest[] = [];
+  let releaseRevokedResponse!: () => void;
+  const revokedResponse = new Promise<void>((resolve) => {
+    releaseRevokedResponse = resolve;
+  });
+  let markRevocationRequestStarted!: () => void;
+  const revocationRequestStarted = new Promise<void>((resolve) => {
+    markRevocationRequestStarted = resolve;
+  });
   const selectedFetcher: typeof fetch = async (input, init) => {
     requests.push(captureRequest(input, init));
     if (requests.length === 1) {
@@ -826,13 +834,23 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
       return response(providerEvents("messages", "read").join(""));
     }
     if (requests.length === 2) return response(providerEvents("messages", "final").join(""));
-    throw new Error("provider request limit was exceeded");
+    if (requests.length === 3) {
+      markRevocationRequestStarted();
+      await revokedResponse;
+      return response(providerEvents("messages", "read").join(""));
+    }
+    throw new Error("provider request continued after Skill grant revocation");
   };
   const provider = createProvider("messages", selectedFetcher, {
     read: "Read only the permitted project file.",
   });
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
+  let revocationClient: PrivateLocalConnection | undefined;
+  let observedSubmission:
+    | Promise<{ frame: Awaited<ReturnType<typeof rpc>> } | { error: unknown }>
+    | undefined;
+  let submissionSettled = false;
   let notifications: ReturnType<typeof notificationReader> | undefined;
   try {
     application = await startPrivateRuntimeApplication({
@@ -843,6 +861,10 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
       selectedSkillIds: ["reader"],
     });
     client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    revocationClient = await connectPrivateLocalService({
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -863,8 +885,65 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     expect(firstSystem).not.toContain(changedInstructions);
     expect(firstSystem).not.toContain("metadata stays out of the prompt");
     expect(secondSystem).toBe(firstSystem);
+    const readMessages = requests[1]?.body["messages"];
+    expect(Array.isArray(readMessages)).toBe(true);
+    const readBlocks = Array.isArray(readMessages)
+      ? readMessages.flatMap((message) => {
+          const content = object(message)["content"];
+          return Array.isArray(content) ? content : [];
+        })
+      : [];
+    const readBlock = readBlocks
+      .map(object)
+      .find(
+        (block) => block["type"] === "tool_result" && block["tool_use_id"] === "messages-read-call",
+      );
+    expect(readBlock).toBeDefined();
+    expect(readBlock?.["is_error"]).not.toBe(true);
+    expect(typeof readBlock?.["content"]).toBe("string");
+    const completedRead = object(JSON.parse(readBlock?.["content"] as string));
+    expect(completedRead).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+      revision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+    });
+
+    const revokedTerminal = notifications.wait("runtime.session.terminal");
+    const reopened = object(result(await rpc(client, "client.runtime.open", {})));
+    observedSubmission = rpc(client, "client.session.submit", {
+      sequenceId: "selected-skill-revocation-round",
+      payload: { text: "Continue with the selected reader." },
+      execution: executionOf(reopened),
+    }).then(
+      (frame) => {
+        submissionSettled = true;
+        return { frame };
+      },
+      (error: unknown) => {
+        submissionSettled = true;
+        return { error };
+      },
+    );
+    await revocationRequestStarted;
+    expect(submissionSettled).toBe(false);
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.body["system"]).toContain(changedInstructions);
+    expect(
+      result(
+        await rpc(revocationClient, "client.file.grant.revoke", { grantId: "workspace-read" }),
+      ),
+    ).toEqual({ revoked: true });
+    releaseRevokedResponse();
+    const submissionOutcome = await observedSubmission;
+    if ("error" in submissionOutcome) throw submissionOutcome.error;
+    expect(result(submissionOutcome.frame)).toMatchObject({ status: "admitted" });
+    expect(object((await revokedTerminal).params)["status"]).toBe("failed");
+    expect(requests).toHaveLength(3);
   } finally {
-    await closeRuntime(client, undefined, notifications, application);
+    releaseRevokedResponse();
+    await observedSubmission;
+    await closeRuntime(client, revocationClient, notifications, application);
     rmSync(stateDirectory, { recursive: true, force: true });
     rmSync(workspaceDirectory, { recursive: true, force: true });
   }
@@ -1062,14 +1141,16 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     expect((await journal.readSubmission(selectedScope))?.effects).toEqual([]);
 
     revokedGrants.add("workspace-read");
-    await expect(request("skill-authority-revoked")).rejects.toBeInstanceOf(
-      ProviderRequestContextError,
-    );
+    await expect(request("skill-authority-revoked")).rejects.toMatchObject({
+      name: "ProviderRequestContextError",
+      message:
+        "Selected Skill instructions are unavailable or their read authority was revoked; this message was not sent.",
+    });
   } finally {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 it("admitted requests publish only transient reported usage", async () => {
   for (const format of ["responses", "messages", "generate-content"] as const) {
