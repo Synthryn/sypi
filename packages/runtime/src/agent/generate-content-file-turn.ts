@@ -18,6 +18,7 @@ import {
   buildProviderRequestIntent,
   captureProviderRequestContext,
   completeRefusedConversationIfSafe,
+  hasCurrentSkillAuthority,
   completeConversationSubmission,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
@@ -391,6 +392,7 @@ async function executeGenerateContentFileLoop(
     const round = await requestRound({
       journal,
       scope,
+      admitted,
       requestId,
       intent,
       selection,
@@ -399,6 +401,7 @@ async function executeGenerateContentFileLoop(
       ...(fetcher === undefined ? {} : { fetcher }),
       ...(signal === undefined ? {} : { signal }),
     });
+    if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
       if (round.status === "response") responses.push(round.response);
       return result("reconciliation-required", {
@@ -589,6 +592,7 @@ function nativeAssistantTurn(
 }
 
 async function requestRound(input: {
+  readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly scope: JournalScope;
   readonly requestId: string;
@@ -599,6 +603,7 @@ async function requestRound(input: {
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
 }): Promise<
+  | { readonly status: "context-unavailable" }
   | { readonly status: "response"; readonly response: GenerateContentResult }
   | {
       readonly status: "reconcile";
@@ -630,6 +635,15 @@ async function requestRound(input: {
 
   let response: GenerateContentResult;
   try {
+    if (!hasCurrentSkillAuthority(input.admitted)) {
+      try {
+        const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
+        if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };
+      } catch {
+        return { status: "reconcile", reason: "provider-outcome" };
+      }
+      return { status: "context-unavailable" };
+    }
     response = await requestGenerateContent(
       {
         selection: input.selection,

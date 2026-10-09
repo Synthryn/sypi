@@ -18,6 +18,7 @@ import {
   buildProviderRequestIntent,
   captureProviderRequestContext,
   completeRefusedConversationIfSafe,
+  hasCurrentSkillAuthority,
   completeConversationSubmission,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
@@ -373,6 +374,7 @@ async function executeFileLoop(
     const round = await requestRound({
       journal,
       scope,
+      admitted,
       requestId,
       intent,
       selection,
@@ -381,6 +383,7 @@ async function executeFileLoop(
       ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
+    if (round.status === "context-unavailable") return refuseContext();
     if (input.signal?.aborted) {
       if (round.status === "response") responses.push(round.response);
       return result("reconciliation-required", {
@@ -541,6 +544,7 @@ function nativeAssistantContent(
 }
 
 async function requestRound(input: {
+  readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly scope: JournalScope;
   readonly requestId: string;
@@ -551,6 +555,7 @@ async function requestRound(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
+  | { readonly status: "context-unavailable" }
   | { readonly status: "response"; readonly response: BedrockConverseResult }
   | {
       readonly status: "reconcile";
@@ -572,6 +577,15 @@ async function requestRound(input: {
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
+    if (!hasCurrentSkillAuthority(input.admitted)) {
+      try {
+        const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
+        if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };
+      } catch {
+        return { status: "reconcile", reason: "provider-outcome" };
+      }
+      return { status: "context-unavailable" };
+    }
     response = input.fetcher
       ? await requestBedrockConverse(request, input.fetcher)
       : await requestBedrockConverse(request);

@@ -292,6 +292,16 @@ function scopeOf(admitted: AdmittedSubmission) {
   };
 }
 
+export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean {
+  try {
+    if (admitted.skillInstructions?.status !== "ready") return false;
+    const authority: unknown = admitted.skillInstructions.hasCurrentAuthority();
+    return authority === true;
+  } catch {
+    return false;
+  }
+}
+
 async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
   const values = admitted.admission.profile.profile.sections.instructions.values;
   const instructions = values["text"];
@@ -304,6 +314,7 @@ async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
   if (
     !selected ||
     selected.status !== "ready" ||
+    !hasCurrentSkillAuthority(admitted) ||
     selected.skills.some(
       (skill) =>
         skill.execution.profileId !== admitted.execution.profileId ||

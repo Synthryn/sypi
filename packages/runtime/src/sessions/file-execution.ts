@@ -49,6 +49,7 @@ export interface RuntimeSkillInstructions {
   readonly status: "ready" | "unavailable";
   readonly skills: readonly RuntimeSkillInstruction[];
   readonly isCurrent: () => Promise<boolean>;
+  readonly hasCurrentAuthority: () => boolean;
 }
 
 const EMPTY_SKILLS: readonly RuntimeSkillInstruction[] = Object.freeze([]);
@@ -90,6 +91,7 @@ function unavailableSkillInstructions(): RuntimeSkillInstructions {
     status: "unavailable",
     skills: EMPTY_SKILLS,
     isCurrent: async () => false,
+    hasCurrentAuthority: () => false,
   });
 }
 
@@ -102,7 +104,12 @@ async function captureSkillInstructions(input: {
 }): Promise<RuntimeSkillInstructions> {
   const ids = [...new Set(input.selectedSkillIds)];
   if (ids.length === 0) {
-    return Object.freeze({ status: "ready", skills: EMPTY_SKILLS, isCurrent: async () => true });
+    return Object.freeze({
+      status: "ready",
+      skills: EMPTY_SKILLS,
+      isCurrent: async () => true,
+      hasCurrentAuthority: () => true,
+    });
   }
   const {
     inspectSkillDocument,
@@ -188,9 +195,18 @@ async function captureSkillInstructions(input: {
   }
 
   const frozenSkills = Object.freeze(skills);
+  const grantIds = Object.freeze([...new Set(frozenSkills.map((skill) => skill.source.grantId))]);
   return Object.freeze({
     status: "ready",
     skills: frozenSkills,
+    hasCurrentAuthority: () => {
+      try {
+        const revoked: unknown = input.owner.isRevokedNow(...grantIds);
+        return revoked === false;
+      } catch {
+        return false;
+      }
+    },
     isCurrent: async () => {
       for (const skill of frozenSkills) {
         const grant = input.policy.grants.find(
