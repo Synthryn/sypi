@@ -4,9 +4,10 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { parseDocument } from "yaml";
 
 // Discovery limits are SyPi implementation policy; they are not Skills-format requirements.
-const MAX_ROOTS = 32;
-const MAX_ENABLED_SKILLS = 256;
-const MAX_CANDIDATES = 4_096;
+export const MAX_SKILL_ROOTS = 32;
+export const MAX_SKILL_SELECTIONS = 256;
+export const MAX_SKILL_CANDIDATES = 4_096;
+export const MAX_SELECTED_SKILL_BYTES = 256 * 1024;
 const MAX_FRONTMATTER_BYTES = 16 * 1024;
 const MAX_TOTAL_FRONTMATTER_BYTES = 256 * 1024;
 const MAX_ALIAS_COUNT = 16;
@@ -80,6 +81,18 @@ interface FrontmatterBudget {
 type CandidatePaths =
   | { readonly status: "ok"; readonly identities: readonly PathIdentity[] }
   | { readonly status: "missing" | "unsafe" };
+
+export type SkillDocumentInspection =
+  | { readonly status: "missing" | "unsafe" }
+  | {
+      readonly status: "available";
+      readonly source: {
+        readonly rootDirectory: string;
+        readonly skillDirectory: string;
+        readonly skillFile: string;
+      };
+      readonly identity: { readonly device: string; readonly inode: string };
+    };
 
 type HeaderResult =
   | { readonly status: "ok"; readonly yaml: string }
@@ -175,6 +188,37 @@ async function candidatePaths(root: SkillRoot, id: string): Promise<CandidatePat
   }
 }
 
+/** Checks candidate path identity only; it deliberately reads no document bytes. */
+export async function inspectSkillDocument(
+  rootPath: string,
+  id: string,
+): Promise<SkillDocumentInspection> {
+  if (!isSkillName(id) || !isAbsolute(rootPath)) return { status: "unsafe" };
+  try {
+    const rootInfo = await lstat(rootPath, { bigint: true });
+    if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return { status: "unsafe" };
+    const root = await selectedRoot(rootPath);
+    if (root === undefined) return { status: "unsafe" };
+    const checked = await candidatePaths(root, id);
+    if (checked.status === "missing") return { status: "missing" };
+    if (checked.status !== "ok") return { status: "unsafe" };
+    const skillDirectory = checked.identities[1];
+    const skillFile = checked.identities[2];
+    if (skillDirectory === undefined || skillFile === undefined) return { status: "unsafe" };
+    return {
+      status: "available",
+      source: {
+        rootDirectory: root.path,
+        skillDirectory: skillDirectory.path,
+        skillFile: skillFile.path,
+      },
+      identity: { device: String(skillFile.device), inode: String(skillFile.inode) },
+    };
+  } catch (error) {
+    return errorCode(error) === "ENOENT" ? { status: "missing" } : { status: "unsafe" };
+  }
+}
+
 function safeOpenFlags(): number | undefined {
   const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
   if (!O_NOFOLLOW || !O_NONBLOCK) return undefined;
@@ -252,7 +296,7 @@ async function readFrontmatter(
   return { status: length === bytes.length ? "limit" : "missing" };
 }
 
-function skillName(value: unknown): value is string {
+export function isSkillName(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const codePoints = Array.from(value).length;
   return (
@@ -288,7 +332,7 @@ function parseSkillMetadata(yaml: string, id: string): SkillMetadata | undefined
 
     const name = value.get("name");
     const description = value.get("description");
-    if (!skillName(name) || name !== id || !boundedText(description, 1_024)) return undefined;
+    if (!isSkillName(name) || name !== id || !boundedText(description, 1_024)) return undefined;
 
     const licenseValue = value.get("license");
     const compatibilityValue = value.get("compatibility");
@@ -328,6 +372,43 @@ function parseSkillMetadata(yaml: string, id: string): SkillMetadata | undefined
   } catch {
     return undefined;
   }
+}
+
+/** Returns only the body from one already-captured document, after validating its metadata. */
+export function parseSkillInstructions(document: string, id: string): string | undefined {
+  if (!isSkillName(id)) return undefined;
+
+  const lineAt = (start: number) => {
+    const newline = document.indexOf("\n", start);
+    const rawEnd = newline === -1 ? document.length : newline;
+    const hasCarriageReturn = rawEnd > start && document[rawEnd - 1] === "\r";
+    return {
+      text: document.slice(start, hasCarriageReturn ? rawEnd - 1 : rawEnd),
+      next: newline === -1 ? document.length : newline + 1,
+      terminated: newline !== -1,
+      hasCarriageReturn,
+    };
+  };
+
+  const opening = lineAt(0);
+  if (opening.text !== "---" || !opening.terminated) return undefined;
+  let cursor = opening.next;
+  while (cursor < document.length) {
+    const line = lineAt(cursor);
+    const closingAtEof = !line.terminated && !line.hasCarriageReturn;
+    if (line.text === "---" && (line.terminated || closingAtEof)) {
+      const headerEnd = line.terminated ? line.next : document.length;
+      if (Buffer.byteLength(document.slice(0, headerEnd), "utf8") > MAX_FRONTMATTER_BYTES) {
+        return undefined;
+      }
+      return parseSkillMetadata(document.slice(opening.next, cursor), id) === undefined
+        ? undefined
+        : document.slice(headerEnd);
+    }
+    if (!line.terminated) break;
+    cursor = line.next;
+  }
+  return undefined;
 }
 
 function changedFile(before: BigIntStats, after: BigIntStats): boolean {
@@ -436,9 +517,9 @@ export async function discoverSkillMetadata(
   if (
     !Array.isArray(input.declaredRoots) ||
     !Array.isArray(input.effectiveEnabledSkillIds) ||
-    input.declaredRoots.length > MAX_ROOTS ||
-    input.effectiveEnabledSkillIds.length > MAX_ENABLED_SKILLS ||
-    input.declaredRoots.length * input.effectiveEnabledSkillIds.length > MAX_CANDIDATES
+    input.declaredRoots.length > MAX_SKILL_ROOTS ||
+    input.effectiveEnabledSkillIds.length > MAX_SKILL_SELECTIONS ||
+    input.declaredRoots.length * input.effectiveEnabledSkillIds.length > MAX_SKILL_CANDIDATES
   ) {
     return { skills: [], diagnostics: [diagnostic("input-limit")] };
   }
@@ -449,7 +530,7 @@ export async function discoverSkillMetadata(
   const ids = [...new Set(input.effectiveEnabledSkillIds)];
   const validIds = new Set<string>();
   for (const id of ids) {
-    if (!skillName(id)) diagnostics.push(diagnostic("invalid-name"));
+    if (!isSkillName(id)) diagnostics.push(diagnostic("invalid-name"));
     else validIds.add(id);
   }
   if (validIds.size === 0) return { skills, diagnostics };

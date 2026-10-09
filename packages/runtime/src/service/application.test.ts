@@ -39,7 +39,14 @@ import {
 } from "../profiles/resolve.ts";
 import { openJournal } from "../storage/journal.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
+import type { ManagedFileOwnerPort, ManagedFileUserPolicy } from "../tools/managed-files.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  captureProviderRequestContext,
+  ProviderRequestContextError,
+} from "../context/request-context.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -793,6 +800,276 @@ function valuesAt(profile: ControlObject, section: string): ControlObject {
 function provenanceAt(profile: ControlObject, section: string, path: string): ControlObject {
   return object(object(object(profile["sections"])[section])["provenance"])[path] as ControlObject;
 }
+
+const skillDocument = (instructions: string) =>
+  `---\nname: reader\ndescription: metadata stays out of the prompt\nallowed-tools: edit\n---\n${instructions}\n`;
+
+it("selected Skills retain admitted bytes and live file authority", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-selected-skill-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const skillDirectory = join(workspaceDirectory, "allowed", "reader");
+  const skillFile = join(skillDirectory, "SKILL.md");
+  const originalInstructions = "Use the captured reader guidance.";
+  const changedInstructions = "Use the later replacement guidance.";
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(skillDirectory, { recursive: true });
+  mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true });
+  writeFileSync(skillFile, skillDocument(originalInstructions));
+  writeFileSync(join(workspaceDirectory, "allowed", "notes.txt"), before);
+
+  const requests: CapturedRequest[] = [];
+  const selectedFetcher: typeof fetch = async (input, init) => {
+    requests.push(captureRequest(input, init));
+    if (requests.length === 1) {
+      writeFileSync(skillFile, skillDocument(changedInstructions));
+      return response(providerEvents("messages", "read").join(""));
+    }
+    if (requests.length === 2) return response(providerEvents("messages", "final").join(""));
+    throw new Error("provider request limit was exceeded");
+  };
+  const provider = createProvider("messages", selectedFetcher, {
+    read: "Read only the permitted project file.",
+  });
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+      grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
+      selectedSkillIds: ["reader"],
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const terminalNotice = notifications.wait("runtime.session.terminal");
+    const submitted = await rpc(client, "client.session.submit", {
+      sequenceId: "selected-skill-provider-rounds",
+      payload: { text: "Read the selected file." },
+      execution: executionOf(opened),
+    });
+    expect(result(submitted)).toMatchObject({ status: "admitted" });
+    expect(object((await terminalNotice).params)).toMatchObject({ status: "completed" });
+    expect(requests).toHaveLength(2);
+    const firstSystem = requests[0]?.body["system"];
+    const secondSystem = requests[1]?.body["system"];
+    expect(firstSystem).toContain(originalInstructions);
+    expect(firstSystem).not.toContain(changedInstructions);
+    expect(firstSystem).not.toContain("metadata stays out of the prompt");
+    expect(secondSystem).toBe(firstSystem);
+  } finally {
+    await closeRuntime(client, undefined, notifications, application);
+    rmSync(stateDirectory, { recursive: true, force: true });
+    rmSync(workspaceDirectory, { recursive: true, force: true });
+  }
+
+  const authorityWorkspace = join(temporary, "authority-workspace");
+  const authoritySkillDirectory = join(authorityWorkspace, "allowed", "reader");
+  const authoritySkillFile = join(authoritySkillDirectory, "SKILL.md");
+  const duplicateSkillFile = join(authorityWorkspace, "alternate", "reader", "SKILL.md");
+  const malformedSkillFile = join(authorityWorkspace, "allowed", "malformed", "SKILL.md");
+  const specialSkillFile = join(authorityWorkspace, "allowed", "special", "SKILL.md");
+  const authorityState = join(temporary, "authority-state");
+  mkdirSync(authorityState, { mode: 0o700 });
+  mkdirSync(authoritySkillDirectory, { recursive: true });
+  mkdirSync(join(authorityWorkspace, "alternate", "reader"), { recursive: true });
+  mkdirSync(join(authorityWorkspace, "allowed", "malformed"), { recursive: true });
+  mkdirSync(specialSkillFile, { recursive: true });
+  writeFileSync(authoritySkillFile, skillDocument(originalInstructions));
+  writeFileSync(duplicateSkillFile, skillDocument("Ambiguous second source."));
+  writeFileSync(malformedSkillFile, "---\nname: malformed\ndescription: [invalid\n---\nignored");
+  const profile: ProfileDefinition = {
+    id: "skill-profile",
+    displayName: "Skill profile",
+    revision: "saved:1",
+    sections: { instructions: { local: { text: "" } } },
+  };
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [profile.id, { status: "available", definition: profile }],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const revokedGrants = new Set<string>();
+  const owner: ManagedFileOwnerPort = {
+    requestEdit: async () => undefined,
+    isRevoked: async (grantId) => revokedGrants.has(grantId),
+    isRevokedNow: (...grantIds) => grantIds.some((grantId) => revokedGrants.has(grantId)),
+  };
+  const journal = await openJournal(join(authorityState, "journal.sqlite"));
+  try {
+    const assertRefusedSkill = async (
+      skillId: string,
+      submissionId: string,
+      grants: ManagedFileUserPolicy["grants"] = [
+        { id: "workspace-read", directory: "allowed", operations: ["read"] },
+      ],
+    ) => {
+      const runtime = new RuntimeFileExecutionOwner({
+        workspaceRoot: authorityWorkspace,
+        policy: { grants },
+        owner,
+        profiles: catalog,
+        journal,
+        selectedSkillIds: [skillId],
+      });
+      const refused = await runtime.submit({
+        scope: {
+          identity: {
+            runtimeId: `skill-runtime-${submissionId}`,
+            historyId: `skill-history-${submissionId}`,
+            sessionId: `skill-session-${submissionId}`,
+          },
+          clientId: "private-user",
+          submissionId,
+        },
+        profileId: profile.id,
+        message: { text: "Use the selected Skill." },
+      });
+      if (refused.status !== "admitted") throw new Error("selected Skill admission failed");
+      expect(refused.skillInstructions.status).toBe("unavailable");
+      await expect(
+        captureProviderRequestContext({
+          journal,
+          admitted: refused,
+          requestId: submissionId,
+          provider: "messages",
+          accountBindingId: "synthetic-account",
+          apiKey: "synthetic-key",
+        }),
+      ).rejects.toBeInstanceOf(ProviderRequestContextError);
+    };
+    await assertRefusedSkill("reader", "skill-ambiguous-source", [
+      { id: "workspace-read", directory: "allowed", operations: ["read"] },
+      { id: "alternate-read", directory: "alternate", operations: ["read"] },
+    ]);
+    await assertRefusedSkill("malformed", "skill-malformed-metadata");
+    await assertRefusedSkill("special", "skill-special-file");
+
+    const unselectedRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: authorityWorkspace,
+      policy: {
+        grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: catalog,
+      journal,
+    });
+    const unselected = await unselectedRuntime.submit({
+      scope: {
+        identity: {
+          runtimeId: "skill-runtime-default",
+          historyId: "skill-history-default",
+          sessionId: "skill-session-default",
+        },
+        clientId: "private-user",
+        submissionId: "skill-default-empty",
+      },
+      profileId: profile.id,
+      message: { text: "Do not load unselected Skills." },
+    });
+    if (unselected.status !== "admitted") throw new Error("default-empty admission failed");
+    await appendAdmittedUserMessage(journal, unselected);
+    const defaultContext = await captureProviderRequestContext({
+      journal,
+      admitted: unselected,
+      requestId: "skill-default-empty-round",
+      provider: "messages",
+      accountBindingId: "synthetic-account",
+      apiKey: "synthetic-key",
+    });
+    expect(JSON.stringify(defaultContext.fields)).not.toContain(originalInstructions);
+
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: authorityWorkspace,
+      policy: {
+        grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: catalog,
+      journal,
+      selectedSkillIds: ["reader"],
+    });
+    const selectedScope = {
+      identity: {
+        runtimeId: "skill-runtime",
+        historyId: "skill-history",
+        sessionId: "skill-session",
+      },
+      clientId: "private-user",
+      submissionId: "skill-revocation-check",
+    };
+    const admission = await runtime.submit({
+      scope: selectedScope,
+      profileId: profile.id,
+      message: { text: "Use the selected reader." },
+    });
+    if (admission.status !== "admitted") throw new Error("selected Skill admission failed");
+    const captured = admission.skillInstructions.skills[0];
+    if (!captured) throw new Error("selected Skill snapshot was missing");
+    expect(captured.source).toMatchObject({
+      rootDirectory: join(authorityWorkspace, "allowed"),
+      skillDirectory: authoritySkillDirectory,
+      skillFile: authoritySkillFile,
+      grantId: "workspace-read",
+    });
+    expect(captured.execution).toEqual(admission.execution);
+    expect(
+      await admission.tools.edit({
+        callId: "skill-allowed-tools-is-not-a-grant",
+        path: "allowed/reader/SKILL.md",
+        expectedRevision: `sha256:${"0".repeat(64)}`,
+        replacement: "not allowed",
+      }),
+    ).toEqual({ status: "denied", reason: "policy" });
+    await appendAdmittedUserMessage(journal, admission);
+    const request = (providerRequestId: string) =>
+      captureProviderRequestContext({
+        journal,
+        admitted: admission,
+        requestId: providerRequestId,
+        provider: "messages",
+        accountBindingId: "synthetic-account",
+        apiKey: "synthetic-key",
+      });
+    const firstContext = await request("skill-authority-round-1");
+    writeFileSync(authoritySkillFile, skillDocument(changedInstructions));
+    const laterContext = await request("skill-authority-round-2");
+    expect(laterContext.fields["system"]).toBe(firstContext.fields["system"]);
+    expect(JSON.stringify(laterContext.fields)).toContain(originalInstructions);
+    expect(JSON.stringify(laterContext.fields)).not.toContain(changedInstructions);
+    expect((await journal.readSubmission(selectedScope))?.effects).toEqual([]);
+
+    revokedGrants.add("workspace-read");
+    await expect(request("skill-authority-revoked")).rejects.toBeInstanceOf(
+      ProviderRequestContextError,
+    );
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("admitted requests publish only transient reported usage", async () => {
   for (const format of ["responses", "messages", "generate-content"] as const) {

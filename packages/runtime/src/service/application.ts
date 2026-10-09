@@ -207,6 +207,8 @@ export interface PrivateRuntimeApplicationOptions {
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly grants?: ManagedFileUserPolicy["grants"];
+  /** Trusted, process-local Skill selection supplied by the headless CLI only. */
+  readonly selectedSkillIds?: readonly string[];
   readonly commandPolicy?: RuntimeCommandPolicy;
 }
 
@@ -1492,6 +1494,9 @@ export async function startPrivateRuntimeApplication(
     policy: filePolicy,
     profiles: profileCatalog,
     journal,
+    ...(options.selectedSkillIds === undefined
+      ? {}
+      : { selectedSkillIds: options.selectedSkillIds }),
     owner: {
       requestEdit: async (request) => {
         const approval = await requestApproval(request, "edit");

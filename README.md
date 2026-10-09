@@ -311,6 +311,16 @@ replayed, and revocation does not persist across a runtime restart. It is a
 private operator RPC, not a CLI command or a public SDK promise, and does not
 protect against other software running as the same account.
 
+The headless runtime can include explicitly selected Skill instructions with
+repeated `--skill <id>` flags. Each ID names a `SKILL.md` directory beneath an
+existing `--allow-files` read grant; selection defaults to empty and does not
+load other Skills, resources, or scripts. The runtime captures the bounded
+document at request admission, validates its metadata, and reuses that body for
+later provider rounds. A duplicate ID across read-grant roots, malformed
+metadata, or an unsafe/unavailable file refuses the request. Skill text and
+`allowed-tools` metadata never grant file or command access. Explicit revocation of the selected read grant refuses further use of its
+captured Skill instructions; previously completed effects remain unchanged.
+
 ### Configure direct command execution
 
 Commands are absent and denied by default; file grants do not grant command

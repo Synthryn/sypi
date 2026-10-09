@@ -118,6 +118,14 @@ export interface ManagedFileToolPort {
   }) => Promise<ManagedFileToolResult>;
 }
 
+export interface ManagedFileAdmissionSnapshot {
+  readonly text: string;
+  readonly rootDirectory: string;
+  readonly path: string;
+  readonly grantId: string;
+  readonly identity: ManagedFileResourceIdentity;
+}
+
 export type ManagedFileToolResult =
   | {
       readonly status: "completed";
@@ -158,6 +166,46 @@ interface PermissionGrant {
   readonly id: string;
   readonly directory: string;
   readonly operations: ReadonlySet<"read" | "edit" | "write">;
+}
+
+function permissionGrants(root: string, policy: ManagedFileUserPolicy): readonly PermissionGrant[] {
+  return Object.freeze(
+    policy.grants.map((grant) => {
+      const id = nonEmptyText(grant.id, "permission grant id");
+      const directoryParts = relativeParts(grant.directory, "permission directory", true);
+      const directory = resolve(root, ...directoryParts);
+      if (!inside(root, directory))
+        throw new TypeError("permission directory must stay inside the managed root");
+      const operations = new Set(grant.operations);
+      if (
+        operations.size === 0 ||
+        [...operations].some((op) => op !== "read" && op !== "edit" && op !== "write")
+      ) {
+        throw new TypeError("permission grant must name supported file operations");
+      }
+      return Object.freeze({ id, directory, operations });
+    }),
+  );
+}
+
+async function ownerIsRevoked(
+  owner: ManagedFileOwnerPort,
+  ...ids: readonly string[]
+): Promise<boolean> {
+  try {
+    for (const id of ids) if (await owner.isRevoked(id)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function ownerHasCurrentAuthority(owner: ManagedFileOwnerPort, ...ids: readonly string[]): boolean {
+  try {
+    return !owner.isRevokedNow(...ids);
+  } catch {
+    return false;
+  }
 }
 
 interface FileSnapshot {
@@ -375,12 +423,33 @@ async function targetExists(path: string): Promise<boolean> {
   }
 }
 
-async function readSnapshot(root: string, path: string): Promise<FileSnapshot> {
+async function readSnapshot(
+  root: string,
+  path: string,
+  requireNonBlockingOpen = false,
+): Promise<FileSnapshot> {
   await checkPathComponents(root, path);
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  if (requireNonBlockingOpen && (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)) {
+    throw new Error("safe managed file open is unavailable");
+  }
+  const initialPath = requireNonBlockingOpen ? await lstat(path, { bigint: true }) : undefined;
+  if (initialPath && (!initialPath.isFile() || initialPath.isSymbolicLink())) {
+    throw new TypeError("managed file tools support regular files only");
+  }
+  const flags =
+    constants.O_RDONLY |
+    (constants.O_NOFOLLOW ?? 0) |
+    (requireNonBlockingOpen ? (constants.O_NONBLOCK ?? 0) : 0);
+  const handle = await open(path, flags);
   try {
     const before = await handle.stat({ bigint: true });
-    if (!before.isFile()) throw new TypeError("managed file tools support regular files only");
+    if (
+      !before.isFile() ||
+      (initialPath !== undefined &&
+        (before.dev !== initialPath.dev || before.ino !== initialPath.ino))
+    ) {
+      throw new TypeError("managed file tools support regular files only");
+    }
     if (before.size > BigInt(MAX_FILE_READ_BYTES)) {
       throw new RangeError(`managed file must not exceed ${MAX_FILE_READ_BYTES} bytes`);
     }
@@ -399,6 +468,19 @@ async function readSnapshot(root: string, path: string): Promise<FileSnapshot> {
     ) {
       throw new Error("managed file changed during read or is not valid UTF-8");
     }
+    if (requireNonBlockingOpen) {
+      const afterPath = await lstat(path, { bigint: true });
+      if (
+        !afterPath.isFile() ||
+        afterPath.dev !== before.dev ||
+        afterPath.ino !== before.ino ||
+        afterPath.size !== before.size ||
+        afterPath.mtimeNs !== before.mtimeNs ||
+        afterPath.ctimeNs !== before.ctimeNs
+      ) {
+        throw new Error("managed file changed during read");
+      }
+    }
     return {
       bytes: result.bytes,
       revision: digest(result.bytes),
@@ -408,6 +490,60 @@ async function readSnapshot(root: string, path: string): Promise<FileSnapshot> {
   } finally {
     await handle.close();
   }
+}
+
+/** Captures one permitted input without journaling it as a tool/effect receipt. */
+export async function captureManagedFileSnapshotForAdmission(input: {
+  readonly root: string;
+  readonly path: string;
+  readonly grantId: string;
+  readonly grantDirectory: string;
+  readonly policy: ManagedFileUserPolicy;
+  readonly owner: ManagedFileOwnerPort;
+}): Promise<ManagedFileAdmissionSnapshot> {
+  const root = await realpath(input.root);
+  const rootBefore = await lstat(root, { bigint: true });
+  if (!rootBefore.isDirectory() || rootBefore.isSymbolicLink()) {
+    throw new TypeError("managed file root must be a real directory");
+  }
+  const grants = permissionGrants(root, input.policy);
+  const grantDirectoryParts = relativeParts(input.grantDirectory, "permission directory", true);
+  const grantDirectory = resolve(root, ...grantDirectoryParts);
+  const resource = filePath(root, input.path);
+  const grant = grants.find(
+    (candidate) =>
+      candidate.id === input.grantId &&
+      candidate.directory === grantDirectory &&
+      candidate.operations.has("read") &&
+      inside(candidate.directory, resource.path),
+  );
+  if (!grant) throw new TypeError("selected Skill file is not covered by a read grant");
+  if (
+    (await ownerIsRevoked(input.owner, grant.id)) ||
+    !ownerHasCurrentAuthority(input.owner, grant.id)
+  ) {
+    throw new Error("selected Skill file read grant is revoked");
+  }
+
+  const snapshot = await readSnapshot(root, resource.path, true);
+  const rootAfter = await lstat(root, { bigint: true });
+  if (
+    !rootAfter.isDirectory() ||
+    rootAfter.isSymbolicLink() ||
+    rootBefore.dev !== rootAfter.dev ||
+    rootBefore.ino !== rootAfter.ino ||
+    (await ownerIsRevoked(input.owner, grant.id)) ||
+    !ownerHasCurrentAuthority(input.owner, grant.id)
+  ) {
+    throw new Error("selected Skill file read authority changed during capture");
+  }
+  return Object.freeze({
+    text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
+    rootDirectory: grant.directory,
+    path: resource.path,
+    grantId: grant.id,
+    identity: snapshot.identity,
+  });
 }
 
 function checkText(value: unknown): { readonly text: string; readonly bytes: Buffer } {
@@ -617,23 +753,7 @@ export async function createManagedFileTools(input: {
   }
   const execution = executionSnapshot(options.execution);
   const scope = journalScopeSnapshot(options.scope);
-  const grants: readonly PermissionGrant[] = Object.freeze(
-    options.policy.grants.map((grant) => {
-      const id = nonEmptyText(grant.id, "permission grant id");
-      const directoryParts = relativeParts(grant.directory, "permission directory", true);
-      const directory = resolve(root, ...directoryParts);
-      if (!inside(root, directory))
-        throw new TypeError("permission directory must stay inside the managed root");
-      const operations = new Set(grant.operations);
-      if (
-        operations.size === 0 ||
-        [...operations].some((op) => op !== "read" && op !== "edit" && op !== "write")
-      ) {
-        throw new TypeError("permission grant must name supported file operations");
-      }
-      return Object.freeze({ id, directory, operations });
-    }),
-  );
+  const grants = permissionGrants(root, options.policy);
   const activeCalls = new Map<
     string,
     { readonly signature: string; readonly promise: Promise<ManagedFileToolResult> }
@@ -648,20 +768,11 @@ export async function createManagedFileTools(input: {
     grants.some((grant) => grant.operations.has("write"));
 
   const revoked = async (...ids: readonly string[]): Promise<boolean> => {
-    try {
-      for (const id of ids) if (await options.owner.isRevoked(id)) return true;
-      return false;
-    } catch {
-      return true;
-    }
+    return ownerIsRevoked(options.owner, ...ids);
   };
 
   const hasCurrentAuthority = (...ids: readonly string[]): boolean => {
-    try {
-      return !options.owner.isRevokedNow(...ids);
-    } catch {
-      return false;
-    }
+    return ownerHasCurrentAuthority(options.owner, ...ids);
   };
 
   const cancelWrite = async (

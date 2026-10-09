@@ -41,6 +41,7 @@ interface RuntimeCommandOptions {
   readonly lastUserDetachGraceMs?: number;
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
+  readonly selectedSkillIds: readonly string[];
   readonly fixtureProvider: boolean;
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
@@ -88,6 +89,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let lastUserDetachGraceMs: number | undefined;
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
+  const selectedSkillIds: string[] = [];
   let fixtureProvider = false;
   const providerArguments: string[] = [];
   const commandExecutables: string[] = [];
@@ -133,6 +135,10 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         throw new Error("--allow-file-writes must be a relative workspace directory");
       writeDirectory = value;
       index++;
+    } else if (option === "--skill") {
+      if (!value || value.startsWith("--")) throw new Error("--skill requires a Skill ID");
+      selectedSkillIds.push(value);
+      index++;
     } else if (option === "--allow-command" && value && !value.startsWith("--")) {
       if (!isAbsolute(value) || value.includes("\0"))
         throw new Error("--allow-command must be an absolute executable path");
@@ -172,7 +178,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -237,6 +243,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     ...(lastUserDetachGraceMs === undefined ? {} : { lastUserDetachGraceMs }),
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
+    selectedSkillIds: Object.freeze([...new Set(selectedSkillIds)]),
     fixtureProvider,
     ...(providerBindings.provider === undefined ? {} : { provider: providerBindings.provider }),
     ...(providerBindings.additionalProviders === undefined
@@ -318,6 +325,12 @@ export async function runPrivateHeadlessRuntime(
 
 async function main(): Promise<void> {
   const parsed = parseArguments(process.argv.slice(2));
+  if (parsed.selectedSkillIds.length > 0) {
+    const { isSkillName } = await import("./skills/discovery.ts");
+    if (parsed.selectedSkillIds.some((id) => !isSkillName(id))) {
+      throw new Error("--skill requires a valid Skill ID");
+    }
+  }
   const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : parsed.provider;
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
@@ -331,6 +344,7 @@ async function main(): Promise<void> {
       ? {}
       : { additionalProviders: parsed.additionalProviders }),
     ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
+    selectedSkillIds: parsed.selectedSkillIds,
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}
       : {
