@@ -1,6 +1,6 @@
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 
-type FileToolName = "read" | "edit" | "write" | "search" | "command";
+type FileToolName = "read_skill_resource" | "read" | "edit" | "write" | "search" | "command";
 
 export type FileToolDescriptions = Readonly<Partial<Record<FileToolName, string>>>;
 
@@ -22,6 +22,7 @@ export function captureFileToolDescriptions(value: unknown, apiKey: string): Fil
   const descriptions = Object.create(null) as Partial<Record<FileToolName, string>>;
   for (const key of Reflect.ownKeys(value)) {
     if (
+      key !== "read_skill_resource" &&
       key !== "read" &&
       key !== "edit" &&
       key !== "write" &&

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { captureFileToolDescriptions, type FileToolDescriptions } from "./tool-descriptions.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
@@ -17,7 +18,6 @@ import {
 } from "../sessions/client-turn-peer.ts";
 import type { CommandToolExecutor } from "../agent/file-turn-core.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
-import type { FileToolDescriptions } from "./tool-descriptions.ts";
 
 const execution = {
   profileId: "profile-a",
@@ -895,4 +895,16 @@ it("captured descriptions cover all available tools without changing authority",
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
+});
+
+it("selected Skill resource descriptions remain trusted text", () => {
+  expect(
+    captureFileToolDescriptions(
+      { read_skill_resource: "Read selected supporting data" },
+      "private-key",
+    ),
+  ).toEqual({ read_skill_resource: "Read selected supporting data" });
+  expect(() =>
+    captureFileToolDescriptions({ read_skill_resource: "private-key" }, "private-key"),
+  ).toThrow("runtime tool descriptions must not contain the selected credential");
 });

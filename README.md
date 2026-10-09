@@ -1020,3 +1020,5 @@ node scripts/test.mjs \
 in-repository TypeScript tests do not need `--external-inputs`; prepared
 external compiled inputs need a reviewed closure. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for selected tests and native evidence.
+
+Selected Skills can request a supporting file on demand with `read_skill_resource`, using the selected Skill ID and a folder-relative path. The action is absent without selected Skills. Existing read grants and live revocation apply; paths outside the captured Skill folder, aliases and replaced folders are refused. Supporting files are UTF-8 data limited to 64 KiB; links are not automatically followed and scripts are never executed. Ordinary instruction edits preserve admitted instruction bytes. Ordinary workspace reads remain separate.

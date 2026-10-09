@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import type { Journal } from "../storage/journal.ts";
@@ -34,6 +34,7 @@ export type RuntimeFileExecutionResult =
       readonly tools: ManagedFileToolPort;
       readonly execution: ManagedFileExecution;
       readonly skillInstructions: RuntimeSkillInstructions;
+      readonly skillResources?: ManagedFileToolPort["skillResources"];
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
@@ -47,6 +48,7 @@ export interface RuntimeSkillInstruction {
     readonly grantId: string;
     readonly grantDirectory: string;
     readonly fileIdentity: ManagedFileAdmissionSnapshot["identity"];
+    readonly directoryIdentity: ManagedFileAdmissionSnapshot["identity"];
   };
   readonly execution: ManagedFileExecution;
 }
@@ -165,7 +167,9 @@ async function captureSkillInstructions(input: {
     if (!candidate) return unavailableSkillInstructions();
 
     let snapshot: ManagedFileAdmissionSnapshot;
+    let directoryIdentity: ManagedFileAdmissionSnapshot["identity"];
     try {
+      const before = await lstat(candidate.inspection.source.skillDirectory, { bigint: true });
       snapshot = await captureManagedFileSnapshotForAdmission({
         root: workspaceRoot,
         path: skillPath(candidate.grant.directory, skillId),
@@ -174,6 +178,17 @@ async function captureSkillInstructions(input: {
         policy: input.policy,
         owner: input.owner,
       });
+      const after = await lstat(candidate.inspection.source.skillDirectory, { bigint: true });
+      if (
+        !before.isDirectory() ||
+        before.isSymbolicLink() ||
+        !after.isDirectory() ||
+        after.isSymbolicLink() ||
+        before.dev !== after.dev ||
+        before.ino !== after.ino
+      )
+        return unavailableSkillInstructions();
+      directoryIdentity = Object.freeze({ device: String(before.dev), inode: String(before.ino) });
     } catch {
       return unavailableSkillInstructions();
     }
@@ -200,6 +215,7 @@ async function captureSkillInstructions(input: {
           grantId: snapshot.grantId,
           grantDirectory: candidate.grant.directory,
           fileIdentity: snapshot.identity,
+          directoryIdentity,
         }),
         execution: Object.freeze({ ...input.execution }),
       }),
@@ -367,15 +383,6 @@ export class RuntimeFileExecutionOwner {
                   scope: admission.scope,
                   journal: this.#journal,
                 });
-          const tools = await createManagedFileTools({
-            root: this.#workspaceRoot,
-            execution,
-            scope: admission.scope,
-            policy: this.#policy,
-            owner: this.#owner,
-            journal: this.#journal,
-            ...(originalStore === undefined ? {} : { originalStore }),
-          });
           const skillInstructions =
             selection.disabledSkillIds.length > 0
               ? unavailableSkillInstructions()
@@ -386,12 +393,32 @@ export class RuntimeFileExecutionOwner {
                   owner: this.#owner,
                   execution,
                 });
+          const tools = await createManagedFileTools({
+            root: this.#workspaceRoot,
+            execution,
+            scope: admission.scope,
+            policy: this.#policy,
+            owner: this.#owner,
+            journal: this.#journal,
+            skillSources:
+              skillInstructions.status === "ready"
+                ? skillInstructions.skills.map((skill) => ({
+                    skillId: skill.skillId,
+                    skillDirectory: skill.source.skillDirectory,
+                    sourceFile: skill.source.skillFile,
+                    grantId: skill.source.grantId,
+                    directoryIdentity: skill.source.directoryIdentity,
+                  }))
+                : [],
+            ...(originalStore === undefined ? {} : { originalStore }),
+          });
           return Object.freeze({
             status: "admitted" as const,
             admission,
             tools,
             execution,
             skillInstructions,
+            ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
           });
         });
         this.#executions.set(result.admission, created);

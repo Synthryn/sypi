@@ -175,6 +175,12 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
 
 export type FileToolCall =
   | {
+      readonly kind: "skill-resource";
+      readonly callId: string;
+      readonly skillId: string;
+      readonly path: string;
+    }
+  | {
       readonly kind: "read";
       readonly callId: string;
       readonly path: string;
@@ -288,6 +294,7 @@ export function prepareFileToolBatch(
   allowSearch = false,
   allowWrite = false,
   allowCommand = false,
+  allowSkillResources = false,
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -357,6 +364,31 @@ export function prepareFileToolBatch(
           argv: Object.freeze([...argv]),
           cwd,
           why,
+        }),
+      );
+      continue;
+    }
+    if (call.name === "read_skill_resource") {
+      if (!allowSkillResources) return { status: "invalid", reason: "unsupported-tool" };
+      if (
+        !hasExactKeys(value, ["skillId", "path"]) ||
+        typeof value["skillId"] !== "string" ||
+        value["skillId"].length === 0 ||
+        value["skillId"].length > 256 ||
+        typeof value["path"] !== "string"
+      )
+        return { status: "invalid", reason: "malformed-call" };
+      try {
+        validateManagedFileRelativePath(value["path"], "Skill resource path");
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({
+          kind: "skill-resource",
+          callId: call.callId,
+          skillId: value["skillId"],
+          path: value["path"],
         }),
       );
       continue;
@@ -535,6 +567,14 @@ export async function executeFileToolBatch(
             ...(signal ? { signal } : {}),
           });
         }
+      } else if (call.kind === "skill-resource") {
+        toolResult = admitted.skillResources
+          ? await admitted.skillResources.read({
+              callId: call.callId,
+              skillId: call.skillId,
+              path: call.path,
+            })
+          : { status: "denied", reason: "policy" };
       } else if (call.kind === "read") {
         toolResult = await admitted.tools.read({
           callId: call.callId,

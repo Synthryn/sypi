@@ -99,7 +99,24 @@ export interface ManagedFileOwnerPort {
   isRevokedNow(...grantIds: readonly string[]): boolean;
 }
 
+export interface ManagedSkillSource {
+  readonly skillId: string;
+  readonly skillDirectory: string;
+  readonly sourceFile: string;
+  readonly grantId: string;
+  readonly directoryIdentity: ManagedFileResourceIdentity;
+}
+
+export interface ManagedSkillResources {
+  read(input: {
+    readonly callId: string;
+    readonly skillId: string;
+    readonly path: string;
+  }): Promise<ManagedFileToolResult>;
+}
+
 export interface ManagedFileToolPort {
+  readonly skillResources?: ManagedSkillResources;
   read(input: {
     readonly callId: string;
     readonly path: string;
@@ -135,7 +152,15 @@ export interface ManagedFileAdmissionSnapshot {
   readonly identity: ManagedFileResourceIdentity;
 }
 
-export type ManagedFileToolResult =
+export type ManagedFileToolResult = ManagedFileResult & {
+  readonly skillResource?: {
+    readonly skillId: string;
+    readonly sourceFile: string;
+    readonly resourcePath: string;
+  };
+};
+
+type ManagedFileResult =
   | {
       readonly status: "completed";
       readonly operation: "read";
@@ -786,6 +811,7 @@ export async function createManagedFileTools(input: {
   readonly owner: ManagedFileOwnerPort;
   readonly journal: Journal;
   readonly originalStore?: OriginalStore;
+  readonly skillSources?: readonly ManagedSkillSource[];
 }): Promise<ManagedFileToolPort> {
   const options = input;
   const root = await realpath(options.root);
@@ -1207,87 +1233,107 @@ export async function createManagedFileTools(input: {
     );
   };
 
-  return Object.freeze({
-    read: async (untrustedInput: {
+  const read = async (
+    untrustedInput: {
       readonly callId: string;
       readonly path: string;
       readonly range?: FileReadRange;
-    }) => {
-      const ranged = Object.hasOwn(untrustedInput, "range");
-      const args = validateCall(
-        untrustedInput,
-        ranged ? ["callId", "path", "range"] : ["callId", "path"],
-      );
-      const range = ranged ? validateManagedFileReadRange(args["range"]) : undefined;
-      const callId = nonEmptyText(args["callId"], "tool call id");
-      const resource = filePath(root, args["path"]);
-      const grant = grantFor("read", resource.path);
-      if (!grant) return { status: "denied", reason: "policy" } as const;
-      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
-      const identity = await identifyResource(root, resource.path);
-      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
-      const operation = {
-        kind: range ? "managed-file-read-range" : "managed-file-read",
-        ...(range ? { offset: range.offset, length: range.length } : {}),
-        ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
-      };
-      const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
-      return withCall(callId, signature, async () => {
-        const intent = await inputJournalIntent(options.journal, scope, callId, operation);
-        const prior = priorEffect(intent);
-        if (prior) return prior;
-        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
-          return (
-            (await cancelIntent(options.journal, scope, callId)) ?? {
-              status: "denied",
-              reason: "revoked",
-            }
-          );
-        }
-        if (range) {
-          let handle: Awaited<ReturnType<typeof open>> | undefined;
-          let result: FileReadResult;
-          try {
-            if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-              throw new Error("safe managed file open is unavailable");
-            await checkPathComponents(root, resource.path);
-            handle = await open(
-              resource.path,
-              constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-            );
-            const before = await handle.stat({ bigint: true });
-            if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
-              throw new Error("managed file changed before range read");
-            if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
-              return (
-                (await cancelIntent(options.journal, scope, callId)) ?? {
-                  status: "denied",
-                  reason: "revoked",
-                }
-              );
-            result = await readFileRange(handle, range);
-            const after = await handle.stat({ bigint: true });
-            await checkPathComponents(root, resource.path);
-            const afterPath = await lstat(resource.path, { bigint: true });
-            if (
-              !afterPath.isFile() ||
-              !sameResource(resourceIdentity(afterPath), identity) ||
-              !sameResource(resourceIdentity(after), identity) ||
-              before.size !== after.size ||
-              before.mtimeNs !== after.mtimeNs ||
-              before.ctimeNs !== after.ctimeNs ||
-              before.size !== afterPath.size ||
-              before.mtimeNs !== afterPath.mtimeNs ||
-              before.ctimeNs !== afterPath.ctimeNs
-            )
-              throw new Error("managed file changed during range read");
-          } catch (error) {
-            if (!(await finish(options.journal, scope, callId, "failed")))
-              return { status: "reconcile", reason: "result-unavailable" };
-            throw error;
-          } finally {
-            await handle?.close();
+    },
+    source?: ManagedSkillSource,
+  ): Promise<ManagedFileToolResult> => {
+    const ranged = Object.hasOwn(untrustedInput, "range");
+    const args = validateCall(
+      untrustedInput,
+      ranged ? ["callId", "path", "range"] : ["callId", "path"],
+    );
+    const range = ranged ? validateManagedFileReadRange(args["range"]) : undefined;
+    const callId = nonEmptyText(args["callId"], "tool call id");
+    const resource = filePath(root, args["path"]);
+    const grant = source
+      ? grants.find(
+          (candidate) =>
+            candidate.id === source.grantId &&
+            candidate.operations.has("read") &&
+            inside(candidate.directory, resource.path),
+        )
+      : grantFor("read", resource.path);
+    const sourceCurrent = async (): Promise<boolean> => {
+      if (!source) return true;
+      try {
+        await checkPathComponents(root, source.skillDirectory);
+        const info = await lstat(source.skillDirectory, { bigint: true });
+        const target = await lstat(resource.path, { bigint: true });
+        return (
+          info.isDirectory() &&
+          !info.isSymbolicLink() &&
+          sameResource(resourceIdentity(info), source.directoryIdentity) &&
+          inside(source.skillDirectory, resource.path) &&
+          target.isFile() &&
+          !target.isSymbolicLink() &&
+          target.nlink === 1n
+        );
+      } catch {
+        return false;
+      }
+    };
+    if (!(await sourceCurrent())) return { status: "denied", reason: "policy" };
+    if (!grant) return { status: "denied", reason: "policy" } as const;
+    if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    const identity = await identifyResource(root, resource.path);
+    if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    const operation = {
+      kind: range ? "managed-file-read-range" : "managed-file-read",
+      ...(range ? { offset: range.offset, length: range.length } : {}),
+      ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
+      ...(source
+        ? {
+            skillSource: {
+              skillId: source.skillId,
+              skillDirectory: source.skillDirectory,
+              sourceFile: source.sourceFile,
+              grantId: source.grantId,
+              directoryIdentity: {
+                device: source.directoryIdentity.device,
+                inode: source.directoryIdentity.inode,
+              },
+            },
           }
+        : {}),
+    };
+    const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
+    return withCall(callId, signature, async () => {
+      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      const prior = priorEffect(intent);
+      if (prior) return prior;
+      if (!(await sourceCurrent()))
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "policy",
+          }
+        );
+      if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "revoked",
+          }
+        );
+      }
+      if (range) {
+        let handle: Awaited<ReturnType<typeof open>> | undefined;
+        let result: FileReadResult;
+        try {
+          if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
+            throw new Error("safe managed file open is unavailable");
+          await checkPathComponents(root, resource.path);
+          handle = await open(
+            resource.path,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+          );
+          const before = await handle.stat({ bigint: true });
+          if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
+            throw new Error("managed file changed before range read");
           if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
             return (
               (await cancelIntent(options.journal, scope, callId)) ?? {
@@ -1295,61 +1341,139 @@ export async function createManagedFileTools(input: {
                 reason: "revoked",
               }
             );
-          if (!(await finish(options.journal, scope, callId, "completed")))
-            return { status: "reconcile", reason: "result-unavailable" };
-          if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
-            return { status: "reconcile", reason: "prior-effect" };
-          return {
-            status: "completed",
-            operation: "read-range",
-            offset: result.offset,
-            requestedBytes: result.requestedBytes,
-            bytesRead: result.bytesRead,
-            eof: result.eof,
-            ...(result.encoding === "utf-8"
-              ? ({ encoding: "utf-8", text: result.text } as const)
-              : ({ encoding: "binary", diagnostic: result.diagnostic } as const)),
-          } as const;
-        }
-        let snapshot: FileSnapshot;
-        try {
-          snapshot = await readSnapshot(root, resource.path);
+          result = await readFileRange(handle, range);
+          const after = await handle.stat({ bigint: true });
+          await checkPathComponents(root, resource.path);
+          const afterPath = await lstat(resource.path, { bigint: true });
+          if (
+            !afterPath.isFile() ||
+            !sameResource(resourceIdentity(afterPath), identity) ||
+            !sameResource(resourceIdentity(after), identity) ||
+            before.size !== after.size ||
+            before.mtimeNs !== after.mtimeNs ||
+            before.ctimeNs !== after.ctimeNs ||
+            before.size !== afterPath.size ||
+            before.mtimeNs !== afterPath.mtimeNs ||
+            before.ctimeNs !== afterPath.ctimeNs
+          )
+            throw new Error("managed file changed during range read");
         } catch (error) {
-          if (!(await finish(options.journal, scope, callId, "failed"))) {
+          if (!(await finish(options.journal, scope, callId, "failed")))
             return { status: "reconcile", reason: "result-unavailable" };
-          }
           throw error;
+        } finally {
+          await handle?.close();
         }
-        if (await revoked(grant.id)) {
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
           return (
             (await cancelIntent(options.journal, scope, callId)) ?? {
               status: "denied",
               reason: "revoked",
             }
           );
-        }
-        if (!sameResource(snapshot.identity, identity)) {
-          return (
-            (await cancelIntent(options.journal, scope, callId)) ?? {
-              status: "stale",
-              revision: snapshot.revision,
-            }
-          );
-        }
-        if (!(await finish(options.journal, scope, callId, "completed"))) {
+        if (!(await finish(options.journal, scope, callId, "completed")))
           return { status: "reconcile", reason: "result-unavailable" };
-        }
-        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
           return { status: "reconcile", reason: "prior-effect" };
-        }
         return {
           status: "completed",
-          operation: "read",
-          text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
-          revision: snapshot.revision,
+          operation: "read-range",
+          offset: result.offset,
+          requestedBytes: result.requestedBytes,
+          bytesRead: result.bytesRead,
+          eof: result.eof,
+          ...(result.encoding === "utf-8"
+            ? ({ encoding: "utf-8", text: result.text } as const)
+            : ({ encoding: "binary", diagnostic: result.diagnostic } as const)),
         } as const;
-      });
-    },
+      }
+      let snapshot: FileSnapshot;
+      try {
+        snapshot = await readSnapshot(root, resource.path);
+      } catch (error) {
+        if (!(await finish(options.journal, scope, callId, "failed"))) {
+          return { status: "reconcile", reason: "result-unavailable" };
+        }
+        throw error;
+      }
+      if (await revoked(grant.id)) {
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "revoked",
+          }
+        );
+      }
+      if (!(await sourceCurrent()))
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "policy",
+          }
+        );
+      if (!sameResource(snapshot.identity, identity)) {
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "stale",
+            revision: snapshot.revision,
+          }
+        );
+      }
+      if (!(await finish(options.journal, scope, callId, "completed"))) {
+        return { status: "reconcile", reason: "result-unavailable" };
+      }
+      if (!(await sourceCurrent())) return { status: "reconcile", reason: "prior-effect" };
+      if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+        return { status: "reconcile", reason: "prior-effect" };
+      }
+      return {
+        status: "completed",
+        operation: "read",
+        text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
+        revision: snapshot.revision,
+        ...(source
+          ? {
+              skillResource: {
+                skillId: source.skillId,
+                sourceFile: source.sourceFile,
+                resourcePath: relative(source.skillDirectory, resource.path),
+              },
+            }
+          : {}),
+      } as const;
+    });
+  };
+  const skillSources = options.skillSources?.map((source) =>
+    Object.freeze({ ...source, directoryIdentity: Object.freeze({ ...source.directoryIdentity }) }),
+  );
+  const skillResources: ManagedSkillResources | undefined = skillSources?.length
+    ? Object.freeze({
+        read: async (resourceInput: {
+          readonly callId: string;
+          readonly skillId: string;
+          readonly path: string;
+        }): Promise<ManagedFileToolResult> => {
+          const args = validateCall(resourceInput, ["callId", "skillId", "path"]);
+          const source = skillSources.find((candidate) => candidate.skillId === args["skillId"]);
+          if (!source) return { status: "denied", reason: "policy" };
+          const path = relativeParts(args["path"], "Skill resource path").join(sep);
+          return read(
+            {
+              callId: nonEmptyText(args["callId"], "tool call id"),
+              path: relative(root, join(source.skillDirectory, path)),
+            },
+            source,
+          );
+        },
+      })
+    : undefined;
+  return Object.freeze({
+    ...(skillResources ? { skillResources } : {}),
+    read: (readInput: {
+      readonly callId: string;
+      readonly path: string;
+      readonly range?: FileReadRange;
+    }) => read(readInput),
     search: async (untrustedInput: {
       readonly callId: string;
       readonly path: string;

@@ -9,7 +9,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
-import { prepareFileToolBatch } from "./file-turn-core.ts";
+import { prepareFileToolBatch, type FileTurnToolResult } from "./file-turn-core.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
 import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
@@ -243,7 +243,10 @@ function list(value: unknown): unknown[] {
   return value;
 }
 
-it("native read declarations route bounded range arguments", async () => {
+async function nativeReadJourney(
+  skillResource = false,
+): Promise<Record<string, FileTurnToolResult["result"]>> {
+  const outcomes: Record<string, FileTurnToolResult["result"]> = {};
   const temporary = mkdtempSync(join(tmpdir(), "sypi-native-range-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
@@ -251,10 +254,19 @@ it("native read declarations route bounded range arguments", async () => {
   const window = Buffer.from("🦊/λ", "utf8");
   writeFileSync(join(workspace, "large.txt"), Buffer.concat([prefix, window]));
   writeFileSync(join(workspace, "small.txt"), "whole control");
+  if (skillResource) {
+    mkdirSync(join(workspace, "reader"));
+    writeFileSync(
+      join(workspace, "reader", "SKILL.md"),
+      "---\nname: reader\ndescription: Read notes\n---\nCaptured instructions",
+    );
+    writeFileSync(join(workspace, "reader", "notes.txt"), "SCRIPTMUSTNOTEXEC [link](other.txt)");
+  }
   const journal = await openJournal(join(temporary, "journal.sqlite"));
   try {
     const runtime = new RuntimeFileExecutionOwner({
       workspaceRoot: workspace,
+      ...(skillResource ? { selectedSkillIds: ["reader"] } : {}),
       profiles: profiles(),
       journal,
       originalsDirectory: join(temporary, "originals"),
@@ -266,7 +278,10 @@ it("native read declarations route bounded range arguments", async () => {
       },
     });
     const range = { offset: prefix.length, length: window.length };
-    const args = { path: "large.txt", range };
+    const args = skillResource
+      ? { skillId: "reader", path: "notes.txt" }
+      : { path: "large.txt", range };
+    const toolName = skillResource ? "read_skill_resource" : "read";
     for (const provider of ["responses", "chat", "messages", "generate", "bedrock"] as const) {
       const admission = await runtime.submit({
         scope: {
@@ -292,7 +307,7 @@ it("native read declarations route bounded range arguments", async () => {
                     id: "range-item",
                     type: "function_call",
                     call_id: "range-call",
-                    name: "read",
+                    name: toolName,
                     arguments: JSON.stringify(args),
                   },
                 ]
@@ -310,7 +325,7 @@ it("native read declarations route bounded range arguments", async () => {
           return syntheticMessagesResponse(
             `message-${requests.length}`,
             first
-              ? [{ type: "tool_use", id: "range-call", name: "read", input: args }]
+              ? [{ type: "tool_use", id: "range-call", name: toolName, input: args }]
               : [{ type: "text", text: "done" }],
           );
         if (provider === "generate")
@@ -322,7 +337,7 @@ it("native read declarations route bounded range arguments", async () => {
                   content: {
                     role: "model",
                     parts: first
-                      ? [{ functionCall: { id: "range-call", name: "read", args } }]
+                      ? [{ functionCall: { id: "range-call", name: toolName, args } }]
                       : [{ text: "done" }],
                   },
                   finishReason: "STOP",
@@ -332,7 +347,7 @@ it("native read declarations route bounded range arguments", async () => {
           ]);
         if (provider === "bedrock")
           return first
-            ? response(toolCall("range-call", "read", args))
+            ? response(toolCall("range-call", toolName, args))
             : response([
                 eventFrame("messageStart", { role: "assistant" }),
                 eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "done" } }),
@@ -357,7 +372,7 @@ it("native read declarations route bounded range arguments", async () => {
                         index: 0,
                         id: "range-call",
                         type: "function",
-                        function: { name: "read", arguments: JSON.stringify(args) },
+                        function: { name: toolName, arguments: JSON.stringify(args) },
                       },
                     ],
                   }
@@ -401,45 +416,73 @@ it("native read declarations route bounded range arguments", async () => {
                   });
       expect(turn).toMatchObject({ status: "completed", text: "done" });
       expect(turn.toolResults).toHaveLength(1);
-      expect(turn.toolResults[0]?.result).toEqual({
-        status: "completed",
-        operation: "read-range",
-        offset: range.offset,
-        requestedBytes: range.length,
-        bytesRead: range.length,
-        eof: true,
-        encoding: "utf-8",
-        text: "🦊/λ",
-      });
+      const revisionMatcher = expect.stringMatching(/^sha256:/);
+      const expectedResult = skillResource
+        ? {
+            status: "completed",
+            operation: "read",
+            text: "SCRIPTMUSTNOTEXEC [link](other.txt)",
+            revision: revisionMatcher,
+            skillResource: {
+              skillId: "reader",
+              sourceFile: join(workspace, "reader", "SKILL.md"),
+              resourcePath: "notes.txt",
+            },
+          }
+        : {
+            status: "completed",
+            operation: "read-range",
+            offset: range.offset,
+            requestedBytes: range.length,
+            bytesRead: range.length,
+            eof: true,
+            encoding: "utf-8",
+            text: "🦊/λ",
+          };
+      expect(turn.toolResults[0]?.result).toEqual(expectedResult);
+      const firstResult = turn.toolResults[0];
+      if (!firstResult) throw new Error("native read result unavailable");
+      outcomes[provider] = firstResult.result;
       expect(requests).toHaveLength(2);
       const request = requests[0];
       if (request === undefined) throw new Error("native range request was not captured");
       let definition: Record<string, unknown>;
       let schema: Record<string, unknown>;
       if (provider === "bedrock") {
-        definition = object(object(list(object(request["toolConfig"])["tools"])[0])["toolSpec"]);
+        definition = object(
+          object(list(object(request["toolConfig"])["tools"])[skillResource ? 1 : 0])["toolSpec"],
+        );
         schema = object(object(definition["inputSchema"])["json"]);
       } else if (provider === "generate") {
-        definition = object(list(object(list(request["tools"])[0])["functionDeclarations"])[0]);
+        definition = object(
+          list(object(list(request["tools"])[0])["functionDeclarations"])[skillResource ? 1 : 0],
+        );
         schema = object(definition["parametersJsonSchema"]);
       } else {
-        definition = object(list(request["tools"])[0]);
+        definition = object(list(request["tools"])[skillResource ? 1 : 0]);
         if (provider === "chat") definition = object(definition["function"]);
         schema = object(definition[provider === "messages" ? "input_schema" : "parameters"]);
       }
-      expect(definition["name"]).toBe("read");
+      expect(definition["name"]).toBe(toolName);
       expect(definition["strict"]).toBe(
         provider === "responses" || provider === "chat" ? true : undefined,
       );
-      expect(schema["required"]).toEqual(["path", "range"]);
-      expect(object(object(schema["properties"])["range"])).toMatchObject({
-        type: ["object", "null"],
-        required: ["offset", "length"],
-        additionalProperties: false,
-      });
-      // Inspect the native follow-up, not just the shared in-memory result.
-      expect(JSON.stringify(requests[1])).toContain("read-range");
-      expect(JSON.stringify(requests[1])).toContain("🦊/λ");
+      expect(schema["required"]).toEqual(skillResource ? ["skillId", "path"] : ["path", "range"]);
+      const expectedProperties = skillResource
+        ? { skillId: { type: "string", minLength: 1 }, path: { type: "string", minLength: 1 } }
+        : {
+            path: { type: "string", minLength: 1 },
+            range: {
+              type: ["object", "null"],
+              required: ["offset", "length"],
+              additionalProperties: false,
+            },
+          };
+      expect(schema["properties"]).toMatchObject(expectedProperties);
+      expect(JSON.stringify(requests[1])).toContain(skillResource ? "SCRIPTMUSTNOTEXEC" : "🦊/λ");
+      expect(JSON.stringify(requests[1])).toContain(skillResource ? "sourceFile" : "read-range");
+      const advertised = JSON.stringify(requests[0]).includes("read_skill_resource");
+      expect(advertised).toBe(skillResource);
     }
     const controlAdmission = await runtime.submit({
       scope: {
@@ -497,4 +540,40 @@ it("native read declarations route bounded range arguments", async () => {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
+  return outcomes;
+}
+
+it("native read declarations route bounded range arguments", async () => {
+  const outcomes = await nativeReadJourney();
+  const expected = {
+    status: "completed",
+    operation: "read-range",
+    encoding: "utf-8",
+    text: "🦊/λ",
+    eof: true,
+    bytesRead: Buffer.byteLength("🦊/λ"),
+  };
+  expect(outcomes).toMatchObject({
+    responses: expected,
+    chat: expected,
+    messages: expected,
+    generate: expected,
+    bedrock: expected,
+  });
+});
+it("native Skill resource requests preserve selected source and authority", async () => {
+  const outcomes = await nativeReadJourney(true);
+  const expected = {
+    status: "completed",
+    operation: "read",
+    text: "SCRIPTMUSTNOTEXEC [link](other.txt)",
+    skillResource: { skillId: "reader", resourcePath: "notes.txt" },
+  };
+  expect(outcomes).toMatchObject({
+    responses: expected,
+    chat: expected,
+    messages: expected,
+    generate: expected,
+    bedrock: expected,
+  });
 });
