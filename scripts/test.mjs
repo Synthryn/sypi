@@ -331,7 +331,7 @@ function signalGroup(pid, signal) {
   try {
     process.kill(-pid, signal);
   } catch (error) {
-    if (error?.code !== "ESRCH") throw error;
+    if (error?.code !== "ESRCH") return { code: error?.code ?? "UNKNOWN", signal, target: -pid };
   }
 }
 
@@ -380,26 +380,69 @@ async function stopProcessTree(child, graceMs) {
       method: "process-group identity unavailable after owner exit; no signal sent",
     };
   }
+  let lastVerifiedCensus;
+  let censusFreshness = "unavailable";
+  let censusComplete = true;
+  let censusError;
+  const escaped = new Set();
+  const refusedCleanup = (refusal, ownerLiveAtAttempt) => ({
+    verified: false,
+    unsupportedEscape: escaped.size > 0,
+    method: "process-group signal refused",
+    escapedPids: [...escaped],
+    signalRefusal: {
+      status: "unknown",
+      code: refusal.code,
+      signal: refusal.signal,
+      target: refusal.target,
+      launchPid: child.pid,
+      ownedPgid: child.pid,
+      owner: { pid: child.pid, observedLiveBeforeAttempt: ownerLiveAtAttempt },
+      censusFreshness,
+      lastVerifiedCensus: lastVerifiedCensus
+        ? {
+            freshness: censusFreshness,
+            processes: lastVerifiedCensus,
+          }
+        : null,
+      censusComplete,
+      ...(censusError ? { censusError } : {}),
+    },
+  });
   let descendants;
   try {
     descendants = listDescendants(child.pid, Math.min(500, remaining()));
+    lastVerifiedCensus = descendants;
+    censusFreshness = "before-SIGTERM";
   } catch (error) {
-    if (ownerLive()) signalGroup(child.pid, "SIGTERM");
+    censusComplete = false;
+    censusError = error instanceof Error ? error.message : String(error);
+    const ownerLiveAtAttempt = ownerLive();
+    if (ownerLiveAtAttempt) {
+      const refusal = signalGroup(child.pid, "SIGTERM");
+      if (refusal) return refusedCleanup(refusal, ownerLiveAtAttempt);
+    }
     while (remaining() > 50 && groupExists(child.pid)) await delay(Math.min(25, remaining()));
-    if (ownerLive() && groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
-    const detail = error instanceof Error ? error.message : String(error);
+    const ownerLiveBeforeKill = ownerLive();
+    if (ownerLiveBeforeKill && groupExists(child.pid)) {
+      const refusal = signalGroup(child.pid, "SIGKILL");
+      if (refusal) return refusedCleanup(refusal, ownerLiveBeforeKill);
+    }
     return {
       verified: false,
       unsupportedEscape: false,
-      method: `process census unavailable: ${detail}`,
+      method: `process census unavailable: ${censusError}`,
     };
   }
 
-  const escaped = new Set(
-    descendants.filter((entry) => entry.pgid !== child.pid).map((entry) => entry.pid),
-  );
-  let censusComplete = true;
-  if (ownerLive()) signalGroup(child.pid, "SIGTERM");
+  for (const entry of descendants) {
+    if (entry.pgid !== child.pid) escaped.add(entry.pid);
+  }
+  const ownerLiveBeforeTerm = ownerLive();
+  if (ownerLiveBeforeTerm) {
+    const refusal = signalGroup(child.pid, "SIGTERM");
+    if (refusal) return refusedCleanup(refusal, ownerLiveBeforeTerm);
+  }
   const termUntil = Math.min(cleanupUntil, performance.now() + 300);
   while (performance.now() < termUntil) {
     if (!groupExists(child.pid)) break;
@@ -408,14 +451,22 @@ async function stopProcessTree(child, graceMs) {
 
   if (remaining() > 25) {
     try {
-      for (const entry of listDescendants(child.pid, Math.min(250, remaining() - 25))) {
+      const currentDescendants = listDescendants(child.pid, Math.min(250, remaining() - 25));
+      lastVerifiedCensus = currentDescendants;
+      censusFreshness = "before-SIGKILL";
+      for (const entry of currentDescendants) {
         if (entry.pgid !== child.pid) escaped.add(entry.pid);
       }
-    } catch {
+    } catch (error) {
       censusComplete = false;
+      censusError = error instanceof Error ? error.message : String(error);
     }
   }
-  if (ownerLive() && groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
+  const ownerLiveBeforeKill = ownerLive();
+  if (ownerLiveBeforeKill && groupExists(child.pid)) {
+    const refusal = signalGroup(child.pid, "SIGKILL");
+    if (refusal) return refusedCleanup(refusal, ownerLiveBeforeKill);
+  }
   while (remaining() > 0) {
     if (!groupExists(child.pid)) break;
     await delay(Math.min(25, remaining()));
@@ -550,6 +601,13 @@ function normalizeReportPath(path, root) {
   } catch {
     return resolved;
   }
+}
+
+function cleanupSummary(cleanup, forceIncomplete = false) {
+  if (cleanup.signalRefusal) return `${cleanup.method}/unknown/incomplete`;
+  const result =
+    forceIncomplete || !cleanup.verified ? "incomplete" : "group-and-observed-descendants-stopped";
+  return `${cleanup.method}/${result}`;
 }
 
 function summarizeReport(report, selected, caseName, lane) {
@@ -687,27 +745,29 @@ async function main() {
         deadlineAt,
       },
     );
+    if (child.cleanup.signalRefusal)
+      console.error(
+        `selected-test: cleanup-refusal ${JSON.stringify(child.cleanup.signalRefusal)}`,
+      );
     if (child.unsupportedEscape)
       fail(
-        `unsupported process escape observed; timeout=${child.timedOut ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "observed descendants stopped" : "incomplete"}; pids=${child.cleanup.escapedPids?.join(",") ?? "unknown"}`,
+        `unsupported process escape observed; timeout=${child.timedOut ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; cleanup=${cleanupSummary(child.cleanup)}; pids=${child.cleanup.escapedPids?.join(",") ?? "unknown"}`,
       );
     if (child.timedOut)
       fail(
-        `timed out after ${deadlineMs}ms; direct-exit=${child.directExit ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; report=${existsSync(reportFile) ? "present" : "missing"}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "group-and-observed-descendants-stopped" : "incomplete"}`,
+        `timed out after ${deadlineMs}ms; direct-exit=${child.directExit ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; report=${existsSync(reportFile) ? "present" : "missing"}; cleanup=${cleanupSummary(child.cleanup)}`,
       );
     if (child.interrupted)
-      fail(
-        `interrupted by ${child.interruptSignal}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "group-and-observed-descendants-stopped" : "incomplete"}`,
-      );
+      fail(`interrupted by ${child.interruptSignal}; cleanup=${cleanupSummary(child.cleanup)}`);
     if (child.unexpectedDescendants)
       fail(
-        `process group remains after runner exit; ownership unverified; cleanup=${child.cleanup.method}/incomplete`,
+        `process group remains after runner exit; ownership unverified; cleanup=${cleanupSummary(child.cleanup, true)}`,
       );
     if (child.spawnError) fail(`runner spawn failed: ${child.spawnError.message}`);
     if (!child.stdioClosed) fail("runner stdout/stderr did not close before the deadline");
     if (!child.pipeHandlesClosed) fail("runner pipe handles were not closed");
     if (!child.cleanup.verified)
-      fail(`owned process cleanup is unverified: ${child.cleanup.method}`);
+      fail(`owned process cleanup is unverified: ${cleanupSummary(child.cleanup)}`);
     if (!existsSync(reportFile)) {
       if (child.stderr) process.stderr.write(child.stderr);
       fail("runner exited without its required report");

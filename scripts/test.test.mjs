@@ -14,7 +14,7 @@ import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { delimiter, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 
@@ -23,7 +23,14 @@ const HELPER = join(ROOT, "scripts", "test.mjs");
 
 function runHelper(
   args,
-  { env = {}, timeoutMs = 20_000, processScope = true, helper = HELPER, cwd = ROOT } = {},
+  {
+    env = {},
+    timeoutMs = 20_000,
+    processScope = true,
+    helper = HELPER,
+    cwd = ROOT,
+    onCleanupRefusal,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     const scopeArgs = processScope ? ["--process-scope", "group"] : [];
@@ -35,8 +42,24 @@ function runHelper(
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let cleanupRefusalObserved = false;
+    let cleanupRefusalObservation;
+    let cleanupRefusalObserverError;
     child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      stderr += chunk;
+      if (!onCleanupRefusal || cleanupRefusalObserved) return;
+      const prefix = "selected-test: cleanup-refusal ";
+      const start = stderr.indexOf(prefix);
+      const end = start < 0 ? -1 : stderr.indexOf("\n", start);
+      if (end < 0) return;
+      cleanupRefusalObserved = true;
+      try {
+        cleanupRefusalObservation = onCleanupRefusal(stderr.slice(start, end));
+      } catch (error) {
+        cleanupRefusalObserverError = String(error);
+      }
+    });
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
@@ -47,7 +70,15 @@ function runHelper(
     });
     child.once("close", (code, signal) => {
       clearTimeout(timer);
-      resolve({ code, signal, timedOut, stdout, stderr });
+      resolve({
+        code,
+        signal,
+        timedOut,
+        stdout,
+        stderr,
+        ...(cleanupRefusalObserved ? { cleanupRefusalObservation } : {}),
+        ...(cleanupRefusalObserverError ? { cleanupRefusalObserverError } : {}),
+      });
     });
   });
 }
@@ -67,6 +98,25 @@ function preparedExternalArgs() {
     "bootstrap product setup requires reviewed external input preparation",
   );
   return ["--external-inputs", closure];
+}
+
+function recordNestedResult(directory, result) {
+  writeFileSync(
+    join(directory, "nested-helper.json"),
+    JSON.stringify(
+      {
+        code: result.code,
+        signal: result.signal,
+        timedOut: result.timedOut,
+        stdout: result.stdout.slice(-16_384),
+        stderr: result.stderr.slice(-16_384),
+        cleanupRefusalObservation: result.cleanupRefusalObservation ?? null,
+        cleanupRefusalObserverError: result.cleanupRefusalObserverError ?? null,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 function git(args, env = {}) {
@@ -559,6 +609,7 @@ void test(
           file,
           "--deadline-ms",
           ownerExits ? "20000" : "3500",
+          ...preparedExternalArgs(),
         ]);
         assert.equal(result.timedOut, false, result.stderr);
         assert.notEqual(result.code, 0);
@@ -822,3 +873,339 @@ function isAlive(pid) {
     throw error;
   }
 }
+
+async function waitForProcessGroupExit(groupId, timeoutMs) {
+  const deadline = performance.now() + timeoutMs;
+  while (isAlive(-groupId)) {
+    const remaining = deadline - performance.now();
+    assert.ok(remaining > 0, `owned process group ${groupId} did not self-release`);
+    await delay(Math.min(25, remaining));
+  }
+}
+
+void test(
+  "reports signal refusal without releasing runner ownership",
+  { skip: process.platform === "win32", timeout: 25_000 },
+  async () => {
+    const dir = fixtureDirectory();
+    const file = join(dir, "signal-refusal.test.ts");
+    const childPidFile = join(dir, "descendant.pid");
+    const refusalFile = join(dir, "refusal.json");
+    const censusFile = join(dir, "census.json");
+    const preload = join(dir, "refuse-signal.mjs");
+    const syntheticEscapedPid = 999_999_991;
+    const syntheticEscapedPgid = 999_999_992;
+    const sourceFor = (peer, peerPidFile) =>
+      testSource(
+        `it("awaits its owned child", { timeout: 10000 }, async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { stdio: "ignore" }); writeFileSync(${JSON.stringify(peerPidFile)}, String(child.pid)); await new Promise((resolve) => child.once("close", resolve)); });`,
+      );
+
+    let refusedPeer;
+    let refusedGroup;
+    let refusedPeerCleaned = false;
+    let refusalBodyError;
+    try {
+      refusedPeer = await selfReleasingChild();
+      writeFileSync(file, sourceFor(refusedPeer, childPidFile));
+      writeFileSync(
+        preload,
+        `import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
+  const originalKill = process.kill;
+  const originalSpawn = childProcess.spawn;
+  const originalSpawnSync = childProcess.spawnSync;
+  const attempts = [];
+  const censusObservations = [];
+  let ownedRunnerPid;
+  let censusCount = 0;
+  childProcess.spawn = function (...args) {
+    const child = originalSpawn.apply(this, args);
+    if (args[0] === process.execPath) ownedRunnerPid = child.pid;
+    return child;
+  };
+  childProcess.spawnSync = function (command, args, options) {
+    const result = originalSpawnSync.call(this, command, args, options);
+    if (command === (process.platform === "darwin" ? "/bin/ps" : "/usr/bin/ps") && args[0] === "-A" && args[1] === "-o") {
+      censusCount++;
+      const injected = censusCount === 1 && Number.isSafeInteger(ownedRunnerPid);
+      censusObservations.push({ call: censusCount, injectedEscapedPid: injected ? ${syntheticEscapedPid} : null });
+      writeFileSync(${JSON.stringify(censusFile)}, JSON.stringify(censusObservations));
+      if (injected && result.status === 0 && typeof result.stdout === "string") {
+        return { ...result, stdout: result.stdout + ${JSON.stringify(`${syntheticEscapedPid} `)} + ownedRunnerPid + ${JSON.stringify(` ${syntheticEscapedPgid}\n`)} };
+      }
+    }
+    return result;
+  };
+  process.kill = function (target, signal) {
+    if (signal !== 0) {
+      attempts.push({ target, signal });
+      writeFileSync(${JSON.stringify(refusalFile)}, JSON.stringify(attempts));
+      if (target === -ownedRunnerPid && signal === "SIGTERM") return;
+      if (target === -ownedRunnerPid && signal === "SIGKILL") {
+        throw Object.assign(new Error("controlled signal refusal"), { code: "EPERM" });
+      }
+      throw Object.assign(new Error("unexpected signal target"), { code: "EPERM" });
+    }
+    return originalKill.call(process, target, signal);
+  };
+  syncBuiltinESMExports();
+}
+`,
+      );
+      const nodeOptions = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`]
+        .filter(Boolean)
+        .join(" ");
+      const refused = await runHelper(
+        ["--files", file, "--deadline-ms", "3500", ...preparedExternalArgs()],
+        {
+          env: { NODE_OPTIONS: nodeOptions },
+          timeoutMs: 10_000,
+          onCleanupRefusal(line) {
+            const evidence = JSON.parse(line.slice("selected-test: cleanup-refusal ".length));
+            const groupId = Number(evidence.ownedPgid);
+            const groupIdValid = Number.isSafeInteger(groupId) && groupId > 0;
+            return {
+              evidence,
+              groupId,
+              groupIdValid,
+              groupLive: groupIdValid ? isAlive(-groupId) : null,
+              observedAt: performance.now(),
+            };
+          },
+        },
+      );
+      recordNestedResult(dir, refused);
+      assert.equal(refused.timedOut, false, refused.stderr);
+      assert.notEqual(refused.code, 0, `${refused.stdout}\n${refused.stderr}`);
+      assert.match(refused.stderr, /unsupported process escape observed/u);
+      assert.match(refused.stderr, /timeout=yes/u);
+      assert.match(refused.stderr, /cleanup=process-group signal refused\/unknown\/incomplete/u);
+      assert.ok(refused.stderr.includes(`pids=${syntheticEscapedPid}`), refused.stderr);
+      assert.doesNotMatch(refused.stdout, /selected-test: passed /u);
+
+      assert.equal(refused.cleanupRefusalObserverError, undefined, refused.stderr);
+      const refusalObservation = refused.cleanupRefusalObservation;
+      assert.ok(refusalObservation, "cleanup refusal was not observed before helper close");
+      const evidence = refusalObservation.evidence;
+      const attempts = JSON.parse(readFileSync(refusalFile, "utf8"));
+      if (
+        Array.isArray(attempts) &&
+        attempts.length === 2 &&
+        attempts[0].signal === "SIGTERM" &&
+        attempts[1].signal === "SIGKILL" &&
+        attempts[0].target === attempts[1].target &&
+        Number.isSafeInteger(attempts[0]?.target) &&
+        attempts[0].target < 0
+      )
+        refusedGroup = -attempts[0].target;
+      const descendantPid = Number(readFileSync(childPidFile, "utf8"));
+      assert.equal(evidence.status, "unknown");
+      assert.equal(evidence.code, "EPERM");
+      assert.equal(evidence.signal, "SIGKILL");
+      assert.equal(evidence.target, attempts[1]?.target);
+      assert.deepEqual(attempts, [
+        { target: evidence.target, signal: "SIGTERM" },
+        { target: evidence.target, signal: "SIGKILL" },
+      ]);
+      assert.deepEqual(JSON.parse(readFileSync(censusFile, "utf8")), [
+        { call: 1, injectedEscapedPid: syntheticEscapedPid },
+        { call: 2, injectedEscapedPid: null },
+      ]);
+      assert.equal(evidence.launchPid, -evidence.target);
+      assert.equal(evidence.ownedPgid, evidence.launchPid);
+      assert.deepEqual(evidence.owner, {
+        pid: evidence.launchPid,
+        observedLiveBeforeAttempt: true,
+      });
+      assert.equal(evidence.censusComplete, true);
+      assert.equal(evidence.censusFreshness, "before-SIGKILL");
+      assert.ok(evidence.lastVerifiedCensus);
+      assert.ok(
+        evidence.lastVerifiedCensus.processes.some(
+          ({ pid, pgid }) => pid === descendantPid && pgid === evidence.ownedPgid,
+        ),
+        JSON.stringify(evidence.lastVerifiedCensus),
+      );
+      assert.equal(
+        evidence.lastVerifiedCensus.processes.some(({ pid }) => pid === syntheticEscapedPid),
+        false,
+      );
+      const refusedGroupId = Number(refusedGroup);
+      assert.ok(
+        Number.isSafeInteger(refusedGroupId) && refusedGroupId > 0,
+        "refusal PGID is unknown",
+      );
+      assert.equal(refusalObservation.groupIdValid, true);
+      assert.equal(refusalObservation.groupId, refusedGroupId);
+      assert.equal(
+        refusalObservation.groupLive,
+        true,
+        "runner group was not live at refusal report",
+      );
+
+      await refusedPeer.cleanup(true);
+      refusedPeerCleaned = true;
+      await waitForProcessGroupExit(refusedGroupId, 3_000);
+      assert.equal(evidence.status, "unknown", "later self-release upgraded refusal evidence");
+    } catch (error) {
+      refusalBodyError = error;
+    }
+
+    const refusalCleanupErrors = [];
+    try {
+      const attempts = JSON.parse(readFileSync(refusalFile, "utf8"));
+      if (!Array.isArray(attempts)) throw new Error("refusal attempt receipt is not an array");
+      const target = attempts[0]?.target;
+      if (attempts.length === 0 || !Number.isSafeInteger(target) || target >= 0)
+        throw new Error("refusal attempt receipt has no valid negative process-group target");
+      const receiptGroup = -target;
+      if (refusedGroup !== undefined && refusedGroup !== receiptGroup)
+        throw new Error("reported group differs from the test-owned refusal target");
+      refusedGroup = receiptGroup;
+      if (
+        attempts.length !== 2 ||
+        attempts[0].signal !== "SIGTERM" ||
+        attempts[1].signal !== "SIGKILL" ||
+        attempts[0].target !== target ||
+        attempts[1].target !== target
+      )
+        throw new Error("refusal receipt contains an unexpected signal attempt");
+    } catch (error) {
+      refusalCleanupErrors.push(
+        new Error(`refusal identity unavailable or inconsistent: ${String(error)}`),
+      );
+    }
+    try {
+      if (refusedPeer && !refusedPeerCleaned) {
+        await refusedPeer.cleanup(existsSync(childPidFile));
+        refusedPeerCleaned = true;
+      }
+    } catch (error) {
+      refusalCleanupErrors.push(new Error(`self-releasing child cleanup failed: ${String(error)}`));
+    }
+    const cleanupGroupId = Number(refusedGroup);
+    if (Number.isSafeInteger(cleanupGroupId) && cleanupGroupId > 0) {
+      try {
+        await waitForProcessGroupExit(cleanupGroupId, 3_000);
+      } catch (error) {
+        refusalCleanupErrors.push(
+          new Error(`owned process group did not retire: ${String(error)}`),
+        );
+      }
+    } else {
+      refusalCleanupErrors.push(new Error("owned process-group identity remains unknown"));
+    }
+    if (refusalCleanupErrors.length === 0 && !refusalBodyError) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch (error) {
+        refusalCleanupErrors.push(
+          new Error(`fixture removal failed; evidence may remain at ${dir}`, { cause: error }),
+        );
+      }
+    }
+    if (refusalCleanupErrors.length > 0) {
+      const cleanupError = new AggregateError(
+        refusalCleanupErrors,
+        `refusal fixture cleanup incomplete; evidence path ${dir}`,
+      );
+      if (refusalBodyError) {
+        throw new AggregateError(
+          [refusalBodyError, cleanupError],
+          "refusal body and cleanup failed",
+        );
+      }
+      throw cleanupError;
+    }
+    if (refusalBodyError)
+      throw new Error(`refusal test failed; retained evidence at ${dir}`, {
+        cause: refusalBodyError,
+      });
+
+    const controlDir = fixtureDirectory();
+    const controlFile = join(controlDir, "owned-control.test.ts");
+    const controlChildPidFile = join(controlDir, "descendant.pid");
+    let controlPeer;
+    let controlPeerCleaned = false;
+    let controlBodyError;
+    try {
+      controlPeer = await selfReleasingChild();
+      writeFileSync(controlFile, sourceFor(controlPeer, controlChildPidFile));
+      const control = await runHelper(
+        ["--files", controlFile, "--deadline-ms", "3500", ...preparedExternalArgs()],
+        { timeoutMs: 10_000 },
+      );
+      recordNestedResult(controlDir, control);
+      assert.equal(control.timedOut, false, control.stderr);
+      assert.notEqual(control.code, 0, `${control.stdout}\n${control.stderr}`);
+      assert.match(
+        control.stderr,
+        /timed out after 3500ms.*cleanup=process group\/group-and-observed-descendants-stopped/u,
+      );
+      const descendantPid = Number(readFileSync(controlChildPidFile, "utf8"));
+      assert.equal(
+        isAlive(descendantPid),
+        false,
+        "permitted owned-group cleanup left its child alive",
+      );
+      await controlPeer.cleanup(true);
+      controlPeerCleaned = true;
+    } catch (error) {
+      controlBodyError = error;
+    }
+
+    const controlCleanupErrors = [];
+    try {
+      if (controlPeer && !controlPeerCleaned) {
+        await controlPeer.cleanup(existsSync(controlChildPidFile));
+        controlPeerCleaned = true;
+      }
+    } catch (error) {
+      controlCleanupErrors.push(new Error(`owned child cleanup failed: ${String(error)}`));
+    }
+    if (existsSync(controlChildPidFile)) {
+      try {
+        const childPid = Number(readFileSync(controlChildPidFile, "utf8"));
+        if (!Number.isSafeInteger(childPid) || childPid <= 0 || isAlive(childPid))
+          controlCleanupErrors.push(
+            new Error("owned descendant identity is invalid or still alive"),
+          );
+      } catch (error) {
+        controlCleanupErrors.push(
+          new Error(`owned descendant state unavailable: ${String(error)}`),
+        );
+      }
+    }
+    if (controlCleanupErrors.length === 0 && !controlBodyError) {
+      try {
+        rmSync(controlDir, { recursive: true, force: true });
+      } catch (error) {
+        controlCleanupErrors.push(
+          new Error(`fixture removal failed; evidence may remain at ${controlDir}`, {
+            cause: error,
+          }),
+        );
+      }
+    }
+    if (controlCleanupErrors.length > 0) {
+      const cleanupError = new AggregateError(
+        controlCleanupErrors,
+        `control fixture cleanup incomplete; evidence path ${controlDir}`,
+      );
+      if (controlBodyError) {
+        throw new AggregateError(
+          [controlBodyError, cleanupError],
+          "control body and cleanup failed",
+        );
+      }
+      throw cleanupError;
+    }
+    if (controlBodyError)
+      throw new Error(`control test failed; retained evidence at ${controlDir}`, {
+        cause: controlBodyError,
+      });
+  },
+);
