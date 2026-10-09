@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -44,6 +45,27 @@ import {
   type PrivateRuntimeApplication,
   type PrivateRuntimeProvider,
 } from "./application.ts";
+
+const fileGrantStatBarrier = vi.hoisted(() => ({
+  path: undefined as string | undefined,
+  started: undefined as (() => void) | undefined,
+  gate: undefined as Promise<void> | undefined,
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof fsPromises>();
+  return {
+    ...actual,
+    lstat: async (...args: Parameters<typeof actual.lstat>) => {
+      if (args[0] === fileGrantStatBarrier.path) {
+        fileGrantStatBarrier.path = undefined;
+        fileGrantStatBarrier.started?.();
+        await fileGrantStatBarrier.gate;
+      }
+      return actual.lstat(...args);
+    },
+  };
+});
 
 const filePath = "allowed/notes.txt";
 const before = "before\n";
@@ -1115,6 +1137,668 @@ it("private runtime binds selected native provider and approved file continuatio
     rmSync(temp, { recursive: true, force: true });
   }
 }, 15_000);
+
+function capturedFileToolResult(
+  request: CapturedRequest | undefined,
+  callId: string,
+): ControlObject {
+  const input = request?.body["input"];
+  if (!Array.isArray(input)) throw new Error("provider request omitted input history");
+  const item = input.find((value) => {
+    const entry = object(value);
+    return entry["type"] === "function_call_output" && entry["call_id"] === callId;
+  });
+  const output = object(item)["output"];
+  if (typeof output !== "string")
+    throw new Error("provider request omitted serialized tool output");
+  return object(parseControlFrame(new TextEncoder().encode(`${output}\n`)).value);
+}
+
+it("private file grant revocation is user-owned and isolates admitted work", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-file-grant-revocation-"));
+  const stateDirectory = join(temporary, "state");
+  const otherStateDirectory = join(temporary, "other-state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const note = join(workspaceDirectory, filePath);
+  const otherNote = join(workspaceDirectory, "other/notes.txt");
+  const createdBeforeRevoke = join(workspaceDirectory, "allowed/created.txt");
+  const pendingPath = join(workspaceDirectory, "allowed/pending.txt");
+  const blockedPath = join(workspaceDirectory, "allowed/blocked.txt");
+  const registrationRacePath = join(workspaceDirectory, "allowed/registration-race.txt");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(otherStateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "other"), { recursive: true, mode: 0o700 });
+  writeFileSync(note, before);
+  writeFileSync(otherNote, "unrelated grant data\n");
+
+  const mainGrant = {
+    id: "main",
+    directory: "allowed",
+    operations: ["read", "edit", "write"] as const,
+  };
+  const grants = [
+    mainGrant,
+    { id: "unrelated", directory: "other", operations: ["read"] as const },
+  ];
+  const requests: CapturedRequest[] = [];
+  const otherRequests: CapturedRequest[] = [];
+  const toolDescriptions = {
+    read: "Read only the permitted project file.",
+    edit: "Replace the permitted text file after approval.",
+    write: "Create or replace the selected permitted file after approval.",
+  };
+  const callResponse = (
+    id: string,
+    calls: readonly {
+      readonly callId: string;
+      readonly name: "read" | "edit" | "write";
+      readonly args: ControlObject;
+    }[],
+  ): Response => {
+    const items = calls.map((call, index) =>
+      functionItem(`${id}-item-${index}`, call.callId, call.name, call.args),
+    );
+    return response(
+      items.map((item, index) => responsesCall(id, index, item)).join("") +
+        responsesDone(id, items),
+    );
+  };
+  const finalResponse = (id: string): Response => {
+    const item = textItem(`${id}-text`, finalText);
+    return response(responsesText(id, 0, `${id}-text`, finalText) + responsesDone(id, [item]));
+  };
+  const pendingFinalId = "grant-pending-final";
+  const pendingFinalText = "The pending write was denied.";
+  const pendingFinalItem = textItem(`${pendingFinalId}-text`, pendingFinalText);
+  const heldRevokedFinal = hold(
+    responsesText(pendingFinalId, 0, `${pendingFinalId}-text`, pendingFinalText),
+    responsesDone(pendingFinalId, [pendingFinalItem]),
+  );
+  let releaseRevokedFinalStarted!: () => void;
+  const revokedFinalStarted = new Promise<void>((resolve) => {
+    releaseRevokedFinalStarted = resolve;
+  });
+  let releaseTargetStat!: () => void;
+  let targetStatStarted!: () => void;
+  const heldTargetStat = new Promise<void>((resolve) => {
+    releaseTargetStat = resolve;
+  });
+  const targetStatReached = new Promise<void>((resolve) => {
+    targetStatStarted = resolve;
+  });
+  const primaryFetcher: typeof fetch = async (input, init) => {
+    requests.push(captureRequest(input, init));
+    switch (requests.length) {
+      case 1:
+        return callResponse("grant-before", [
+          { callId: "read-before", name: "read", args: { path: filePath } },
+          {
+            callId: "write-before",
+            name: "write",
+            args: {
+              path: "allowed/created.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "created before revocation\n",
+            },
+          },
+          {
+            callId: "edit-before-revoke",
+            name: "edit",
+            args: {
+              path: filePath,
+              expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+              replacement: after,
+            },
+          },
+        ]);
+      case 2:
+        return finalResponse("grant-before-final");
+      case 3:
+        return callResponse("grant-pending", [
+          {
+            callId: "write-pending-revoke",
+            name: "write",
+            args: {
+              path: "allowed/pending.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "must not be created\n",
+            },
+          },
+        ]);
+      case 4:
+        releaseRevokedFinalStarted();
+        return heldRevokedFinal.response;
+      case 5:
+        return callResponse("grant-blocked", [
+          {
+            callId: "write-after-revoke",
+            name: "write",
+            args: {
+              path: "allowed/blocked.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "must remain absent\n",
+            },
+          },
+        ]);
+      case 6:
+        return finalResponse("grant-blocked-final");
+      case 7:
+        return callResponse("grant-unrelated", [
+          {
+            callId: "read-unrelated-grant",
+            name: "read",
+            args: { path: "other/notes.txt" },
+          },
+        ]);
+      case 8:
+        return finalResponse("grant-unrelated-final");
+      default:
+        throw new Error("file grant revocation provider request limit exceeded");
+    }
+  };
+  const otherFetcher: typeof fetch = async (input, init) => {
+    otherRequests.push(captureRequest(input, init));
+    if (otherRequests.length === 1) {
+      return callResponse("other-runtime-read", [
+        { callId: "read-other-runtime", name: "read", args: { path: filePath } },
+      ]);
+    }
+    if (otherRequests.length === 2) return finalResponse("other-runtime-final");
+    if (otherRequests.length === 3) {
+      return callResponse("other-runtime-registration-race", [
+        {
+          callId: "write-before-approval-registration",
+          name: "write",
+          args: {
+            path: "allowed/registration-race.txt",
+            mode: "create",
+            expectedRevision: "target-absent",
+            content: "must not be created before approval registration\n",
+          },
+        },
+      ]);
+    }
+    if (otherRequests.length === 4) return finalResponse("other-runtime-race-final");
+    throw new Error("second runtime provider request limit exceeded");
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  let otherApplication: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let approvalClient: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let otherClient: PrivateLocalConnection | undefined;
+  let otherApprovalClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let otherNotifications: ReturnType<typeof notificationReader> | undefined;
+  const submissions: Promise<Uint8Array>[] = [];
+  let pendingApproval: ControlObject | undefined;
+  let testFailure: unknown;
+  let testFailed = false;
+
+  try {
+    const startingApplication = startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: createProvider("responses", primaryFetcher, toolDescriptions),
+      grants,
+    });
+    Reflect.set(mainGrant, "id", "mutated-after-start");
+    Reflect.set(mainGrant, "operations", ["read"]);
+    application = await startingApplication;
+    otherApplication = await startPrivateRuntimeApplication({
+      stateDirectory: otherStateDirectory,
+      workspaceDirectory,
+      provider: createProvider("responses", otherFetcher, toolDescriptions),
+      grants: [
+        { id: "main", directory: "allowed", operations: ["read", "edit", "write"] },
+        { id: "foreign-only", directory: "other", operations: ["read"] },
+      ],
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    approvalClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+    otherClient = await connectPrivateLocalService({
+      socketPath: otherApplication.socketPath,
+      credentialPath: otherApplication.credentialPaths.user,
+    });
+    otherApprovalClient = await connectPrivateLocalService({
+      socketPath: otherApplication.socketPath,
+      credentialPath: otherApplication.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+    otherNotifications = notificationReader(otherClient);
+
+    const submitTurn = async (
+      connection: PrivateLocalConnection,
+      reader: ReturnType<typeof notificationReader>,
+      id: string,
+      text: string,
+    ) => {
+      const snapshot = object(result(await rpc(connection, "client.runtime.open", {})));
+      const target = waitForAdmittedTarget(reader, id);
+      const terminal = reader.wait("runtime.session.terminal");
+      const submission = connection.sendFrame(
+        encodeRpcRequest("client.session.submit", `${id}-rpc`, {
+          sequenceId: id,
+          payload: { text },
+          execution: executionOf(snapshot),
+        }),
+      );
+      submissions.push(submission);
+      return { target: await target, terminal, submission };
+    };
+
+    const firstId = "grant-revoke-before";
+    const firstTurn = await submitTurn(
+      client,
+      notifications,
+      firstId,
+      "Read and update the selected file, then create another one.",
+    );
+    const firstTarget = firstTurn.target;
+
+    pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(pendingApproval).toMatchObject({
+      operation: "create",
+      grantId: "main",
+      path: "allowed/created.txt",
+    });
+    for (const nonUser of [modelClient, pluginClient]) {
+      if (!nonUser) throw new Error("non-user test connection is missing");
+      expect(await rpc(nonUser, "client.file.grant.revoke", { grantId: "main" })).toMatchObject({
+        kind: "response",
+        error: { code: -32001, message: "user principal required" },
+      });
+    }
+    expect(
+      await rpc(approvalClient, "client.file.grant.revoke", { grantId: "bad\0id" }),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+    expect(
+      await rpc(approvalClient, "client.file.grant.revoke", { grantId: "foreign-only" }),
+    ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    expect(
+      await rpc(approvalClient, "client.file.grant.revoke", {
+        grantId: "main",
+        principal: "user",
+        operations: ["write"],
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+    const pendingSnapshot = object(result(await rpc(approvalClient, "client.runtime.open", {})));
+    expect(pendingSnapshot["pendingApproval"]).toEqual(pendingApproval);
+    expect(pendingSnapshot["activeStop"]).toEqual({ ...firstTarget, status: "active" });
+    expect(existsSync(createdBeforeRevoke)).toBe(false);
+    expect(
+      await rpc(approvalClient, "client.approval.decide", {
+        approval: pendingApproval,
+        decision: "approve",
+      }),
+    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+
+    pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(pendingApproval).toMatchObject({ operation: "edit", grantId: "main", path: filePath });
+    expect(
+      await rpc(approvalClient, "client.approval.decide", {
+        approval: pendingApproval,
+        decision: "approve",
+      }),
+    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+    const firstTerminal = object((await firstTurn.terminal).params);
+    expect(firstTerminal).toMatchObject({ status: "completed", text: finalText });
+    expect(result(parseRpcEnvelope(await firstTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(readFileSync(note, "utf8")).toBe(after);
+    expect(readFileSync(createdBeforeRevoke, "utf8")).toBe("created before revocation\n");
+    expect(capturedFileToolResult(requests[1], "read-before")).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: before,
+    });
+    const firstJournal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    try {
+      const entry = await firstJournal.readSubmission({
+        identity: firstTarget["identity"] as unknown as EventHistoryIdentity,
+        clientId: "private-user",
+        submissionId: firstId,
+      });
+      const fileCallIds = new Set(["read-before", "write-before", "edit-before-revoke"]);
+      expect(
+        entry?.effects
+          .filter((effect) => fileCallIds.has(effect.effectId))
+          .map(({ effectId, outcome }) => ({ effectId, outcome }))
+          .toSorted((left, right) => left.effectId.localeCompare(right.effectId)),
+      ).toEqual([
+        { effectId: "edit-before-revoke", outcome: "completed" },
+        { effectId: "read-before", outcome: "completed" },
+        { effectId: "write-before", outcome: "completed" },
+      ]);
+    } finally {
+      await firstJournal.close();
+    }
+
+    const pendingId = "grant-revoke-pending";
+    const pendingTurn = await submitTurn(
+      client,
+      notifications,
+      pendingId,
+      "Create a file that still needs approval.",
+    );
+    const pendingTarget = pendingTurn.target;
+    pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(pendingApproval).toMatchObject({
+      operation: "create",
+      grantId: "main",
+      path: "allowed/pending.txt",
+    });
+    expect(
+      await rpc(approvalClient, "client.file.grant.revoke", { grantId: "main" }),
+    ).toMatchObject({ kind: "response", result: { revoked: true } });
+    await revokedFinalStarted;
+    expect(
+      await rpc(approvalClient, "client.file.grant.revoke", { grantId: "main" }),
+    ).toMatchObject({ kind: "response", result: { revoked: true } });
+    expect(
+      await rpc(approvalClient, "client.approval.decide", {
+        approval: pendingApproval,
+        decision: "approve",
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    const revokedSnapshot = object(result(await rpc(approvalClient, "client.runtime.open", {})));
+    expect(revokedSnapshot).not.toHaveProperty("pendingApproval");
+    expect(revokedSnapshot["activeStop"]).toEqual({ ...pendingTarget, status: "active" });
+    expect(existsSync(pendingPath)).toBe(false);
+    expect(capturedFileToolResult(requests[3], "write-pending-revoke")).toMatchObject({
+      status: "denied",
+      reason: "approval",
+    });
+    heldRevokedFinal?.release();
+    expect(object((await pendingTurn.terminal).params)).toMatchObject({
+      status: "completed",
+      text: "The pending write was denied.",
+    });
+    expect(result(parseRpcEnvelope(await pendingTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(readFileSync(note, "utf8")).toBe(after);
+    expect(readFileSync(createdBeforeRevoke, "utf8")).toBe("created before revocation\n");
+
+    const blockedId = "grant-revoke-blocked";
+    const blockedTurn = await submitTurn(
+      client,
+      notifications,
+      blockedId,
+      "Create a file under the revoked grant.",
+    );
+    expect(object((await blockedTurn.terminal).params)).toMatchObject({ status: "completed" });
+    expect(result(parseRpcEnvelope(await blockedTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(existsSync(blockedPath)).toBe(false);
+    expect(capturedFileToolResult(requests[5], "write-after-revoke")).toMatchObject({
+      status: "denied",
+      reason: "revoked",
+    });
+    expect(object(result(await rpc(client, "client.runtime.open", {})))).not.toHaveProperty(
+      "pendingApproval",
+    );
+
+    const unrelatedId = "grant-revoke-unrelated";
+    const unrelatedTurn = await submitTurn(
+      client,
+      notifications,
+      unrelatedId,
+      "Read using the unrelated grant.",
+    );
+    expect(object((await unrelatedTurn.terminal).params)).toMatchObject({ status: "completed" });
+    expect(result(parseRpcEnvelope(await unrelatedTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(capturedFileToolResult(requests[7], "read-unrelated-grant")).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: "unrelated grant data\n",
+    });
+
+    const otherId = "grant-revoke-other-runtime";
+    const otherTurn = await submitTurn(
+      otherClient,
+      otherNotifications,
+      otherId,
+      "Read the selected file from this separate runtime.",
+    );
+    expect(object((await otherTurn.terminal).params)).toMatchObject({ status: "completed" });
+    expect(result(parseRpcEnvelope(await otherTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(capturedFileToolResult(otherRequests[1], "read-other-runtime")).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: after,
+    });
+
+    // Hold the real target-existence syscall after authority checks, before approval registration.
+    fileGrantStatBarrier.path = registrationRacePath;
+    fileGrantStatBarrier.started = targetStatStarted;
+    fileGrantStatBarrier.gate = heldTargetStat;
+    const raceTurn = await submitTurn(
+      otherClient,
+      otherNotifications,
+      "grant-revoke-registration-race",
+      "Create a file whose approval has not yet been registered.",
+    );
+    await targetStatReached;
+    const beforeRegistration = object(
+      result(await rpc(otherApprovalClient, "client.runtime.open", {})),
+    );
+    expect(beforeRegistration).not.toHaveProperty("pendingApproval");
+    expect(beforeRegistration["activeStop"]).toEqual({ ...raceTurn.target, status: "active" });
+    expect(
+      await rpc(otherApprovalClient, "client.file.grant.revoke", { grantId: "main" }),
+    ).toMatchObject({ kind: "response", result: { revoked: true } });
+    releaseTargetStat();
+    expect(object((await raceTurn.terminal).params)).toMatchObject({ status: "completed" });
+    expect(result(parseRpcEnvelope(await raceTurn.submission))).toMatchObject({
+      status: "admitted",
+    });
+    expect(
+      capturedFileToolResult(otherRequests[3], "write-before-approval-registration"),
+    ).toMatchObject({
+      status: "denied",
+      reason: "approval",
+    });
+    expect(
+      object(result(await rpc(otherApprovalClient, "client.runtime.open", {}))),
+    ).not.toHaveProperty("pendingApproval");
+    expect(existsSync(registrationRacePath)).toBe(false);
+    expect(readFileSync(note, "utf8")).toBe(after);
+    expect(readFileSync(createdBeforeRevoke, "utf8")).toBe("created before revocation\n");
+    expect(requests).toHaveLength(8);
+    expect(otherRequests).toHaveLength(4);
+  } catch (error) {
+    testFailure = error;
+    testFailed = true;
+  }
+
+  const cleanupFailures: unknown[] = [];
+  const cleanupDeadline = process.hrtime.bigint() + 4_000_000_000n;
+  type CleanupOutcome<T> =
+    | { readonly kind: "completed"; readonly value: T }
+    | { readonly kind: "rejected"; readonly error: unknown }
+    | { readonly kind: "timeout" };
+  const withinCleanupDeadline = async <T>(operation: Promise<T>): Promise<CleanupOutcome<T>> => {
+    const remainingMs = Number(cleanupDeadline - process.hrtime.bigint()) / 1_000_000;
+    if (remainingMs <= 0) return { kind: "timeout" };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        operation.then(
+          (value) => ({ kind: "completed" as const, value }),
+          (error: unknown) => ({ kind: "rejected" as const, error }),
+        ),
+        new Promise<{ readonly kind: "timeout" }>((resolve) => {
+          timer = setTimeout(() => resolve({ kind: "timeout" }), remainingMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+
+  try {
+    heldRevokedFinal.release();
+    releaseTargetStat();
+    fileGrantStatBarrier.path = undefined;
+    fileGrantStatBarrier.started = undefined;
+    fileGrantStatBarrier.gate = undefined;
+  } catch (error) {
+    cleanupFailures.push(error);
+  }
+  for (const connection of [
+    application && approvalClient,
+    otherApplication && otherApprovalClient,
+  ]) {
+    if (!connection) continue;
+    const revoke = await withinCleanupDeadline(
+      Promise.resolve().then(() =>
+        rpc(connection, "client.file.grant.revoke", { grantId: "main" }),
+      ),
+    );
+    if (revoke.kind === "timeout") {
+      cleanupFailures.push(new Error("file grant revoke exceeded cleanup deadline"));
+    } else if (revoke.kind === "rejected") {
+      cleanupFailures.push(revoke.error);
+    } else {
+      try {
+        if (object(result(revoke.value))["revoked"] !== true)
+          cleanupFailures.push(new Error("cleanup did not revoke the pending file grant"));
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
+    }
+  }
+
+  const settledSubmissions = await withinCleanupDeadline(Promise.allSettled(submissions));
+  let submissionsQuiescent = false;
+  if (settledSubmissions.kind === "timeout") {
+    cleanupFailures.push(new Error("test submissions did not settle before cleanup deadline"));
+  } else if (settledSubmissions.kind === "rejected") {
+    cleanupFailures.push(settledSubmissions.error);
+  } else {
+    submissionsQuiescent = true;
+    for (const submission of settledSubmissions.value) {
+      if (submission.status === "rejected") cleanupFailures.push(submission.reason);
+    }
+  }
+
+  try {
+    notifications?.close();
+  } catch (error) {
+    cleanupFailures.push(error);
+  }
+  try {
+    otherNotifications?.close();
+  } catch (error) {
+    cleanupFailures.push(error);
+  }
+
+  const clientClosures = [
+    client,
+    approvalClient,
+    modelClient,
+    pluginClient,
+    otherClient,
+    otherApprovalClient,
+  ].map((connection) => Promise.resolve().then(() => connection?.close()));
+  const closedClients = await withinCleanupDeadline(Promise.allSettled(clientClosures));
+  let clientsQuiescent = false;
+  if (closedClients.kind === "timeout") {
+    cleanupFailures.push(new Error("client cleanup exceeded cleanup deadline"));
+  } else if (closedClients.kind === "rejected") {
+    cleanupFailures.push(closedClients.error);
+  } else {
+    clientsQuiescent = true;
+    for (const closed of closedClients.value) {
+      if (closed.status === "rejected") {
+        clientsQuiescent = false;
+        cleanupFailures.push(closed.reason);
+      }
+    }
+  }
+
+  const runtimeDrains = [application, otherApplication].map((runtime) =>
+    Promise.resolve().then(() => runtime?.waitForActiveDispatches()),
+  );
+  const drainedRuntimes = await withinCleanupDeadline(Promise.allSettled(runtimeDrains));
+  let runtimesQuiescent = false;
+  if (drainedRuntimes.kind === "timeout") {
+    cleanupFailures.push(new Error("runtime dispatches did not settle before cleanup deadline"));
+  } else if (drainedRuntimes.kind === "rejected") {
+    cleanupFailures.push(drainedRuntimes.error);
+  } else {
+    runtimesQuiescent = true;
+    for (const drain of drainedRuntimes.value) {
+      if (drain.status === "rejected") {
+        runtimesQuiescent = false;
+        cleanupFailures.push(drain.reason);
+      }
+    }
+  }
+
+  const runtimeClosures = [application, otherApplication].map((runtime) =>
+    Promise.resolve().then(() => runtime?.close()),
+  );
+  const closedRuntimes = await withinCleanupDeadline(Promise.allSettled(runtimeClosures));
+  let runtimesClosed = false;
+  if (closedRuntimes.kind === "timeout") {
+    cleanupFailures.push(new Error("runtime shutdown exceeded cleanup deadline"));
+  } else if (closedRuntimes.kind === "rejected") {
+    cleanupFailures.push(closedRuntimes.error);
+  } else {
+    runtimesClosed = true;
+    for (const closed of closedRuntimes.value) {
+      if (closed.status === "rejected") {
+        runtimesClosed = false;
+        cleanupFailures.push(closed.reason);
+      }
+    }
+  }
+
+  if (submissionsQuiescent && clientsQuiescent && runtimesQuiescent && runtimesClosed) {
+    try {
+      rmSync(temporary, { recursive: true, force: true });
+    } catch (error) {
+      cleanupFailures.push(error);
+    }
+  } else {
+    cleanupFailures.push(new Error(`cleanup incomplete; retained test directory ${temporary}`));
+  }
+
+  if (testFailed) {
+    if (cleanupFailures.length > 0)
+      throw new AggregateError([testFailure, ...cleanupFailures], "test and cleanup failed");
+    throw testFailure;
+  }
+  if (cleanupFailures.length > 0)
+    throw new AggregateError(cleanupFailures, "test cleanup did not complete");
+}, 30_000);
 
 it("targeted Stop halts native turns and preserves completed effects", async () => {
   const pendingPath = "allowed/pending.txt";

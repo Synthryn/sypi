@@ -299,6 +299,18 @@ and unchanged expected contents or revision; a stale replacement is refused.
 These are managed-file checks, not an OS boundary against other software
 running as the same account.
 
+An authenticated user connected to the private runtime may revoke one of that
+runtime's bootstrap file grants with the private RPC request
+`client.file.grant.revoke` and exact parameters `{ "grantId": "<grant-id>" }`.
+The CLI grant IDs are `user-selected-workspace-files` for `--allow-files` and
+`user-selected-file-writes` for `--allow-file-writes`. Model and plugin
+connections cannot revoke grants. Revocation affects only that grant in that
+runtime process, immediately denies new and uncommitted in-flight file effects,
+and settles its pending file approvals. Completed effects are not undone or
+replayed, and revocation does not persist across a runtime restart. It is a
+private operator RPC, not a CLI command or a public SDK promise, and does not
+protect against other software running as the same account.
+
 ### Configure direct command execution
 
 Commands are absent and denied by default; file grants do not grant command

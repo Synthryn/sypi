@@ -1237,6 +1237,19 @@ function nextMessageDestination(
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
+  const filePolicy = Object.freeze({
+    grants: Object.freeze(
+      (options.grants ?? []).map((grant) =>
+        Object.freeze({
+          id: grant.id,
+          directory: grant.directory,
+          operations: Object.freeze([...grant.operations]),
+        }),
+      ),
+    ),
+  });
+  const fileGrantIds = new Set(filePolicy.grants.map((grant) => grant.id));
+  const revokedFileGrantIds = new Set<string>();
   const detachSettings = lastUserDetachSettings(options);
   const provider = captureProvider(options.provider);
   const providers = Object.freeze([
@@ -1355,7 +1368,7 @@ export async function startPrivateRuntimeApplication(
     const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
     return new Promise((resolveApproval) => {
       const channel = approvalChannels.get(target.execution.runId);
-      if (!channel || channel.signal.aborted) {
+      if (!channel || channel.signal.aborted || revokedFileGrantIds.has(target.grantId)) {
         resolveApproval(undefined);
         return;
       }
@@ -1476,7 +1489,7 @@ export async function startPrivateRuntimeApplication(
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: workspaceDirectory,
     originalsDirectory: join(stateDirectory, "originals"),
-    policy: { grants: options.grants ?? [] },
+    policy: filePolicy,
     profiles: profileCatalog,
     journal,
     owner: {
@@ -1485,8 +1498,8 @@ export async function startPrivateRuntimeApplication(
         return approval ? { approvalId: approval.approvalId } : undefined;
       },
       requestWrite: (request) => requestApproval(request, request.operation),
-      isRevoked: () => false,
-      isRevokedNow: () => false,
+      isRevoked: (grantId) => revokedFileGrantIds.has(grantId),
+      isRevokedNow: (...grantIds) => grantIds.some((grantId) => revokedFileGrantIds.has(grantId)),
     } satisfies ManagedFileOwnerPort,
   });
   let service: PrivateLocalService | undefined;
@@ -1548,6 +1561,7 @@ export async function startPrivateRuntimeApplication(
       "client.command.approval.decide",
       "client.command.approval.mode.set",
       "client.command.grant.revoke",
+      "client.file.grant.revoke",
       "client.command.state.get",
     ]);
     if (userOnly.has(call.method) && principal !== "user")
@@ -2104,6 +2118,21 @@ export async function startPrivateRuntimeApplication(
           const settings = commandApprovalSettingsSnapshot();
           notify(sendFrame, "runtime.command.settings.changed", { settings });
           return response(call, { revoked: true, settings });
+        }
+        case "client.file.grant.revoke": {
+          const params = objectParams(call.params, ["grantId"]);
+          const grantId = params?.["grantId"];
+          if (!params || !identifier(grantId))
+            return rpcError(call, -32602, "invalid file grant identity");
+          if (!fileGrantIds.has(grantId))
+            return rpcError(call, -32004, "file grant is unavailable");
+          revokedFileGrantIds.add(grantId);
+          for (const [approvalId, pending] of pendingApprovals) {
+            if (pending.request.target.grantId !== grantId) continue;
+            pendingApprovals.delete(approvalId);
+            pending.resolve(undefined);
+          }
+          return response(call, { revoked: true });
         }
         case "client.approval.decide": {
           const params = objectParams(call.params, ["approval", "decision"]);
