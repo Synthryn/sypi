@@ -301,3 +301,115 @@ it("bounded journal discovery isolates interrupted session submissions", async (
     }
   }
 });
+
+it("bounded session identity discovery preserves scoped journal history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-journal-sessions-"));
+  const databasePath = join(root, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(databasePath);
+    const target = {
+      runtimeId: "runtime-target",
+      historyId: "history-target",
+      clientId: "client-target",
+    };
+    const scopeFor = (sessionId: string, submissionId: string): JournalScope => ({
+      identity: { runtimeId: target.runtimeId, historyId: target.historyId, sessionId },
+      clientId: target.clientId,
+      submissionId,
+    });
+    expect(await journal.discoverSessions(target)).toEqual({ sessions: [], truncated: false });
+    for (const invalid of [
+      { ...target, runtimeId: "" },
+      { ...target, historyId: "bad\0history" },
+      { ...target, clientId: "x".repeat(257) },
+      { ...target, sessionId: "not-a-catalog-scope" },
+    ]) {
+      await expect(journal.discoverSessions(invalid)).rejects.toThrow(
+        "journal session discovery scope is invalid",
+      );
+    }
+    const completedScope = scopeFor("session-01", "completed");
+    const unknownScope = scopeFor("session-00", "unknown");
+    const payload = { message: "private session payload" };
+    await journal.admit({ scope: completedScope, payload });
+    await journal.recordIntent(completedScope, "completed-effect", {
+      operation: "private operation",
+    });
+    await journal.recordResult(completedScope, "completed-effect", "completed");
+    await journal.admit({ scope: unknownScope, payload });
+    await journal.recordIntent(unknownScope, "unknown-effect", {
+      operation: "private unknown operation",
+    });
+    const duplicate = await journal.admit({ scope: unknownScope, payload });
+    expect(duplicate.created).toBe(false);
+    await journal.admit({ scope: scopeFor("session-00", "second-submission"), payload });
+    const initial = {
+      sessions: [unknownScope.identity, completedScope.identity],
+      truncated: false,
+    };
+    expect(await journal.discoverSessions(target)).toEqual(initial);
+
+    const foreignTargets = [
+      { ...target, runtimeId: "runtime-other" },
+      { ...target, historyId: "history-other" },
+      { ...target, clientId: "client-other" },
+    ];
+    for (const foreign of foreignTargets) {
+      const identity = {
+        runtimeId: foreign.runtimeId,
+        historyId: foreign.historyId,
+        sessionId: "foreign-session",
+      };
+      await journal.admit({
+        scope: { identity, clientId: foreign.clientId, submissionId: "foreign" },
+        payload,
+      });
+      expect(await journal.discoverSessions(foreign)).toEqual({
+        sessions: [identity],
+        truncated: false,
+      });
+    }
+    expect(await journal.discoverSessions(target)).toEqual(initial);
+    expect(await journal.discoverSessions({ ...target, runtimeId: "runtime-absent" })).toEqual({
+      sessions: [],
+      truncated: false,
+    });
+    for (let index = 64; index >= 2; index--) {
+      await journal.admit({
+        scope: scopeFor(`session-${index.toString().padStart(2, "0")}`, "pending"),
+        payload,
+      });
+    }
+    const beforeSequence = await journal.lastSequence();
+    const beforeUnknown = await journal.readSubmission(unknownScope);
+    const beforeCompleted = await journal.readSubmission(completedScope);
+    const discovered = await journal.discoverSessions(target);
+    expect(discovered).toEqual({
+      sessions: Array.from(
+        { length: 64 },
+        (_unused, index) =>
+          scopeFor(`session-${index.toString().padStart(2, "0")}`, "unused").identity,
+      ),
+      truncated: true,
+    });
+    expect(await journal.lastSequence()).toBe(beforeSequence);
+    expect(await journal.readSubmission(unknownScope)).toEqual(beforeUnknown);
+    expect(await journal.readSubmission(completedScope)).toEqual(beforeCompleted);
+    expect(beforeUnknown?.recovery).toBe("outcome-unknown");
+    await journal.close();
+    journal = await openJournal(databasePath);
+    expect(await journal.discoverSessions(target)).toEqual(discovered);
+    expect(await journal.lastSequence()).toBe(beforeSequence);
+    expect(await journal.readSubmission(unknownScope)).toEqual(beforeUnknown);
+    expect(await journal.readSubmission(completedScope)).toEqual(beforeCompleted);
+    expect((await journal.admit({ scope: unknownScope, payload })).created).toBe(false);
+    expect(await journal.lastSequence()).toBe(beforeSequence);
+  } finally {
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

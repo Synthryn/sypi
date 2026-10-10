@@ -30,6 +30,8 @@ import type {
   JournalMessage,
   JournalRequest,
   JournalScope,
+  JournalSessionDiscoveryScope,
+  JournalSessionDiscoveryBatch,
   JournalSubmission,
   JournalTransition,
   EffectOutcome,
@@ -166,6 +168,63 @@ function validSequence(value: unknown): value is string {
   return typeof value === "string" && /^(?:[1-9]\d{0,127})$/u.test(value);
 }
 
+function checkedSessionDiscoveryScope(value: unknown): JournalSessionDiscoveryScope {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["runtimeId", "historyId", "clientId"]) ||
+    !validIdentifier(value["runtimeId"]) ||
+    !validIdentifier(value["historyId"]) ||
+    !validIdentifier(value["clientId"])
+  ) {
+    throw new TypeError("journal session discovery scope is invalid");
+  }
+  return {
+    runtimeId: value["runtimeId"],
+    historyId: value["historyId"],
+    clientId: value["clientId"],
+  };
+}
+
+function checkedSessionDiscoveryBatch(
+  value: unknown,
+  scope: JournalSessionDiscoveryScope,
+): JournalSessionDiscoveryBatch {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["sessions", "truncated"]) ||
+    !Array.isArray(value["sessions"]) ||
+    value["sessions"].length > MAX_JOURNAL_DISCOVERY_RESULTS ||
+    typeof value["truncated"] !== "boolean" ||
+    (value["truncated"] && value["sessions"].length !== MAX_JOURNAL_DISCOVERY_RESULTS)
+  ) {
+    throw new Error("journal worker returned an invalid session discovery batch");
+  }
+  const sessions: EventHistoryIdentity[] = [];
+  let previous: string | undefined;
+  for (const identity of value["sessions"]) {
+    if (
+      !isRecord(identity) ||
+      !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
+      identity["runtimeId"] !== scope.runtimeId ||
+      identity["historyId"] !== scope.historyId ||
+      !validIdentifier(identity["sessionId"]) ||
+      (previous !== undefined &&
+        Buffer.compare(Buffer.from(previous), Buffer.from(identity["sessionId"])) >= 0)
+    ) {
+      throw new Error("journal worker returned invalid session discovery identities");
+    }
+    previous = identity["sessionId"];
+    sessions.push(
+      Object.freeze({
+        runtimeId: scope.runtimeId,
+        historyId: scope.historyId,
+        sessionId: previous,
+      }),
+    );
+  }
+  return Object.freeze({ sessions: Object.freeze(sessions), truncated: value["truncated"] });
+}
+
 function checkedDiscoveryTarget(
   identity: EventHistoryIdentity,
   clientId: string,
@@ -258,7 +317,11 @@ function checkedDiscoveryBatch(
  * Opens the internal journal candidate. The caller must supply a local-filesystem path;
  * WAL does not support network filesystems, and this candidate makes no power-loss claim.
  */
-export async function openJournal(databasePath: string): Promise<OpenJournal> {
+export async function openJournal(databasePath: string): Promise<
+  OpenJournal & {
+    discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
+  }
+> {
   if (!isAbsolute(databasePath) || databasePath.includes("\0")) {
     throw new TypeError("journal database path must be an absolute file path");
   }
@@ -427,6 +490,11 @@ export async function openJournal(databasePath: string): Promise<OpenJournal> {
     readSubmission: async (unverifiedScope) => {
       const scope = checkedScope(unverifiedScope);
       return request<JournalSubmission | undefined>({ type: "read", scope });
+    },
+    discoverSessions: async (unverifiedScope) => {
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      const value = await request<unknown>({ type: "discover-sessions", scope });
+      return checkedSessionDiscoveryBatch(value, scope);
     },
     discoverSubmissions: async (unverifiedIdentity, unverifiedClientId) => {
       const target = checkedDiscoveryTarget(unverifiedIdentity, unverifiedClientId);

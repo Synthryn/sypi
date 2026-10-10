@@ -44,6 +44,17 @@ export interface JournalDiscoveryBatch {
   readonly truncated: boolean;
 }
 
+export interface JournalSessionDiscoveryScope {
+  readonly runtimeId: string;
+  readonly historyId: string;
+  readonly clientId: string;
+}
+
+export interface JournalSessionDiscoveryBatch {
+  readonly sessions: readonly EventHistoryIdentity[];
+  readonly truncated: boolean;
+}
+
 export interface JournalScope {
   readonly identity: EventHistoryIdentity;
   readonly clientId: string;
@@ -105,6 +116,7 @@ export type JournalCommand =
       readonly identity: EventHistoryIdentity;
       readonly clientId: string;
     }
+  | { readonly type: "discover-sessions"; readonly scope: JournalSessionDiscoveryScope }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
   | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
@@ -309,6 +321,48 @@ function readSubmission(database: Database, scope: JournalScope): JournalSubmiss
     admissionSequence: row.admission_sequence,
     recovery,
     effects,
+  };
+}
+
+function discoverSessions(
+  database: Database,
+  scope: JournalSessionDiscoveryScope,
+): JournalSessionDiscoveryBatch {
+  if (
+    scope === null ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    Object.keys(scope).length !== 3 ||
+    !["runtimeId", "historyId", "clientId"].every((key) => Object.hasOwn(scope, key)) ||
+    [scope.runtimeId, scope.historyId, scope.clientId].some(
+      (value) =>
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        value.includes("\0"),
+    )
+  ) {
+    throw new TypeError("journal session discovery scope is invalid");
+  }
+  const rows = database
+    .prepare(
+      `SELECT DISTINCT session_id FROM journal_submissions
+     WHERE runtime_id = ? AND history_id = ? AND client_id = ?
+     ORDER BY session_id COLLATE BINARY LIMIT ?`,
+    )
+    .all(
+      scope.runtimeId,
+      scope.historyId,
+      scope.clientId,
+      MAX_JOURNAL_DISCOVERY_RESULTS + 1,
+    ) as unknown as { readonly session_id: string }[];
+  return {
+    sessions: rows.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS).map((row) => ({
+      runtimeId: scope.runtimeId,
+      historyId: scope.historyId,
+      sessionId: row.session_id,
+    })),
+    truncated: rows.length > MAX_JOURNAL_DISCOVERY_RESULTS,
   };
 }
 
@@ -1396,6 +1450,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "read":
             value = readSubmission(database, message.scope);
+            break;
+          case "discover-sessions":
+            value = discoverSessions(database, message.scope);
             break;
           case "discover":
             value = discoverSubmissions(database, message.identity, message.clientId);
