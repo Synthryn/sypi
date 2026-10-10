@@ -1,0 +1,153 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+
+it("trusted MCP settings changes persist without activating capabilities", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-rpc-"));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  let requests = 0;
+  const options = {
+    stateDirectory: join(root, "state"),
+    workspaceDirectory,
+    provider: {
+      label: "Synthetic",
+      credentialReference: "credential-a",
+      modelReference: "model-a",
+      selection: { accountId: "account-a", apiKey: "synthetic-key", model: "model-a" },
+      fetcher: async () => {
+        requests++;
+        throw new Error("settings must not request a provider");
+      },
+    },
+  };
+  try {
+    application = await startPrivateRuntimeApplication(options);
+    const connect = async (principal: "user" | "model" | "plugin") => {
+      const currentApplication = application;
+      if (!currentApplication) throw new Error("runtime application is unavailable");
+      const client = await connectPrivateLocalService({
+        socketPath: currentApplication.socketPath,
+        credentialPath: currentApplication.credentialPaths[principal],
+      });
+      clients.push(client);
+      return client;
+    };
+    const user = await connect("user");
+    const peer = createRemoteProfilePeer(user);
+    const created = await peer.createProfile("MCP settings profile");
+    if (created.status !== "created") throw new Error("profile creation failed");
+    const profileId = created.profile.id;
+    const server = {
+      id: "server-a",
+      name: "Inert server",
+      enabled: true,
+      transport: { kind: "stdio" as const, command: "/not-an-executable", argv: [] },
+    };
+    expect(await peer.getMcpSettings(profileId)).toEqual({ revision: 0, servers: {} });
+    expect(await peer.setMcpSettings(profileId, "global", 0, server)).toEqual({
+      status: "updated",
+      revision: 1,
+    });
+    expect(
+      await peer.setMcpSettings(profileId, "profile", 1, {
+        ...server,
+        enabled: false,
+        transport: { kind: "remote", url: "https://example.invalid/mcp" },
+      }),
+    ).toEqual({ status: "updated", revision: 2 });
+    const captured = await peer.getMcpSettings(profileId);
+    expect(captured.servers[server.id]).toMatchObject({
+      source: "profile",
+      definition: { enabled: false },
+    });
+    expect(await peer.setMcpSettings(profileId, "global", 0, server)).toEqual({
+      status: "conflict",
+      revision: 2,
+    });
+    for (const principal of ["model", "plugin"] as const) {
+      const client = await connect(principal);
+      for (const method of ["get", "set", "clear"]) {
+        const denied = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest(`client.mcp.settings.${method}`, `${principal}-${method}`, {
+              profileId,
+            }),
+          ),
+        );
+        expect(
+          denied.kind === "response" && "error" in denied ? denied.error.code : undefined,
+        ).toBe(-32001);
+      }
+    }
+    await expect(
+      peer.setMcpSettings(profileId, "global", 2, {
+        ...server,
+        transport: { kind: "remote", url: "https://user:password@example.invalid/" },
+      }),
+    ).rejects.toThrow("private runtime request failed without changing caller authority");
+    const invalid = parseRpcEnvelope(
+      await user.sendFrame(
+        encodeRpcRequest("client.mcp.settings.set", "invalid", {
+          profileId,
+          scope: "global",
+          expectedRevision: 2,
+          server: { ...server, auth: {} },
+        }),
+      ),
+    );
+    expect(invalid.kind === "response" && "error" in invalid).toBe(true);
+    for (const client of clients.splice(0)) await client.close();
+    await application.close();
+    application = await startPrivateRuntimeApplication(options);
+    const reopened = createRemoteProfilePeer(await connect("user"));
+    expect(await reopened.getMcpSettings(profileId)).toEqual(captured);
+    expect(await reopened.clearMcpSettings(profileId, "profile", 2, server.id)).toEqual({
+      status: "updated",
+      revision: 3,
+    });
+    await reopened.deleteProfile(profileId);
+    await expect(reopened.getMcpSettings(profileId)).rejects.toThrow("profile is unavailable");
+    await expect(reopened.setMcpSettings(profileId, "profile", 3, server)).rejects.toThrow(
+      "profile is unavailable",
+    );
+    const replacement = await reopened.createProfile("MCP settings profile");
+    if (replacement.status !== "created") throw new Error("replacement creation failed");
+    expect(replacement.profile.id).not.toBe(profileId);
+    expect((await reopened.getMcpSettings(replacement.profile.id)).servers[server.id]?.source).toBe(
+      "global",
+    );
+    expect(captured.servers[server.id]?.source).toBe("profile");
+    const malformedPeer = createRemoteProfilePeer({
+      async sendFrame(frame) {
+        const request = parseRpcEnvelope(frame);
+        if (request.kind !== "request") throw new Error("expected request");
+        return encodeRpcResponse(request.id, { result: { revision: -1, servers: {} } });
+      },
+      onFrame: () => () => undefined,
+      close: async () => undefined,
+    });
+    await expect(malformedPeer.getMcpSettings(profileId)).rejects.toThrow("invalid MCP settings");
+    expect(Object.isFrozen(captured.servers[server.id]?.definition.transport)).toBe(true);
+    expect(requests).toBe(0);
+  } finally {
+    for (const client of clients) await client.close();
+    await application?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

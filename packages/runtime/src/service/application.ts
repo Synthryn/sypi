@@ -1,3 +1,8 @@
+import {
+  McpSettingsStore,
+  resolveEffectiveMcpSettings,
+  type McpSettingsTarget,
+} from "../mcp/settings.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -213,6 +218,7 @@ export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly skillsSettingsRootDirectory?: string;
+  readonly mcpSettingsRootDirectory?: string;
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
   readonly provider?: PrivateRuntimeProvider;
@@ -1305,6 +1311,10 @@ export async function startPrivateRuntimeApplication(
     rootDirectory: resolve(options.skillsSettingsRootDirectory ?? stateDirectory),
     workspaceDirectory,
   });
+  const mcpSettingsStore = new McpSettingsStore({
+    rootDirectory: resolve(options.mcpSettingsRootDirectory ?? stateDirectory),
+    workspaceDirectory,
+  });
   const refs = defaultBindings(providers);
   const profileCatalog = openPrivateProfileCatalog({
     profiles: new Map(),
@@ -1579,6 +1589,9 @@ export async function startPrivateRuntimeApplication(
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
       "client.runtime.open",
+      "client.mcp.settings.get",
+      "client.mcp.settings.set",
+      "client.mcp.settings.clear",
       "client.skills.settings.get",
       "client.skills.settings.set",
       "client.skills.settings.clear",
@@ -1643,6 +1656,46 @@ export async function startPrivateRuntimeApplication(
               activeStopSnapshot(),
             ),
           );
+        case "client.mcp.settings.get":
+        case "client.mcp.settings.set":
+        case "client.mcp.settings.clear": {
+          const get = call.method === "client.mcp.settings.get";
+          const set = call.method === "client.mcp.settings.set";
+          const params = objectParamsWithOptional(
+            call.params,
+            get
+              ? ["profileId"]
+              : ["profileId", "scope", "expectedRevision", set ? "server" : "serverId"],
+            [],
+          );
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid MCP settings parameters");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          if (get)
+            return response(
+              call,
+              resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId),
+            );
+          const scope = params["scope"];
+          if (
+            (scope !== "global" && scope !== "project" && scope !== "profile") ||
+            !Number.isSafeInteger(params["expectedRevision"]) ||
+            (!set && !identifier(params["serverId"]))
+          )
+            return rpcError(call, -32602, "invalid MCP settings mutation");
+          const target: McpSettingsTarget = { scope, workspaceIdentity, profileId };
+          const revision = params["expectedRevision"] as number;
+          return response(
+            call,
+            set
+              ? mcpSettingsStore.set(target, revision, params["server"])
+              : mcpSettingsStore.clear(target, revision, params["serverId"] as string),
+          );
+        }
         case "client.skills.settings.get": {
           const params = objectParamsWithOptional(call.params, ["profileId"], ["discoverSkillIds"]);
           if (!params || !identifier(params["profileId"]))

@@ -1022,3 +1022,33 @@ external compiled inputs need a reviewed closure. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for selected tests and native evidence.
 
 Selected Skills can request a supporting file on demand with `read_skill_resource`, using the selected Skill ID and a folder-relative path. The action is absent without selected Skills. Existing read grants and live revocation apply; paths outside the captured Skill folder, aliases and replaced folders are refused. Supporting files are UTF-8 data limited to 64 KiB; links are not automatically followed and scripts are never executed. Ordinary instruction edits preserve admitted instruction bytes. Ordinary workspace reads remain separate.
+
+### Inert scoped MCP settings
+
+Trusted local clients can use `RemoteProfilePeer.getMcpSettings(profileId)`,
+`setMcpSettings(profileId, scope, expectedRevision, server)` and
+`clearMcpSettings(profileId, scope, expectedRevision, serverId)`. Their private RPC
+methods are `client.mcp.settings.get`, `.set` and `.clear`.
+Scopes are `global`, `project` and `profile`; profile overrides project, which
+overrides global. Clearing a server override restores inheritance, while an
+explicit `enabled: false` remains an override. Empty configuration is the default.
+Mutations return `updated`, `unchanged` or `conflict` and a revision. Read again
+before retrying a conflict; stale writes do not overwrite current settings.
+
+A server contains `id`, `name`, `enabled` and `transport`. Server IDs are 1–128
+ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Stdio transport is
+`{ kind: "stdio", command: "/absolute/path", argv: [] }`; remote transport is
+`{ kind: "remote", url: "https://example.invalid/mcp" }`. These are data only:
+saving or enabling a definition does not start a process, connect to an endpoint,
+discover capabilities, add model context, or grant permission. Accepting an HTTP
+URL does not promise transport support or authorize that destination. Authentication,
+headers, environment and grant fields, unknown fields and URL userinfo are refused.
+Arguments and URL query/fragment text are opaque configuration, not a credential
+store; do not put secrets there. No arbitrary-string secret detection is promised.
+
+Settings use a separate private `mcp/settings.json` beneath the runtime state root
+(or the trusted host's `mcpSettingsRootDirectory`), with bounded atomic writes and
+revision checks. Projects use the service's canonical workspace identity; profiles
+use stable IDs, never display names. Deleted IDs cannot be read or changed through
+these RPCs; reusing a profile name does not inherit its overrides. Previously read
+settings remain independent snapshots, not connected or admitted MCP executions.

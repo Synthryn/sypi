@@ -1,3 +1,10 @@
+import { isAbsolute } from "node:path";
+import type {
+  EffectiveMcpSettings,
+  McpServerSetting,
+  McpSettingsMutation,
+  McpSettingsScope,
+} from "../../runtime/src/mcp/settings.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import {
@@ -82,6 +89,19 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
+  setMcpSettings(
+    profileId: string,
+    scope: McpSettingsScope,
+    expectedRevision: number,
+    server: McpServerSetting,
+  ): Promise<McpSettingsMutation>;
+  clearMcpSettings(
+    profileId: string,
+    scope: McpSettingsScope,
+    expectedRevision: number,
+    serverId: string,
+  ): Promise<McpSettingsMutation>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
   selectProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
@@ -782,6 +802,94 @@ function resultObject(value: unknown): Record<string, unknown> {
   return value;
 }
 
+function mcpObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  const input = resultObject(value);
+  if (Object.keys(input).length !== keys.length || keys.some((key) => !Object.hasOwn(input, key)))
+    throw new Error("private runtime returned invalid MCP settings");
+  return input;
+}
+function mcpString(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 4096 && !value.includes("\0")
+  );
+}
+function mcpRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function mcpMutation(value: unknown): McpSettingsMutation {
+  const input = mcpObject(value, ["status", "revision"]);
+  const status = input["status"];
+  const revision = input["revision"];
+  if (
+    (status !== "updated" && status !== "unchanged" && status !== "conflict") ||
+    !mcpRevision(revision)
+  )
+    throw new Error("private runtime returned an invalid MCP mutation");
+  return Object.freeze({ status, revision });
+}
+function mcpServer(value: unknown): McpServerSetting {
+  const input = mcpObject(value, ["id", "name", "enabled", "transport"]);
+  const id = input["id"];
+  const name = input["name"];
+  const enabled = input["enabled"];
+  if (
+    typeof id !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id) ||
+    !mcpString(name) ||
+    typeof enabled !== "boolean"
+  )
+    throw new Error("private runtime returned an invalid MCP server");
+  const raw = resultObject(input["transport"]);
+  if (raw["kind"] === "stdio") {
+    const transport = mcpObject(raw, ["kind", "command", "argv"]);
+    const command = transport["command"];
+    const argv = transport["argv"];
+    if (
+      !mcpString(command) ||
+      !isAbsolute(command) ||
+      !Array.isArray(argv) ||
+      argv.length > 128 ||
+      argv.some((arg: unknown) => arg !== "" && !mcpString(arg))
+    )
+      throw new Error("private runtime returned an invalid MCP command");
+    return Object.freeze({
+      id,
+      name,
+      enabled,
+      transport: Object.freeze({ kind: "stdio", command, argv: Object.freeze(argv as string[]) }),
+    });
+  }
+  const transport = mcpObject(raw, ["kind", "url"]);
+  const url = transport["url"];
+  if (transport["kind"] !== "remote" || !mcpString(url))
+    throw new Error("private runtime returned an invalid MCP endpoint");
+  const parsed = new URL(url);
+  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
+    throw new Error("private runtime returned an invalid MCP endpoint");
+  return Object.freeze({ id, name, enabled, transport: Object.freeze({ kind: "remote", url }) });
+}
+function mcpSettings(value: unknown): EffectiveMcpSettings {
+  const input = mcpObject(value, ["revision", "servers"]);
+  const revision = input["revision"];
+  const entries = Object.entries(resultObject(input["servers"]));
+  if (!mcpRevision(revision) || entries.length > 384)
+    throw new Error("private runtime returned invalid MCP settings");
+  const servers: Record<string, { definition: McpServerSetting; source: McpSettingsScope }> =
+    Object.create(null);
+  for (const [id, serverValue] of entries) {
+    const entry = mcpObject(serverValue, ["definition", "source"]);
+    const serverDefinition = mcpServer(entry["definition"]);
+    const source = entry["source"];
+    if (
+      serverDefinition.id !== id ||
+      (source !== "global" && source !== "project" && source !== "profile")
+    )
+      throw new Error("private runtime returned an invalid MCP source");
+    servers[id] = Object.freeze({ definition: serverDefinition, source });
+  }
+  return Object.freeze({ revision, servers: Object.freeze(servers) });
+}
+
 function wireParams(value: unknown): ControlObject {
   const json = JSON.stringify(value);
   if (json === undefined) throw new Error("private runtime request is not JSON-compatible");
@@ -977,6 +1085,19 @@ export function createRemoteProfilePeer(
         commandIds.set(profileId, commandId);
       }
       return commandId;
+    },
+    async getMcpSettings(profileId) {
+      return mcpSettings(await call("client.mcp.settings.get", { profileId }));
+    },
+    async setMcpSettings(profileId, scope, expectedRevision, server) {
+      return mcpMutation(
+        await call("client.mcp.settings.set", { profileId, scope, expectedRevision, server }),
+      );
+    },
+    async clearMcpSettings(profileId, scope, expectedRevision, serverId) {
+      return mcpMutation(
+        await call("client.mcp.settings.clear", { profileId, scope, expectedRevision, serverId }),
+      );
     },
     async loadDraft(profileId): Promise<ResolvedProfile> {
       return cacheView(await call("client.profile.open", { profileId })).resolved;
