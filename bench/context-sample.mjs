@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const fixture = Object.freeze({
+const shortFixture = Object.freeze({
   version: "context-read-v1",
   seed: 342,
   instruction: "Use the selected reader Skill and read the permitted note once.",
@@ -15,10 +15,46 @@ export const fixture = Object.freeze({
   path: "allowed/note.txt",
   callId: "context-read-v1-call",
 });
+export { shortFixture as fixture };
+const corpusText = (label, bytes) => {
+  const line = `${label} seed 343: amber cedar river stone.\n`;
+  return line.repeat(Math.ceil(bytes / line.length)).slice(0, bytes);
+};
+const corpus = {
+  ...shortFixture,
+  version: "context-multi-turn-v1",
+  seed: 343,
+  prior: Object.freeze([1, 2, 3].map((index) => corpusText(`Prior turn ${index}`, 4096))),
+  priorAnswers: Object.freeze([1, 2, 3].map((index) => `Recorded prior turn ${index}.`)),
+  paste: corpusText("Pasted project notes", 1536),
+  diff:
+    "--- a/example.txt\n+++ b/example.txt\n@@ -0,0 +1,32 @@\n" +
+    Array.from(
+      { length: 32 },
+      (_, index) => `+ corpus seed 343 line ${index + 1}: amber cedar river stone.\n`,
+    ).join(""),
+  note: corpusText("Managed note", 8192),
+  callId: "context-multi-turn-v1-call",
+};
+corpus.user = `${shortFixture.user}\n\nPasted text:\n${corpus.paste}\n\nDiff:\n${corpus.diff}`;
+export const corpusFixture = Object.freeze(corpus);
+export const expectedEvents = (fixture) => [
+  ...(fixture.prior
+    ? [1, 2, 3].flatMap((index) => ["submit-start", `request-${index}`, "terminal"])
+    : []),
+  "submit-start",
+  `request-${fixture.prior ? 4 : 1}`,
+  `request-${fixture.prior ? 5 : 2}`,
+  "managed-read-observed",
+  "terminal",
+];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
-function response(round) {
+const messageText = (item) =>
+  typeof item.content === "string" ? item.content : item.content.map((part) => part.text).join("");
+
+function response(round, fixture, answer = fixture.answer) {
   const item =
     round === 1
       ? {
@@ -33,7 +69,7 @@ function response(round) {
           type: "message",
           status: "completed",
           role: "assistant",
-          content: [{ type: "output_text", text: fixture.answer }],
+          content: [{ type: "output_text", text: answer }],
         };
   let body = event("response.output_item.added", {
     response_id: "context-response",
@@ -62,7 +98,7 @@ function response(round) {
       output_index: 0,
       content_index: 0,
       item_id: item.id,
-      text: fixture.answer,
+      text: answer,
     });
   }
   body += event("response.output_item.done", {
@@ -78,6 +114,8 @@ function response(round) {
 }
 
 async function run() {
+  const fixture =
+    process.env["SYPI_CONTEXT_CORPUS"] === corpusFixture.version ? corpusFixture : shortFixture;
   const root = process.env["SYPI_PACKED_ROOT"];
   const directory = process.env["SYPI_CONTEXT_DIRECTORY"];
   assert.ok(root && isAbsolute(root));
@@ -150,6 +188,8 @@ async function run() {
       `---\nname: reader\ndescription: Fixed synthetic context reader\n---\n${fixture.skill}\n`,
     );
     let submittedAt;
+    let priorIndex = -1;
+    let finalRound = 0;
     application = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory,
@@ -171,7 +211,7 @@ async function run() {
           assert.ok(submittedAt !== undefined);
           const raw = init.body;
           const round = report.requests.length + 1;
-          assert.ok(round <= 2, "unexpected provider replay");
+          assert.ok(round <= (fixture.prior ? 5 : 2), "unexpected provider replay");
           report.events.push(`request-${round}`);
           report.requests.push({
             raw,
@@ -181,13 +221,32 @@ async function run() {
           });
           assert.ok(raw.includes(fixture.instruction));
           assert.ok(raw.includes(fixture.skill));
-          assert.ok(raw.includes(fixture.user));
+          if (!fixture.prior) assert.ok(raw.includes(fixture.user));
           const body = JSON.parse(raw);
           assert.equal(body.model, "context-model");
           assert.ok(body.tools.some((tool) => tool.name === "read"));
+          if (fixture.prior) {
+            const messages = body.input.filter((item) => "role" in item);
+            const expected = fixture.prior
+              .slice(0, priorIndex < 0 ? 3 : priorIndex)
+              .flatMap((user, index) => [
+                { role: "user", content: user },
+                { role: "assistant", content: fixture.priorAnswers[index] },
+              ]);
+            expected.push({
+              role: "user",
+              content: priorIndex < 0 ? fixture.user : fixture.prior[priorIndex],
+            });
+            assert.deepEqual(
+              messages.map((item) => ({ role: item.role, content: messageText(item) })),
+              expected,
+            );
+            if (priorIndex >= 0) return response(2, fixture, fixture.priorAnswers[priorIndex]);
+          }
+          finalRound++;
           const outputs = body.input.filter((item) => item.type === "function_call_output");
-          assert.equal(outputs.length, round === 1 ? 0 : 1);
-          if (round === 2) {
+          assert.equal(outputs.length, finalRound === 1 ? 0 : 1);
+          if (finalRound === 2) {
             const output = outputs[0];
             assert.equal(output.call_id, fixture.callId);
             const result = JSON.parse(output.output);
@@ -197,7 +256,7 @@ async function run() {
             report.readResult = result;
             report.events.push("managed-read-observed");
           }
-          return response(round);
+          return response(finalRound, fixture);
         },
       },
     });
@@ -219,35 +278,65 @@ async function run() {
     const opened = await rpc("client.runtime.open", {});
     const profileId = opened.profile.id;
     const projection = parseControlFrame(new TextEncoder().encode(opened.frame)).value;
-    const execution = projection.state.submissions.at(-1).execution;
+    const initialExecution = projection.state.submissions.at(-1).execution;
     await rpc("client.profile.instructions.set", { profileId, text: fixture.instruction });
     assert.equal((await rpc("client.profile.save", { profileId })).result.status, "saved");
     let terminalResolve;
-    const terminalPromise = new Promise((resolve, reject) => {
-      terminalResolve = resolve;
-      terminalReject = reject;
-    });
-    void terminalPromise.catch(() => undefined);
     unsubscribe = connection.onFrame((frame) => {
       const notice = parseRpcEnvelope(frame);
       if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
         report.events.push("terminal");
-        terminalResolve(notice.params);
+        terminalResolve?.(notice.params);
       }
     });
-    const submissionId = "context-read-v1-submission";
-    report.events.push("submit-start");
-    submittedAt = process.hrtime.bigint();
-    const admitted = await rpc("client.session.submit", {
-      sequenceId: submissionId,
-      payload: { text: fixture.user },
-      execution,
-    });
-    assert.equal(admitted.status, "admitted");
-    report.terminal = await terminalPromise;
-    assert.equal(report.terminal.status, "completed");
+    const submit = async (submissionId, text, execution) => {
+      const terminalPromise = new Promise((resolve, reject) => {
+        terminalResolve = resolve;
+        terminalReject = reject;
+      });
+      void terminalPromise.catch(() => undefined);
+      report.events.push("submit-start");
+      submittedAt = process.hrtime.bigint();
+      const admitted = await rpc("client.session.submit", {
+        sequenceId: submissionId,
+        payload: { text },
+        execution,
+      });
+      assert.equal(admitted.status, "admitted");
+      const terminal = await terminalPromise;
+      assert.equal(terminal.status, "completed");
+      return terminal;
+    };
+    const currentExecution = async () => {
+      const current = await rpc("client.runtime.open", {});
+      assert.equal(current.profile.id, profileId);
+      return parseControlFrame(new TextEncoder().encode(current.frame)).value.state.submissions.at(
+        -1,
+      ).execution;
+    };
+    report.priorTurns = [];
+    report.corpusBytes = {
+      prior: fixture.prior?.map((text) => Buffer.byteLength(text, "utf8")) ?? [],
+      paste: Buffer.byteLength(fixture.paste ?? "", "utf8"),
+      diff: Buffer.byteLength(fixture.diff ?? "", "utf8"),
+      note: Buffer.byteLength(fixture.note, "utf8"),
+      user: Buffer.byteLength(fixture.user, "utf8"),
+    };
+    if (fixture.prior) {
+      for (const [index, text] of fixture.prior.entries()) {
+        priorIndex = index;
+        const execution = await currentExecution();
+        const terminal = await submit(`context-prior-${index + 1}`, text, execution);
+        assert.equal(terminal.text, fixture.priorAnswers[index]);
+        report.priorTurns.push({ execution, terminal });
+      }
+      priorIndex = -1;
+    }
+    const submissionId = `${fixture.version}-submission`;
+    const finalExecution = fixture.prior ? await currentExecution() : initialExecution;
+    report.terminal = await submit(submissionId, fixture.user, finalExecution);
     assert.equal(report.terminal.text, fixture.answer);
-    assert.equal(report.requests.length, 2);
+    assert.equal(report.requests.length, fixture.prior ? 5 : 2);
     report.contributors = await createRemoteProfilePeer(connection).getSessionContributors(
       profileId,
       submissionId,
@@ -259,7 +348,7 @@ async function run() {
       for (const kind of ["profile-instructions", "selected-skill", "user-message"])
         assert.equal(
           request.contributors.filter((entry) => entry.redacted.kind === kind).length,
-          1,
+          kind === "user-message" ? (fixture.prior?.length ?? 0) + 1 : 1,
         );
     }
     assert.equal(
@@ -270,14 +359,8 @@ async function run() {
     );
     report.noteAfter = readFileSync(join(workspaceDirectory, fixture.path), "utf8");
     assert.equal(report.noteAfter, fixture.note);
-    assert.deepEqual(report.events, [
-      "submit-start",
-      "request-1",
-      "request-2",
-      "managed-read-observed",
-      "terminal",
-    ]);
-    report.execution = execution;
+    assert.deepEqual(report.events, expectedEvents(fixture));
+    report.execution = finalExecution;
   } catch (error) {
     report.failures.push(error instanceof Error ? error.message : String(error));
   } finally {

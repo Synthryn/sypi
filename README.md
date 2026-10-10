@@ -1170,6 +1170,23 @@ owner-only report retains both samples, failures, execution identities, actual
 request bodies, UTF-8 byte counts, and raw SHA-256 digests. Request identities are
 not stripped to force equal hashes. Keep these reports private and untracked.
 
+Select `^packed multi-turn corpus preserves actual history and tool results$`
+in the same command to run the maintained `context-multi-turn-v1` corpus instead.
+Its fixed seed is 343: three prior human turns are 4096 UTF-8 bytes each, the
+current pasted text is 1536 bytes, a synthetic unified diff has 32 added lines,
+and the permitted managed note is 8192 bytes. The report declares actual byte
+counts, including the diff and combined final message; labels are not size
+estimates. The current paste and diff are smaller than 4 KiB each because the
+supported submission limit is 4096 characters for the entire combined message.
+The ASCII corpus stays within that limit without changing runtime admission. Each of the two serial fresh processes admits and completes the
+three prior turns through the real application, refreshes its legitimate
+execution identity before each submission, then submits the current paste and
+diff and reads the note once. All five provider requests, prior terminals,
+execution identities, timings and the final read continuation remain in the
+external report. The final two requests must contain the actual prior user and
+assistant history, not a pasted imitation. The short case above remains a
+separate selectable control; do not select both for a two-sample run.
+
 The first-request duration is monotonic submit-start to injected fetch entry:
 it includes local IPC, admission, journal work, context assembly, and request
 encoding, not pure context preparation or provider/model latency. This is a

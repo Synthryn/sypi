@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { fixture } from "./context-sample.mjs";
+import { fixture as shortFixture, corpusFixture, expectedEvents } from "./context-sample.mjs";
 
 const CASE = "packed context workflow records real samples without inferred costs";
 const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -73,7 +73,7 @@ function checkOwnedGroup(owner) {
   return members;
 }
 
-async function sample(index, root, temporary) {
+async function sample(index, root, temporary, fixture) {
   const directory = join(temporary, `sample-${index}`);
   mkdirSync(directory, { mode: 0o700 });
   const home = join(directory, "home");
@@ -88,6 +88,7 @@ async function sample(index, root, temporary) {
       TZ: "UTC",
       SYPI_PACKED_ROOT: root,
       SYPI_CONTEXT_DIRECTORY: directory,
+      SYPI_CONTEXT_CORPUS: fixture.version,
     },
     failures: [],
     pid: null,
@@ -107,6 +108,7 @@ async function sample(index, root, temporary) {
       TZ: "UTC",
       SYPI_PACKED_ROOT: root,
       SYPI_CONTEXT_DIRECTORY: directory,
+      SYPI_CONTEXT_CORPUS: fixture.version,
     },
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
@@ -227,145 +229,190 @@ function verifyInputs(manifest, root) {
   return entries.length;
 }
 
-test(CASE, { timeout: 27000 }, async () => {
-  const report = {
-    version: "packed-context-baseline-v1",
-    fixture,
-    samples: [],
-    failures: [],
-    boundary:
-      "monotonic submit-start to first injected fetch entry; includes local IPC, admission, journal, context and request encoding; excludes provider network and inference",
-    processBoundary:
-      "two serial fresh POSIX child groups; no warmups; child process RSS only, not subtree; group census is not an OS sandbox or proof against detached descendants",
-    unknown: {
-      eventLoop: unknown("no adequate event-loop sampling for this short workflow"),
-      providerNetwork: unknown("injected offline transport"),
-      modelInference: unknown("fixed synthetic responses, not real model success"),
-      tokens: unknown("fixture emits no provider usage"),
-      cache: unknown("no observed provider cache"),
-      prices: unknown("no billing or price observation"),
-    },
-  };
-  let temporary, root, manifest, output, manifestPath;
-  try {
-    assert.equal(process.versions.node, "22.23.2");
-    assert.ok(["darwin", "linux"].includes(process.platform), "POSIX census required");
-    assert.equal(
-      process.execArgv.some((arg) => /--(?:import|require|loader)/u.test(arg)),
-      false,
-    );
-    assert.equal(process.env["NODE_OPTIONS"] ?? "", "", "unreviewed Node options");
-    root = realpathSync(process.env["SYPI_PACKED_ROOT"] ?? "");
-    manifestPath = process.env["SYPI_CONTEXT_INPUTS"];
-    const outputPath = process.env["SYPI_CONTEXT_REPORT"];
-    assert.ok(manifestPath && isAbsolute(manifestPath), "explicit input manifest required");
-    assert.ok(outputPath && isAbsolute(outputPath), "explicit external report required");
-    output = join(realpathSync(dirname(outputPath)), basename(outputPath));
-    const checkout = sourceRoot.includes(`${sep}.worktrees${sep}`)
-      ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
-      : sourceRoot;
-    assert.equal(within(checkout, output), false, "raw report must be outside checkout");
-    assert.equal(within(root, output), false, "raw report must be outside immutable asset");
-    const bytes = readFileSync(manifestPath);
-    const expected = process.env["SYPI_CONTEXT_INPUTS_SHA256"];
-    assert.match(expected ?? "", /^[a-f0-9]{64}$/u);
-    assert.equal(hash(bytes), expected, "input manifest changed");
-    manifest = JSON.parse(bytes);
-    report.inputs = {
-      root,
-      manifestPath,
-      manifestSha256: expected,
-      physicalFiles: verifyInputs(manifest, root),
-      node: process.versions.node,
-      executable: process.execPath,
-      execArgv: process.execArgv,
-      argv: process.argv,
-      sourceSha256: {
-        parent: hash(readFileSync(fileURLToPath(import.meta.url))),
-        child: hash(readFileSync(childSource)),
+for (const [name, fixture] of [
+  [CASE, shortFixture],
+  ["packed multi-turn corpus preserves actual history and tool results", corpusFixture],
+])
+  test(name, { timeout: 27000 }, async () => {
+    const report = {
+      version: "packed-context-baseline-v1",
+      fixture,
+      corpusBytes: Object.fromEntries(
+        Object.entries(fixture)
+          .filter(([, value]) => typeof value === "string" || Array.isArray(value))
+          .map(([key, value]) => [
+            key,
+            Array.isArray(value)
+              ? value.map((text) => Buffer.byteLength(text))
+              : Buffer.byteLength(value),
+          ]),
+      ),
+      samples: [],
+      failures: [],
+      boundary:
+        "monotonic submit-start to first injected fetch entry; includes local IPC, admission, journal, context and request encoding; excludes provider network and inference",
+      processBoundary:
+        "two serial fresh POSIX child groups; no warmups; child process RSS only, not subtree; group census is not an OS sandbox or proof against detached descendants",
+      unknown: {
+        eventLoop: unknown("no adequate event-loop sampling for this short workflow"),
+        providerNetwork: unknown("injected offline transport"),
+        modelInference: unknown("fixed synthetic responses, not real model success"),
+        tokens: unknown("fixture emits no provider usage"),
+        cache: unknown("no observed provider cache"),
+        prices: unknown("no billing or price observation"),
       },
     };
-    temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-"));
-    const socketLimit = process.platform === "darwin" ? 103 : 107;
-    for (const index of [1, 2])
-      assert.ok(
-        Buffer.byteLength(join(temporary, `sample-${index}`, "state/runtime.sock"), "utf8") <=
-          socketLimit,
-        "context socket path too long; supply an owned short TMPDIR before running",
+    let temporary, root, manifest, output, manifestPath;
+    try {
+      assert.equal(process.versions.node, "22.23.2");
+      assert.ok(["darwin", "linux"].includes(process.platform), "POSIX census required");
+      assert.equal(
+        process.execArgv.some((arg) => /--(?:import|require|loader)/u.test(arg)),
+        false,
       );
-    for (const index of [1, 2]) {
-      if (report.samples.some((entry) => !entry.groupRetired)) {
-        report.samples.push({
-          index,
-          failures: ["not started: previous ownership unreconciled"],
-          groupRetired: false,
-        });
-        continue;
-      }
-      report.samples.push(await sample(index, root, temporary));
-    }
-    for (const entry of report.samples) {
-      assert.deepEqual(entry.failures, [], `sample ${entry.index} parent failures`);
-      const measured = entry.report;
-      assert.deepEqual(measured.failures, [], `sample ${entry.index} workflow failures`);
-      assert.deepEqual(measured.fixture, fixture);
-      assert.deepEqual(measured.cleanup, { connectionClosed: true, applicationClosed: true });
-      assert.equal(measured.noteAfter, fixture.note);
-      assert.equal(measured.terminal.status, "completed");
-      assert.equal(measured.terminal.text, fixture.answer);
-      assert.equal(measured.readResult.text, fixture.note);
-      assert.deepEqual(measured.events, [
-        "submit-start",
-        "request-1",
-        "request-2",
-        "managed-read-observed",
-        "terminal",
-      ]);
-      assert.equal(measured.requests.length, 2);
-      for (const request of measured.requests) {
-        assert.equal(request.utf8Bytes, Buffer.byteLength(request.raw, "utf8"));
-        assert.equal(request.sha256, hash(request.raw));
-        assert.match(request.submitToEntryNs, /^\d+$/u);
-      }
-      assert.ok(measured.resources.rssBytes > 0);
-      assert.ok(measured.resources.peakRssKiB > 0);
-    }
-    report.semanticComparison =
-      "both samples independently matched declared fixture, request/read/terminal order and unchanged note; dynamic execution identities and raw bytes retained, no normalization";
-    report.rawRequestHashesEqual = report.samples[0].report.requests.map(
-      (request, index) => request.sha256 === report.samples[1].report.requests[index].sha256,
-    );
-  } catch (error) {
-    report.failures.push(error instanceof Error ? error.message : String(error));
-  } finally {
-    if (manifest && root) {
-      try {
-        verifyInputs(manifest, root);
-        assert.equal(
-          hash(readFileSync(manifestPath)),
-          report.inputs.manifestSha256,
-          "input manifest changed during workload",
+      assert.equal(process.env["NODE_OPTIONS"] ?? "", "", "unreviewed Node options");
+      root = realpathSync(process.env["SYPI_PACKED_ROOT"] ?? "");
+      manifestPath = process.env["SYPI_CONTEXT_INPUTS"];
+      const outputPath = process.env["SYPI_CONTEXT_REPORT"];
+      assert.ok(manifestPath && isAbsolute(manifestPath), "explicit input manifest required");
+      assert.ok(outputPath && isAbsolute(outputPath), "explicit external report required");
+      output = join(realpathSync(dirname(outputPath)), basename(outputPath));
+      const checkout = sourceRoot.includes(`${sep}.worktrees${sep}`)
+        ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
+        : sourceRoot;
+      assert.equal(within(checkout, output), false, "raw report must be outside checkout");
+      assert.equal(within(root, output), false, "raw report must be outside immutable asset");
+      const bytes = readFileSync(manifestPath);
+      const expected = process.env["SYPI_CONTEXT_INPUTS_SHA256"];
+      assert.match(expected ?? "", /^[a-f0-9]{64}$/u);
+      assert.equal(hash(bytes), expected, "input manifest changed");
+      manifest = JSON.parse(bytes);
+      report.inputs = {
+        root,
+        manifestPath,
+        manifestSha256: expected,
+        physicalFiles: verifyInputs(manifest, root),
+        node: process.versions.node,
+        executable: process.execPath,
+        execArgv: process.execArgv,
+        argv: process.argv,
+        sourceSha256: {
+          parent: hash(readFileSync(fileURLToPath(import.meta.url))),
+          child: hash(readFileSync(childSource)),
+        },
+      };
+      temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-"));
+      const socketLimit = process.platform === "darwin" ? 103 : 107;
+      for (const index of [1, 2])
+        assert.ok(
+          Buffer.byteLength(join(temporary, `sample-${index}`, "state/runtime.sock"), "utf8") <=
+            socketLimit,
+          "context socket path too long; supply an owned short TMPDIR before running",
         );
-        assert.equal(
-          hash(readFileSync(fileURLToPath(import.meta.url))),
-          report.inputs.sourceSha256.parent,
-          "parent source changed during workload",
-        );
-        assert.equal(
-          hash(readFileSync(childSource)),
-          report.inputs.sourceSha256.child,
-          "child source changed during workload",
-        );
-      } catch (error) {
-        report.failures.push(error.message);
+      for (const index of [1, 2]) {
+        if (report.samples.some((entry) => !entry.groupRetired)) {
+          report.samples.push({
+            index,
+            failures: ["not started: previous ownership unreconciled"],
+            groupRetired: false,
+          });
+          continue;
+        }
+        report.samples.push(await sample(index, root, temporary, fixture));
       }
+      for (const entry of report.samples) {
+        assert.deepEqual(entry.failures, [], `sample ${entry.index} parent failures`);
+        const measured = entry.report;
+        assert.deepEqual(measured.failures, [], `sample ${entry.index} workflow failures`);
+        assert.deepEqual(measured.fixture, fixture);
+        assert.deepEqual(measured.cleanup, { connectionClosed: true, applicationClosed: true });
+        assert.equal(measured.noteAfter, fixture.note);
+        assert.equal(measured.terminal.status, "completed");
+        assert.equal(measured.terminal.text, fixture.answer);
+        assert.equal(measured.readResult.text, fixture.note);
+        assert.deepEqual(measured.events, expectedEvents(fixture));
+        assert.equal(measured.priorTurns.length, fixture.prior ? 3 : 0);
+        assert.equal(measured.requests.length, fixture.prior ? 5 : 2);
+        for (const [requestIndex, request] of measured.requests.entries()) {
+          assert.equal(request.utf8Bytes, Buffer.byteLength(request.raw, "utf8"));
+          assert.equal(request.sha256, hash(request.raw));
+          assert.match(request.submitToEntryNs, /^\d+$/u);
+          const body = JSON.parse(request.raw);
+          const priorCount = fixture.prior ? Math.min(requestIndex, 3) : 0;
+          const expectedMessages = [];
+          for (let index = 0; index < priorCount; index++) {
+            expectedMessages.push({ role: "user", content: fixture.prior[index] });
+            expectedMessages.push({ role: "assistant", content: fixture.priorAnswers[index] });
+          }
+          expectedMessages.push({
+            role: "user",
+            content: fixture.prior && requestIndex < 3 ? fixture.prior[requestIndex] : fixture.user,
+          });
+          const actualMessages = body.input
+            .filter((item) => "role" in item)
+            .map((item) => ({
+              role: item.role,
+              content:
+                typeof item.content === "string"
+                  ? item.content
+                  : item.content.map((part) => part.text).join(""),
+            }));
+          assert.deepEqual(actualMessages, expectedMessages, `request ${requestIndex + 1} history`);
+          const continuation = requestIndex === (fixture.prior ? 4 : 1);
+          const calls = body.input.filter((item) => item.type === "function_call");
+          const outputs = body.input.filter((item) => item.type === "function_call_output");
+          assert.equal(calls.length, continuation ? 1 : 0);
+          assert.equal(outputs.length, continuation ? 1 : 0);
+          if (continuation) {
+            assert.equal(calls[0].call_id, fixture.callId);
+            assert.equal(calls[0].name, "read");
+            assert.deepEqual(JSON.parse(calls[0].arguments), { path: fixture.path });
+            assert.equal(outputs[0].call_id, calls[0].call_id);
+            const result = JSON.parse(outputs[0].output);
+            assert.equal(result.status, "completed");
+            assert.equal(result.operation, "read");
+            assert.equal(result.text, fixture.note);
+          }
+        }
+        assert.ok(measured.resources.rssBytes > 0);
+        assert.ok(measured.resources.peakRssKiB > 0);
+      }
+      report.semanticComparison =
+        "both samples independently matched declared fixture, request/read/terminal order and unchanged note; dynamic execution identities and raw bytes retained, no normalization";
+      report.rawRequestHashesEqual = report.samples[0].report.requests.map(
+        (request, index) => request.sha256 === report.samples[1].report.requests[index].sha256,
+      );
+    } catch (error) {
+      report.failures.push(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (manifest && root) {
+        try {
+          verifyInputs(manifest, root);
+          assert.equal(
+            hash(readFileSync(manifestPath)),
+            report.inputs.manifestSha256,
+            "input manifest changed during workload",
+          );
+          assert.equal(
+            hash(readFileSync(fileURLToPath(import.meta.url))),
+            report.inputs.sourceSha256.parent,
+            "parent source changed during workload",
+          );
+          assert.equal(
+            hash(readFileSync(childSource)),
+            report.inputs.sourceSha256.child,
+            "child source changed during workload",
+          );
+        } catch (error) {
+          report.failures.push(error.message);
+        }
+      }
+      if (temporary && report.samples.every((entry) => entry.groupRetired))
+        rmSync(temporary, { recursive: true });
+      else if (temporary) report.retainedDirectory = temporary;
+      if (output)
+        writeFileSync(output, JSON.stringify(report, null, 2) + "\n", { flag: "wx", mode: 0o600 });
     }
-    if (temporary && report.samples.every((entry) => entry.groupRetired))
-      rmSync(temporary, { recursive: true });
-    else if (temporary) report.retainedDirectory = temporary;
-    if (output)
-      writeFileSync(output, JSON.stringify(report, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  }
-  assert.deepEqual(report.failures, [], "workload failed; inspect external report");
-  assert.equal(report.samples.length, 2);
-});
+    assert.deepEqual(report.failures, [], "workload failed; inspect external report");
+    assert.equal(report.samples.length, 2);
+  });
