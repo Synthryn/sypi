@@ -55,6 +55,10 @@ export interface JournalSessionDiscoveryBatch {
   readonly truncated: boolean;
 }
 
+interface JournalSessionPageRead extends JournalSessionDiscoveryBatch {
+  readonly sequenceCut: string;
+}
+
 export interface JournalScope {
   readonly identity: EventHistoryIdentity;
   readonly clientId: string;
@@ -117,6 +121,12 @@ export type JournalCommand =
       readonly clientId: string;
     }
   | { readonly type: "discover-sessions"; readonly scope: JournalSessionDiscoveryScope }
+  | {
+      readonly type: "discover-sessions-page";
+      readonly scope: JournalSessionDiscoveryScope;
+      readonly sequenceCut: string | null;
+      readonly afterSessionId: string | null;
+    }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
   | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
@@ -218,6 +228,12 @@ function identityValues(scope: JournalScope): readonly string[] {
 
 function validSequence(value: string): boolean {
   return value.length <= MAX_SEQUENCE_DIGITS && /^(?:0|[1-9]\d*)$/u.test(value);
+}
+
+function validSessionId(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
+  );
 }
 
 function sequenceValue(database: Database): string {
@@ -328,22 +344,7 @@ function discoverSessions(
   database: Database,
   scope: JournalSessionDiscoveryScope,
 ): JournalSessionDiscoveryBatch {
-  if (
-    scope === null ||
-    typeof scope !== "object" ||
-    Array.isArray(scope) ||
-    Object.keys(scope).length !== 3 ||
-    !["runtimeId", "historyId", "clientId"].every((key) => Object.hasOwn(scope, key)) ||
-    [scope.runtimeId, scope.historyId, scope.clientId].some(
-      (value) =>
-        typeof value !== "string" ||
-        value.length === 0 ||
-        value.length > 256 ||
-        value.includes("\0"),
-    )
-  ) {
-    throw new TypeError("journal session discovery scope is invalid");
-  }
+  checkSessionDiscoveryScope(scope);
   const rows = database
     .prepare(
       `SELECT DISTINCT session_id FROM journal_submissions
@@ -357,6 +358,76 @@ function discoverSessions(
       MAX_JOURNAL_DISCOVERY_RESULTS + 1,
     ) as unknown as { readonly session_id: string }[];
   return {
+    sessions: rows.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS).map((row) => ({
+      runtimeId: scope.runtimeId,
+      historyId: scope.historyId,
+      sessionId: row.session_id,
+    })),
+    truncated: rows.length > MAX_JOURNAL_DISCOVERY_RESULTS,
+  };
+}
+
+function checkSessionDiscoveryScope(scope: JournalSessionDiscoveryScope): void {
+  if (
+    scope === null ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    Object.keys(scope).length !== 3 ||
+    !["runtimeId", "historyId", "clientId"].every((key) => Object.hasOwn(scope, key)) ||
+    [scope.runtimeId, scope.historyId, scope.clientId].some((value) => !validSessionId(value))
+  ) {
+    throw new TypeError("journal session discovery scope is invalid");
+  }
+}
+
+function compareSequences(left: string, right: string): number {
+  return left.length === right.length
+    ? Buffer.compare(Buffer.from(left), Buffer.from(right))
+    : left.length - right.length;
+}
+
+function pageSessions(
+  database: Database,
+  scope: JournalSessionDiscoveryScope,
+  sequenceCut: string | null,
+  afterSessionId: string | null,
+): JournalSessionPageRead {
+  checkSessionDiscoveryScope(scope);
+  const cut = sequenceCut ?? sequenceValue(database);
+  if (
+    !validSequence(cut) ||
+    (sequenceCut === null ? afterSessionId !== null : !validSessionId(afterSessionId))
+  ) {
+    throw new TypeError("journal session page cursor is invalid");
+  }
+  if (sequenceCut !== null && compareSequences(cut, sequenceValue(database)) > 0) {
+    throw new TypeError("journal session page cursor is from the future");
+  }
+
+  const rows = database
+    .prepare(
+      `SELECT session_id FROM journal_submissions
+       WHERE runtime_id = ? AND history_id = ? AND client_id = ?
+         AND (length(admission_sequence) < length(?)
+           OR (length(admission_sequence) = length(?)
+             AND admission_sequence COLLATE BINARY <= ? COLLATE BINARY))
+         AND (? IS NULL OR session_id COLLATE BINARY > ? COLLATE BINARY)
+       GROUP BY session_id COLLATE BINARY
+       ORDER BY session_id COLLATE BINARY LIMIT ?`,
+    )
+    .all(
+      scope.runtimeId,
+      scope.historyId,
+      scope.clientId,
+      cut,
+      cut,
+      cut,
+      afterSessionId,
+      afterSessionId,
+      MAX_JOURNAL_DISCOVERY_RESULTS + 1,
+    ) as unknown as { readonly session_id: string }[];
+  return {
+    sequenceCut: cut,
     sessions: rows.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS).map((row) => ({
       runtimeId: scope.runtimeId,
       historyId: scope.historyId,
@@ -1453,6 +1524,14 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "discover-sessions":
             value = discoverSessions(database, message.scope);
+            break;
+          case "discover-sessions-page":
+            value = pageSessions(
+              database,
+              message.scope,
+              message.sequenceCut,
+              message.afterSessionId,
+            );
             break;
           case "discover":
             value = discoverSubmissions(database, message.identity, message.clientId);

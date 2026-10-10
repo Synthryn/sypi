@@ -413,3 +413,158 @@ it("bounded session identity discovery preserves scoped journal history", async 
     }
   }
 });
+
+it("bounded session pages preserve one scoped journal cut", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-journal-session-pages-"));
+  const databasePath = join(root, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  let futureReader: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(databasePath);
+    const target = {
+      runtimeId: "runtime-target",
+      historyId: "history-target",
+      clientId: "client-target",
+    };
+    const scopeFor = (sessionId: string, submissionId: string): JournalScope => ({
+      identity: { runtimeId: target.runtimeId, historyId: target.historyId, sessionId },
+      clientId: target.clientId,
+      submissionId,
+    });
+    expect(await journal.pageSessions(target)).toEqual({
+      sessions: [],
+      nextCursor: undefined,
+      truncated: false,
+    });
+    const payload = { message: "private session payload" };
+    const expectedSessions = Array.from(
+      { length: 300 },
+      (_unused, index) =>
+        scopeFor(`session-${index.toString().padStart(3, "0")}`, "unused").identity,
+    );
+
+    const repeatedAdmissionResults: boolean[] = [];
+    for (const [index, identity] of expectedSessions.entries()) {
+      const sessionId = identity.sessionId;
+      await journal.admit({ scope: scopeFor(sessionId, "primary"), payload });
+      if (index % 50 === 0) {
+        const repeatedScope = scopeFor(sessionId, "repeat");
+        repeatedAdmissionResults.push(
+          (await journal.admit({ scope: repeatedScope, payload })).created,
+        );
+        repeatedAdmissionResults.push(
+          (await journal.admit({ scope: repeatedScope, payload })).created,
+        );
+      }
+    }
+    expect(repeatedAdmissionResults).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    const unknownScope = scopeFor("session-000", "unknown-outcome");
+    await journal.admit({ scope: unknownScope, payload });
+    await journal.recordIntent(unknownScope, "unresolved-effect", { operation: "write" });
+
+    for (const foreign of [
+      { ...target, runtimeId: "runtime-other" },
+      { ...target, historyId: "history-other" },
+      { ...target, clientId: "client-other" },
+    ]) {
+      await journal.admit({
+        scope: {
+          identity: {
+            runtimeId: foreign.runtimeId,
+            historyId: foreign.historyId,
+            sessionId: "foreign-session",
+          },
+          clientId: foreign.clientId,
+          submissionId: "foreign",
+        },
+        payload,
+      });
+    }
+
+    const beforePageSequence = await journal.lastSequence();
+    const beforeUnknownReceipt = await journal.readSubmission(unknownScope);
+    const first = await journal.pageSessions(target);
+    expect(first.sessions).toEqual(expectedSessions.slice(0, 64));
+    expect(first.sessions).toHaveLength(64);
+    expect(first.truncated).toBe(true);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    expect(Object.keys(first).toSorted()).toEqual(["nextCursor", "sessions", "truncated"]);
+    if (first.nextCursor === undefined) throw new Error("expected a session page continuation");
+    const firstCursor = first.nextCursor;
+    const second = await journal.pageSessions(target, firstCursor);
+    expect(await journal.pageSessions(target, firstCursor)).toEqual(second);
+    const tamperedCursor = `${firstCursor[0] === "A" ? "B" : "A"}${firstCursor.slice(1)}`;
+    await expect(journal.pageSessions(target, tamperedCursor)).rejects.toThrow(
+      "journal session page cursor is invalid, future, or stale",
+    );
+
+    const lateScope = scopeFor("session-127x", "late-admission");
+    await journal.admit({ scope: lateScope, payload });
+    const sequenceAfterLateAdmission = await journal.lastSequence();
+    futureReader = await openJournal(databasePath);
+    const futurePage = await futureReader.pageSessions(target);
+    if (futurePage.nextCursor === undefined) throw new Error("expected a future continuation");
+    await expect(journal.pageSessions(target, futurePage.nextCursor)).rejects.toThrow(
+      "journal session page cursor is invalid, future, or stale",
+    );
+    await expect(journal.pageSessions(target, "future-sequence-cursor")).rejects.toThrow(
+      "journal session page cursor is invalid, future, or stale",
+    );
+    await expect(
+      journal.pageSessions({ ...target, clientId: "client-other" }, firstCursor),
+    ).rejects.toThrow("journal session page cursor scope does not match");
+
+    const discovered = [...first.sessions, ...second.sessions];
+    let cursor = second.nextCursor;
+    while (cursor !== undefined) {
+      const page = await journal.pageSessions(target, cursor);
+      expect(page.sessions.length).toBeLessThanOrEqual(64);
+      expect(page.truncated).toBe(page.nextCursor !== undefined);
+      discovered.push(...page.sessions);
+      cursor = page.nextCursor;
+    }
+    expect(discovered).toEqual(expectedSessions);
+    expect(new Set(discovered.map((identity) => identity.sessionId)).size).toBe(300);
+    expect(discovered).not.toContainEqual(lateScope.identity);
+    expect(await journal.lastSequence()).toBe(sequenceAfterLateAdmission);
+    expect(await journal.readSubmission(unknownScope)).toEqual(beforeUnknownReceipt);
+    expect(beforeUnknownReceipt?.recovery).toBe("outcome-unknown");
+    expect(beforePageSequence).not.toBe(sequenceAfterLateAdmission);
+
+    const staleCursor = firstCursor;
+    await futureReader.close();
+    futureReader = undefined;
+    await journal.close();
+    journal = await openJournal(databasePath);
+    await expect(journal.pageSessions(target, staleCursor)).rejects.toThrow(
+      "journal session page cursor is invalid, future, or stale",
+    );
+    const fresh = await journal.pageSessions(target);
+    expect(fresh.sessions).toEqual(expectedSessions.slice(0, 64));
+    expect(await journal.lastSequence()).toBe(sequenceAfterLateAdmission);
+    expect(await journal.readSubmission(unknownScope)).toEqual(beforeUnknownReceipt);
+  } finally {
+    try {
+      await futureReader?.close();
+    } finally {
+      try {
+        await journal?.close();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});

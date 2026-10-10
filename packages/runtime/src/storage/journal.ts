@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { isAbsolute, resolve } from "node:path";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
@@ -168,6 +168,10 @@ function validSequence(value: unknown): value is string {
   return typeof value === "string" && /^(?:[1-9]\d{0,127})$/u.test(value);
 }
 
+function validSequenceCut(value: unknown): value is string {
+  return typeof value === "string" && /^(?:0|[1-9]\d{0,127})$/u.test(value);
+}
+
 function checkedSessionDiscoveryScope(value: unknown): JournalSessionDiscoveryScope {
   if (
     !isRecord(value) ||
@@ -223,6 +227,138 @@ function checkedSessionDiscoveryBatch(
     );
   }
   return Object.freeze({ sessions: Object.freeze(sessions), truncated: value["truncated"] });
+}
+
+interface JournalSessionPage {
+  readonly sessions: readonly EventHistoryIdentity[];
+  readonly nextCursor: string | undefined;
+  readonly truncated: boolean;
+}
+
+interface SessionPageCursor {
+  readonly scope: JournalSessionDiscoveryScope;
+  readonly sequenceCut: string;
+  readonly afterSessionId: string;
+}
+
+const MAX_SESSION_PAGE_CURSOR_PAYLOAD_BYTES = 4 * 256 * 6 + 128 + 128;
+const MAX_SESSION_PAGE_CURSOR_LENGTH =
+  Math.ceil((MAX_SESSION_PAGE_CURSOR_PAYLOAD_BYTES * 4) / 3) + 44;
+
+function invalidSessionPageCursor(): never {
+  throw new TypeError("journal session page cursor is invalid, future, or stale");
+}
+
+function createSessionPageCursor(cursor: SessionPageCursor, key: Buffer): string {
+  const payload = Buffer.from(JSON.stringify(cursor)).toString("base64url");
+  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
+}
+
+function checkedSessionPageCursor(
+  value: unknown,
+  scope: JournalSessionDiscoveryScope,
+  key: Buffer,
+): SessionPageCursor {
+  if (typeof value !== "string" || value.length > MAX_SESSION_PAGE_CURSOR_LENGTH) {
+    return invalidSessionPageCursor();
+  }
+  const parts = value.split(".");
+  if (parts.length !== 2) return invalidSessionPageCursor();
+  const [payloadPart, signaturePart] = parts;
+  if (
+    typeof payloadPart !== "string" ||
+    typeof signaturePart !== "string" ||
+    !/^[A-Za-z0-9_-]+$/u.test(payloadPart) ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(signaturePart)
+  ) {
+    return invalidSessionPageCursor();
+  }
+  const signature = Buffer.from(signaturePart, "base64url");
+  const expected = createHmac("sha256", key).update(payloadPart).digest();
+  if (
+    signature.length !== expected.length ||
+    signature.toString("base64url") !== signaturePart ||
+    !timingSafeEqual(signature, expected)
+  ) {
+    return invalidSessionPageCursor();
+  }
+  const bytes = Buffer.from(payloadPart, "base64url");
+  if (
+    bytes.length > MAX_SESSION_PAGE_CURSOR_PAYLOAD_BYTES ||
+    bytes.toString("base64url") !== payloadPart
+  ) {
+    return invalidSessionPageCursor();
+  }
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return invalidSessionPageCursor();
+  }
+  if (
+    !isRecord(decoded) ||
+    !exactKeys(decoded, ["scope", "sequenceCut", "afterSessionId"]) ||
+    !validSequenceCut(decoded["sequenceCut"]) ||
+    !validIdentifier(decoded["afterSessionId"])
+  ) {
+    return invalidSessionPageCursor();
+  }
+  let cursorScope: JournalSessionDiscoveryScope;
+  try {
+    cursorScope = checkedSessionDiscoveryScope(decoded["scope"]);
+  } catch {
+    return invalidSessionPageCursor();
+  }
+  if (!sameSessionDiscoveryScope(cursorScope, scope)) {
+    throw new TypeError("journal session page cursor scope does not match");
+  }
+  return {
+    scope: cursorScope,
+    sequenceCut: decoded["sequenceCut"],
+    afterSessionId: decoded["afterSessionId"],
+  };
+}
+
+interface JournalSessionPageRead extends JournalSessionDiscoveryBatch {
+  readonly sequenceCut: string;
+  readonly afterSessionId: string | undefined;
+}
+
+function checkedSessionPageRead(
+  value: unknown,
+  scope: JournalSessionDiscoveryScope,
+): JournalSessionPageRead {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["sequenceCut", "sessions", "truncated"]) ||
+    !validSequenceCut(value["sequenceCut"])
+  ) {
+    throw new Error("journal worker returned an invalid session page");
+  }
+  const batch = checkedSessionDiscoveryBatch(
+    { sessions: value["sessions"], truncated: value["truncated"] },
+    scope,
+  );
+  const afterSessionId = batch.sessions.at(-1)?.sessionId;
+  if (batch.truncated && afterSessionId === undefined) {
+    throw new Error("journal worker returned an empty truncated session page");
+  }
+  return {
+    sequenceCut: value["sequenceCut"],
+    afterSessionId,
+    ...batch,
+  };
+}
+
+function sameSessionDiscoveryScope(
+  left: JournalSessionDiscoveryScope,
+  right: JournalSessionDiscoveryScope,
+): boolean {
+  return (
+    left.runtimeId === right.runtimeId &&
+    left.historyId === right.historyId &&
+    left.clientId === right.clientId
+  );
 }
 
 function checkedDiscoveryTarget(
@@ -320,6 +456,7 @@ function checkedDiscoveryBatch(
 export async function openJournal(databasePath: string): Promise<
   OpenJournal & {
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
+    pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
   }
 > {
   if (!isAbsolute(databasePath) || databasePath.includes("\0")) {
@@ -346,12 +483,15 @@ export async function openJournal(databasePath: string): Promise<
     number,
     { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
   >();
+  // This reader-local MAC binds pagination metadata; it grants no journal authority.
+  const sessionPageCursorKey = randomBytes(32);
   const exited = new Promise<number>((resolveExit) => worker.once("exit", resolveExit));
 
   const fail = (error: Error) => {
     if (phase === "closed" || phase === "failed") return;
     phase = "failed";
     failure = error;
+    sessionPageCursorKey.fill(0);
     readyReject(error);
     for (const request of pending.values()) request.reject(error);
     pending.clear();
@@ -496,6 +636,50 @@ export async function openJournal(databasePath: string): Promise<
       const value = await request<unknown>({ type: "discover-sessions", scope });
       return checkedSessionDiscoveryBatch(value, scope);
     },
+    pageSessions: async (unverifiedScope, cursor) => {
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      let sequenceCut: string | null = null;
+      let afterSessionId: string | null = null;
+      if (cursor !== undefined) {
+        const state = checkedSessionPageCursor(cursor, scope, sessionPageCursorKey);
+        sequenceCut = state.sequenceCut;
+        afterSessionId = state.afterSessionId;
+      }
+      const value = await request<unknown>({
+        type: "discover-sessions-page",
+        scope,
+        sequenceCut,
+        afterSessionId,
+      });
+      const page = checkedSessionPageRead(value, scope);
+      const firstSessionId = page.sessions[0]?.sessionId;
+      if (
+        afterSessionId !== null &&
+        firstSessionId !== undefined &&
+        Buffer.compare(Buffer.from(afterSessionId), Buffer.from(firstSessionId)) >= 0
+      ) {
+        throw new Error("journal worker returned session page identities out of order");
+      }
+      let nextCursor: string | undefined;
+      if (page.truncated) {
+        if (page.afterSessionId === undefined) {
+          throw new Error("journal worker returned an incomplete session continuation");
+        }
+        nextCursor = createSessionPageCursor(
+          {
+            scope,
+            sequenceCut: page.sequenceCut,
+            afterSessionId: page.afterSessionId,
+          },
+          sessionPageCursorKey,
+        );
+      }
+      return Object.freeze({
+        sessions: page.sessions,
+        nextCursor,
+        truncated: page.truncated,
+      });
+    },
     discoverSubmissions: async (unverifiedIdentity, unverifiedClientId) => {
       const target = checkedDiscoveryTarget(unverifiedIdentity, unverifiedClientId);
       const value = await request<unknown>({ type: "discover", ...target });
@@ -508,6 +692,7 @@ export async function openJournal(databasePath: string): Promise<
       if (phase !== "open")
         return Promise.reject(failure ?? new Error("journal worker is not open"));
       phase = "closing";
+      sessionPageCursorKey.fill(0);
       closePromise = (async () => {
         try {
           await bounded(
