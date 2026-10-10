@@ -835,6 +835,197 @@ void test("ordinary root setup isolates state and removes only its owned root", 
   }
 });
 
+void test(
+  "Git reconciliation shares the selected runner deadline",
+  { timeout: 35_000 },
+  async (t) => {
+    const root = await s00Fixture();
+    const bin = join(root, "bin");
+    const selected = join(root, "packages/protocol/src/deadline.test.ts");
+    const marker = join(root, "executed.marker");
+    const entered = join(root, "git-entered");
+    const release = join(root, "git-release");
+    const completed = join(root, "git-completed");
+    const realGitStarted = join(root, "real-git-started");
+    const realGitResult = join(root, "real-git-result");
+    let socketRoot;
+    let connection;
+    let releaseTimer;
+    let enteredReceivedMs;
+    let timerScheduledMs;
+    let handshakeError;
+    const server = createServer((socket) => {
+      connection = socket;
+      let message = "";
+      let timer;
+      socket.setEncoding("utf8");
+      socket.on("error", (error) => {
+        handshakeError = String(error.code ?? "socket error").slice(0, 32);
+        socket.destroy();
+      });
+      socket.once("close", () => {
+        clearTimeout(timer);
+        if (releaseTimer === timer) releaseTimer = undefined;
+        if (connection === socket) connection = undefined;
+      });
+      socket.on("data", (chunk) => {
+        message += chunk;
+        if (!"entered\n".startsWith(message)) {
+          handshakeError = "invalid entered message";
+          socket.destroy();
+          return;
+        }
+        if (message !== "entered\n" || timer) return;
+        enteredReceivedMs = Date.now();
+        timerScheduledMs = Date.now();
+        timer = setTimeout(() => {
+          writeFileSync(release, String(Date.now()));
+          socket.end("release\n");
+        }, 1200);
+        releaseTimer = timer;
+      });
+    });
+    const reportBarrier = (mode) => {
+      const barrier = existsSync(completed) ? JSON.parse(readFileSync(completed, "utf8")) : null;
+      t.diagnostic(
+        JSON.stringify({
+          mode,
+          enteredMs: existsSync(entered) ? Number(readFileSync(entered, "utf8")) : null,
+          enteredReceivedMs: enteredReceivedMs ?? null,
+          timerScheduledMs: timerScheduledMs ?? null,
+          releaseSentMs: existsSync(release) ? Number(readFileSync(release, "utf8")) : null,
+          releaseReceivedMs: barrier?.releaseReceivedMs ?? null,
+          latencyMs: barrier?.latencyMs ?? null,
+          handshakeError: handshakeError ?? null,
+          realGitStarted: existsSync(realGitStarted)
+            ? readFileSync(realGitStarted, "utf8").slice(0, 32)
+            : null,
+          realGitResult: existsSync(realGitResult)
+            ? readFileSync(realGitResult, "utf8").slice(0, 256)
+            : null,
+        }),
+      );
+    };
+    try {
+      socketRoot = mkdtempSync("/tmp/sypi-git-");
+      const socketPath = join(socketRoot, "barrier.sock");
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(socketPath, resolve);
+      });
+      await mkdir(bin);
+      writeFileSync(
+        selected,
+        testSource(
+          `it("selected effect", () => { writeFileSync(${JSON.stringify(marker)}, "ran"); });`,
+        ),
+      );
+      const wrapper = join(bin, "git");
+      writeFileSync(
+        wrapper,
+        `#!${process.execPath}
+import { existsSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createConnection } from "node:net";
+const entered = ${JSON.stringify(entered)};
+const operation = process.argv[4] === "check-attr" ? "attributes"
+  : process.argv[4] === "ls-files" ? "tracked-inputs"
+  : process.argv.includes("--cached") ? "staged-inputs" : "worktree-inputs";
+function run() {
+  const started = performance.now();
+  writeFileSync(${JSON.stringify(realGitStarted)}, operation);
+  writeFileSync(${JSON.stringify(realGitResult)}, "pending");
+  const result = spawnSync("git", process.argv.slice(2), {
+    env: { ...process.env, PATH: ${JSON.stringify(process.env.PATH)} },
+    stdio: "inherit",
+    timeout: 20000,
+  });
+  writeFileSync(${JSON.stringify(realGitResult)}, JSON.stringify({
+    operation,
+    status: result.status,
+    signal: result.signal?.slice(0, 32) ?? null,
+    error: String(result.error?.code ?? "").slice(0, 32),
+    elapsedMs: Math.round(performance.now() - started),
+  }));
+  process.exitCode = result.status ?? 1;
+}
+if (existsSync(entered)) run();
+else {
+  const started = performance.now();
+  const socket = createConnection(${JSON.stringify(socketPath)});
+  let message = "";
+  let released = false;
+  socket.setEncoding("utf8");
+  socket.on("error", () => { released = false; process.exitCode = 1; });
+  socket.once("connect", () => {
+    writeFileSync(entered, String(Date.now()));
+    socket.write("entered\\n");
+  });
+  socket.on("data", (chunk) => {
+    message += chunk;
+    if (!"release\\n".startsWith(message)) { released = false; socket.destroy(); return; }
+    if (message !== "release\\n" || released) return;
+    released = true;
+    writeFileSync(${JSON.stringify(completed)}, JSON.stringify({
+      latencyMs: performance.now() - started,
+      releaseReceivedMs: Date.now(),
+    }));
+    socket.end();
+  });
+  socket.once("close", () => {
+    if (released) run();
+    else process.exitCode = 1;
+  });
+}
+`,
+      );
+      await chmod(wrapper, 0o755);
+      const options = {
+        helper: join(root, "scripts/test.mjs"),
+        cwd: root,
+        timeoutMs: 25_000,
+        env: { PATH: `${bin}${delimiter}${process.env.PATH}` },
+      };
+      const permitted = await runHelper(
+        ["--files", selected, "--case", "selected effect", "--deadline-ms", "20000"],
+        options,
+      );
+      reportBarrier("permitted");
+      assert.equal(permitted.timedOut, false, permitted.stderr);
+      assert.equal(permitted.code, 0, `${permitted.stdout}\n${permitted.stderr}`);
+      assert.ok(JSON.parse(readFileSync(completed, "utf8")).latencyMs > 1000);
+      assert.equal(readFileSync(marker, "utf8"), "ran");
+      for (const path of [entered, release, completed, marker, realGitStarted, realGitResult])
+        rmSync(path);
+      clearTimeout(releaseTimer);
+      releaseTimer = undefined;
+      enteredReceivedMs = undefined;
+      timerScheduledMs = undefined;
+      handshakeError = undefined;
+      const refused = await runHelper(
+        ["--files", selected, "--case", "selected effect", "--deadline-ms", "1000"],
+        options,
+      );
+      reportBarrier("refused");
+      assert.equal(refused.timedOut, false, refused.stderr);
+      assert.equal(existsSync(entered), true, "refusal never entered the controlled Git barrier");
+      assert.notEqual(refused.code, 0);
+      assert.match(
+        refused.stderr,
+        /candidate reconciliation (?:unavailable|deadline exhausted): attributes/u,
+      );
+      assert.equal(existsSync(marker), false, "deadline refusal ran the selected effect");
+      assert.equal(existsSync(completed), false, "expired Git barrier was released");
+    } finally {
+      clearTimeout(releaseTimer);
+      connection?.destroy();
+      if (server.listening) await new Promise((resolve) => server.close(resolve));
+      rmSync(root, { recursive: true, force: true });
+      if (socketRoot) rmSync(socketRoot, { recursive: true, force: true });
+    }
+  },
+);
+
 void test("refuses an index/worktree split without running the staged selection", async () => {
   const dir = fixtureDirectory();
   const selected = join(dir, "staged.test.ts");

@@ -24,6 +24,7 @@ const MAX_DEADLINE_MS = 120_000;
 const DIAGNOSTIC_LIMIT = 16 * 1024;
 const MAX_REPORT_BYTES = 4 * 1024 * 1024;
 const MAX_INPUT_RECEIPT_BYTES = 4 * 1024 * 1024;
+const FINAL_VERIFICATION_RESERVE_MS = 500;
 
 function fail(message) {
   throw new Error(`selected-test: ${message}`);
@@ -147,16 +148,20 @@ function fingerprints(selected, lane) {
   return new Map([...paths].filter(existsSync).map((path) => [path, hash(path)]));
 }
 
-function gitOutput(args, input) {
+function gitOutput(operation, args, deadlineAt, input) {
+  const remaining = Math.floor(deadlineAt - performance.now() - FINAL_VERIFICATION_RESERVE_MS);
+  if (remaining <= 0) fail(`candidate reconciliation deadline exhausted: ${operation}`);
   const result = spawnSync("git", ["-C", ROOT, ...args], {
     encoding: "utf8",
     input,
     maxBuffer: 4 * 1024 * 1024,
-    timeout: 1000,
+    timeout: remaining,
     env: process.env,
   });
   if (result.error || result.status !== 0) {
-    fail(`candidate reconciliation unavailable: ${result.error?.message ?? result.stderr.trim()}`);
+    fail(
+      `candidate reconciliation unavailable: ${operation} (${result.error?.code ?? `exit ${result.status ?? "unknown"}`})`,
+    );
   }
   return result.stdout;
 }
@@ -165,7 +170,7 @@ function isDependencyPath(path) {
   return isWithin(ROOT, path) && /(?:^|\/)node_modules(?:\/|$)/u.test(relative(ROOT, path));
 }
 
-function inputCandidateStates(paths) {
+function inputCandidateStates(paths, deadlineAt) {
   const repoPaths = [
     ...new Set(
       paths
@@ -183,7 +188,9 @@ function inputCandidateStates(paths) {
   if (repoPaths.length === 0) return new Map();
   const pathspecs = repoPaths.map((path) => `:(literal)${path}`);
   const attributes = gitOutput(
+    "attributes",
     ["check-attr", "-z", "--stdin", "filter"],
+    deadlineAt,
     `${repoPaths.join("\0")}\0`,
   )
     .split("\0")
@@ -193,14 +200,20 @@ function inputCandidateStates(paths) {
       fail(`input has an unreviewed Git filter: ${attributes[i - 2]}`);
     }
   }
-  const tracked = new Set(gitOutput(["ls-files", "-z"]).split("\0").filter(Boolean));
+  const tracked = new Set(
+    gitOutput("tracked-inputs", ["ls-files", "-z"], deadlineAt).split("\0").filter(Boolean),
+  );
   const staged = new Set(
-    gitOutput(["diff", "--cached", "--name-only", "-z", "--", ...pathspecs])
+    gitOutput(
+      "staged-inputs",
+      ["diff", "--cached", "--name-only", "-z", "--", ...pathspecs],
+      deadlineAt,
+    )
       .split("\0")
       .filter(Boolean),
   );
   const unstaged = new Set(
-    gitOutput(["diff", "--name-only", "-z", "--", ...pathspecs])
+    gitOutput("worktree-inputs", ["diff", "--name-only", "-z", "--", ...pathspecs], deadlineAt)
       .split("\0")
       .filter(Boolean),
   );
@@ -252,7 +265,7 @@ function readPreparedInputs(path) {
   });
 }
 
-function readInputReceipt(path, baseline) {
+function readInputReceipt(path, baseline, deadlineAt) {
   if (!existsSync(path) || statSync(path).size === 0)
     fail("runner produced no import/setup receipt");
   if (statSync(path).size > MAX_INPUT_RECEIPT_BYTES)
@@ -271,7 +284,7 @@ function readInputReceipt(path, baseline) {
     if (!inputs.has(id)) inputs.set(id, { id, sha256, kind: "file" });
   }
   const inputPaths = [...inputs.keys()].filter(isAbsolute);
-  const candidateStates = inputCandidateStates(inputPaths);
+  const candidateStates = inputCandidateStates(inputPaths, deadlineAt);
   const receipt = [...inputs.values()].map((item) => {
     if (item.kind === "file") {
       if (!existsSync(item.id) || hash(item.id) !== item.sha256) {
@@ -659,6 +672,7 @@ async function main() {
   const { files, caseName, deadlineMs, processScope, externalInputsFile } = parseArgs(
     process.argv.slice(2),
   );
+  const deadlineAt = performance.now() + deadlineMs;
   if (process.platform === "win32")
     fail("reviewed process-group scope is unavailable on Windows; use a named direct runner");
   const { selected, lane } = resolveSelection(files);
@@ -668,10 +682,10 @@ async function main() {
     const closurePath = realpathSync(externalInputsFile);
     before.set(closurePath, hash(closurePath));
   }
-  inputCandidateStates([
-    ...selected.map((entry) => entry.path),
-    ...preparedInputs.map((item) => item.id),
-  ]);
+  inputCandidateStates(
+    [...selected.map((entry) => entry.path), ...preparedInputs.map((item) => item.id)],
+    deadlineAt,
+  );
   const nodeVersion = process.version;
   const vitestPackage = JSON.parse(
     readFileSync(join(dirname(lane.runner), "package.json"), "utf8"),
@@ -700,7 +714,6 @@ async function main() {
         .join("\n"),
     )
     .digest("hex");
-  const deadlineAt = started + deadlineMs;
 
   console.log(
     `selected-test: repo=${ROOT} config=${relative(ROOT, lane.config)} runner=Vitest@${vitestPackage.version} node=${nodeVersion} native=${process.platform}/${process.arch};modules=${process.versions.modules};napi=${process.versions.napi};v8=${process.versions.v8}`,
@@ -797,7 +810,7 @@ async function main() {
     } catch (error) {
       validationError = error;
     }
-    const inputReceipt = readInputReceipt(inputReceiptFile, before);
+    const inputReceipt = readInputReceipt(inputReceiptFile, before, deadlineAt);
     const changed = compareFingerprints(before);
     if (changed.length > 0)
       fail(`validated inputs changed during execution: ${changed.join(", ")}`);
