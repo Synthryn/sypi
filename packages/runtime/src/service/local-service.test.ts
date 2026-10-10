@@ -768,3 +768,100 @@ it("disconnected clients release only settled private drafts", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("targeted catalogue drain does not await unrelated dispatches", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-targeted-drain-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let releaseCatalogue!: () => void;
+  let releaseOther!: () => void;
+  let catalogueStarted!: () => void;
+  let otherStarted!: () => void;
+  const catalogueGate = new Promise<void>((resolve) => {
+    releaseCatalogue = resolve;
+  });
+  const otherGate = new Promise<void>((resolve) => {
+    releaseOther = resolve;
+  });
+  const catalogueReady = new Promise<void>((resolve) => {
+    catalogueStarted = resolve;
+  });
+  const otherReady = new Promise<void>((resolve) => {
+    otherStarted = resolve;
+  });
+  const dispatch: PrivateLocalDispatcher = async (frame) => {
+    const call = parseRpcEnvelope(frame);
+    if (call.kind !== "request") throw new Error("expected request");
+    if (call.method === "client.provider.models.list") {
+      catalogueStarted();
+      await catalogueGate;
+    } else {
+      otherStarted();
+      await otherGate;
+    }
+    return encodeRpcResponse(call.id, { result: { accepted: true } });
+  };
+  const service = await startPrivateLocalService({ stateDirectory, workspaceDirectory, dispatch });
+  const catalogueClient = await connectPrivateLocalService({
+    socketPath: service.socketPath,
+    credentialPath: service.credentialPaths.user,
+  });
+  const otherClient = await connectPrivateLocalService({
+    socketPath: service.socketPath,
+    credentialPath: service.credentialPaths.user,
+  });
+  const catalogueResponse = catalogueClient.sendFrame(
+    encodeRpcRequest("client.provider.models.list", "targeted", {}),
+  );
+  const otherResponse = otherClient.sendFrame(
+    encodeRpcRequest("client.approval.decide", "unrelated", {}),
+  );
+  void catalogueResponse.catch(() => undefined);
+  void otherResponse.catch(() => undefined);
+  let otherSettled = false;
+  void otherResponse.then(
+    () => {
+      otherSettled = true;
+      return undefined;
+    },
+    () => undefined,
+  );
+  try {
+    await Promise.all([catalogueReady, otherReady]);
+    const drained = service.waitForActiveDispatches("client.provider.models.list");
+    releaseCatalogue();
+    await drained;
+    expect(parseRpcEnvelope(await catalogueResponse)).toMatchObject({
+      kind: "response",
+      id: "targeted",
+      result: { accepted: true },
+    });
+    expect(otherSettled).toBe(false);
+    await expect(service.close()).rejects.toThrow(
+      /active dispatches remain and ownership is retained/u,
+    );
+    expect(existsSync(service.socketPath)).toBe(true);
+    expect(Object.values(service.credentialPaths).every((path) => existsSync(path))).toBe(true);
+    releaseOther();
+    expect(parseRpcEnvelope(await otherResponse)).toMatchObject({
+      kind: "response",
+      id: "unrelated",
+      result: { accepted: true },
+    });
+    await service.waitForActiveDispatches();
+    await service.close();
+    expect(existsSync(service.socketPath)).toBe(false);
+    expect(Object.values(service.credentialPaths).some((path) => existsSync(path))).toBe(false);
+  } finally {
+    releaseCatalogue();
+    releaseOther();
+    await Promise.allSettled([catalogueResponse, otherResponse]);
+    await service.waitForActiveDispatches();
+    await catalogueClient.close();
+    await otherClient.close();
+    await service.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

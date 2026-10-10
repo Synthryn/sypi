@@ -25,6 +25,7 @@ import {
   type EventHistoryIdentity,
 } from "../../protocol/src/event-contract.ts";
 import {
+  isDisplayableProviderModelIdentifier,
   parsePrivateNextDestination,
   type PrivateNextDestination,
 } from "../../protocol/src/provider-destination.ts";
@@ -212,7 +213,23 @@ export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProv
   }>;
 }
 
+export type RemoteReportedModelCatalogue = {
+  readonly credentialReference: string;
+  readonly modelReference: string;
+} & (
+  | {
+      readonly status: "reported";
+      readonly modelIds: readonly string[];
+      readonly capabilities: "unknown";
+    }
+  | { readonly status: "unavailable" }
+);
+
 export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer {
+  listReportedModels?(
+    credentialReference: string,
+    modelReference: string,
+  ): Promise<RemoteReportedModelCatalogue>;
   listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]>;
   selectProviderBinding(
     profileId: string,
@@ -1139,6 +1156,34 @@ export function createRemoteProfilePeer(
     },
     async selectProfile(profileId): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.profile.select", { profileId }));
+    },
+    async listReportedModels(
+      credentialReference,
+      modelReference,
+    ): Promise<RemoteReportedModelCatalogue> {
+      const value = resultObject(
+        await call("client.provider.models.list", { credentialReference, modelReference }),
+      );
+      if (
+        value["credentialReference"] !== credentialReference ||
+        value["modelReference"] !== modelReference
+      )
+        throw new Error("private runtime returned an invalid model catalogue identity");
+      const identity = { credentialReference, modelReference };
+      if (value["status"] === "unavailable" && Object.keys(value).length === 3)
+        return { ...identity, status: "unavailable" };
+      const modelIds = value["modelIds"];
+      if (
+        value["status"] !== "reported" ||
+        value["capabilities"] !== "unknown" ||
+        Object.keys(value).length !== 5 ||
+        !Array.isArray(modelIds) ||
+        modelIds.length > 2_048 ||
+        !modelIds.every(isDisplayableProviderModelIdentifier) ||
+        new Set(modelIds).size !== modelIds.length
+      )
+        throw new Error("private runtime returned an invalid model catalogue");
+      return { ...identity, status: "reported", modelIds, capabilities: "unknown" };
     },
     async listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]> {
       const result = resultObject(await call("client.profile.providerBindings.list", {}));

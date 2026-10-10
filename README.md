@@ -188,6 +188,22 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 }
 ```
 
+The private client peer offers an explicit `listReportedModels(credentialReference,
+modelReference)` request for an already configured direct OpenAI Responses binding.
+It reads `https://api.openai.com/v1/models` using that account's configured key;
+startup, profile switching, and draft changes never request a catalogue. Other
+provider families and unconfigured pairs return unavailable without traffic.
+Reported identifiers are metadata only: Responses compatibility, reasoning and
+tool support, account access, and selection authority remain unknown. This does
+not add arbitrary model selection or change saved profiles. Empty reported lists
+are distinct from unavailable results. Catalogues exceeding 1 MiB, 2,048 models,
+or the supported 128-character ASCII identifier format are unavailable, not
+truncated. Requests time out after ten seconds; runtime close/drain aborts them.
+A pending metadata read serializes requests on its private connection; clients
+that need responsive controls should use a separate authenticated user connection.
+Disconnect alone does not cancel a request, and abort is not proof that a custom
+transport has stopped its underlying work.
+
 Local `responseMode` may be `json` or `sse`; omission preserves JSON mode.
 
 Other advanced settings use a provider-namespaced JSON object capped at 16,384

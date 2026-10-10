@@ -1,3 +1,4 @@
+import { readReportedModels } from "../providers/model-catalogue.ts";
 import {
   openContributorReceiptStore,
   readSubmissionContributors,
@@ -1529,6 +1530,7 @@ export async function startPrivateRuntimeApplication(
     }
     return undefined;
   };
+  const modelCatalogueControllers = new Set<AbortController>();
   let closing = false;
   const controllingUsers = new Set<string>();
   let detachTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1657,6 +1659,7 @@ export async function startPrivateRuntimeApplication(
       "client.skills.settings.clear",
       "client.profile.list",
       "client.profile.providerBindings.list",
+      "client.provider.models.list",
       "client.profile.open",
       "client.profile.authReferences.select",
       "client.profile.name.set",
@@ -1911,6 +1914,44 @@ export async function startPrivateRuntimeApplication(
             revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
             scope,
           });
+        }
+        case "client.provider.models.list": {
+          const params = objectParams(call.params, ["credentialReference", "modelReference"]);
+          if (
+            !params ||
+            !identifier(params["credentialReference"]) ||
+            !identifier(params["modelReference"])
+          )
+            return rpcError(call, -32602, "invalid provider binding selection");
+          const { credentialReference, modelReference } = params;
+          const selected = providerBindingForReferences(
+            credentialReference,
+            modelReference,
+            providers,
+          );
+          const identity = { credentialReference, modelReference };
+          if (
+            !selected ||
+            (selected.kind !== undefined && selected.kind !== "responses") ||
+            (selected.selection.service !== undefined && selected.selection.service !== "openai")
+          )
+            return response(call, { ...identity, status: "unavailable" });
+          const apiKey = selected.selection.apiKey;
+          const fetcher = selected.fetcher;
+          const credentials = providers.map((item) => item.selection.apiKey);
+          const controller = new AbortController();
+          modelCatalogueControllers.add(controller);
+          try {
+            const catalogue = await readReportedModels(
+              apiKey,
+              credentials,
+              fetcher,
+              controller.signal,
+            );
+            return response(call, { ...identity, ...catalogue });
+          } finally {
+            modelCatalogueControllers.delete(controller);
+          }
         }
         case "client.profile.providerBindings.list":
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
@@ -3152,6 +3193,7 @@ export async function startPrivateRuntimeApplication(
     credentialPaths: service.credentialPaths,
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
+      for (const controller of modelCatalogueControllers) controller.abort();
       clearDetachTimer();
       while (activeDispatches.size > 0) await Promise.all(activeDispatches);
       await service?.waitForActiveDispatches();
@@ -3159,7 +3201,9 @@ export async function startPrivateRuntimeApplication(
     async close(): Promise<void> {
       if (!service) return;
       closing = true;
+      for (const controller of modelCatalogueControllers) controller.abort();
       clearDetachTimer();
+      await service.waitForActiveDispatches("client.provider.models.list");
       await service.close();
       service = undefined;
       await journal.close();

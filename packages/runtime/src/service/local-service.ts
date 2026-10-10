@@ -38,7 +38,7 @@ export interface PrivateLocalService {
   readonly socketPath: string;
   /** Trusted host paths only; never send these to clients, models, or workspace data. */
   readonly credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>;
-  waitForActiveDispatches(): Promise<void>;
+  waitForActiveDispatches(method?: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -284,7 +284,7 @@ export async function startPrivateLocalService(input: {
     plugin: resolve(statePath, TOKEN_NAMES.plugin),
   });
   const credentials: OwnedCredential[] = [];
-  const activeDispatches = new Set<Promise<Uint8Array | undefined>>();
+  const activeDispatches = new Map<Promise<Uint8Array | undefined>, string>();
   let server: Server | undefined;
   let stopping = false;
   let ownedSocket:
@@ -365,7 +365,7 @@ export async function startPrivateLocalService(input: {
         const operation = Promise.resolve().then(() =>
           input.dispatch(frame, authenticatedPrincipal, sendFrame, connectionId),
         );
-        activeDispatches.add(operation);
+        activeDispatches.set(operation, call.method);
         let response: Uint8Array | undefined;
         try {
           response = await operation;
@@ -442,8 +442,14 @@ export async function startPrivateLocalService(input: {
     return {
       socketPath,
       credentialPaths,
-      async waitForActiveDispatches(): Promise<void> {
-        while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+      async waitForActiveDispatches(method?: string): Promise<void> {
+        while (true) {
+          const pending = [...activeDispatches]
+            .filter(([, activeMethod]) => method === undefined || activeMethod === method)
+            .map(([operation]) => operation);
+          if (pending.length === 0) return;
+          await Promise.all(pending);
+        }
       },
       close(): Promise<void> {
         stopping = true;
