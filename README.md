@@ -1134,3 +1134,52 @@ conflicting receipts are unavailable. Conflicts preserve the first file, and res
 reads that unchanged observation rather than retaining a persistent conflict flag.
 Intent and sidecar publication are not atomic or a power-loss durability guarantee;
 sidecar failure does not change effect authorization or the recorded result.
+
+## Packed context workflow baseline
+
+After preparing and qualifying a compiled private package, contributors can run
+one offline workload against its extracted root. Prepare a reviewed JSON input
+manifest mapping every physical package file's absolute path to its SHA-256,
+including the runtime dependency closure. Supply that manifest's digest and a
+new report filename outside the checkout and package root. Nothing is built or
+installed by this command. Use the prepared Node.js 22.23.2 executable, no
+preloads, an existing owner-only short `TMPDIR` outside the checkout, and an
+outer 30-second process deadline that includes cleanup. The complete candidate
+socket paths are checked before children start; overlong paths fail with an
+actionable diagnostic rather than changing global temporary-directory settings:
+
+```sh
+NODE_OPTIONS='' TMPDIR=/absolute/owned-short-temp \
+SYPI_PACKED_ROOT=/absolute/qualified-package \
+SYPI_CONTEXT_INPUTS=/absolute/package-input-hashes.json \
+SYPI_CONTEXT_INPUTS_SHA256=<reviewed-manifest-sha256> \
+SYPI_CONTEXT_REPORT=/absolute/private-results/context-baseline.json \
+/path/to/prepared/node --test \
+  --test-name-pattern '^packed context workflow records real samples without inferred costs$' \
+  bench/context-workload.test.mjs
+```
+
+The maintained `context-read-v1` fixture runs exactly two serial fresh child
+processes on a POSIX host with `/bin/ps`. Each boots the real compiled runtime,
+authenticates locally, saves profile instructions, selects a Skill, submits a
+message, and completes one granted managed note read with an injected Responses
+transport. The note must remain unchanged. No ambient credentials, real provider
+requests, marketplace activity, or native UI are used. Missing inputs, workflow
+failures, and uncertain child/group cleanup fail rather than skip. The external
+owner-only report retains both samples, failures, execution identities, actual
+request bodies, UTF-8 byte counts, and raw SHA-256 digests. Request identities are
+not stripped to force equal hashes. Keep these reports private and untracked.
+
+The first-request duration is monotonic submit-start to injected fetch entry:
+it includes local IPC, admission, journal work, context assembly, and request
+encoding, not pure context preparation or provider/model latency. This is a
+workflow baseline prerequisite, not a discovery-strategy comparison or speedup.
+RSS is child-process-wide bytes at the post-close observation; peak RSS is the
+child's lifetime high-water mark in KiB (1024 bytes), including bootstrap and
+worker threads, not a phase peak or subtree sum. These units follow the
+[Node.js 22.23.2 process API](https://nodejs.org/download/release/v22.23.2/docs/api/process.html#processresourceusage).
+Event-loop sampling, provider network/inference, tokens, cache behavior, and
+prices remain unknown. Fixed transport output is not real model success or
+reported usage. Reaping and independent process-group retirement are checked;
+this is neither an OS sandbox nor proof against detached descendants. The
+reviewed workload has no command-tool grant or subprocess-producing plugin.
