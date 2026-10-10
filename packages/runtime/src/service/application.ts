@@ -1699,6 +1699,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.submit",
       "client.session.stop",
       "client.session.original.get",
+      "client.session.original.range.get",
       "client.session.usage.get",
       "client.session.recorded.page",
       "client.session.contributors.get",
@@ -1711,6 +1712,48 @@ export async function startPrivateRuntimeApplication(
     ]);
     if (userOnly.has(call.method) && principal !== "user")
       return rpcError(call, -32001, "user principal required");
+
+    const readRetainedSearchOriginal = async (submissionId: string, effectId: string) => {
+      const selected = session;
+      const scope = {
+        identity: selected.identity,
+        clientId: CLIENT_ID,
+        submissionId,
+      };
+      const submission = await journal.readSubmission(scope);
+      const effect = submission?.effects.find((item) => item.effectId === effectId);
+      if (
+        session !== selected ||
+        !effect ||
+        effect.outcome !== "completed" ||
+        effect.resultSequence === null
+      )
+        return undefined;
+      const value = await createOriginalStore({
+        directory: join(stateDirectory, "originals"),
+        scope,
+        journal,
+      }).read(effect);
+      if (session !== selected || value === undefined) return undefined;
+      const retained = retainedSearchOriginal({
+        value,
+        effect,
+        scope,
+        profileId: selected.execution.profileId,
+        root: realpathSync(workspaceDirectory),
+        policy: filePolicy,
+      });
+      if (!retained || revokedFileGrantIds.has(retained.grantId)) return undefined;
+      const bytes = Buffer.from(JSON.stringify(value), "utf8");
+      if (session !== selected || revokedFileGrantIds.has(retained.grantId)) return undefined;
+      return {
+        bytes,
+        origin: retained.operation,
+        reference: { submissionId: scope.submissionId, effectId: effect.effectId },
+        selected,
+        grantId: retained.grantId,
+      };
+    };
 
     try {
       switch (call.method) {
@@ -2825,54 +2868,76 @@ export async function startPrivateRuntimeApplication(
             truncated: page.truncated,
           });
         }
+        case "client.session.original.range.get": {
+          const params = objectParams(call.params, [
+            "submissionId",
+            "effectId",
+            "offset",
+            "length",
+          ]);
+          const offset = params?.["offset"];
+          const length = params?.["length"];
+          if (
+            !params ||
+            !identifier(params["submissionId"]) ||
+            !identifier(params["effectId"]) ||
+            typeof offset !== "number" ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            typeof length !== "number" ||
+            !Number.isSafeInteger(length) ||
+            length < 1 ||
+            length > 8192 ||
+            !Number.isSafeInteger(offset + length)
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const unavailable = () => response(call, { status: "unavailable" });
+          const original = await readRetainedSearchOriginal(
+            params["submissionId"],
+            params["effectId"],
+          );
+          if (!original || offset > original.bytes.length) return unavailable();
+          const end = Math.min(offset + length, original.bytes.length);
+          const bytes = original.bytes.subarray(offset, end);
+          if (session !== original.selected || revokedFileGrantIds.has(original.grantId))
+            return unavailable();
+          return response(call, {
+            status: "available",
+            format: "stored-json",
+            encoding: "base64",
+            offset,
+            byteLength: bytes.length,
+            totalBytes: original.bytes.length,
+            partial: offset !== 0 || end < original.bytes.length,
+            final: end === original.bytes.length,
+            base64: bytes.toString("base64"),
+            reference: original.reference,
+            origin: original.origin,
+          });
+        }
         case "client.session.original.get": {
           const params = objectParams(call.params, ["submissionId", "effectId"]);
           if (!params || !identifier(params["submissionId"]) || !identifier(params["effectId"]))
             return rpcError(call, -32602, "invalid parameters");
-          const selected = session;
-          const scope = {
-            identity: selected.identity,
-            clientId: CLIENT_ID,
-            submissionId: params["submissionId"],
-          };
           const unavailable = () => response(call, { status: "unavailable" });
-          const submission = await journal.readSubmission(scope);
-          const effect = submission?.effects.find((item) => item.effectId === params["effectId"]);
-          if (
-            session !== selected ||
-            !effect ||
-            effect.outcome !== "completed" ||
-            effect.resultSequence === null
-          )
-            return unavailable();
-          const value = await createOriginalStore({
-            directory: join(stateDirectory, "originals"),
-            scope,
-            journal,
-          }).read(effect);
-          if (session !== selected || value === undefined) return unavailable();
-          const retained = retainedSearchOriginal({
-            value,
-            effect,
-            scope,
-            profileId: selected.execution.profileId,
-            root: realpathSync(workspaceDirectory),
-            policy: filePolicy,
-          });
-          if (!retained || revokedFileGrantIds.has(retained.grantId)) return unavailable();
-          const bytes = Buffer.from(JSON.stringify(value), "utf8");
+          const original = await readRetainedSearchOriginal(
+            params["submissionId"],
+            params["effectId"],
+          );
+          if (!original) return unavailable();
+          const { bytes } = original;
           let end = Math.min(bytes.length, 8192);
           while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
           const text = bytes.subarray(0, end).toString("utf8");
-          if (session !== selected || revokedFileGrantIds.has(retained.grantId))
+          if (session !== original.selected || revokedFileGrantIds.has(original.grantId))
             return unavailable();
           return response(call, {
             status: "available",
             text,
             truncated: end < bytes.length,
             totalBytes: bytes.length,
-            reference: { submissionId: scope.submissionId, effectId: effect.effectId },
-            origin: retained.operation,
+            reference: original.reference,
+            origin: original.origin,
           });
         }
         case "client.session.usage.get": {

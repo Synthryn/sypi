@@ -105,6 +105,12 @@ interface CachedProfileView {
 export interface RemoteProfilePeer {
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
+  getSessionOriginalRange?(
+    submissionId: string,
+    effectId: string,
+    offset: number,
+    length: number,
+  ): Promise<ControlObject>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -1597,6 +1603,69 @@ export function createRemoteProfilePeer(
         !record(value["origin"])
       )
         throw new Error("private runtime returned invalid retained original");
+      return value;
+    },
+    async getSessionOriginalRange(
+      submissionId: string,
+      effectId: string,
+      offset: number,
+      length: number,
+    ): Promise<ControlObject> {
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        !Number.isSafeInteger(length) ||
+        length < 1 ||
+        length > 8192 ||
+        !Number.isSafeInteger(offset + length)
+      )
+        throw new TypeError("invalid retained-original range");
+      const value = wireParams(
+        await call("client.session.original.range.get", {
+          submissionId,
+          effectId,
+          offset,
+          length,
+        }),
+      );
+      if (value["status"] === "unavailable" && Object.keys(value).length === 1) return value;
+      const reference = resultObject(value["reference"]);
+      const base64 = value["base64"];
+      const byteLength = value["byteLength"];
+      const totalBytes = value["totalBytes"];
+      if (
+        value["status"] !== "available" ||
+        Object.keys(value).length !== 11 ||
+        value["format"] !== "stored-json" ||
+        value["encoding"] !== "base64" ||
+        value["offset"] !== offset ||
+        typeof base64 !== "string" ||
+        base64.length > Math.ceil(length / 3) * 4 ||
+        typeof byteLength !== "number" ||
+        !Number.isSafeInteger(byteLength) ||
+        byteLength < 0 ||
+        typeof totalBytes !== "number" ||
+        !Number.isSafeInteger(totalBytes) ||
+        totalBytes < 2 ||
+        totalBytes > 1_048_576 ||
+        totalBytes < offset ||
+        byteLength !== Math.min(length, totalBytes - offset) ||
+        !Number.isSafeInteger(offset + byteLength) ||
+        offset + byteLength > totalBytes ||
+        (byteLength === 0) !== (offset === totalBytes) ||
+        typeof value["partial"] !== "boolean" ||
+        typeof value["final"] !== "boolean" ||
+        value["partial"] !== (offset !== 0 || offset + byteLength < totalBytes) ||
+        value["final"] !== (offset + byteLength === totalBytes) ||
+        Object.keys(reference).length !== 2 ||
+        reference["submissionId"] !== submissionId ||
+        reference["effectId"] !== effectId ||
+        !record(value["origin"])
+      )
+        throw new Error("private runtime returned invalid retained-original range");
+      const bytes = Buffer.from(base64, "base64");
+      if (bytes.length !== byteLength || bytes.toString("base64") !== base64)
+        throw new Error("private runtime returned invalid retained-original range");
       return value;
     },
     async getSessionContributors(

@@ -17,7 +17,11 @@ import {
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
@@ -25,6 +29,7 @@ import { startPrivateRuntimeApplication } from "./application.ts";
 
 const readBarrier = vi.hoisted(() => ({
   path: "",
+  remaining: 0,
   entered: undefined as (() => void) | undefined,
   gate: undefined as Promise<void> | undefined,
 }));
@@ -33,8 +38,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return {
     ...actual,
     open: async (...args: Parameters<typeof actual.open>) => {
-      if (args[0] === readBarrier.path) {
-        readBarrier.path = "";
+      if (args[0] === readBarrier.path && readBarrier.remaining > 0) {
+        readBarrier.remaining--;
+        if (readBarrier.remaining === 0) readBarrier.path = "";
         readBarrier.entered?.();
         await readBarrier.gate;
       }
@@ -176,9 +182,17 @@ it("private user reads a retained search original under current authority", asyn
   try {
     const user = await connect("user");
     const control = await connect("user");
+    const rangeConnection = await connect("user");
     const peer = createRemoteProfilePeer(user);
     if (!peer.getSessionOriginal) throw new Error("missing retained-original client capability");
     const readOriginal = peer.getSessionOriginal.bind(peer);
+    if (!peer.getSessionOriginalRange)
+      throw new Error("missing retained-original range client capability");
+    const readOriginalRange = peer.getSessionOriginalRange.bind(peer);
+    const rangePeer = createRemoteProfilePeer(rangeConnection);
+    if (!rangePeer.getSessionOriginalRange)
+      throw new Error("missing retained-original range client capability");
+    const readOriginalRangeDuringBarrier = rangePeer.getSessionOriginalRange.bind(rangePeer);
     const opened = await result(user, "client.runtime.open", {});
     const projection = object(parseControlFrame(Buffer.from(text(opened["frame"]))).value);
     const identity = object(projection["identity"]);
@@ -240,6 +254,43 @@ it("private user reads a retained search original under current authority", asyn
     const captured = object(JSON.parse(text(available["text"])));
     expect(object(captured["result"])["matches"]).toEqual([0, 12]);
     expect(object(available["origin"])["grantId"]).toBe("read");
+    const smallBytes = Buffer.from(JSON.stringify(captured), "utf8");
+    const smallRange = await readOriginalRange("search", "search-once", 0, 8192);
+    expect(smallRange).toMatchObject({
+      status: "available",
+      format: "stored-json",
+      encoding: "base64",
+      offset: 0,
+      byteLength: smallBytes.length,
+      totalBytes: smallBytes.length,
+      partial: false,
+      final: true,
+      reference: { submissionId: "search", effectId: "search-once" },
+    });
+    expect(Buffer.from(text(smallRange["base64"]), "base64")).toEqual(smallBytes);
+    expect(object(smallRange["origin"])["grantId"]).toBe("read");
+    expect(await readOriginalRange("search", "search-once", smallBytes.length, 1)).toMatchObject({
+      status: "available",
+      offset: smallBytes.length,
+      byteLength: 0,
+      totalBytes: smallBytes.length,
+      partial: true,
+      final: true,
+      base64: "",
+    });
+    expect(
+      await readOriginalRange("search", "search-once", smallBytes.length - 2, 8192),
+    ).toMatchObject({
+      status: "available",
+      offset: smallBytes.length - 2,
+      byteLength: 2,
+      totalBytes: smallBytes.length,
+      partial: true,
+      final: true,
+    });
+    expect(await readOriginalRange("search", "search-once", smallBytes.length + 1, 1)).toEqual({
+      status: "unavailable",
+    });
     expect(readdirSync(join(stateDirectory, "originals"))).toHaveLength(1);
     const requestCount = providerRequests;
     expect(requestCount).toBe(2);
@@ -252,6 +303,14 @@ it("private user reads a retained search original under current authority", asyn
         await rpc(await connect(principal), "client.session.original.get", {
           submissionId: "search",
           effectId: "search-once",
+        }),
+      ).toMatchObject({ error: { code: -32001 } });
+      expect(
+        await rpc(await connect(principal), "client.session.original.range.get", {
+          submissionId: "search",
+          effectId: "search-once",
+          offset: 0,
+          length: 1,
         }),
       ).toMatchObject({ error: { code: -32001 } });
     }
@@ -271,6 +330,33 @@ it("private user reads a retained search original under current authority", asyn
         }),
       ).toMatchObject({ error: { code: -32602 } });
     }
+    for (const [offset, length] of [
+      [-1, 1],
+      [0, -1],
+      [0, 0],
+      [0, 8193],
+      [0.5, 1],
+      [0, 1.5],
+      [Number.MAX_SAFE_INTEGER, 8192],
+    ]) {
+      expect(
+        await rpc(user, "client.session.original.range.get", {
+          submissionId: "search",
+          effectId: "search-once",
+          offset,
+          length,
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
+    }
+    expect(
+      await rpc(user, "client.session.original.range.get", {
+        submissionId: "search",
+        effectId: "search-once",
+        offset: 0,
+        length: 1,
+        profileId: "untrusted",
+      }),
+    ).toMatchObject({ error: { code: -32602 } });
     expect(await readOriginal("missing", "search-once")).toEqual({ status: "unavailable" });
     expect(await readOriginal("search", "wrong-effect")).toEqual({ status: "unavailable" });
     expect(await openedJournal.lastSequence()).toBe(sequence);
@@ -389,23 +475,57 @@ it("private user reads a retained search original under current authority", asyn
       text: expectedPrefix,
     });
     expect(Buffer.byteLength(text(large["text"]))).toBe(8191);
+    const largeRangeFirst = await readOriginalRange("large", "large", 0, 8192);
+    const largeRangeSecond = await readOriginalRange("large", "large", 8192, 8192);
+    expect(largeRangeFirst).toMatchObject({
+      status: "available",
+      offset: 0,
+      byteLength: 8192,
+      totalBytes: storedBytes.length,
+      partial: true,
+      final: false,
+    });
+    expect(largeRangeSecond).toMatchObject({
+      status: "available",
+      offset: 8192,
+      byteLength: storedBytes.length - 8192,
+      totalBytes: storedBytes.length,
+      partial: true,
+      final: true,
+    });
+    expect(
+      Buffer.concat([
+        Buffer.from(text(largeRangeFirst["base64"]), "base64"),
+        Buffer.from(text(largeRangeSecond["base64"]), "base64"),
+      ]),
+    ).toEqual(storedBytes);
+    expect(Buffer.from(text(largeRangeFirst["base64"]), "base64").at(-1)).toBe(0xc3);
+    expect(Buffer.from(text(largeRangeSecond["base64"]), "base64")[0]).toBe(0xa9);
+    expect(await openedJournal.lastSequence()).toBe(largeSequence);
     const created = await result(user, "client.profile.create", { displayName: "Other session" });
     const otherId = text(object(object(created["result"])["profile"])["id"]);
-    let sessionEntered!: () => void;
-    const sessionStarted = new Promise<void>((resolve) => {
-      sessionEntered = resolve;
+    let enterBothSessionReads!: () => void;
+    const bothSessionReadsStarted = new Promise<void>((resolve) => {
+      enterBothSessionReads = resolve;
     });
+    let sessionReadEntries = 0;
     readBarrier.path = originalPath;
-    readBarrier.entered = sessionEntered;
+    readBarrier.remaining = 2;
+    readBarrier.entered = () => {
+      sessionReadEntries++;
+      if (sessionReadEntries === 2) enterBothSessionReads();
+    };
     readBarrier.gate = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
     const switchedRead = readOriginal("search", "search-once");
-    await sessionStarted;
+    const switchedRangeRead = readOriginalRangeDuringBarrier("search", "search-once", 0, 16);
+    await bothSessionReadsStarted;
     await result(control, "client.profile.select", { profileId: otherId });
     if (!releaseRead) throw new Error("read barrier release was unavailable");
     releaseRead();
     expect(await switchedRead).toEqual({ status: "unavailable" });
+    expect(await switchedRangeRead).toEqual({ status: "unavailable" });
     expect(await readOriginal("search", "search-once")).toEqual({ status: "unavailable" });
     await result(user, "client.profile.select", { profileId: text(execution["profileId"]) });
     expect(await readOriginal("search", "search-once")).toMatchObject({ status: "available" });
@@ -420,24 +540,91 @@ it("private user reads a retained search original under current authority", asyn
     const started = new Promise<void>((resolve) => {
       entered = resolve;
     });
+    expect(await readOriginalRange("search", "search-once", 0, 16)).toMatchObject({
+      status: "available",
+      offset: 0,
+      byteLength: 16,
+      partial: true,
+      final: false,
+    });
     readBarrier.path = originalPath;
-    readBarrier.entered = entered;
+    readBarrier.remaining = 2;
+    let revokedReadEntries = 0;
+    readBarrier.entered = () => {
+      revokedReadEntries++;
+      if (revokedReadEntries === 2) entered();
+    };
     readBarrier.gate = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
     const pending = readOriginal("search", "search-once");
+    const pendingRange = readOriginalRangeDuringBarrier("search", "search-once", 16, 16);
     await started;
     await result(control, "client.file.grant.revoke", { grantId: "read" });
     if (!releaseRead) throw new Error("read barrier release was unavailable");
     releaseRead();
     expect(await pending).toEqual({ status: "unavailable" });
+    expect(await pendingRange).toEqual({ status: "unavailable" });
     expect(await readOriginal("search", "search-once")).toEqual({ status: "unavailable" });
+    expect(await readOriginalRange("search", "search-once", 16, 16)).toEqual({
+      status: "unavailable",
+    });
     expect(await openedJournal.lastSequence()).toBe(beforeRetrieval);
     expect(providerRequests).toBe(requestCount);
     expect(readFileSync(originalPath)).toEqual(originalBytes);
+    const validRange = {
+      status: "available",
+      format: "stored-json",
+      encoding: "base64",
+      offset: 0,
+      byteLength: 1,
+      totalBytes: 2,
+      partial: true,
+      final: false,
+      base64: "YQ==",
+      reference: { submissionId: "search", effectId: "search-once" },
+      origin: { grantId: "read" },
+    } satisfies ControlObject;
+    for (const { response: malformed, length } of [
+      { response: { ...validRange, base64: "YQ" }, length: 1 },
+      { response: { ...validRange, byteLength: 2 }, length: 1 },
+      { response: validRange, length: 2 },
+      { response: { ...validRange, totalBytes: 1_048_577 }, length: 1 },
+    ]) {
+      const malformedConnection: PrivateLocalConnection = {
+        sendFrame: async (frame) => {
+          const rangeRequest = parseRpcEnvelope(frame);
+          if (rangeRequest.kind !== "request") throw new Error("expected range request");
+          return encodeRpcResponse(rangeRequest.id, { result: malformed });
+        },
+        onFrame: () => () => {},
+        close: async () => {},
+      };
+      const malformedPeer = createRemoteProfilePeer(malformedConnection);
+      if (!malformedPeer.getSessionOriginalRange)
+        throw new Error("missing retained-original range capability");
+      await expect(
+        malformedPeer.getSessionOriginalRange("search", "search-once", 0, length),
+      ).rejects.toThrow("invalid retained-original range");
+    }
+    const invalidRequestPeer = createRemoteProfilePeer({
+      sendFrame: async () => {
+        throw new Error("invalid request reached the transport");
+      },
+      onFrame: () => () => {},
+      close: async () => {},
+    });
+    if (!invalidRequestPeer.getSessionOriginalRange)
+      throw new Error("missing retained-original range capability");
+    await expect(
+      invalidRequestPeer.getSessionOriginalRange("search", "search-once", 0, 0),
+    ).rejects.toThrow("invalid retained-original range");
   } finally {
     releaseRead?.();
     readBarrier.path = "";
+    readBarrier.remaining = 0;
+    readBarrier.entered = undefined;
+    readBarrier.gate = undefined;
     await journal?.close();
     for (const connection of connections) await connection.close();
     await application.waitForActiveDispatches();
