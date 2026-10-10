@@ -103,6 +103,7 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -200,6 +201,12 @@ export interface RemoteProfilePeer {
     submissionId: string,
     execution: ExecutionIdentity,
   ): Promise<void>;
+}
+
+export interface RemoteRecordedSessionPage {
+  readonly sessions: readonly EventHistoryIdentity[];
+  readonly nextCursor: string | null;
+  readonly truncated: boolean;
 }
 
 export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProviderBindings {
@@ -1154,6 +1161,55 @@ export function createRemoteProfilePeer(
   return {
     async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.runtime.open", {}));
+    },
+    async pageRecordedSessions(cursor): Promise<RemoteRecordedSessionPage> {
+      const value = resultObject(
+        await call("client.session.recorded.page", cursor === undefined ? {} : { cursor }),
+      );
+      const sessions = value["sessions"];
+      const nextCursor = value["nextCursor"];
+      const truncated = value["truncated"];
+      if (
+        Object.keys(value).length !== 3 ||
+        !Object.hasOwn(value, "sessions") ||
+        !Object.hasOwn(value, "nextCursor") ||
+        !Object.hasOwn(value, "truncated") ||
+        !Array.isArray(sessions) ||
+        sessions.length > 64 ||
+        typeof truncated !== "boolean" ||
+        (nextCursor !== null &&
+          (typeof nextCursor !== "string" ||
+            nextCursor.length === 0 ||
+            nextCursor.length > 16_384)) ||
+        truncated !== (nextCursor !== null) ||
+        (truncated && sessions.length !== 64)
+      )
+        throw new Error("private runtime returned invalid recorded session page");
+      const identities: EventHistoryIdentity[] = [];
+      for (const item of sessions) {
+        if (
+          !record(item) ||
+          Object.keys(item).length !== 3 ||
+          !stopIdentifier(item["runtimeId"]) ||
+          !stopIdentifier(item["historyId"]) ||
+          !stopIdentifier(item["sessionId"])
+        )
+          throw new Error("private runtime returned invalid recorded session identity");
+        const identity = {
+          runtimeId: item["runtimeId"],
+          historyId: item["historyId"],
+          sessionId: item["sessionId"],
+        };
+        const first = identities[0];
+        if (
+          (first &&
+            (first.runtimeId !== identity.runtimeId || first.historyId !== identity.historyId)) ||
+          identities.some((previous) => previous.sessionId === identity.sessionId)
+        )
+          throw new Error("private runtime returned inconsistent recorded session identities");
+        identities.push(identity);
+      }
+      return { sessions: identities, nextCursor, truncated };
     },
     async selectProfile(profileId): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.profile.select", { profileId }));

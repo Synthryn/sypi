@@ -100,7 +100,6 @@ import {
   openJournal,
   type Journal,
   type JournalDiscoveryBatch,
-  type OpenJournal,
 } from "../storage/journal.ts";
 import {
   openSessionViewStore,
@@ -1397,7 +1396,7 @@ export async function startPrivateRuntimeApplication(
   } catch {
     /* Usage storage is optional evidence, never producer authority. */
   }
-  let journal: OpenJournal;
+  let journal: Awaited<ReturnType<typeof openJournal>>;
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
   } catch (error) {
@@ -1698,6 +1697,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.submit",
       "client.session.stop",
       "client.session.usage.get",
+      "client.session.recorded.page",
       "client.session.contributors.get",
       "client.approval.decide",
       "client.command.approval.decide",
@@ -2801,6 +2801,26 @@ export async function startPrivateRuntimeApplication(
             binding: pending.request.bindings.decision,
           });
           return response(call, { decision, approvalId: supplied.approvalId });
+        }
+        case "client.session.recorded.page": {
+          const params = objectParamsWithOptional(call.params, [], ["cursor"]);
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16_384))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          const page = await journal.pageSessions(
+            { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID },
+            typeof cursor === "string" ? cursor : undefined,
+          );
+          return response(call, {
+            sessions: page.sessions,
+            nextCursor: page.nextCursor ?? null,
+            truncated: page.truncated,
+          });
         }
         case "client.session.usage.get": {
           const params = objectParams(call.params, ["profileId", "submissionId"]);
