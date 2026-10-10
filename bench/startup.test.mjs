@@ -18,10 +18,12 @@ import { createInterface } from "node:readline";
 import { isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import { observeOwnedProcessRSS } from "./process-rss.mjs";
 
 const ROOT = resolvePath(fileURLToPath(new URL("../", import.meta.url)));
 const CASE = "private startup workload retains all samples and resource limits";
 const CATALOG_CASE = "private catalog startup distinguishes empty and 300 recorded sessions";
+const RSS_CATALOG_CASE = "private catalog startup records owned runtime RSS";
 const CATALOG_SEED = "catalog-v1";
 const LABELS = ["first-process", "repeated-process-2", "repeated-process-3"];
 const READY = "SyPi private runtime ready";
@@ -383,7 +385,12 @@ async function runSample(index, label, paths, env, options = {}) {
     },
     runtime: {
       ready: false,
-      maxRSS: unknown("Node ChildProcess has no per-child resourceUsage; no OS sampler is used"),
+      maxRSS: unknown(
+        options.runtimeRSS
+          ? "runtime high-water RSS is unavailable; current RSS is not a peak"
+          : "Node ChildProcess has no per-child resourceUsage; no OS sampler is used",
+      ),
+      ...(options.runtimeRSS ? { rss: unknown("catalog checkpoint was not reached") } : {}),
     },
     client: {
       authenticatedSnapshot: null,
@@ -495,6 +502,15 @@ async function runSample(index, label, paths, env, options = {}) {
       sample.externalNetworkEffects = unknown(
         "provider/network instrumentation is unavailable for the measured runtime",
       );
+    }
+    if (options.runtimeRSS) {
+      sample.runtime.rss = await observeOwnedProcessRSS(runtime, {
+        expectedGroup: runtime.pid,
+        deadline: options.workDeadline,
+        checkpoint: "after-authenticated-catalog-snapshot",
+      });
+      if (sample.runtime.rss.status !== "measured")
+        fail(sample, "runtime-rss", new Error(sample.runtime.rss.reason));
     }
     sample.client.maxRSS =
       Number.isFinite(snapshot.maxRSS) && snapshot.maxRSS >= 0
@@ -1118,7 +1134,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
   return result;
 }
 
-test(CATALOG_CASE, { timeout: 160_000 }, async () => {
+async function runCatalogWorkload(caseName, runtimeRSS = false) {
   const deadline = now() + 150_000_000_000n;
   const workDeadline = deadline - 20_000_000_000n;
   assert.equal(process.versions.node.split(".")[0], "22", "workload requires prepared Node 22");
@@ -1144,7 +1160,7 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
   const writeRecord = (value) => writeSync(fd, `${JSON.stringify(value)}\n`);
   writeRecord({
     type: "metadata",
-    caseName: CATALOG_CASE,
+    caseName,
     workload:
       "packed private runtime startup, authenticated snapshot, and bounded recorded-session pages",
     recordedAt: new Date().toISOString(),
@@ -1170,9 +1186,14 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
         semantics:
           "per-process high-water RSS through all catalog pages; not heap; excludes runtime and descendants",
       },
-      runtimeProcess: unknown(
-        "Node ChildProcess has no per-child resourceUsage; no OS sampler is used",
-      ),
+      runtimeProcess: runtimeRSS
+        ? {
+            source: "/bin/ps -p <owned PID> -o pid=,pgid=,rss=",
+            unit: "KiB",
+            checkpoint: "after-authenticated-catalog-snapshot",
+            semantics: "current owned runtime RSS only; not high-water, heap, or tree RSS",
+          }
+        : unknown("Node ChildProcess has no per-child resourceUsage; no OS sampler is used"),
       concurrentProcessTree: unknown(
         "no process-tree RSS census; per-process peaks are not summed",
       ),
@@ -1291,6 +1312,7 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
       admitPhase(workDeadline, 25_000, "empty sample");
       const emptySample = await runSample(1, "empty-catalog", empty, env, {
         catalogRead: true,
+        runtimeRSS,
         deadline,
         workDeadline,
         allowForcedTermination: false,
@@ -1300,7 +1322,8 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
       writeRecord(emptySample);
       if (
         emptySample.shutdown.processGroup?.status !== "empty" ||
-        !emptySample.client.closeObserved
+        !emptySample.client.closeObserved ||
+        emptySample.runtime.rss?.observer?.cleanupComplete === false
       )
         cleanupIncomplete = true;
     }
@@ -1308,6 +1331,7 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
       admitPhase(workDeadline, 25_000, "populated sample");
       const populatedSample = await runSample(2, "300-recorded-sessions", populated, env, {
         catalogRead: true,
+        runtimeRSS,
         deadline,
         workDeadline,
         allowForcedTermination: false,
@@ -1318,7 +1342,8 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
       writeRecord(populatedSample);
       const runtimeClosed =
         populatedSample.shutdown.processGroup?.status === "empty" &&
-        populatedSample.client.closeObserved;
+        populatedSample.client.closeObserved &&
+        populatedSample.runtime.rss?.observer?.cleanupComplete !== false;
       if (runtimeClosed) {
         const journalAfter = await catalogJournalSnapshot(
           populated,
@@ -1426,6 +1451,20 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
     expectedArchiveHash,
     "prepared archive changed or disappeared during measurement",
   );
+  if (runtimeRSS) {
+    for (const sample of measured) {
+      assert.equal(sample.runtime.rss.status, "measured");
+      assert.ok(sample.runtime.rss.currentKiB > 0);
+      assert.equal(sample.runtime.rss.pid, sample.runtime.rss.group);
+      assert.equal(sample.runtime.rss.observer.cleanupComplete, true);
+      assert.ok(
+        BigInt(sample.runtime.rss.observer.endedAtNs) >=
+          BigInt(sample.runtime.rss.observer.startedAtNs),
+      );
+      assert.equal(sample.runtime.maxRSS.status, "unknown");
+      assert.equal(sample.processTreeMaxRSS.status, "unknown");
+    }
+  }
   assert.equal(metadata.sampleCount, 2);
   assert.deepEqual(metadata.sampleLabels, ["empty-catalog", "300-recorded-sessions"]);
   assert.equal(metadata.fixture.seed, CATALOG_SEED);
@@ -1538,7 +1577,10 @@ test(CATALOG_CASE, { timeout: 160_000 }, async () => {
       });
     }
   }
-});
+}
+
+test(CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(CATALOG_CASE));
+test(RSS_CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(RSS_CATALOG_CASE, true));
 
 function outputDirectory(value) {
   assert.ok(
