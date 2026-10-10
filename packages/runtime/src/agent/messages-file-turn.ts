@@ -1,3 +1,8 @@
+import {
+  withToolContributors,
+  type RecordContributors,
+  type RequestContributor,
+} from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
@@ -254,6 +259,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly selection: MessagesSelection;
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -326,6 +332,7 @@ export function runAdmittedMessagesFileLoop(input: {
         commandExecutor,
         signal,
         input.recordUsage,
+        input.recordContributors,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -354,6 +361,7 @@ async function executeMessagesFileLoop(
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
+  recordContributors: RecordContributors | undefined,
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -390,6 +398,7 @@ async function executeMessagesFileLoop(
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
+    let contributors: readonly RequestContributor[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -404,6 +413,7 @@ async function executeMessagesFileLoop(
         ...context.fields,
         tools: toolDefinitions,
       });
+      contributors = withToolContributors(context.contributors, "messages", toolDefinitions);
       intent = buildProviderRequestIntent({
         provider: "messages",
         phase: "loop-round",
@@ -423,11 +433,13 @@ async function executeMessagesFileLoop(
     }
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
+      ...(recordContributors === undefined ? {} : { recordContributors }),
       journal,
       scope,
       admitted,
       requestId,
       intent,
+      contributors,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -586,9 +598,11 @@ async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly scope: JournalScope;
   readonly requestId: string;
   readonly intent: ControlObject;
+  readonly contributors: readonly RequestContributor[];
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -606,6 +620,16 @@ async function requestRound(input: {
   try {
     const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
     if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+    try {
+      input.recordContributors?.({
+        scope: input.scope,
+        effectId: input.requestId,
+        intentSequence: receipt.sequence,
+        contributors: input.contributors,
+      });
+    } catch {
+      // Observational sidecar failures never change effect authorization or results.
+    }
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

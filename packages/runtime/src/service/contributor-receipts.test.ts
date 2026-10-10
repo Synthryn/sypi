@@ -1,0 +1,651 @@
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { crc32 } from "node:zlib";
+import { expect, it } from "vitest";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { UsageProvider } from "../usage/reported.ts";
+import { parseContributorReadback } from "../usage/contributors.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+  type PrivateRuntimeProvider,
+} from "./application.ts";
+
+const initial = "usage input note\n";
+const replacement = "usage approved edit\n";
+const revision = `sha256:${createHash("sha256").update(initial).digest("hex")}`;
+const tools = [
+  { id: "usage-read", name: "read", input: { path: "allowed/note.txt" } },
+  {
+    id: "usage-edit",
+    name: "edit",
+    input: { path: "allowed/note.txt", expectedRevision: revision, replacement },
+  },
+];
+function required<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new Error(`missing ${label}`);
+  return value;
+}
+function object(value: unknown): ControlObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("expected object");
+  return value as ControlObject;
+}
+function event(type: string, fields: ControlObject): string {
+  return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
+}
+function data(fields: ControlObject): string {
+  return `data: ${JSON.stringify(fields)}\n\n`;
+}
+function sse(body: string): Response {
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+function header(name: string, value: string): Uint8Array {
+  const n = new TextEncoder().encode(name),
+    v = new TextEncoder().encode(value);
+  const bytes = new Uint8Array(4 + n.length + v.length);
+  bytes[0] = n.length;
+  bytes.set(n, 1);
+  bytes[n.length + 1] = 7;
+  new DataView(bytes.buffer).setUint16(n.length + 2, v.length, false);
+  bytes.set(v, n.length + 4);
+  return bytes;
+}
+function eventFrame(type: string, payload: ControlObject): Uint8Array {
+  const headers = [
+    header(":message-type", "event"),
+    header(":event-type", type),
+    header(":content-type", "application/json"),
+  ];
+  const size = headers.reduce((sum, bytes) => sum + bytes.length, 0);
+  const body = new TextEncoder().encode(JSON.stringify(payload));
+  const bytes = new Uint8Array(16 + size + body.length);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, bytes.length, false);
+  view.setUint32(4, size, false);
+  view.setUint32(8, crc32(bytes.subarray(0, 8)), false);
+  let offset = 12;
+  for (const h of headers) {
+    bytes.set(h, offset);
+    offset += h.length;
+  }
+  bytes.set(body, offset);
+  view.setUint32(bytes.length - 4, crc32(bytes.subarray(0, bytes.length - 4)), false);
+  return bytes;
+}
+function providerResponse(provider: UsageProvider, round: number): Response {
+  const toolRound = round === 1;
+  if (provider === "responses") {
+    const output: ControlObject[] = toolRound
+      ? tools.map((tool) => ({
+          id: tool.id + "-item",
+          type: "function_call",
+          call_id: tool.id,
+          name: tool.name,
+          arguments: JSON.stringify(tool.input),
+        }))
+      : [
+          {
+            id: "usage-text",
+            type: "message",
+            status: "completed",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Edited." }],
+          },
+        ];
+    let body = "";
+    output.forEach((item, index) => {
+      const id = item["id"];
+      if (item["type"] === "function_call") {
+        body += event("response.output_item.added", {
+          response_id: "usage-response",
+          output_index: index,
+          item: { ...item, arguments: "" },
+        });
+        body += event("response.function_call_arguments.delta", {
+          response_id: "usage-response",
+          output_index: index,
+          item_id: id,
+          delta: item["arguments"],
+        });
+        body += event("response.function_call_arguments.done", {
+          response_id: "usage-response",
+          output_index: index,
+          item_id: id,
+          arguments: item["arguments"],
+        });
+      } else {
+        body += event("response.output_item.added", {
+          response_id: "usage-response",
+          output_index: index,
+          item: { id, type: "message", role: "assistant", content: [] },
+        });
+        body += event("response.output_text.done", {
+          response_id: "usage-response",
+          output_index: index,
+          content_index: 0,
+          item_id: id,
+          text: "Edited.",
+        });
+      }
+      body += event("response.output_item.done", {
+        response_id: "usage-response",
+        output_index: index,
+        item,
+      });
+    });
+    return sse(
+      body +
+        event("response.completed", {
+          response_id: "usage-response",
+          response: {
+            id: "usage-response",
+            status: "completed",
+            output,
+            usage: {
+              input_tokens: 19,
+              output_tokens: 0,
+              total_tokens: 19,
+              input_tokens_details: { cached_tokens: 3 },
+              debug: "discard-private-key",
+            },
+          },
+        }),
+    );
+  }
+  if (provider === "messages") {
+    const usage = toolRound
+      ? { input_tokens: 19, output_tokens: 0, cache_read_input_tokens: 3 }
+      : undefined;
+    let body = event("message_start", {
+      message: {
+        id: "usage-message",
+        type: "message",
+        role: "assistant",
+        model: "usage-model",
+        content: [],
+        ...(usage ? { usage } : {}),
+      },
+    });
+    const blocks = toolRound
+      ? tools.map((tool) => ({ type: "tool_use", id: tool.id, name: tool.name, input: tool.input }))
+      : [{ type: "text", text: "Edited." }];
+    blocks.forEach((block, index) => {
+      body += event("content_block_start", { index, content_block: block });
+      body += event("content_block_stop", { index });
+    });
+    return sse(
+      body +
+        event("message_delta", {
+          delta: { stop_reason: toolRound ? "tool_use" : "end_turn", stop_sequence: null },
+          ...(usage ? { usage } : {}),
+        }) +
+        event("message_stop", {}),
+    );
+  }
+  if (provider === "generate-content")
+    return sse(
+      data({
+        candidates: [
+          {
+            index: 0,
+            content: {
+              role: "model",
+              parts: toolRound
+                ? tools.map((tool) => ({
+                    functionCall: { id: tool.id, name: tool.name, args: tool.input },
+                  }))
+                : [{ text: "Bounded reply." }],
+            },
+            finishReason: toolRound ? "STOP" : "MAX_TOKENS",
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 19,
+          candidatesTokenCount: 0,
+          totalTokenCount: 19,
+          cachedContentTokenCount: 3,
+        },
+      }),
+    );
+  if (provider === "chat-completions") {
+    const choice = {
+      index: 0,
+      delta: toolRound
+        ? {
+            tool_calls: tools.map((tool, index) => ({
+              index,
+              id: tool.id,
+              type: "function",
+              function: { name: tool.name, arguments: JSON.stringify(tool.input) },
+            })),
+          }
+        : { role: "assistant", content: "Edited." },
+      finish_reason: toolRound ? "tool_calls" : "stop",
+    };
+    return sse(
+      data({
+        id: "usage-chat",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "usage-model",
+        choices: [choice],
+        usage: {
+          prompt_tokens: 19,
+          completion_tokens: 0,
+          total_tokens: 19,
+          prompt_tokens_details: { cached_tokens: 3, cache_write_tokens: 0 },
+        },
+      }) + "data: [DONE]\n\n",
+    );
+  }
+  const frames = [eventFrame("messageStart", { role: "assistant" })];
+  if (toolRound)
+    tools.forEach((tool, contentBlockIndex) => {
+      frames.push(
+        eventFrame("contentBlockStart", {
+          contentBlockIndex,
+          start: { toolUse: { toolUseId: tool.id, name: tool.name } },
+        }),
+        eventFrame("contentBlockDelta", {
+          contentBlockIndex,
+          delta: { toolUse: { input: JSON.stringify(tool.input) } },
+        }),
+        eventFrame("contentBlockStop", { contentBlockIndex }),
+      );
+    });
+  else
+    frames.push(
+      eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "Edited." } }),
+      eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+    );
+  frames.push(
+    eventFrame("messageStop", { stopReason: toolRound ? "tool_use" : "end_turn" }),
+    eventFrame("metadata", {
+      usage: { inputTokens: 19, outputTokens: 0, totalTokens: 19, cacheReadInputTokens: 3 },
+    }),
+  );
+  const bytes = new Uint8Array(frames.reduce((sum, frame) => sum + frame.length, 0));
+  let offset = 0;
+  for (const frame of frames) {
+    bytes.set(frame, offset);
+    offset += frame.length;
+  }
+  return new Response(bytes, { headers: { "content-type": "application/vnd.amazon.eventstream" } });
+}
+let nextId = 0;
+async function rpc(connection: PrivateLocalConnection, method: string, params: ControlObject) {
+  return parseRpcEnvelope(
+    await connection.sendFrame(encodeRpcRequest(method, `usage-${++nextId}`, params)),
+  );
+}
+function result(value: ReturnType<typeof parseRpcEnvelope>): ControlObject {
+  if (value.kind !== "response" || "error" in value) throw new Error("request failed");
+  return object(value.result);
+}
+function waitNotice(connection: PrivateLocalConnection, method: string): Promise<ControlObject> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(`missing ${method}`));
+    }, 2500);
+    const unsubscribe = connection.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind === "notification" && notice.method === method) {
+        clearTimeout(timeout);
+        unsubscribe();
+        resolve(object(notice.params));
+      }
+    });
+  });
+}
+
+const skillDocument = (text: string) =>
+  `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
+
+it("trusted contributor readback captures actual five-format sources without replay", async () => {
+  for (const providerKind of [
+    "responses",
+    "messages",
+    "generate-content",
+    "bedrock-converse",
+    "chat-completions",
+  ] as const) {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), `sypi-usage-${providerKind}-`));
+    const stateDirectory = join(temporary, "state"),
+      workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(workspaceDirectory, "allowed/note.txt"), initial);
+    const skillFile = join(workspaceDirectory, "allowed/reader/SKILL.md");
+    mkdirSync(join(workspaceDirectory, "allowed/reader"), { mode: 0o700 });
+    writeFileSync(skillFile, skillDocument("synthetic-secret-original-skill"));
+    let requests = 0;
+    let editingControl: PrivateLocalConnection | undefined;
+    let editingProfile: string | undefined;
+    const bodies: ControlObject[] = [];
+    let editedProfileSave: unknown;
+    const fetcher: typeof fetch = async (_url, init) => {
+      if (typeof init?.body !== "string") throw new Error("missing provider body");
+      bodies.push(object(JSON.parse(init.body)));
+      requests++;
+      if (requests > 2) throw new Error("provider replayed");
+      if (requests === 1) {
+        writeFileSync(skillFile, skillDocument("synthetic-secret-later-skill"));
+        const control = required(editingControl, "editing control"),
+          profileId = required(editingProfile, "editing profile");
+        await rpc(control, "client.profile.instructions.set", {
+          profileId,
+          text: "synthetic-secret-later-profile",
+        });
+        editedProfileSave = result(await rpc(control, "client.profile.save", { profileId }))[
+          "result"
+        ];
+      }
+      return providerResponse(providerKind, requests);
+    };
+    const base = {
+      label: "Usage provider",
+      credentialReference: "usage-credential",
+      modelReference: "usage-model-reference",
+      selection: {
+        accountId: "usage-account",
+        apiKey: "synthetic-private-key",
+        model: "usage-model",
+      },
+      fetcher,
+    };
+    const provider: PrivateRuntimeProvider =
+      providerKind === "bedrock-converse"
+        ? {
+            ...base,
+            kind: providerKind,
+            maxOutputTokens: 32,
+            selection: { ...base.selection, region: "us-east-1" },
+          }
+        : providerKind === "messages" || providerKind === "generate-content"
+          ? { ...base, kind: providerKind, maxOutputTokens: 32 }
+          : { ...base, kind: providerKind };
+    let application: PrivateRuntimeApplication | undefined;
+    const clients: PrivateLocalConnection[] = [];
+    try {
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [{ id: "usage-files", directory: "allowed", operations: ["read", "edit"] }],
+        selectedSkillIds: ["reader"],
+      });
+      const connect = async (principal: "user" | "model" | "plugin") => {
+        const runtime = required(application, "active runtime");
+        const client = await connectPrivateLocalService({
+          socketPath: runtime.socketPath,
+          credentialPath: runtime.credentialPaths[principal],
+        });
+        clients.push(client);
+        return client;
+      };
+      const user = await connect("user"),
+        control = await connect("user"),
+        model = await connect("model"),
+        plugin = await connect("plugin");
+      const opened = result(await rpc(user, "client.runtime.open", {}));
+      const profileId = object(opened["profile"])["id"];
+      if (typeof profileId !== "string") throw new Error("missing profile");
+      const projection = object(
+        parseControlFrame(new TextEncoder().encode(opened["frame"] as string)).value,
+      );
+      const submissions = object(projection["state"])["submissions"];
+      if (!Array.isArray(submissions)) throw new Error("missing submissions");
+      const execution = object(object(submissions.at(-1))["execution"]);
+      await rpc(user, "client.profile.instructions.set", {
+        profileId,
+        text: "synthetic-secret-profile",
+      });
+      expect(result(await rpc(user, "client.profile.save", { profileId }))["result"]).toMatchObject(
+        { status: "saved" },
+      );
+      editingControl = control;
+      editingProfile = profileId;
+      const submissionId = "contributor-native-submission";
+      for (const denied of [model, plugin])
+        expect(
+          await rpc(denied, "client.session.contributors.get", { profileId, submissionId }),
+        ).toMatchObject({ kind: "response", error: { code: -32001 } });
+      expect(
+        await rpc(user, "client.session.contributors.get", {
+          profileId,
+          submissionId,
+          identity: {},
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32602 } });
+      const peer = createRemoteProfilePeer(control);
+      expect(await peer.getSessionContributors(profileId, "missing-submission")).toMatchObject({
+        status: "unknown",
+        requests: [],
+      });
+      const terminalPromise = waitNotice(user, "runtime.session.terminal"),
+        approvalPromise = waitNotice(user, "runtime.approval.pending");
+      for (const notice of [terminalPromise, approvalPromise]) void notice.catch(() => undefined);
+      const submitPromise = rpc(user, "client.session.submit", {
+        sequenceId: submissionId,
+        payload: { text: "Read then edit the permitted note." },
+        execution,
+      });
+      void submitPromise.catch(() => undefined);
+      const approval = await approvalPromise;
+      expect(
+        await rpc(control, "client.approval.decide", { approval, decision: "approve" }),
+      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+      expect(result(await submitPromise)).toMatchObject({ status: "admitted" });
+      const terminal = await terminalPromise;
+      expect(terminal["status"]).toBe(providerKind === "generate-content" ? "failed" : "completed");
+      expect(requests).toBe(2);
+      expect(editedProfileSave).toMatchObject({ status: "saved" });
+      expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(replacement);
+      const live = await peer.getSessionContributors(profileId, submissionId);
+      expect(live.status).toBe("available");
+      expect(live.requests).toHaveLength(2);
+      for (const request of live.requests) {
+        expect(request.status).toBe("available");
+        expect(request.contributors.map((entry) => entry.ordinal)).toEqual(
+          request.contributors.map((_entry, index) => index),
+        );
+        expect(request.contributors.every((entry) => entry.sourceId === "unknown")).toBe(true);
+        expect(
+          request.contributors.filter((entry) => entry.redacted.kind === "profile-instructions"),
+        ).toHaveLength(1);
+        expect(
+          request.contributors.filter((entry) => entry.redacted.kind === "selected-skill"),
+        ).toHaveLength(1);
+      }
+      const first = required(live.requests[0], "first contributors"),
+        second = required(live.requests[1], "second contributors");
+      expect(
+        first.contributors.filter((entry) => entry.redacted.kind === "user-message"),
+      ).toHaveLength(1);
+      for (const kind of ["profile-instructions", "selected-skill"] as const)
+        expect(first.contributors.find((entry) => entry.redacted.kind === kind)?.checksum).toBe(
+          second.contributors.find((entry) => entry.redacted.kind === kind)?.checksum,
+        );
+      expect(first.contributors.some((entry) => entry.redacted.kind === "tool-result")).toBe(false);
+      expect(
+        second.contributors.filter((entry) => entry.redacted.kind === "tool-result"),
+      ).toHaveLength(2);
+      expect(
+        second.contributors.filter((entry) => entry.redacted.kind === "assistant-message"),
+      ).toHaveLength(1);
+      for (const [index, body] of bodies.entries()) {
+        const encoded = JSON.stringify(body);
+        expect(encoded).toContain("synthetic-secret-profile");
+        expect(encoded).toContain("synthetic-secret-original-skill");
+        expect(encoded).not.toContain("synthetic-secret-later-skill");
+        expect(encoded).not.toContain("synthetic-secret-later-profile");
+        const groups =
+          providerKind === "bedrock-converse" ? object(body["toolConfig"])["tools"] : body["tools"];
+        if (!Array.isArray(groups)) throw new Error("missing selected tool definitions");
+        const definitions =
+          providerKind === "generate-content"
+            ? groups.flatMap((group) => object(group)["functionDeclarations"] as unknown[])
+            : groups;
+        const projected = required(live.requests[index], "projected contributors");
+        expect(
+          projected.contributors.filter((entry) => entry.redacted.kind === "tool-definition"),
+        ).toHaveLength(definitions.length);
+        expect(
+          projected.contributors.filter((entry) => entry.redacted.kind === "tool-description"),
+        ).toHaveLength(definitions.length);
+        const definitionBytes = JSON.stringify(definitions);
+        expect(definitionBytes).not.toContain('"name":"write"');
+        expect(definitionBytes).not.toContain('"name":"command"');
+        expect(definitionBytes).toContain('"name":"read"');
+      }
+      for (const file of readdirSync(join(stateDirectory, "contributor-receipts"))) {
+        const bytes = readFileSync(join(stateDirectory, "contributor-receipts", file), "utf8");
+        expect(bytes).not.toContain("synthetic-private-key");
+        expect(bytes).not.toContain("discard-private-key");
+        expect(bytes).not.toContain("Read then edit");
+        expect(bytes).not.toContain("synthetic-secret");
+        expect(bytes).not.toContain("allowed/note.txt");
+      }
+      const wrong = parseContributorReadback({
+        ...live,
+        identity: { ...live.identity, sessionId: "wrong" },
+      });
+      expect(wrong).toBeUndefined();
+      for (const client of clients.splice(0)) await client.close();
+      await application.close();
+      application = undefined;
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [],
+      });
+      const reopened = await connect("user");
+      const restored = await createRemoteProfilePeer(reopened).getSessionContributors(
+        profileId,
+        submissionId,
+      );
+      expect(restored).toEqual(live);
+      expect(requests).toBe(2);
+    } finally {
+      for (const client of clients) await client.close();
+      await application?.waitForActiveDispatches();
+      await application?.close();
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+}, 20_000);
+
+it("contributor sidecar failure preserves effects while live Skill revocation stops continuation", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contributor-authority-"));
+  const stateDirectory = join(temporary, "state"),
+    workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed/reader"), { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(workspaceDirectory, "allowed/reader/SKILL.md"),
+    "---\nname: reader\ndescription: bounded guidance\n---\nsynthetic-secret-guidance\n",
+  );
+  writeFileSync(join(workspaceDirectory, "allowed/note.txt"), initial);
+  // A non-directory sidecar path deliberately makes observations unavailable.
+  writeFileSync(join(stateDirectory, "contributor-receipts"), "unavailable", { mode: 0o600 });
+  let requests = 0;
+  let control: PrivateLocalConnection | undefined;
+  const fetcher: typeof fetch = async () => {
+    requests++;
+    if (requests === 1) return providerResponse("responses", 2);
+    if (requests !== 2) throw new Error("provider continued after revocation");
+    expect(
+      result(
+        await rpc(required(control, "revocation control"), "client.file.grant.revoke", {
+          grantId: "files",
+        }),
+      ),
+    ).toEqual({ revoked: true });
+    return providerResponse("responses", 1);
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      selectedSkillIds: ["reader"],
+      grants: [{ id: "files", directory: "allowed", operations: ["read", "edit"] }],
+      provider: {
+        kind: "responses",
+        label: "Contributor control",
+        credentialReference: "credential",
+        modelReference: "model-reference",
+        selection: { accountId: "account", apiKey: "synthetic-private-key", model: "model" },
+        fetcher,
+      },
+    });
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const user = required(clients[0], "user");
+    control = required(clients[1], "control");
+    const opened = result(await rpc(user, "client.runtime.open", {})),
+      profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("missing profile");
+    const peer = createRemoteProfilePeer(control);
+    for (const [submissionId, expected] of [
+      ["permitted", "completed"],
+      ["revoked", "failed"],
+    ] as const) {
+      const current = result(await rpc(user, "client.runtime.open", {}));
+      const projection = object(
+        parseControlFrame(new TextEncoder().encode(current["frame"] as string)).value,
+      );
+      const submissions = object(projection["state"])["submissions"];
+      if (!Array.isArray(submissions)) throw new Error("missing submissions");
+      const execution = object(object(submissions.at(-1))["execution"]);
+      const terminal = waitNotice(user, "runtime.session.terminal");
+      void terminal.catch(() => undefined);
+      expect(
+        result(
+          await rpc(user, "client.session.submit", {
+            sequenceId: submissionId,
+            payload: { text: "Read the permitted note." },
+            execution,
+          }),
+        ),
+      ).toMatchObject({ status: "admitted" });
+      expect((await terminal)["status"]).toBe(expected);
+      const readback = await peer.getSessionContributors(profileId, submissionId);
+      expect(readback.status).toBe("unavailable");
+      expect(readback.requests).toHaveLength(1);
+      expect(readback.requests[0]).toMatchObject({ status: "unavailable", contributors: [] });
+    }
+    expect(requests).toBe(2);
+    expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(initial);
+  } finally {
+    for (const client of clients) await client.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 10_000);

@@ -1,3 +1,8 @@
+import {
+  withToolContributors,
+  type RecordContributors,
+  type RequestContributor,
+} from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
@@ -326,6 +331,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly moonshot?: ChatCompletionsOptions["moonshot"];
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
@@ -461,6 +467,7 @@ async function executeTurn(
     readonly selection: ChatCompletionsSelection;
     readonly journal: OpenJournal;
     readonly recordUsage?: RecordUsage;
+    readonly recordContributors?: RecordContributors;
     readonly maxModelRequests: number;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly fetcher?: typeof fetch;
@@ -509,6 +516,7 @@ async function executeTurn(
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
+    let contributors: readonly RequestContributor[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -525,6 +533,11 @@ async function executeTurn(
         ...context.fields,
         ...(toolDefinitions === undefined ? {} : { tools: toolDefinitions }),
       });
+      contributors = withToolContributors(
+        context.contributors,
+        "chat-completions",
+        toolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "chat-completions",
         phase: "loop-round",
@@ -546,11 +559,15 @@ async function executeTurn(
 
     const round = await requestRound({
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+      ...(input.recordContributors === undefined
+        ? {}
+        : { recordContributors: input.recordContributors }),
       journal,
       scope,
       admitted,
       requestId,
       intent,
+      contributors,
       selection,
       options,
       body,
@@ -724,10 +741,12 @@ function assistantProjection(
 async function requestRound(input: {
   readonly journal: Journal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly scope: AdmittedSubmission["admission"]["scope"];
   readonly admitted: AdmittedSubmission;
   readonly requestId: string;
   readonly intent: ControlObject;
+  readonly contributors: readonly RequestContributor[];
   readonly selection: ChatCompletionsSelection;
   readonly options: CapturedChatCompletionsOptions;
   readonly body: ControlObject;
@@ -746,6 +765,16 @@ async function requestRound(input: {
   try {
     const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
     if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+    try {
+      input.recordContributors?.({
+        scope: input.scope,
+        effectId: input.requestId,
+        intentSequence: receipt.sequence,
+        contributors: input.contributors,
+      });
+    } catch {
+      // Observational sidecar failures never change effect authorization or results.
+    }
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

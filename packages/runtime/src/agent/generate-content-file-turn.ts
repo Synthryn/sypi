@@ -1,3 +1,8 @@
+import {
+  withToolContributors,
+  type RecordContributors,
+  type RequestContributor,
+} from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
@@ -265,6 +270,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
   readonly selection: GenerateContentSelection;
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -337,6 +343,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
         commandExecutor,
         signal,
         input.recordUsage,
+        input.recordContributors,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -365,6 +372,7 @@ async function executeGenerateContentFileLoop(
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
+  recordContributors: RecordContributors | undefined,
 ): Promise<AdmittedGenerateContentFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -402,6 +410,7 @@ async function executeGenerateContentFileLoop(
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
+    let contributors: readonly RequestContributor[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -416,6 +425,11 @@ async function executeGenerateContentFileLoop(
         generationConfig: { candidateCount: 1, maxOutputTokens },
         tools: toolDefinitions,
       });
+      contributors = withToolContributors(
+        context.contributors,
+        "generate-content",
+        toolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "generate-content",
         phase: "loop-round",
@@ -435,11 +449,13 @@ async function executeGenerateContentFileLoop(
     }
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
+      ...(recordContributors === undefined ? {} : { recordContributors }),
       journal,
       scope,
       admitted,
       requestId,
       intent,
+      contributors,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -641,9 +657,11 @@ async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly scope: JournalScope;
   readonly requestId: string;
   readonly intent: ControlObject;
+  readonly contributors: readonly RequestContributor[];
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly onProgress?: (text: string) => void;
@@ -676,6 +694,16 @@ async function requestRound(input: {
   try {
     const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
     if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+    try {
+      input.recordContributors?.({
+        scope: input.scope,
+        effectId: input.requestId,
+        intentSequence: receipt.sequence,
+        contributors: input.contributors,
+      });
+    } catch {
+      // Observational sidecar failures never change effect authorization or results.
+    }
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

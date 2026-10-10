@@ -1,3 +1,8 @@
+import {
+  withToolContributors,
+  type RecordContributors,
+  type RequestContributor,
+} from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
@@ -314,6 +319,7 @@ export function runAdmittedResponsesFileTurn(input: {
   readonly selection: ResponsesSelection;
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
 }): Promise<AdmittedResponsesFileTurnResult> {
@@ -326,6 +332,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly selection: ResponsesSelection;
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
@@ -346,6 +353,7 @@ function runFileTurn(
     readonly selection: ResponsesSelection;
     readonly journal: OpenJournal;
     readonly recordUsage?: RecordUsage;
+    readonly recordContributors?: RecordContributors;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly fetcher?: typeof fetch;
     readonly onProgress?: (text: string) => void;
@@ -440,6 +448,7 @@ function runFileTurn(
         commandExecutor,
         signal,
         input.recordUsage,
+        input.recordContributors,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -469,6 +478,7 @@ async function executeTurn(
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
+  recordContributors: RecordContributors | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider =
@@ -517,6 +527,7 @@ async function executeTurn(
       : `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
+    let contributors: readonly RequestContributor[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -534,6 +545,7 @@ async function executeTurn(
       });
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";
+      contributors = withToolContributors(context.contributors, "responses", toolDefinitions);
       intent = buildProviderRequestIntent({
         provider: nativeProvider,
         phase,
@@ -557,11 +569,13 @@ async function executeTurn(
     }
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
+      ...(recordContributors === undefined ? {} : { recordContributors }),
       journal,
       scope,
       admitted,
       requestId,
       intent,
+      contributors,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -706,9 +720,11 @@ async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly scope: AdmittedSubmission["admission"]["scope"];
   readonly requestId: string;
   readonly intent: ControlObject;
+  readonly contributors: readonly RequestContributor[];
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -726,6 +742,16 @@ async function requestRound(input: {
   try {
     const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
     if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+    try {
+      input.recordContributors?.({
+        scope: input.scope,
+        effectId: input.requestId,
+        intentSequence: receipt.sequence,
+        contributors: input.contributors,
+      });
+    } catch {
+      // Observational sidecar failures never change effect authorization or results.
+    }
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

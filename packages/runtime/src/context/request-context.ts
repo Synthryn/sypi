@@ -1,3 +1,8 @@
+import {
+  requestContributor,
+  type RequestContributor,
+  type ContributorFormat,
+} from "../usage/contributors.ts";
 import { createHash } from "node:crypto";
 import {
   JournalConflictError,
@@ -562,18 +567,21 @@ function responsesHistory(
   providerId: string,
   accountBindingId: string,
   meta: boolean,
+  included?: (record: ConversationRecord) => void,
 ): ControlValue[] {
   const input: ControlValue[] = [];
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
       input.push({ role: "user", content: recordText(record) });
+      included?.(record);
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         input.push({ role: "assistant", content: recordText(record) });
+        included?.(record);
         continue;
       }
       if (!Array.isArray(opaque)) throw contextUnavailable();
@@ -592,6 +600,7 @@ function responsesHistory(
         }
       }
       input.push(...opaque);
+      if (opaque.length > 0) included?.(record);
       continue;
     }
     const callId = record.effectId;
@@ -607,6 +616,7 @@ function responsesHistory(
       call_id: callId,
       output: encodedToolResult(record),
     });
+    included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
   if (!meta) return input;
@@ -621,18 +631,21 @@ function messagesHistory(
   records: readonly ConversationRecord[],
   providerId: string,
   accountBindingId: string,
+  included?: (record: ConversationRecord) => void,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
       messages.push({ role: "user", content: recordText(record) });
+      included?.(record);
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: [{ type: "text", text: recordText(record) }] });
+        included?.(record);
         continue;
       }
       if (!Array.isArray(opaque)) throw contextUnavailable();
@@ -643,6 +656,7 @@ function messagesHistory(
         pendingCalls.add(callId);
       }
       messages.push({ role: "assistant", content: opaque });
+      included?.(record);
       continue;
     }
     const callId = record.effectId;
@@ -680,6 +694,7 @@ function messagesHistory(
     } else {
       messages.push({ role: "user", content: [resultBlock] });
     }
+    included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
   return messages;
@@ -689,18 +704,21 @@ function bedrockHistory(
   records: readonly ConversationRecord[],
   providerId: string,
   accountBindingId: string,
+  included?: (record: ConversationRecord) => void,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
       messages.push({ role: "user", content: [{ text: recordText(record) }] });
+      included?.(record);
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: [{ text: recordText(record) }] });
+        included?.(record);
         continue;
       }
       if (!Array.isArray(opaque)) throw contextUnavailable();
@@ -723,6 +741,7 @@ function bedrockHistory(
         pendingCalls.add(callId);
       }
       messages.push({ role: "assistant", content: opaque });
+      included?.(record);
       continue;
     }
     const callId = record.effectId;
@@ -760,6 +779,7 @@ function bedrockHistory(
     } else {
       messages.push({ role: "user", content: [resultBlock] });
     }
+    included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
   return messages;
@@ -769,18 +789,21 @@ function generateContentHistory(
   records: readonly ConversationRecord[],
   providerId: string,
   accountBindingId: string,
+  included?: (record: ConversationRecord) => void,
 ): ControlValue[] {
   const contents: ControlValue[] = [];
   const pendingCalls = new Map<string, number>();
   for (const record of records) {
     if (record.kind === "user-message") {
       contents.push({ role: "user", parts: [{ text: recordText(record) }] });
+      included?.(record);
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         contents.push({ role: "model", parts: [{ text: recordText(record) }] });
+        included?.(record);
         continue;
       }
       if (!isObject(opaque) || opaque["role"] !== "model" || !Array.isArray(opaque["parts"]))
@@ -791,6 +814,7 @@ function generateContentHistory(
         pendingCalls.set(key, (pendingCalls.get(key) ?? 0) + 1);
       }
       contents.push(opaque);
+      included?.(record);
       continue;
     }
     const callId = record.effectId;
@@ -843,6 +867,7 @@ function generateContentHistory(
     } else {
       contents.push({ role: "user", parts: [responsePart] });
     }
+    included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
   return contents;
@@ -853,18 +878,21 @@ function chatCompletionsHistory(
   providerId: string,
   accountBindingId: string,
   service: ChatCompletionsService,
+  included?: (record: ConversationRecord) => void,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
       messages.push({ role: "user", content: recordText(record) });
+      included?.(record);
       continue;
     }
     if (record.kind === "assistant-message") {
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: recordText(record) });
+        included?.(record);
         continue;
       }
       if (!isObject(opaque) || opaque["role"] !== "assistant") throw contextUnavailable();
@@ -940,6 +968,7 @@ function chatCompletionsHistory(
         }
       }
       messages.push(opaque);
+      included?.(record);
       continue;
     }
     const callId = record.effectId;
@@ -955,6 +984,7 @@ function chatCompletionsHistory(
       tool_call_id: callId,
       content: encodedToolResult(record),
     });
+    included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
   return messages;
@@ -990,6 +1020,7 @@ export async function captureProviderRequestContext(input: {
 }): Promise<{
   readonly providerId: string;
   readonly fields: ControlObject;
+  readonly contributors: readonly RequestContributor[];
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
   if (
@@ -1077,6 +1108,19 @@ export async function captureProviderRequestContext(input: {
     }
     throw error;
   }
+  const format: ContributorFormat =
+    input.provider === "xai-responses" || input.provider === "azure-responses"
+      ? "responses"
+      : input.provider;
+  const contributors: RequestContributor[] = [];
+  const profileInstructions =
+    input.admitted.admission.profile.profile.sections.instructions.values["text"];
+  if (typeof profileInstructions === "string" && profileInstructions.length > 0)
+    contributors.push(requestContributor("profile-instructions", format, contributors.length));
+  for (let index = 0; index < input.admitted.skillInstructions.skills.length; index++)
+    contributors.push(requestContributor("selected-skill", format, contributors.length));
+  const included = (record: ConversationRecord) =>
+    contributors.push(requestContributor(record.kind, format, contributors.length));
   const history =
     input.provider === "responses" ||
     input.provider === "xai-responses" ||
@@ -1086,18 +1130,20 @@ export async function captureProviderRequestContext(input: {
           providerId,
           input.accountBindingId,
           input.provider === "responses" && input.responsesService === "meta",
+          included,
         )
       : input.provider === "messages"
-        ? messagesHistory(cut.records, providerId, input.accountBindingId)
+        ? messagesHistory(cut.records, providerId, input.accountBindingId, included)
         : input.provider === "generate-content"
-          ? generateContentHistory(cut.records, providerId, input.accountBindingId)
+          ? generateContentHistory(cut.records, providerId, input.accountBindingId, included)
           : input.provider === "bedrock-converse"
-            ? bedrockHistory(cut.records, providerId, input.accountBindingId)
+            ? bedrockHistory(cut.records, providerId, input.accountBindingId, included)
             : chatCompletionsHistory(
                 cut.records,
                 providerId,
                 input.accountBindingId,
                 service ?? "openai",
+                included,
               );
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
@@ -1160,6 +1206,7 @@ export async function captureProviderRequestContext(input: {
   return Object.freeze({
     providerId,
     fields: Object.freeze(fields),
+    contributors: Object.freeze(contributors),
   });
 }
 

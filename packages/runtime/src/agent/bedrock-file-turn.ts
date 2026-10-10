@@ -1,3 +1,8 @@
+import {
+  withToolContributors,
+  type RecordContributors,
+  type RequestContributor,
+} from "../usage/contributors.ts";
 import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
@@ -258,6 +263,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
   readonly selection: BedrockConverseSelection;
   readonly journal: OpenJournal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -333,6 +339,7 @@ async function executeFileLoop(
     readonly selection: BedrockConverseSelection;
     readonly journal: OpenJournal;
     readonly recordUsage?: RecordUsage;
+    readonly recordContributors?: RecordContributors;
     readonly maxModelRequests: number;
     readonly maxOutputTokens: number;
     readonly fetcher?: typeof fetch;
@@ -380,6 +387,7 @@ async function executeFileLoop(
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
+    let contributors: readonly RequestContributor[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -397,6 +405,11 @@ async function executeFileLoop(
         inferenceConfig: { maxTokens: input.maxOutputTokens },
         toolConfig: { tools: toolDefinitions },
       });
+      contributors = withToolContributors(
+        context.contributors,
+        "bedrock-converse",
+        toolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "bedrock-converse",
         phase: "loop-round",
@@ -417,11 +430,15 @@ async function executeFileLoop(
 
     const round = await requestRound({
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+      ...(input.recordContributors === undefined
+        ? {}
+        : { recordContributors: input.recordContributors }),
       journal,
       scope,
       admitted,
       requestId,
       intent,
+      contributors,
       selection,
       body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
@@ -593,9 +610,11 @@ async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
   readonly recordUsage?: RecordUsage;
+  readonly recordContributors?: RecordContributors;
   readonly scope: JournalScope;
   readonly requestId: string;
   readonly intent: ControlObject;
+  readonly contributors: readonly RequestContributor[];
   readonly selection: BedrockConverseSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -613,6 +632,16 @@ async function requestRound(input: {
   try {
     const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
     if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
+    try {
+      input.recordContributors?.({
+        scope: input.scope,
+        effectId: input.requestId,
+        intentSequence: receipt.sequence,
+        contributors: input.contributors,
+      });
+    } catch {
+      // Observational sidecar failures never change effect authorization or results.
+    }
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

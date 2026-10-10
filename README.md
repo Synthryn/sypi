@@ -1098,3 +1098,23 @@ Journal results and usage files are not one atomic transaction; restart gaps rem
 unknown, and receipt-file publication does not promise power-loss durability.
 An observed conflicting write makes usage unavailable in that running store instance;
 a restart reads the unchanged first receipt. No persistent conflict flag is recorded.
+
+Request contributor receipts are separate, immutable, observational sidecars for the
+first journal intent of each provider request. They describe that captured request
+intent, not proof of provider delivery; a later live revocation may cancel it.
+Trusted private clients can use
+`getSessionContributors(profileId, submissionId)`; models and plugins cannot use
+`client.session.contributors.get`. Included profile instructions, selected Skills,
+projected conversation records, and selected tool definitions/descriptions receive
+request-local ordinals. Source identities are currently unknown, not names or paths.
+The versioned `structure-only-v1` redaction discards all free-form contents, keys,
+labels, values and source identities before computing a checksum of fixed source-kind
+and provider-format fields. Different raw texts with the same redacted structure
+intentionally have identical checksums: these are not raw-content change detectors,
+secret fingerprints, token allocations, or cost estimates.
+Readback joins existing journal scope, effect identity and intent sequence; it never
+runs a producer. Missing receipts remain unknown; malformed, inaccessible or observed
+conflicting receipts are unavailable. Conflicts preserve the first file, and restart
+reads that unchanged observation rather than retaining a persistent conflict flag.
+Intent and sidecar publication are not atomic or a power-loss durability guarantee;
+sidecar failure does not change effect authorization or the recorded result.

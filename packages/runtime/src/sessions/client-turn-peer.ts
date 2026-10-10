@@ -1,3 +1,4 @@
+import type { RecordContributors } from "../usage/contributors.ts";
 import {
   responsesUsageCalls,
   messagesUsageCalls,
@@ -116,6 +117,7 @@ export function createRuntimeClientPeer(
     readonly submit: ClientSubmitter;
     readonly journal: OpenJournal;
     readonly recordUsage?: RecordUsage;
+    readonly recordContributors?: RecordContributors;
     readonly maxModelRequests: number;
     readonly publish: (result: ClientTurnDisplayResult) => boolean;
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
@@ -324,6 +326,9 @@ export function createRuntimeClientPeer(
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+          ...(input.recordContributors === undefined
+            ? {}
+            : { recordContributors: input.recordContributors }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -348,6 +353,9 @@ export function createRuntimeClientPeer(
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+          ...(input.recordContributors === undefined
+            ? {}
+            : { recordContributors: input.recordContributors }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -373,6 +381,9 @@ export function createRuntimeClientPeer(
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+          ...(input.recordContributors === undefined
+            ? {}
+            : { recordContributors: input.recordContributors }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -399,6 +410,9 @@ export function createRuntimeClientPeer(
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+            ...(input.recordContributors === undefined
+              ? {}
+              : { recordContributors: input.recordContributors }),
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });
@@ -419,6 +433,9 @@ export function createRuntimeClientPeer(
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+            ...(input.recordContributors === undefined
+              ? {}
+              : { recordContributors: input.recordContributors }),
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });

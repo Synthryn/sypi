@@ -1,4 +1,10 @@
 import {
+  openContributorReceiptStore,
+  readSubmissionContributors,
+  type ContributorReceiptStore,
+} from "../storage/contributor-receipts.ts";
+import type { ContributorObservation } from "../usage/contributors.ts";
+import {
   openUsageReceiptStore,
   readSubmissionUsage,
   type UsageReceiptStore,
@@ -1377,6 +1383,12 @@ export async function startPrivateRuntimeApplication(
   }
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
+  let contributorReceipts: ContributorReceiptStore | undefined;
+  try {
+    contributorReceipts = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+  } catch {
+    // Readback reports unavailable; metadata storage never grants or blocks effects.
+  }
   let usageReceipts: UsageReceiptStore | undefined;
   try {
     usageReceipts = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
@@ -1681,6 +1693,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.submit",
       "client.session.stop",
       "client.session.usage.get",
+      "client.session.contributors.get",
       "client.approval.decide",
       "client.command.approval.decide",
       "client.command.approval.mode.set",
@@ -2685,6 +2698,28 @@ export async function startPrivateRuntimeApplication(
             }),
           );
         }
+        case "client.session.contributors.get": {
+          const params = objectParams(call.params, ["profileId", "submissionId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["submissionId"]))
+            return rpcError(call, -32602, "invalid parameters");
+          const profileId = params["profileId"];
+          const scope = {
+            identity: sessionIdentity(stateDirectory, profileId),
+            clientId: CLIENT_ID,
+            submissionId: params["submissionId"],
+          };
+          const submission = await journal.readSubmission(scope);
+          return response(
+            call,
+            readSubmissionContributors({
+              scope,
+              profileId,
+              submission,
+              store: contributorReceipts,
+              classify: classifyUsageRequest,
+            }),
+          );
+        }
         case "client.session.stop": {
           const target = stopTarget(call.params);
           if (!target) return rpcError(call, -32602, "invalid stop target");
@@ -2881,6 +2916,9 @@ export async function startPrivateRuntimeApplication(
             });
             let outcome: ClientTurnDisplayResult | undefined;
             const peerOptions = {
+              recordContributors: (observation: ContributorObservation) => {
+                contributorReceipts?.record(observation);
+              },
               recordUsage: (observation: UsageObservation) => {
                 usageReceipts?.record(observation);
               },
