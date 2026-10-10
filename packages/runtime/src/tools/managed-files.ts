@@ -6,6 +6,7 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { OriginalStore } from "../artifacts/originals.ts";
 import {
   JournalConflictError,
+  matchesJournalOperation,
   type Journal,
   type JournalEffect,
   type JournalScope,
@@ -766,6 +767,59 @@ function storedSearchResult(
       truncated,
     },
   };
+}
+
+/** Validates retained data against its receipt and the current configured read grant. */
+export function retainedSearchOriginal(input: {
+  readonly value: ControlValue;
+  readonly effect: JournalEffect;
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  readonly root: string;
+  readonly policy: ManagedFileUserPolicy;
+}): { readonly operation: ControlObject; readonly grantId: string } | undefined {
+  try {
+    const original = controlObject(input.value);
+    const operation = controlObject(original?.["operation"]);
+    if (!operation || !matchesJournalOperation(input.effect, operation)) return undefined;
+    const grantId = nonEmptyText(operation["grantId"], "permission grant id");
+    const resource = filePath(input.root, operation["path"]);
+    const grant = permissionGrants(input.root, input.policy).find(
+      (candidate) =>
+        candidate.id === grantId &&
+        candidate.operations.has("read") &&
+        inside(candidate.directory, resource.path),
+    );
+    if (!grant) return undefined;
+    const execution = executionSnapshot({
+      profileId: input.profileId,
+      runId: nonEmptyText(operation["runId"], "run id"),
+      generation: nonEmptyText(operation["generation"], "generation"),
+      configRevision: nonEmptyText(operation["configRevision"], "configuration revision"),
+    });
+    const query = operation["query"];
+    validateFileSearchQuery(query);
+    if (typeof query !== "string") return undefined;
+    const range = validateFileSearchRange({
+      offset: operation["offset"],
+      length: operation["length"],
+    });
+    if (range.length > MAX_FILE_READ_BYTES) return undefined;
+    const maxResults = validateFileSearchResultLimit(operation["maxResults"]);
+    const stored = storedSearchResult(input.value, {
+      root: input.root,
+      resource,
+      execution,
+      scope: input.scope,
+      grantId,
+      query,
+      range,
+      maxResults,
+    });
+    return stored ? { operation: stored.operation, grantId } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function reuseStoredSearchResult(input: {

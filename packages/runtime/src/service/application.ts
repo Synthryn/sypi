@@ -1,3 +1,4 @@
+import { createOriginalStore } from "../artifacts/originals.ts";
 import { readReportedModels } from "../providers/model-catalogue.ts";
 import {
   openContributorReceiptStore,
@@ -138,6 +139,7 @@ import {
   type ClientTurnUsage,
 } from "../sessions/client-turn-peer.ts";
 import {
+  retainedSearchOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
@@ -1696,6 +1698,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.select",
       "client.session.submit",
       "client.session.stop",
+      "client.session.original.get",
       "client.session.usage.get",
       "client.session.recorded.page",
       "client.session.contributors.get",
@@ -2820,6 +2823,56 @@ export async function startPrivateRuntimeApplication(
             sessions: page.sessions,
             nextCursor: page.nextCursor ?? null,
             truncated: page.truncated,
+          });
+        }
+        case "client.session.original.get": {
+          const params = objectParams(call.params, ["submissionId", "effectId"]);
+          if (!params || !identifier(params["submissionId"]) || !identifier(params["effectId"]))
+            return rpcError(call, -32602, "invalid parameters");
+          const selected = session;
+          const scope = {
+            identity: selected.identity,
+            clientId: CLIENT_ID,
+            submissionId: params["submissionId"],
+          };
+          const unavailable = () => response(call, { status: "unavailable" });
+          const submission = await journal.readSubmission(scope);
+          const effect = submission?.effects.find((item) => item.effectId === params["effectId"]);
+          if (
+            session !== selected ||
+            !effect ||
+            effect.outcome !== "completed" ||
+            effect.resultSequence === null
+          )
+            return unavailable();
+          const value = await createOriginalStore({
+            directory: join(stateDirectory, "originals"),
+            scope,
+            journal,
+          }).read(effect);
+          if (session !== selected || value === undefined) return unavailable();
+          const retained = retainedSearchOriginal({
+            value,
+            effect,
+            scope,
+            profileId: selected.execution.profileId,
+            root: realpathSync(workspaceDirectory),
+            policy: filePolicy,
+          });
+          if (!retained || revokedFileGrantIds.has(retained.grantId)) return unavailable();
+          const bytes = Buffer.from(JSON.stringify(value), "utf8");
+          let end = Math.min(bytes.length, 8192);
+          while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
+          const text = bytes.subarray(0, end).toString("utf8");
+          if (session !== selected || revokedFileGrantIds.has(retained.grantId))
+            return unavailable();
+          return response(call, {
+            status: "available",
+            text,
+            truncated: end < bytes.length,
+            totalBytes: bytes.length,
+            reference: { submissionId: scope.submissionId, effectId: effect.effectId },
+            origin: retained.operation,
           });
         }
         case "client.session.usage.get": {

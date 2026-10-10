@@ -142,6 +142,15 @@ function digest(value: ControlValue): string {
   return createHash("sha256").update(parsed.logicalIdentity).digest("hex");
 }
 
+/** Internal readback check; never records or authorizes an effect. */
+export function matchesJournalOperation(effect: JournalEffect, operation: ControlValue): boolean {
+  try {
+    return digest(operation) === effect.operationDigest;
+  } catch {
+    return false;
+  }
+}
+
 function responseError(name: string, message: string): Error {
   if (name === "JournalConflictError") return new JournalConflictError(message);
   const error = new Error(message);

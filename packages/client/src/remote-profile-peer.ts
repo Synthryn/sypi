@@ -104,6 +104,7 @@ interface CachedProfileView {
 
 export interface RemoteProfilePeer {
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
+  getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -1574,6 +1575,29 @@ export function createRemoteProfilePeer(
       if (value["revoked"] !== true)
         throw new Error("command grant revocation was not acknowledged");
       return privateRuntimeCommandSettings(value["settings"]);
+    },
+    async getSessionOriginal(submissionId: string, effectId: string): Promise<ControlObject> {
+      const value = wireParams(
+        await call("client.session.original.get", { submissionId, effectId }),
+      );
+      if (value["status"] === "unavailable" && Object.keys(value).length === 1) return value;
+      const reference = resultObject(value["reference"]);
+      if (
+        value["status"] !== "available" ||
+        Object.keys(value).length !== 6 ||
+        typeof value["text"] !== "string" ||
+        Buffer.byteLength(value["text"], "utf8") > 8192 ||
+        typeof value["truncated"] !== "boolean" ||
+        typeof value["totalBytes"] !== "number" ||
+        !Number.isSafeInteger(value["totalBytes"]) ||
+        value["totalBytes"] < Buffer.byteLength(value["text"], "utf8") ||
+        Object.keys(reference).length !== 2 ||
+        reference["submissionId"] !== submissionId ||
+        reference["effectId"] !== effectId ||
+        !record(value["origin"])
+      )
+        throw new Error("private runtime returned invalid retained original");
+      return value;
     },
     async getSessionContributors(
       profileId: string,
