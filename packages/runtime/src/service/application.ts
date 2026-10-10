@@ -128,6 +128,7 @@ import {
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
 import {
+  composeInstructions,
   appendAdmittedUserMessage,
   completeRefusedConversationIfSafe,
 } from "../context/request-context.ts";
@@ -1674,6 +1675,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.pluginConfiguration.follow",
       "client.profile.pluginConfiguration.freeze",
       "client.profile.pluginConfiguration.detach",
+      "client.profile.instructions.preview",
       "client.profile.instructions.set",
       "client.profile.instructions.follow",
       "client.profile.instructions.freeze",
@@ -2261,6 +2263,89 @@ export async function startPrivateRuntimeApplication(
             },
           });
           return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+        }
+        case "client.profile.instructions.preview": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const unavailable = () => response(call, { status: "unavailable" });
+          try {
+            if (
+              !workspaceIdentityIsCurrent() ||
+              profileCatalog.loadProfile(params["profileId"])?.status !== "available"
+            )
+              return unavailable();
+            // Capture private credential values before any asynchronous file capture.
+            const credentials = providers.map((binding) => binding.selection.apiKey);
+            const captured = skillSettingsStore.withSnapshot((settings) => ({
+              settings,
+              profile: profileCatalog.admit(connectionId, params["profileId"] as string),
+            }));
+            if (captured.profile.status !== "admitted") return unavailable();
+            const snapshot = captured.profile.snapshot;
+            const profileId = snapshot.profile.profileId;
+            const revision = snapshot.revisions.find(
+              (item) => item.profileId === profileId && item.status === "available",
+            );
+            const text = snapshot.profile.sections.instructions.values["text"];
+            if (!revision || revision.status !== "available" || typeof text !== "string")
+              return unavailable();
+            const effective = resolveEffectiveSkillSettings({
+              snapshot: captured.settings,
+              workspaceIdentity,
+              profileId,
+              profileRevision: revision.revision,
+              profileSkills: snapshot.profile.sections.skills,
+              ...(cliSkillSelection === undefined ? {} : { cliSelection: cliSkillSelection }),
+            });
+            if (effective.disabledSkillIds.length > 0) return unavailable();
+            const skills = await runtime.capturePreviewSkills(effective.enabledSkillIds);
+            if (
+              skills.status !== "ready" ||
+              !skills.hasCurrentAuthority() ||
+              !(await skills.isCurrent()) ||
+              !skills.hasCurrentAuthority() ||
+              !workspaceIdentityIsCurrent()
+            )
+              return unavailable();
+            if (
+              credentials.some(
+                (credential) =>
+                  credential.length > 0 &&
+                  (text.includes(credential) ||
+                    skills.skills.some((skill) => skill.instructions.includes(credential))),
+              )
+            )
+              return unavailable();
+            const instructions = composeInstructions(text, skills.skills, skills.skills.length > 0);
+            const preview = {
+              status: "ready",
+              scope: "current-draft-configuration-snapshot",
+              profileId,
+              revisions: snapshot.revisions,
+              settingsRevision: captured.settings.revision,
+              sources: [
+                { kind: "profile-instructions", id: profileId },
+                ...skills.skills.map((skill) => ({
+                  kind: "skill-instructions",
+                  id: skill.skillId,
+                })),
+              ],
+              skillCount: skills.skills.length,
+              instructions,
+            };
+            if (
+              credentials.some(
+                (credential) =>
+                  credential.length > 0 &&
+                  JSON.stringify(preview).includes(JSON.stringify(credential).slice(1, -1)),
+              )
+            )
+              return unavailable();
+            return response(call, preview);
+          } catch {
+            return unavailable();
+          }
         }
         case "client.profile.skills.set": {
           const params = objectParams(call.params, ["profileId", "selectedSkillIds"]);

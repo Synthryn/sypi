@@ -60,6 +60,13 @@ export interface RuntimeSkillInstructions {
   readonly hasCurrentAuthority: () => boolean;
 }
 
+export interface CapturedSkillInstructions {
+  readonly status: "ready" | "unavailable";
+  readonly skills: readonly Omit<RuntimeSkillInstruction, "execution">[];
+  readonly isCurrent: () => Promise<boolean>;
+  readonly hasCurrentAuthority: () => boolean;
+}
+
 const EMPTY_SKILLS: readonly RuntimeSkillInstruction[] = Object.freeze([]);
 
 function copyPolicy(policy: ManagedFileUserPolicy): ManagedFileUserPolicy {
@@ -114,8 +121,7 @@ async function captureSkillInstructions(input: {
   readonly selectedSkillIds: readonly string[];
   readonly policy: ManagedFileUserPolicy;
   readonly owner: ManagedFileOwnerPort;
-  readonly execution: ManagedFileExecution;
-}): Promise<RuntimeSkillInstructions> {
+}): Promise<CapturedSkillInstructions> {
   const ids = [...new Set(input.selectedSkillIds)];
   if (ids.length === 0) {
     return Object.freeze({
@@ -150,7 +156,7 @@ async function captureSkillInstructions(input: {
     return unavailableSkillInstructions();
   }
 
-  const skills: RuntimeSkillInstruction[] = [];
+  const skills: Omit<RuntimeSkillInstruction, "execution">[] = [];
   let totalBytes = 0;
   for (const skillId of ids) {
     const candidates: {
@@ -217,7 +223,6 @@ async function captureSkillInstructions(input: {
           fileIdentity: snapshot.identity,
           directoryIdentity,
         }),
-        execution: Object.freeze({ ...input.execution }),
       }),
     );
   }
@@ -333,6 +338,15 @@ export class RuntimeFileExecutionOwner {
     });
   }
 
+  capturePreviewSkills(selectedSkillIds: readonly string[]): Promise<CapturedSkillInstructions> {
+    return captureSkillInstructions({
+      workspaceRoot: this.#workspaceRoot,
+      selectedSkillIds,
+      policy: this.#policy,
+      owner: this.#owner,
+    });
+  }
+
   submit(
     input: RuntimeSubmissionInput,
     profileDraftClientId?: string,
@@ -383,7 +397,7 @@ export class RuntimeFileExecutionOwner {
                   scope: admission.scope,
                   journal: this.#journal,
                 });
-          const skillInstructions =
+          const capturedSkills =
             selection.disabledSkillIds.length > 0
               ? unavailableSkillInstructions()
               : await captureSkillInstructions({
@@ -391,8 +405,13 @@ export class RuntimeFileExecutionOwner {
                   selectedSkillIds: selection.selectedSkillIds,
                   policy: this.#policy,
                   owner: this.#owner,
-                  execution,
                 });
+          const skillInstructions: RuntimeSkillInstructions = Object.freeze({
+            ...capturedSkills,
+            skills: Object.freeze(
+              capturedSkills.skills.map((skill) => Object.freeze({ ...skill, execution })),
+            ),
+          });
           const tools = await createManagedFileTools({
             root: this.#workspaceRoot,
             execution,

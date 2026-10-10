@@ -171,6 +171,7 @@ export interface RemoteProfilePeer {
     profileId: string,
   ): CachedProfileView["instructionsSourceKind"] | undefined;
   getInstructionsFollowSourceId(profileId: string): string | undefined;
+  previewInstructions?(profileId: string): Promise<ControlObject>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(
     profileId: string,
@@ -1330,6 +1331,67 @@ export function createRemoteProfilePeer(
     },
     getInstructionsSourceKind: (profileId) => views.get(profileId)?.instructionsSourceKind,
     getInstructionsFollowSourceId: (profileId) => views.get(profileId)?.instructionsFollowSourceId,
+    async previewInstructions(profileId): Promise<ControlObject> {
+      const value = resultObject(await call("client.profile.instructions.preview", { profileId }));
+      if (value["status"] === "unavailable") return { status: "unavailable" };
+      const instructions = value["instructions"];
+      const settingsRevision = value["settingsRevision"];
+      const skillCount = value["skillCount"];
+      const revisions = value["revisions"];
+      const sources = value["sources"];
+      if (
+        value["status"] !== "ready" ||
+        value["scope"] !== "current-draft-configuration-snapshot" ||
+        value["profileId"] !== profileId ||
+        typeof instructions !== "string" ||
+        typeof settingsRevision !== "number" ||
+        !Number.isSafeInteger(settingsRevision) ||
+        settingsRevision < 0 ||
+        typeof skillCount !== "number" ||
+        !Number.isSafeInteger(skillCount) ||
+        skillCount < 0 ||
+        !Array.isArray(revisions) ||
+        !Array.isArray(sources)
+      )
+        throw new Error("private runtime returned an invalid instruction preview");
+      const checkedRevisions: ControlObject[] = revisions.map((item: unknown) => {
+        const revision = resultObject(item);
+        const id = revision["profileId"];
+        const status = revision["status"];
+        if (typeof id !== "string" || typeof status !== "string")
+          throw new Error("private runtime returned an invalid instruction preview revision");
+        if (status === "available") {
+          const currentRevision = revision["revision"];
+          if (typeof currentRevision !== "string")
+            throw new Error("private runtime returned an invalid instruction preview revision");
+          return { profileId: id, status, revision: currentRevision };
+        }
+        if (!["missing", "deleted", "corrupt", "unreadable"].includes(status))
+          throw new Error("private runtime returned an invalid instruction preview revision");
+        return { profileId: id, status };
+      });
+      const checkedSources: ControlObject[] = sources.map((item: unknown) => {
+        const source = resultObject(item);
+        const kind = source["kind"];
+        const id = source["id"];
+        if (
+          (kind !== "profile-instructions" && kind !== "skill-instructions") ||
+          typeof id !== "string"
+        )
+          throw new Error("private runtime returned an invalid instruction preview source");
+        return { kind, id };
+      });
+      return {
+        status: "ready",
+        scope: "current-draft-configuration-snapshot",
+        profileId,
+        instructions,
+        settingsRevision,
+        skillCount,
+        revisions: checkedRevisions,
+        sources: checkedSources,
+      };
+    },
     async setInstructionsText(profileId, instructionText): Promise<void> {
       cacheView(
         await call("client.profile.instructions.set", { profileId, text: instructionText }),
