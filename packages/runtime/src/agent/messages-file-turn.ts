@@ -1,3 +1,4 @@
+import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
@@ -73,7 +74,7 @@ export type AdmittedMessagesFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     };
 
-const LOOP_REQUEST_PREFIX = "__sypi_messages_file_loop_round_";
+export const LOOP_REQUEST_PREFIX = "__sypi_messages_file_loop_round_";
 
 const TOOL_DEFINITIONS = freezeFileTurnValue([
   {
@@ -252,6 +253,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: MessagesSelection;
   readonly journal: OpenJournal;
+  readonly recordUsage?: RecordUsage;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -323,6 +325,7 @@ export function runAdmittedMessagesFileLoop(input: {
         toolDefinitions,
         commandExecutor,
         signal,
+        input.recordUsage,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -350,6 +353,7 @@ async function executeMessagesFileLoop(
   toolDefinitions: readonly ControlValue[],
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
+  recordUsage: RecordUsage | undefined,
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -418,6 +422,7 @@ async function executeMessagesFileLoop(
       throw error;
     }
     const round = await requestRound({
+      ...(recordUsage === undefined ? {} : { recordUsage }),
       journal,
       scope,
       admitted,
@@ -580,6 +585,7 @@ function nativeAssistantContent(response: MessagesResult): readonly ControlValue
 async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
+  readonly recordUsage?: RecordUsage;
   readonly scope: JournalScope;
   readonly requestId: string;
   readonly intent: ControlObject;
@@ -632,15 +638,24 @@ async function requestRound(input: {
   }
 
   try {
-    const receipt = await input.journal.recordResult(
-      input.scope,
-      input.requestId,
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : "failed",
-    );
+    const receipt = await settleProviderUsage({
+      journal: input.journal,
+      scope: input.scope,
+      effectId: input.requestId,
+      outcome:
+        response.status === "completed"
+          ? "completed"
+          : response.status === "cancelled"
+            ? "cancelled"
+            : "failed",
+      call: () =>
+        reportedUsage(
+          "messages",
+          Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          response,
+        ),
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+    });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
   } catch {
     return { status: "reconcile", reason: "provider-outcome", response };

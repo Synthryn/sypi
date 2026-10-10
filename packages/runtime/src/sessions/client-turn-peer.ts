@@ -1,3 +1,12 @@
+import {
+  responsesUsageCalls,
+  messagesUsageCalls,
+  generateContentUsageCalls,
+  bedrockConverseUsageCalls,
+  chatCompletionsUsageCalls,
+  type ClientTurnUsageCall,
+  type RecordUsage,
+} from "../usage/reported.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
@@ -10,26 +19,15 @@ import {
   appendAdmittedUserMessage,
   ProviderRequestContextError,
 } from "../context/request-context.ts";
-import {
-  captureMetaResponsesOptions,
-  type ResponsesResult,
-  type ResponsesSelection,
-} from "../providers/responses.ts";
-import type { MessagesResult, MessagesSelection } from "../providers/messages.ts";
-import type {
-  BedrockConverseResult,
-  BedrockConverseSelection,
-} from "../providers/bedrock-converse.ts";
-import type {
-  GenerateContentResult,
-  GenerateContentSelection,
-} from "../providers/generate-content.ts";
+import { captureMetaResponsesOptions, type ResponsesSelection } from "../providers/responses.ts";
+import type { MessagesSelection } from "../providers/messages.ts";
+import type { BedrockConverseSelection } from "../providers/bedrock-converse.ts";
+import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import {
   captureChatCompletionsOptions,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
 } from "../providers/chat-completions-request.ts";
-import type { ChatCompletionsResult } from "../providers/chat-completions.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -56,54 +54,7 @@ export type ClientTurnProgress = ClientTurnDisplayIdentity & {
   readonly text: string;
 };
 
-export type ClientTurnUsageCall =
-  | {
-      readonly request: number;
-      readonly provider: "responses";
-      readonly inputTokens: number | null;
-      readonly outputTokens: number | null;
-      readonly totalTokens: number | null;
-      readonly cachedInputTokens: number | null;
-      readonly reasoningOutputTokens: number | null;
-    }
-  | {
-      readonly request: number;
-      readonly provider: "messages";
-      readonly inputTokens: number | null;
-      readonly outputTokens: number | null;
-      readonly cacheCreationInputTokens: number | null;
-      readonly cacheReadInputTokens: number | null;
-    }
-  | {
-      readonly request: number;
-      readonly provider: "generate-content";
-      readonly promptTokens: number | null;
-      readonly candidateTokens: number | null;
-      readonly totalTokens: number | null;
-      readonly cachedContentTokens: number | null;
-      readonly thoughtTokens: number | null;
-      readonly toolUsePromptTokens: number | null;
-    }
-  | {
-      readonly request: number;
-      readonly provider: "bedrock-converse";
-      readonly inputTokens: number | null;
-      readonly outputTokens: number | null;
-      readonly totalTokens: number | null;
-      readonly cacheReadInputTokens: number | null;
-      readonly cacheWriteInputTokens: number | null;
-    }
-  | {
-      readonly request: number;
-      readonly provider: "chat-completions";
-      readonly promptTokens: number | null;
-      readonly completionTokens: number | null;
-      readonly totalTokens: number | null;
-      readonly cachedPromptTokens: number | null;
-      readonly reasoningTokens: number | null;
-      readonly cacheWritePromptTokens?: number | null;
-    };
-
+export type { ClientTurnUsageCall } from "../usage/reported.ts";
 export interface ClientTurnUsage {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;
@@ -159,135 +110,12 @@ function requestSequenceId(params: unknown): string | undefined {
     : undefined;
 }
 
-function reportedCount(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function reportedField(usage: unknown, field: string): number | null {
-  return isRecord(usage) ? reportedCount(usage[field]) : null;
-}
-
-function reportedNestedField(usage: unknown, objectField: string, field: string): number | null {
-  return isRecord(usage) && isRecord(usage[objectField])
-    ? reportedCount(usage[objectField][field])
-    : null;
-}
-
-function responsesUsageCalls(results: readonly ResponsesResult[]): readonly ClientTurnUsageCall[] {
-  return Object.freeze(
-    results.map(({ usage }, index) =>
-      Object.freeze({
-        request: index + 1,
-        provider: "responses" as const,
-        inputTokens: reportedField(usage, "input_tokens"),
-        outputTokens: reportedField(usage, "output_tokens"),
-        totalTokens: reportedField(usage, "total_tokens"),
-        cachedInputTokens: reportedNestedField(usage, "input_tokens_details", "cached_tokens"),
-        reasoningOutputTokens: reportedNestedField(
-          usage,
-          "output_tokens_details",
-          "reasoning_tokens",
-        ),
-      }),
-    ),
-  );
-}
-
-function messagesUsageCalls(results: readonly MessagesResult[]): readonly ClientTurnUsageCall[] {
-  return Object.freeze(
-    results.map(({ usage }, index) =>
-      Object.freeze({
-        request: index + 1,
-        provider: "messages" as const,
-        inputTokens: reportedField(usage, "input_tokens"),
-        outputTokens: reportedField(usage, "output_tokens"),
-        cacheCreationInputTokens: reportedField(usage, "cache_creation_input_tokens"),
-        cacheReadInputTokens: reportedField(usage, "cache_read_input_tokens"),
-      }),
-    ),
-  );
-}
-
-function generateContentUsageCalls(
-  results: readonly GenerateContentResult[],
-): readonly ClientTurnUsageCall[] {
-  return Object.freeze(
-    results.map(({ usageMetadata }, index) =>
-      Object.freeze({
-        request: index + 1,
-        provider: "generate-content" as const,
-        promptTokens: reportedField(usageMetadata, "promptTokenCount"),
-        candidateTokens: reportedField(usageMetadata, "candidatesTokenCount"),
-        totalTokens: reportedField(usageMetadata, "totalTokenCount"),
-        cachedContentTokens: reportedField(usageMetadata, "cachedContentTokenCount"),
-        thoughtTokens: reportedField(usageMetadata, "thoughtsTokenCount"),
-        toolUsePromptTokens: reportedField(usageMetadata, "toolUsePromptTokenCount"),
-      }),
-    ),
-  );
-}
-
-function bedrockConverseUsageCalls(
-  results: readonly BedrockConverseResult[],
-): readonly ClientTurnUsageCall[] {
-  return Object.freeze(
-    results.map(({ usage }, index) =>
-      Object.freeze({
-        request: index + 1,
-        provider: "bedrock-converse" as const,
-        inputTokens: reportedField(usage, "inputTokens"),
-        outputTokens: reportedField(usage, "outputTokens"),
-        totalTokens: reportedField(usage, "totalTokens"),
-        cacheReadInputTokens: reportedField(usage, "cacheReadInputTokens"),
-        cacheWriteInputTokens: reportedField(usage, "cacheWriteInputTokens"),
-      }),
-    ),
-  );
-}
-
-function chatCompletionsUsageCalls(
-  results: readonly ChatCompletionsResult[],
-): readonly ClientTurnUsageCall[] {
-  return Object.freeze(
-    results.map(({ usage }, index) =>
-      Object.freeze({
-        request: index + 1,
-        provider: "chat-completions" as const,
-        promptTokens: reportedField(usage, "prompt_tokens"),
-        completionTokens: reportedField(usage, "completion_tokens"),
-        totalTokens: reportedField(usage, "total_tokens"),
-        cachedPromptTokens:
-          isRecord(usage) &&
-          isRecord(usage["prompt_tokens_details"]) &&
-          Object.hasOwn(usage["prompt_tokens_details"], "cached_tokens")
-            ? reportedNestedField(usage, "prompt_tokens_details", "cached_tokens")
-            : reportedField(usage, "cached_tokens"),
-        ...(isRecord(usage) &&
-        isRecord(usage["prompt_tokens_details"]) &&
-        Object.hasOwn(usage["prompt_tokens_details"], "cache_write_tokens")
-          ? {
-              cacheWritePromptTokens: reportedNestedField(
-                usage,
-                "prompt_tokens_details",
-                "cache_write_tokens",
-              ),
-            }
-          : {}),
-        reasoningTokens: reportedNestedField(
-          usage,
-          "completion_tokens_details",
-          "reasoning_tokens",
-        ),
-      }),
-    ),
-  );
-}
-
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
 export function createRuntimeClientPeer(
   input: {
     readonly submit: ClientSubmitter;
     readonly journal: OpenJournal;
+    readonly recordUsage?: RecordUsage;
     readonly maxModelRequests: number;
     readonly publish: (result: ClientTurnDisplayResult) => boolean;
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
@@ -495,6 +323,7 @@ export function createRuntimeClientPeer(
           toolDescriptions,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
+          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -518,6 +347,7 @@ export function createRuntimeClientPeer(
           toolDescriptions,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
+          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -542,6 +372,7 @@ export function createRuntimeClientPeer(
           toolDescriptions,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
+          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
           ...(fetcher === undefined ? {} : { fetcher }),
           ...(signal === undefined ? {} : { signal }),
         });
@@ -567,6 +398,7 @@ export function createRuntimeClientPeer(
             toolDescriptions,
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
+            ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });
@@ -586,6 +418,7 @@ export function createRuntimeClientPeer(
             toolDescriptions,
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
+            ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
             ...(fetcher === undefined ? {} : { fetcher }),
             ...(signal === undefined ? {} : { signal }),
           });

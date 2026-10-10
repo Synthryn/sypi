@@ -1,3 +1,4 @@
+import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -79,9 +80,9 @@ export type AdmittedResponsesFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     };
 
-const INITIAL_REQUEST_ID = "__sypi_file_turn_provider_initial__";
-const CONTINUATION_REQUEST_ID = "__sypi_file_turn_provider_continuation__";
-const LOOP_REQUEST_PREFIX = "__sypi_file_loop_provider_round_";
+export const INITIAL_REQUEST_ID = "__sypi_file_turn_provider_initial__";
+export const CONTINUATION_REQUEST_ID = "__sypi_file_turn_provider_continuation__";
+export const LOOP_REQUEST_PREFIX = "__sypi_file_loop_provider_round_";
 
 const TOOL_DEFINITIONS = freezeFileTurnValue([
   {
@@ -312,6 +313,7 @@ export function runAdmittedResponsesFileTurn(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ResponsesSelection;
   readonly journal: OpenJournal;
+  readonly recordUsage?: RecordUsage;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
 }): Promise<AdmittedResponsesFileTurnResult> {
@@ -323,6 +325,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ResponsesSelection;
   readonly journal: OpenJournal;
+  readonly recordUsage?: RecordUsage;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
@@ -342,6 +345,7 @@ function runFileTurn(
     readonly admitted: AdmittedSubmission;
     readonly selection: ResponsesSelection;
     readonly journal: OpenJournal;
+    readonly recordUsage?: RecordUsage;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly fetcher?: typeof fetch;
     readonly onProgress?: (text: string) => void;
@@ -435,6 +439,7 @@ function runFileTurn(
         allowWrite,
         commandExecutor,
         signal,
+        input.recordUsage,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -463,6 +468,7 @@ async function executeTurn(
   allowWrite: boolean,
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
+  recordUsage: RecordUsage | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider =
@@ -550,6 +556,7 @@ async function executeTurn(
       throw error;
     }
     const round = await requestRound({
+      ...(recordUsage === undefined ? {} : { recordUsage }),
       journal,
       scope,
       admitted,
@@ -698,6 +705,7 @@ async function executeTurn(
 async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
+  readonly recordUsage?: RecordUsage;
   readonly scope: AdmittedSubmission["admission"]["scope"];
   readonly requestId: string;
   readonly intent: ControlObject;
@@ -750,15 +758,28 @@ async function requestRound(input: {
   }
 
   try {
-    const receipt = await input.journal.recordResult(
-      input.scope,
-      input.requestId,
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : "failed",
-    );
+    const receipt = await settleProviderUsage({
+      journal: input.journal,
+      scope: input.scope,
+      effectId: input.requestId,
+      outcome:
+        response.status === "completed"
+          ? "completed"
+          : response.status === "cancelled"
+            ? "cancelled"
+            : "failed",
+      call: () =>
+        reportedUsage(
+          "responses",
+          input.requestId === INITIAL_REQUEST_ID
+            ? 1
+            : input.requestId === CONTINUATION_REQUEST_ID
+              ? 2
+              : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          response,
+        ),
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+    });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
   } catch {
     return { status: "reconcile", reason: "provider-outcome", response };

@@ -1,3 +1,4 @@
+import { parseUsageReadback, type UsageReadback } from "../../runtime/src/usage/reported.ts";
 import {
   parsePortableCoreProfile,
   parseProfileTransferWarnings,
@@ -186,6 +187,7 @@ export interface RemoteProfilePeer {
   setCommandApprovalMode(mode: CommandApprovalMode): Promise<RuntimeCommandSettingsSummary>;
   revokeCommandGrant(grantId: string): Promise<RuntimeCommandSettingsSummary>;
   getCommandState(): Promise<PrivateRuntimeCommandState>;
+  getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback>;
   stopSession(
     identity: EventHistoryIdentity,
     submissionId: string,
@@ -1405,6 +1407,14 @@ export function createRemoteProfilePeer(
       if (value["revoked"] !== true)
         throw new Error("command grant revocation was not acknowledged");
       return privateRuntimeCommandSettings(value["settings"]);
+    },
+    async getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback> {
+      const usage = parseUsageReadback(
+        await call("client.session.usage.get", { profileId, submissionId }),
+      );
+      if (!usage || usage.profileId !== profileId || usage.submissionId !== submissionId)
+        throw new Error("private runtime returned invalid session usage");
+      return usage;
     },
     async getCommandState(): Promise<PrivateRuntimeCommandState> {
       return privateRuntimeCommandState(await call("client.command.state.get", {}));

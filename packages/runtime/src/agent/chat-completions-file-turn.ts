@@ -1,3 +1,4 @@
+import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -79,7 +80,7 @@ export type AdmittedChatCompletionsFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     };
 
-const LOOP_REQUEST_PREFIX = "__sypi_chat_completions_file_loop_round_";
+export const LOOP_REQUEST_PREFIX = "__sypi_chat_completions_file_loop_round_";
 
 const TOOL_DEFINITIONS = freezeFileTurnValue([
   {
@@ -324,6 +325,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly novita?: ChatCompletionsOptions["novita"];
   readonly moonshot?: ChatCompletionsOptions["moonshot"];
   readonly journal: OpenJournal;
+  readonly recordUsage?: RecordUsage;
   readonly maxModelRequests: number;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
@@ -458,6 +460,7 @@ async function executeTurn(
     readonly admitted: AdmittedSubmission;
     readonly selection: ChatCompletionsSelection;
     readonly journal: OpenJournal;
+    readonly recordUsage?: RecordUsage;
     readonly maxModelRequests: number;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly fetcher?: typeof fetch;
@@ -542,6 +545,7 @@ async function executeTurn(
     }
 
     const round = await requestRound({
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
       journal,
       scope,
       admitted,
@@ -719,6 +723,7 @@ function assistantProjection(
 
 async function requestRound(input: {
   readonly journal: Journal;
+  readonly recordUsage?: RecordUsage;
   readonly scope: AdmittedSubmission["admission"]["scope"];
   readonly admitted: AdmittedSubmission;
   readonly requestId: string;
@@ -812,15 +817,24 @@ async function requestRound(input: {
   }
 
   try {
-    const receipt = await input.journal.recordResult(
-      input.scope,
-      input.requestId,
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : "failed",
-    );
+    const receipt = await settleProviderUsage({
+      journal: input.journal,
+      scope: input.scope,
+      effectId: input.requestId,
+      outcome:
+        response.status === "completed"
+          ? "completed"
+          : response.status === "cancelled"
+            ? "cancelled"
+            : "failed",
+      call: () =>
+        reportedUsage(
+          "chat-completions",
+          Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          response,
+        ),
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+    });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
   } catch {
     return { status: "reconcile", reason: "provider-outcome", response };

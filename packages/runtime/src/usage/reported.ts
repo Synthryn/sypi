@@ -1,0 +1,380 @@
+import type { Journal, JournalScope, EffectOutcome } from "../storage/journal.ts";
+
+export type ClientTurnUsageCall =
+  | {
+      readonly request: number;
+      readonly provider: "responses";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedInputTokens: number | null;
+      readonly reasoningOutputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "messages";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly cacheCreationInputTokens: number | null;
+      readonly cacheReadInputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "generate-content";
+      readonly promptTokens: number | null;
+      readonly candidateTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedContentTokens: number | null;
+      readonly thoughtTokens: number | null;
+      readonly toolUsePromptTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "bedrock-converse";
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cacheReadInputTokens: number | null;
+      readonly cacheWriteInputTokens: number | null;
+    }
+  | {
+      readonly request: number;
+      readonly provider: "chat-completions";
+      readonly promptTokens: number | null;
+      readonly completionTokens: number | null;
+      readonly totalTokens: number | null;
+      readonly cachedPromptTokens: number | null;
+      readonly reasoningTokens: number | null;
+      readonly cacheWritePromptTokens?: number | null;
+    };
+
+type UsageSource = { readonly usage?: unknown; readonly usageMetadata?: unknown };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function reportedCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function reportedField(usage: unknown, field: string): number | null {
+  return isRecord(usage) ? reportedCount(usage[field]) : null;
+}
+
+function reportedNestedField(usage: unknown, objectField: string, field: string): number | null {
+  return isRecord(usage) && isRecord(usage[objectField])
+    ? reportedCount(usage[objectField][field])
+    : null;
+}
+
+export function responsesUsageCalls(
+  results: readonly UsageSource[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "responses" as const,
+        inputTokens: reportedField(usage, "input_tokens"),
+        outputTokens: reportedField(usage, "output_tokens"),
+        totalTokens: reportedField(usage, "total_tokens"),
+        cachedInputTokens: reportedNestedField(usage, "input_tokens_details", "cached_tokens"),
+        reasoningOutputTokens: reportedNestedField(
+          usage,
+          "output_tokens_details",
+          "reasoning_tokens",
+        ),
+      }),
+    ),
+  );
+}
+
+export function messagesUsageCalls(
+  results: readonly UsageSource[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "messages" as const,
+        inputTokens: reportedField(usage, "input_tokens"),
+        outputTokens: reportedField(usage, "output_tokens"),
+        cacheCreationInputTokens: reportedField(usage, "cache_creation_input_tokens"),
+        cacheReadInputTokens: reportedField(usage, "cache_read_input_tokens"),
+      }),
+    ),
+  );
+}
+
+export function generateContentUsageCalls(
+  results: readonly UsageSource[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usageMetadata }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "generate-content" as const,
+        promptTokens: reportedField(usageMetadata, "promptTokenCount"),
+        candidateTokens: reportedField(usageMetadata, "candidatesTokenCount"),
+        totalTokens: reportedField(usageMetadata, "totalTokenCount"),
+        cachedContentTokens: reportedField(usageMetadata, "cachedContentTokenCount"),
+        thoughtTokens: reportedField(usageMetadata, "thoughtsTokenCount"),
+        toolUsePromptTokens: reportedField(usageMetadata, "toolUsePromptTokenCount"),
+      }),
+    ),
+  );
+}
+
+export function bedrockConverseUsageCalls(
+  results: readonly UsageSource[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "bedrock-converse" as const,
+        inputTokens: reportedField(usage, "inputTokens"),
+        outputTokens: reportedField(usage, "outputTokens"),
+        totalTokens: reportedField(usage, "totalTokens"),
+        cacheReadInputTokens: reportedField(usage, "cacheReadInputTokens"),
+        cacheWriteInputTokens: reportedField(usage, "cacheWriteInputTokens"),
+      }),
+    ),
+  );
+}
+
+export function chatCompletionsUsageCalls(
+  results: readonly UsageSource[],
+): readonly ClientTurnUsageCall[] {
+  return Object.freeze(
+    results.map(({ usage }, index) =>
+      Object.freeze({
+        request: index + 1,
+        provider: "chat-completions" as const,
+        promptTokens: reportedField(usage, "prompt_tokens"),
+        completionTokens: reportedField(usage, "completion_tokens"),
+        totalTokens: reportedField(usage, "total_tokens"),
+        cachedPromptTokens:
+          isRecord(usage) &&
+          isRecord(usage["prompt_tokens_details"]) &&
+          Object.hasOwn(usage["prompt_tokens_details"], "cached_tokens")
+            ? reportedNestedField(usage, "prompt_tokens_details", "cached_tokens")
+            : reportedField(usage, "cached_tokens"),
+        ...(isRecord(usage) &&
+        isRecord(usage["prompt_tokens_details"]) &&
+        Object.hasOwn(usage["prompt_tokens_details"], "cache_write_tokens")
+          ? {
+              cacheWritePromptTokens: reportedNestedField(
+                usage,
+                "prompt_tokens_details",
+                "cache_write_tokens",
+              ),
+            }
+          : {}),
+        reasoningTokens: reportedNestedField(
+          usage,
+          "completion_tokens_details",
+          "reasoning_tokens",
+        ),
+      }),
+    ),
+  );
+}
+
+export type UsageProvider = ClientTurnUsageCall["provider"];
+export interface UsageObservation {
+  readonly scope: JournalScope;
+  readonly effectId: string;
+  readonly resultSequence: string;
+  readonly call: ClientTurnUsageCall;
+}
+export type RecordUsage = (observation: UsageObservation) => void | Promise<void>;
+export function reportedUsage(
+  provider: UsageProvider,
+  request: number,
+  source: unknown,
+): ClientTurnUsageCall {
+  const value = isRecord(source) ? source : {};
+  const calls =
+    provider === "responses"
+      ? responsesUsageCalls([value])
+      : provider === "messages"
+        ? messagesUsageCalls([value])
+        : provider === "generate-content"
+          ? generateContentUsageCalls([value])
+          : provider === "bedrock-converse"
+            ? bedrockConverseUsageCalls([value])
+            : chatCompletionsUsageCalls([value]);
+  const call = calls[0];
+  if (call === undefined) throw new Error("provider usage normalization omitted its call");
+  return Object.freeze({ ...call, request });
+}
+export function hasReportedCounts(call: ClientTurnUsageCall): boolean {
+  return Object.entries(call).some(
+    ([key, value]) => key !== "request" && key !== "provider" && value !== null,
+  );
+}
+export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefined {
+  if (
+    !isRecord(value) ||
+    !Number.isSafeInteger(value["request"]) ||
+    (value["request"] as number) < 1
+  )
+    return undefined;
+  const provider = value["provider"];
+  if (
+    provider !== "responses" &&
+    provider !== "messages" &&
+    provider !== "generate-content" &&
+    provider !== "bedrock-converse" &&
+    provider !== "chat-completions"
+  )
+    return undefined;
+  const template = reportedUsage(provider, value["request"] as number, {});
+  const keys = Object.keys(template);
+  if (provider === "chat-completions" && Object.hasOwn(value, "cacheWritePromptTokens"))
+    keys.push("cacheWritePromptTokens");
+  if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
+    return undefined;
+  if (
+    keys.some(
+      (key) =>
+        key !== "request" &&
+        key !== "provider" &&
+        value[key] !== null &&
+        reportedCount(value[key]) === null,
+    )
+  )
+    return undefined;
+  return Object.freeze({ ...value }) as unknown as ClientTurnUsageCall;
+}
+export async function settleProviderUsage(input: {
+  readonly journal: Journal;
+  readonly scope: JournalScope;
+  readonly effectId: string;
+  readonly outcome: EffectOutcome;
+  readonly call: ClientTurnUsageCall | (() => ClientTurnUsageCall);
+  readonly recordUsage?: RecordUsage;
+}) {
+  const receipt = await input.journal.recordResult(input.scope, input.effectId, input.outcome);
+  if (receipt.created && input.recordUsage) {
+    try {
+      await input.recordUsage({
+        scope: input.scope,
+        effectId: input.effectId,
+        resultSequence: receipt.sequence,
+        call: typeof input.call === "function" ? input.call() : input.call,
+      });
+    } catch {
+      /* Usage storage failure cannot change a known provider outcome. */
+    }
+  }
+  return receipt;
+}
+
+export interface UsageReadback {
+  readonly identity: JournalScope["identity"];
+  readonly profileId: string;
+  readonly submissionId: string;
+  readonly status: "available" | "unknown" | "unavailable";
+  readonly calls: readonly UsageReadbackCall[];
+}
+export interface UsageReadbackCall {
+  readonly effectId: string;
+  readonly resultSequence: string | null;
+  readonly outcome: EffectOutcome | null;
+  readonly usageStatus: UsageReadback["status"];
+  readonly call: ClientTurnUsageCall;
+}
+function identifier(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
+  );
+}
+export function parseUsageReadback(value: unknown): UsageReadback | undefined {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 5 ||
+    !isRecord(value["identity"]) ||
+    Object.keys(value["identity"]).length !== 3
+  )
+    return undefined;
+  const identity = value["identity"];
+  if (
+    ![
+      identity["runtimeId"],
+      identity["historyId"],
+      identity["sessionId"],
+      value["profileId"],
+      value["submissionId"],
+    ].every(identifier)
+  )
+    return undefined;
+  if (
+    identity["sessionId"] !== value["profileId"] ||
+    !Array.isArray(value["calls"]) ||
+    value["calls"].length > 256
+  )
+    return undefined;
+  const statuses = ["available", "unknown", "unavailable"];
+  if (!statuses.includes(value["status"] as string)) return undefined;
+  const calls: UsageReadbackCall[] = [];
+  const ids = new Set<string>();
+  for (const entry of value["calls"]) {
+    if (
+      !isRecord(entry) ||
+      Object.keys(entry).length !== 5 ||
+      !identifier(entry["effectId"]) ||
+      ids.has(entry["effectId"]) ||
+      !statuses.includes(entry["usageStatus"] as string)
+    )
+      return undefined;
+    if (
+      entry["resultSequence"] !== null &&
+      (typeof entry["resultSequence"] !== "string" ||
+        !/^(?:0|[1-9]\d{0,127})$/u.test(entry["resultSequence"]))
+    )
+      return undefined;
+    if (
+      entry["outcome"] !== null &&
+      !["completed", "failed", "cancelled"].includes(entry["outcome"] as string)
+    )
+      return undefined;
+    if ((entry["outcome"] === null) !== (entry["resultSequence"] === null)) return undefined;
+    const call = parseReportedUsage(entry["call"]);
+    if (
+      !call ||
+      (entry["usageStatus"] === "available" &&
+        (entry["resultSequence"] === null || !hasReportedCounts(call)))
+    )
+      return undefined;
+    if (entry["usageStatus"] !== "available" && hasReportedCounts(call)) return undefined;
+    ids.add(entry["effectId"]);
+    calls.push(
+      Object.freeze({
+        effectId: entry["effectId"],
+        resultSequence: entry["resultSequence"] as string | null,
+        outcome: entry["outcome"] as EffectOutcome | null,
+        usageStatus: entry["usageStatus"] as UsageReadback["status"],
+        call,
+      }),
+    );
+  }
+  const status = calls.some((call) => call.usageStatus === "unavailable")
+    ? "unavailable"
+    : calls.length === 0 || calls.some((call) => call.usageStatus === "unknown")
+      ? "unknown"
+      : "available";
+  if (value["status"] !== status && !(value["status"] === "unavailable" && calls.length === 0))
+    return undefined;
+  return Object.freeze({
+    identity: Object.freeze({
+      runtimeId: identity["runtimeId"] as string,
+      historyId: identity["historyId"] as string,
+      sessionId: identity["sessionId"] as string,
+    }),
+    profileId: value["profileId"] as string,
+    submissionId: value["submissionId"] as string,
+    status: value["status"] as UsageReadback["status"],
+    calls: Object.freeze(calls),
+  });
+}

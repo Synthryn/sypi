@@ -1,3 +1,4 @@
+import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/reported.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
@@ -73,7 +74,7 @@ export type AdmittedBedrockConverseFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     };
 
-const LOOP_REQUEST_PREFIX = "__sypi_bedrock_converse_file_loop_round_";
+export const LOOP_REQUEST_PREFIX = "__sypi_bedrock_converse_file_loop_round_";
 const TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 
 const TOOL_DEFINITIONS = freezeFileTurnValue([
@@ -256,6 +257,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: BedrockConverseSelection;
   readonly journal: OpenJournal;
+  readonly recordUsage?: RecordUsage;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -330,6 +332,7 @@ async function executeFileLoop(
     readonly admitted: AdmittedSubmission;
     readonly selection: BedrockConverseSelection;
     readonly journal: OpenJournal;
+    readonly recordUsage?: RecordUsage;
     readonly maxModelRequests: number;
     readonly maxOutputTokens: number;
     readonly fetcher?: typeof fetch;
@@ -413,6 +416,7 @@ async function executeFileLoop(
     }
 
     const round = await requestRound({
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
       journal,
       scope,
       admitted,
@@ -588,6 +592,7 @@ function nativeAssistantContent(
 async function requestRound(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: Journal;
+  readonly recordUsage?: RecordUsage;
   readonly scope: JournalScope;
   readonly requestId: string;
   readonly intent: ControlObject;
@@ -638,15 +643,24 @@ async function requestRound(input: {
     return { status: "reconcile", reason: "provider-outcome", response };
   }
   try {
-    const receipt = await input.journal.recordResult(
-      input.scope,
-      input.requestId,
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : "failed",
-    );
+    const receipt = await settleProviderUsage({
+      journal: input.journal,
+      scope: input.scope,
+      effectId: input.requestId,
+      outcome:
+        response.status === "completed"
+          ? "completed"
+          : response.status === "cancelled"
+            ? "cancelled"
+            : "failed",
+      call: () =>
+        reportedUsage(
+          "bedrock-converse",
+          Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          response,
+        ),
+      ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+    });
     if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
   } catch {
     return { status: "reconcile", reason: "provider-outcome", response };

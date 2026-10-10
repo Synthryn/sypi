@@ -1,4 +1,19 @@
 import {
+  openUsageReceiptStore,
+  readSubmissionUsage,
+  type UsageReceiptStore,
+} from "../storage/usage-receipts.ts";
+import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
+import {
+  INITIAL_REQUEST_ID,
+  CONTINUATION_REQUEST_ID,
+  LOOP_REQUEST_PREFIX as RESPONSES_REQUEST_PREFIX,
+} from "../agent/file-turn.ts";
+import { LOOP_REQUEST_PREFIX as MESSAGES_REQUEST_PREFIX } from "../agent/messages-file-turn.ts";
+import { LOOP_REQUEST_PREFIX as GENERATE_REQUEST_PREFIX } from "../agent/generate-content-file-turn.ts";
+import { LOOP_REQUEST_PREFIX as BEDROCK_REQUEST_PREFIX } from "../agent/bedrock-file-turn.ts";
+import { LOOP_REQUEST_PREFIX as CHAT_REQUEST_PREFIX } from "../agent/chat-completions-file-turn.ts";
+import {
   exportCoreProfile,
   previewCoreProfileImport,
   importedCoreProfileSections,
@@ -697,6 +712,28 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function classifyUsageRequest(
+  effectId: string,
+): { provider: UsageProvider; request: number } | undefined {
+  if (effectId === INITIAL_REQUEST_ID) return { provider: "responses", request: 1 };
+  if (effectId === CONTINUATION_REQUEST_ID) return { provider: "responses", request: 2 };
+  const prefixes: readonly (readonly [string, UsageProvider])[] = [
+    [RESPONSES_REQUEST_PREFIX, "responses"],
+    [MESSAGES_REQUEST_PREFIX, "messages"],
+    [GENERATE_REQUEST_PREFIX, "generate-content"],
+    [BEDROCK_REQUEST_PREFIX, "bedrock-converse"],
+    [CHAT_REQUEST_PREFIX, "chat-completions"],
+  ];
+  for (const [prefix, provider] of prefixes) {
+    if (!effectId.startsWith(prefix)) continue;
+    const suffix = effectId.slice(prefix.length);
+    if (!/^[1-9]\d*__$/u.test(suffix)) return undefined;
+    const request = Number(suffix.slice(0, -2));
+    return Number.isSafeInteger(request) ? { provider, request } : undefined;
+  }
+  return undefined;
+}
+
 function sessionIdentity(stateDirectory: string, profileId: string): EventHistoryIdentity {
   return Object.freeze({
     runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
@@ -1340,6 +1377,12 @@ export async function startPrivateRuntimeApplication(
   }
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
+  let usageReceipts: UsageReceiptStore | undefined;
+  try {
+    usageReceipts = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
+  } catch {
+    /* Usage storage is optional evidence, never producer authority. */
+  }
   let journal: OpenJournal;
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
@@ -1637,6 +1680,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.select",
       "client.session.submit",
       "client.session.stop",
+      "client.session.usage.get",
       "client.approval.decide",
       "client.command.approval.decide",
       "client.command.approval.mode.set",
@@ -2619,6 +2663,28 @@ export async function startPrivateRuntimeApplication(
           });
           return response(call, { decision, approvalId: supplied.approvalId });
         }
+        case "client.session.usage.get": {
+          const params = objectParams(call.params, ["profileId", "submissionId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["submissionId"]))
+            return rpcError(call, -32602, "invalid parameters");
+          const profileId = params["profileId"];
+          const scope = {
+            identity: sessionIdentity(stateDirectory, profileId),
+            clientId: CLIENT_ID,
+            submissionId: params["submissionId"],
+          };
+          const submission = await journal.readSubmission(scope);
+          return response(
+            call,
+            readSubmissionUsage({
+              scope,
+              profileId,
+              submission,
+              store: usageReceipts,
+              classify: classifyUsageRequest,
+            }),
+          );
+        }
         case "client.session.stop": {
           const target = stopTarget(call.params);
           if (!target) return rpcError(call, -32602, "invalid stop target");
@@ -2815,6 +2881,9 @@ export async function startPrivateRuntimeApplication(
             });
             let outcome: ClientTurnDisplayResult | undefined;
             const peerOptions = {
+              recordUsage: (observation: UsageObservation) => {
+                usageReceipts?.record(observation);
+              },
               submit,
               journal,
               maxModelRequests: 3,

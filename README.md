@@ -1088,3 +1088,13 @@ credentials. These bounded checks cannot detect every unknown secret or private
 path; review the document before sharing it. Import rejects unsupported versions,
 unknown fields and unsafe documents without echoing their contents. Preview is
 read-only and grants no authority; import validates the document again.
+
+Provider-reported request usage is retained separately from known journal outcomes.
+Trusted private clients can read a submission with `getSessionUsage(profileId, submissionId)`;
+models and plugins cannot use `client.session.usage.get`. Counts retain each provider's
+semantics: missing counts are unknown, not zero, and no totals or prices are inferred.
+Missing, corrupt or inaccessible receipts never replay a request or replace its outcome.
+Journal results and usage files are not one atomic transaction; restart gaps remain
+unknown, and receipt-file publication does not promise power-loss durability.
+An observed conflicting write makes usage unavailable in that running store instance;
+a restart reads the unchanged first receipt. No persistent conflict flag is recorded.
