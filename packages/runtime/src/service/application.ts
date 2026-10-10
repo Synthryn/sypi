@@ -1,4 +1,9 @@
 import {
+  exportCoreProfile,
+  previewCoreProfileImport,
+  importedCoreProfileSections,
+} from "../profiles/import-export.ts";
+import {
   McpSettingsStore,
   resolveEffectiveMcpSettings,
   type McpSettingsTarget,
@@ -1623,6 +1628,9 @@ export async function startPrivateRuntimeApplication(
       "client.profile.theme.revert",
       "client.profile.discard",
       "client.profile.save",
+      "client.profile.export",
+      "client.profile.import.preview",
+      "client.profile.import",
       "client.profile.create",
       "client.profile.copy",
       "client.profile.delete",
@@ -2354,6 +2362,69 @@ export async function startPrivateRuntimeApplication(
             profiles: profileCatalog.listProfiles().map(profileSummary),
             ...resolvedView(profileCatalog, connectionId, params["profileId"], providers),
           });
+        }
+        case "client.profile.export": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile transfer request");
+          const admission = profileCatalog.admit(connectionId, params["profileId"]);
+          if (admission.status !== "admitted")
+            return rpcError(call, -32008, "profile transfer admission unavailable");
+          try {
+            const exported = exportCoreProfile(
+              admission.snapshot.profile,
+              providers.map((item) => item.selection.apiKey),
+            );
+            return response(call, { status: "exported", ...exported });
+          } catch {
+            return rpcError(call, -32602, "invalid portable core profile");
+          }
+        }
+        case "client.profile.import.preview":
+        case "client.profile.import": {
+          const importing = call.method === "client.profile.import";
+          const params = objectParams(
+            call.params,
+            importing ? ["document", "displayName"] : ["document"],
+          );
+          const displayName = params?.["displayName"];
+          if (
+            !params ||
+            (importing &&
+              (typeof displayName !== "string" ||
+                displayName.trim().length === 0 ||
+                displayName.length > 256 ||
+                displayName.includes("\0") ||
+                providers.some(
+                  (item) =>
+                    item.selection.apiKey.length > 0 && displayName.includes(item.selection.apiKey),
+                )))
+          )
+            return rpcError(call, -32602, "invalid profile transfer request");
+          try {
+            const preview = previewCoreProfileImport(
+              params["document"],
+              providers.map((item) => item.selection.apiKey),
+            );
+            if (!importing) return response(call, { status: "ready", ...preview });
+            if (typeof displayName !== "string")
+              return rpcError(call, -32602, "invalid profile transfer request");
+            const result = profileCatalog.createProfile(
+              randomUUID(),
+              displayName,
+              importedCoreProfileSections(preview.document),
+            );
+            if (result.status !== "created")
+              return rpcError(call, -32602, "profile import unavailable");
+            return response(call, {
+              status: "created",
+              profile: result.profile,
+              warnings: preview.warnings,
+              profiles: profileCatalog.listProfiles().map(profileSummary),
+            });
+          } catch {
+            return rpcError(call, -32602, "invalid portable core profile");
+          }
         }
         case "client.profile.create": {
           const params = objectParams(call.params, ["displayName"]);

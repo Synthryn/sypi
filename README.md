@@ -1052,3 +1052,39 @@ revision checks. Projects use the service's canonical workspace identity; profil
 use stable IDs, never display names. Deleted IDs cannot be read or changed through
 these RPCs; reusing a profile name does not inherit its overrides. Previously read
 settings remain independent snapshots, not connected or admitted MCP executions.
+
+### Independent core profile transfer
+
+Trusted local clients can call `exportProfile(profileId)`,
+`previewProfileImport(document)` and `importProfile(document, displayName)` on the
+peer returned by `createRemoteProfilePeer`. Their private RPC methods are
+`client.profile.export`, `client.profile.import.preview` and `client.profile.import`.
+Export resolves the current effective draft through admission, flattening follow
+links. The versioned JSON document uses `format: "sypi-core-profile"` and
+`version: 1`, with `appearance`, `instructions` and `skills` sections. This is an
+internal core transfer format, not the private store format or a frozen public SDK.
+
+Appearance includes the current light/dark theme, nine color roles, contrast,
+spacing and text display. Instructions are plain text, limited to 65,536 UTF-16 code units.
+Skill names are descriptive references only: import warns and leaves them unbound,
+with an explicit empty selection rather than activating same-name local Skills or
+inheriting global selections. An absent selection and an explicitly empty selection
+remain distinct in the exported document.
+
+Import creates and persists a new independent UUID, even when display names match.
+It never overwrites the source, selects the imported profile, binds a provider or
+account, installs packages, activates plugins, or changes admitted work. Credentials,
+model/account references, grants, approvals, sessions, machine state and source
+identity/provenance are not transferable. Auth, plugin and permission sections
+are empty snapshots, preventing destination default-account substitution.
+
+Preview warnings describe omissions without exposing discarded values. Export also
+warns when deleted follow sources required fallback, without exposing source identities. Unknown
+plugin configuration, MCP settings and dependency versions are unsupported and
+omitted; this is not a complete configuration round trip. Instructions containing
+known configured provider credential bytes or recognized absolute/home/file paths
+are omitted whole. Emitted configuration strings are checked against known provider
+credentials. These bounded checks cannot detect every unknown secret or private
+path; review the document before sharing it. Import rejects unsupported versions,
+unknown fields and unsafe documents without echoing their contents. Preview is
+read-only and grants no authority; import validates the document again.

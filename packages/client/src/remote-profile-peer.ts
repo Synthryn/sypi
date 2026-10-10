@@ -1,3 +1,11 @@
+import {
+  parsePortableCoreProfile,
+  parseProfileTransferWarnings,
+  importedCoreProfileSections,
+  type PortableCoreProfile,
+  type ProfileTransferPreview,
+  type ProfileTransferWarning,
+} from "../../runtime/src/profiles/import-export.ts";
 import { isAbsolute } from "node:path";
 import type {
   EffectiveMcpSettings,
@@ -183,6 +191,18 @@ export interface RemoteProfilePeer {
     submissionId: string,
     execution: ExecutionIdentity,
   ): Promise<void>;
+}
+
+export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProviderBindings {
+  exportProfile(profileId: string): Promise<ProfileTransferPreview>;
+  previewProfileImport(document: PortableCoreProfile): Promise<ProfileTransferPreview>;
+  importProfile(
+    document: PortableCoreProfile,
+    displayName: string,
+  ): Promise<{
+    readonly profile: ProfileDefinition;
+    readonly warnings: readonly ProfileTransferWarning[];
+  }>;
 }
 
 export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer {
@@ -784,6 +804,60 @@ function resolvedProfile(value: unknown): ResolvedProfile {
   return value as unknown as ResolvedProfile;
 }
 
+function importedDefinition(value: unknown): ProfileDefinition {
+  const profile = resultObject(value);
+  if (
+    Object.keys(profile).length !== 4 ||
+    !stopIdentifier(profile["id"]) ||
+    !stopIdentifier(profile["displayName"]) ||
+    !stopIdentifier(profile["revision"])
+  )
+    throw new Error("invalid imported profile identity");
+  const sections = resultObject(profile["sections"]);
+  const names = [
+    "appearance",
+    "instructions",
+    "skills",
+    "authReferences",
+    "permissionRequests",
+    "pluginConfiguration",
+  ];
+  if (Object.keys(sections).length !== names.length)
+    throw new Error("invalid imported profile sections");
+  const values: Record<string, unknown> = {};
+  for (const name of names) {
+    const section = resultObject(sections[name]);
+    const source = resultObject(section["source"]);
+    const snapshot = resultObject(source["section"]);
+    const portable = ["appearance", "instructions", "skills"].includes(name);
+    if (
+      Object.keys(section).length !== (portable ? 2 : 1) ||
+      Object.keys(source).length !== 2 ||
+      source["kind"] !== "snapshot" ||
+      Object.keys(snapshot).length !== 2 ||
+      Object.keys(resultObject(snapshot["provenance"])).length !== 0 ||
+      Object.keys(resultObject(snapshot["values"])).length !== 0
+    )
+      throw new Error("invalid imported profile snapshot");
+    values[name] = portable ? resultObject(section["local"]) : {};
+  }
+  const document = parsePortableCoreProfile({
+    format: "sypi-core-profile",
+    version: 1,
+    appearance: values["appearance"],
+    instructions: values["instructions"],
+    skills: values["skills"],
+  });
+  if (document.skills.selectedSkillIds?.length !== 0)
+    throw new Error("invalid imported Skill bindings");
+  return {
+    id: profile["id"],
+    displayName: profile["displayName"],
+    revision: profile["revision"],
+    sections: importedCoreProfileSections(document),
+  };
+}
+
 function definition(value: unknown): ProfileDefinition {
   if (
     !record(value) ||
@@ -931,7 +1005,7 @@ function stopAcknowledged(
 
 export function createRemoteProfilePeer(
   connection: PrivateLocalConnection,
-): RemoteProfilePeerWithProviderBindings {
+): RemoteProfilePeerWithTransfer {
   const views = new Map<string, CachedProfileView>();
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
@@ -1251,6 +1325,30 @@ export function createRemoteProfilePeer(
       if (result["status"] === "invalid" && typeof result["error"] === "string")
         return { status: "invalid", error: result["error"] };
       throw new Error("private runtime returned an invalid profile save result");
+    },
+    async exportProfile(profileId): Promise<ProfileTransferPreview> {
+      const value = resultObject(await call("client.profile.export", { profileId }));
+      if (value["status"] !== "exported") throw new Error("invalid profile export result");
+      return {
+        document: parsePortableCoreProfile(value["document"]),
+        warnings: parseProfileTransferWarnings(value["warnings"]),
+      };
+    },
+    async previewProfileImport(document): Promise<ProfileTransferPreview> {
+      const value = resultObject(await call("client.profile.import.preview", { document }));
+      if (value["status"] !== "ready") throw new Error("invalid profile import preview");
+      return {
+        document: parsePortableCoreProfile(value["document"]),
+        warnings: parseProfileTransferWarnings(value["warnings"]),
+      };
+    },
+    async importProfile(document, displayName) {
+      const value = resultObject(await call("client.profile.import", { document, displayName }));
+      if (value["status"] !== "created") throw new Error("invalid profile import result");
+      const profile = importedDefinition(value["profile"]);
+      const warnings = parseProfileTransferWarnings(value["warnings"]);
+      updateProfiles(value["profiles"]);
+      return { profile, warnings };
     },
     async createProfile(displayName): Promise<ProfileDraftCreateResult> {
       const value = resultObject(await call("client.profile.create", { displayName }));
