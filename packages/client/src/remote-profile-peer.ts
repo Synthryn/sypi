@@ -313,8 +313,7 @@ function profileSummary(value: unknown): PrivateRuntimeProfileSummary {
 }
 
 function profileSummaries(value: unknown): readonly PrivateRuntimeProfileSummary[] {
-  if (!Array.isArray(value) || value.length > 128)
-    throw new Error("private runtime returned an invalid profile list");
+  if (!Array.isArray(value)) throw new Error("private runtime returned an invalid profile list");
   return Object.freeze(value.map(profileSummary));
 }
 
