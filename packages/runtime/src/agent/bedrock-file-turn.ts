@@ -1,5 +1,6 @@
 import {
   withToolContributors,
+  registerBuiltinToolDefinitions,
   type RecordContributors,
   type RequestContributor,
 } from "../usage/contributors.ts";
@@ -200,7 +201,7 @@ function toolDefinitionsWithDescriptions(
   allowCommand: boolean,
   allowSkillResources: boolean,
 ): readonly ControlValue[] {
-  return freezeFileTurnValue(
+  const definitions = freezeFileTurnValue(
     TOOL_DEFINITIONS.filter((tool) => {
       const toolSpec = isObject(tool) ? tool["toolSpec"] : undefined;
       const name = isObject(toolSpec) ? toolSpec["name"] : undefined;
@@ -228,6 +229,7 @@ function toolDefinitionsWithDescriptions(
       return description === undefined ? tool : { toolSpec: { ...spec, description } };
     }),
   );
+  return registerBuiltinToolDefinitions("bedrock-converse", definitions);
 }
 
 function isObject(value: ControlValue | undefined): value is ControlObject {

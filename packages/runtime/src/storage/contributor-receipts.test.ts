@@ -23,6 +23,7 @@ import {
 import { openJournal, type OpenJournal } from "./journal.ts";
 import { openContributorReceiptStore, readSubmissionContributors } from "./contributor-receipts.ts";
 import {
+  registerBuiltinToolDefinitions,
   parseContributors,
   parseContributorReadback,
   requestContributor,
@@ -467,6 +468,146 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     ]);
   } finally {
     await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("built-in contributor identities preserve old observations and reject custom names", () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-builtin-contributors-"));
+  const stateDirectory = join(temporary, "state"),
+    workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+    clientId: "user",
+    submissionId: "submission",
+  };
+  try {
+    let store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    const old = {
+      scope,
+      effectId: "old",
+      intentSequence: "1",
+      contributors: [requestContributor("tool-definition", "responses", 0)],
+    };
+    store.record(old);
+    const directory = join(stateDirectory, "contributor-receipts");
+    const oldFile = readdirSync(directory).find((name) => name.endsWith(".json"));
+    if (!oldFile) throw new Error("missing old receipt");
+    const oldPath = join(directory, oldFile),
+      oldBytes = readFileSync(oldPath, "utf8");
+    const definition = Object.freeze({ name: "read", description: "synthetic-secret-one" });
+    const definitions = registerBuiltinToolDefinitions("responses", [definition]);
+    const contributors = withToolContributors([], "responses", definitions);
+    expect(contributors.map((entry) => entry.sourceId)).toEqual([
+      "builtin-tool-v1:read",
+      "builtin-tool-v1:read",
+    ]);
+    const edited = withToolContributors(
+      [],
+      "responses",
+      registerBuiltinToolDefinitions("responses", [
+        Object.freeze({ name: "read", description: "synthetic-secret-two" }),
+      ]),
+    );
+    expect(edited).toEqual(contributors);
+    expect(
+      withToolContributors([], "responses", [{ ...definition }]).every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    expect(
+      withToolContributors([], "responses", [
+        Object.freeze({
+          ...definition,
+          parameters: { "synthetic-secret-key": { default: "synthetic-secret-value" } },
+        }),
+      ]).every((entry) => entry.sourceId === "unknown"),
+    ).toBe(true);
+    expect(
+      withToolContributors([], "messages", definitions).every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    const mutable = { name: "read", description: "before" };
+    registerBuiltinToolDefinitions("responses", [mutable]);
+    let accessorName = "read";
+    const accessor = Object.freeze({
+      get name() {
+        return accessorName;
+      },
+      description: "secret",
+    });
+    registerBuiltinToolDefinitions("responses", [accessor]);
+    accessorName = "custom-secret";
+    expect(
+      withToolContributors([], "responses", [accessor]).every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    mutable.name = "custom-secret";
+    expect(
+      withToolContributors([], "responses", [mutable]).every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    expect(
+      withToolContributors(
+        [],
+        "responses",
+        registerBuiltinToolDefinitions("responses", [
+          Object.freeze({ name: "custom-secret", description: "secret" }),
+        ]),
+      ).every((entry) => entry.sourceId === "unknown"),
+    ).toBe(true);
+    const noDescription = withToolContributors(
+      [],
+      "responses",
+      registerBuiltinToolDefinitions("responses", [Object.freeze({ name: "edit" })]),
+    );
+    expect(noDescription.map((entry) => entry.redacted.kind)).toEqual(["tool-definition"]);
+    const current = { scope, effectId: "current", intentSequence: "2", contributors };
+    store.record(current);
+    expect(() => store.record({ ...old, contributors })).toThrow("receipt conflict");
+    expect(readFileSync(oldPath, "utf8")).toBe(oldBytes);
+    store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    expect(store.read(old)).toEqual({ status: "available", contributors: old.contributors });
+    expect(store.read(current)).toEqual({ status: "available", contributors });
+    expect(parseContributors(contributors, 1)).toBeUndefined();
+    for (const sourceId of [
+      "builtin-tool-v1:custom-secret",
+      "builtin-tool-v1:Read",
+      "builtin-tool-v2:read",
+      "builtin-tool-v1:read:path",
+      `builtin-tool-v1:${"x".repeat(300)}`,
+    ]) {
+      const invalid = [{ ...contributors[0], sourceId }];
+      expect(parseContributors(invalid)).toBeUndefined();
+      expect(() =>
+        store.record({ ...current, contributors: invalid as typeof contributors }),
+      ).toThrow("invalid request contributor observation");
+    }
+    expect(
+      parseContributors([
+        { ...requestContributor("user-message", "responses", 0), sourceId: "builtin-tool-v1:read" },
+      ]),
+    ).toBeUndefined();
+    expect(
+      parseContributorReadback({
+        identity: scope.identity,
+        profileId: "profile",
+        submissionId: scope.submissionId,
+        status: "available",
+        requests: [{ effectId: "current", intentSequence: "2", status: "available", contributors }],
+      }),
+    ).toBeDefined();
+    for (const file of readdirSync(directory)) {
+      const bytes = readFileSync(join(directory, file), "utf8");
+      expect(bytes).not.toContain("synthetic-secret");
+      expect(bytes).not.toContain("custom-secret");
+    }
+  } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
 });

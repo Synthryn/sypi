@@ -17,7 +17,10 @@ export type ContributorFormat =
   | "chat-completions";
 export interface RequestContributor {
   readonly ordinal: number;
-  readonly sourceId: "unknown" | `conversation-v1:${string}:${string}`;
+  readonly sourceId:
+    | "unknown"
+    | `conversation-v1:${string}:${string}`
+    | `builtin-tool-v1:${string}`;
   readonly redacted: {
     readonly policy: "structure-only-v1";
     readonly kind: ContributorKind;
@@ -87,6 +90,11 @@ export function generatedConversationSourceId(
 }
 function validContributorSourceId(value: unknown, kind: string): boolean {
   if (value === "unknown") return true;
+  if (typeof value === "string" && value.startsWith("builtin-tool-v1:"))
+    return (
+      ["tool-definition", "tool-description"].includes(kind) &&
+      builtinToolNames.includes(value.slice("builtin-tool-v1:".length))
+    );
   if (
     typeof value !== "string" ||
     value.length > 181 ||
@@ -157,6 +165,57 @@ export function parseContributors(
   }
   return Object.freeze(result);
 }
+const builtinToolNames: readonly string[] = [
+  "read",
+  "edit",
+  "write",
+  "search",
+  "command",
+  "read_skill_resource",
+];
+const builtinToolOrigins = new WeakMap<
+  object,
+  {
+    readonly format: ContributorFormat;
+    readonly sourceId: RequestContributor["sourceId"];
+  }
+>();
+// Only trusted built-in factories register their final immutable request objects.
+export function registerBuiltinToolDefinitions<T extends readonly unknown[]>(
+  format: ContributorFormat,
+  definitions: T,
+): T {
+  for (const group of definitions) {
+    const entries =
+      format === "generate-content" && object(group) && Array.isArray(group["functionDeclarations"])
+        ? group["functionDeclarations"]
+        : [group];
+    for (const entry of entries) {
+      if (!object(entry) || !Object.isFrozen(entry)) continue;
+      const definition =
+        format === "chat-completions"
+          ? entry["function"]
+          : format === "bedrock-converse"
+            ? entry["toolSpec"]
+            : entry;
+      if (!object(definition) || !Object.isFrozen(definition)) continue;
+      const name = Object.getOwnPropertyDescriptor(definition, "name")?.value;
+      const description = Object.getOwnPropertyDescriptor(definition, "description");
+      if (description && !("value" in description)) continue;
+      const wrapperKey =
+        format === "chat-completions"
+          ? "function"
+          : format === "bedrock-converse"
+            ? "toolSpec"
+            : undefined;
+      if (wrapperKey && Object.getOwnPropertyDescriptor(entry, wrapperKey)?.value !== definition)
+        continue;
+      if (typeof name === "string" && builtinToolNames.includes(name))
+        builtinToolOrigins.set(entry, { format, sourceId: `builtin-tool-v1:${name}` });
+    }
+  }
+  return definitions;
+}
 export function withToolContributors(
   context: readonly RequestContributor[],
   format: ContributorFormat,
@@ -170,7 +229,9 @@ export function withToolContributors(
         : [group];
     for (const entry of entries) {
       if (!object(entry)) continue;
-      result.push(requestContributor("tool-definition", format, result.length));
+      const origin = builtinToolOrigins.get(entry);
+      const sourceId = origin?.format === format ? origin.sourceId : "unknown";
+      result.push(requestContributor("tool-definition", format, result.length, sourceId));
       const definition =
         format === "chat-completions"
           ? entry["function"]
@@ -178,7 +239,7 @@ export function withToolContributors(
             ? entry["toolSpec"]
             : entry;
       if (object(definition) && typeof definition["description"] === "string")
-        result.push(requestContributor("tool-description", format, result.length));
+        result.push(requestContributor("tool-description", format, result.length, sourceId));
     }
   }
   return Object.freeze(result);
@@ -218,7 +279,7 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
       !contributors ||
       contributors.some(
         (contributor) =>
-          contributor.sourceId !== "unknown" &&
+          contributor.sourceId.startsWith("conversation-v1:") &&
           (identity["historyId"] !== "private-history-v1" ||
             contributor.sourceId.split(":")[1] !== value["profileId"]),
       )

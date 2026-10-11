@@ -70,7 +70,7 @@ function boundContributors(
 ): boolean {
   return contributors.every(
     (entry) =>
-      entry.sourceId === "unknown" ||
+      !entry.sourceId.startsWith("conversation-v1:") ||
       (scope.clientId === "private-user" &&
         scope.identity.historyId === "private-history-v1" &&
         entry.sourceId.split(":")[1] === scope.identity.sessionId),

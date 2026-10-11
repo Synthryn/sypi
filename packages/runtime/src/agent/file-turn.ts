@@ -1,5 +1,6 @@
 import {
   withToolContributors,
+  registerBuiltinToolDefinitions,
   type RecordContributors,
   type RequestContributor,
 } from "../usage/contributors.ts";
@@ -246,9 +247,9 @@ function toolDefinitionsWithDescriptions(
     allowCommand &&
     service !== "xai"
   ) {
-    return TOOL_DEFINITIONS;
+    return registerBuiltinToolDefinitions("responses", TOOL_DEFINITIONS);
   }
-  return freezeFileTurnValue(
+  const definitions = freezeFileTurnValue(
     TOOL_DEFINITIONS.filter(
       (tool) =>
         !isObject(tool) ||
@@ -279,6 +280,7 @@ function toolDefinitionsWithDescriptions(
       return description === undefined ? compatible : { ...compatible, description };
     }),
   );
+  return registerBuiltinToolDefinitions("responses", definitions);
 }
 
 function isObject(value: ControlValue): value is ControlObject {

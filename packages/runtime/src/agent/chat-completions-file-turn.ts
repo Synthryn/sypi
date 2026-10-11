@@ -1,5 +1,6 @@
 import {
   withToolContributors,
+  registerBuiltinToolDefinitions,
   type RecordContributors,
   type RequestContributor,
 } from "../usage/contributors.ts";
@@ -252,9 +253,9 @@ function toolDefinitionsWithDescriptions(
     allowWrite &&
     allowCommand
   ) {
-    return TOOL_DEFINITIONS;
+    return registerBuiltinToolDefinitions("chat-completions", TOOL_DEFINITIONS);
   }
-  return freezeFileTurnValue(
+  const definitions = freezeFileTurnValue(
     TOOL_DEFINITIONS.filter((tool) => {
       if (!isObject(tool)) return true;
       const fn = tool["function"];
@@ -285,6 +286,7 @@ function toolDefinitionsWithDescriptions(
       return description === undefined ? tool : { ...tool, function: { ...fn, description } };
     }),
   );
+  return registerBuiltinToolDefinitions("chat-completions", definitions);
 }
 
 function isObject(value: ControlValue | undefined): value is ControlObject {

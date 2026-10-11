@@ -319,7 +319,7 @@ function waitNotice(connection: PrivateLocalConnection, method: string): Promise
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
 
-it("trusted contributor readback identifies only included generated conversation records", async () => {
+it("trusted contributor readback identifies only included built-in tool definitions", async () => {
   for (const providerKind of [
     "responses",
     "messages",
@@ -473,7 +473,9 @@ it("trusted contributor readback identifies only included generated conversation
             entry.redacted.kind,
           )
             ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
-            : /^unknown$/u;
+            : ["tool-definition", "tool-description"].includes(entry.redacted.kind)
+              ? /^builtin-tool-v1:(?:read|edit|write|search|command|read_skill_resource)$/u
+              : /^unknown$/u;
           expect(entry.sourceId).toMatch(expectedSource);
         }
         expect(
@@ -529,6 +531,33 @@ it("trusted contributor readback identifies only included generated conversation
         expect(
           projected.contributors.filter((entry) => entry.redacted.kind === "tool-description"),
         ).toHaveLength(definitions.length);
+        const included = definitions.map((entry) => {
+          const tool = object(entry);
+          const definition =
+            providerKind === "chat-completions"
+              ? object(tool["function"])
+              : providerKind === "bedrock-converse"
+                ? object(tool["toolSpec"])
+                : tool;
+          const name = definition["name"];
+          if (typeof name !== "string") throw new Error("missing included tool name");
+          return { name, description: definition["description"] };
+        });
+        expect(
+          projected.contributors
+            .filter((entry) => entry.redacted.kind === "tool-definition")
+            .map((entry) => entry.sourceId),
+        ).toEqual(included.map((tool) => `builtin-tool-v1:${tool.name}`));
+        expect(
+          projected.contributors
+            .filter((entry) => entry.redacted.kind === "tool-description")
+            .map((entry) => entry.sourceId),
+        ).toEqual(
+          included
+            .filter((tool) => typeof tool.description === "string")
+            .map((tool) => `builtin-tool-v1:${tool.name}`),
+        );
+        expect(JSON.stringify(body)).not.toContain("builtin-tool-v1:");
         const definitionBytes = JSON.stringify(definitions);
         expect(definitionBytes).not.toContain('"name":"write"');
         expect(definitionBytes).not.toContain('"name":"command"');
@@ -674,6 +703,7 @@ it("trusted contributor readback identifies only included generated conversation
       expect(
         later.requests
           .flatMap((request) => request.contributors)
+          .filter((entry) => !["tool-definition", "tool-description"].includes(entry.redacted.kind))
           .every((entry) => entry.sourceId === "unknown"),
       ).toBe(true);
       expect(requests).toBe(beforeRestart + 1);

@@ -1,5 +1,6 @@
 import {
   withToolContributors,
+  registerBuiltinToolDefinitions,
   type RecordContributors,
   type RequestContributor,
 } from "../usage/contributors.ts";
@@ -197,13 +198,13 @@ function toolDefinitionsWithDescriptions(
     allowWrite &&
     allowCommand
   ) {
-    return TOOL_DEFINITIONS;
+    return registerBuiltinToolDefinitions("generate-content", TOOL_DEFINITIONS);
   }
   const group = TOOL_DEFINITIONS[0];
   if (!isObject(group) || !Array.isArray(group["functionDeclarations"])) {
-    return TOOL_DEFINITIONS;
+    return registerBuiltinToolDefinitions("generate-content", TOOL_DEFINITIONS);
   }
-  return freezeFileTurnValue([
+  const definitions = freezeFileTurnValue([
     {
       ...group,
       functionDeclarations: group["functionDeclarations"]
@@ -235,6 +236,7 @@ function toolDefinitionsWithDescriptions(
         }),
     },
   ]);
+  return registerBuiltinToolDefinitions("generate-content", definitions);
 }
 
 function isObject(value: ControlValue | undefined): value is ControlObject {

@@ -1127,8 +1127,13 @@ current private runtime instance can carry `conversation-v1:<profile UUID>:<sequ
 identities. These are store-local, non-authorizing provenance, not content fingerprints
 or globally unique/restore/completion guarantees. Existing profiles after restart and
 generic adapters remain unknown for new requests; saved observations retain their
-original identities. Other contributor kinds remain unknown. Version 1 receipts remain
-unchanged; version 2 permits these conversation identities.
+original identities. Actual included built-in tool definitions and descriptions use fixed
+`builtin-tool-v1:<name>` identities for read, edit, write, search, command and
+read_skill_resource. Generic or copied definitions remain unknown; this trusted
+in-process factory attribution is not OS isolation or authorization. Other contributor
+kinds remain unknown. Version 1 receipts remain unchanged; version 2 permits these
+conversation and built-in identities. Older readers may report unsupported provenance
+as unavailable without changing journals or replaying effects.
 The versioned `structure-only-v1` redaction discards all free-form contents, keys,
 labels, values and source identities before computing a checksum of fixed source-kind
 and provider-format fields. Different raw texts with the same redacted structure
