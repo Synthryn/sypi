@@ -12,6 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import type { ProfileEntry } from "../profiles/resolve.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import {
+  appendAdmittedUserMessage,
+  captureProviderRequestContext,
+  registerPrivateConversationOrigin,
+} from "../context/request-context.ts";
 import { openJournal, type OpenJournal } from "./journal.ts";
 import { openContributorReceiptStore, readSubmissionContributors } from "./contributor-receipts.ts";
 import {
@@ -164,5 +172,301 @@ it("redacted tool contributors discard free-form bytes before checksums", () => 
     expect(
       parseContributors([{ ...first[0], redacted: { ...first[0]?.redacted, secret: "hidden" } }]),
     ).toBeUndefined();
+  }
+});
+
+it("conversation contributor identities preserve old receipts and reject unsafe provenance", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contributor-identities-"));
+  const stateDirectory = join(temporary, "state"),
+    workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const profileId = "12345678-1234-4123-8123-123456789abc";
+  const scope = {
+    identity: {
+      runtimeId: "private-runtime",
+      historyId: "private-history-v1",
+      sessionId: profileId,
+    },
+    clientId: "private-user",
+    submissionId: "identity-submission",
+  };
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        profileId,
+        {
+          status: "available",
+          definition: {
+            id: profileId,
+            displayName: "Identity profile",
+            revision: "saved:1",
+            sections: { instructions: { local: { text: "synthetic-secret-instructions" } } },
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspaceDirectory,
+      profiles: catalog,
+      journal,
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: async () => false,
+        isRevokedNow: () => false,
+      },
+    });
+    const admitted = await runtime.submit({
+      scope,
+      profileId,
+      message: { text: "synthetic-secret-message" },
+    });
+    if (admitted.status !== "admitted") throw new Error("missing identity admission");
+    await appendAdmittedUserMessage(journal, admitted);
+    const captureJournal = journal;
+    const capture = (candidate: typeof admitted, requestId: string) =>
+      captureProviderRequestContext({
+        journal: captureJournal,
+        admitted: candidate,
+        requestId,
+        provider: "messages",
+        accountBindingId: "synthetic-account",
+        apiKey: "synthetic-key",
+      });
+    const generic = await capture(admitted, "generic");
+    expect(generic.contributors.every((entry) => entry.sourceId === "unknown")).toBe(true);
+    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: scope.identity.runtimeId });
+    const trusted = await capture(admitted, "trusted");
+    const user = trusted.contributors.find((entry) => entry.redacted.kind === "user-message");
+    if (!user) throw new Error("missing trusted user contributor");
+    expect(user.sourceId).toBe(`conversation-v1:${profileId}:1`);
+    expect(user?.checksum).toBe(
+      generic.contributors.find((entry) => entry.redacted.kind === "user-message")?.checksum,
+    );
+    expect(
+      (await capture({ ...admitted }, "copied")).contributors.every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    const mismatched = { ...admitted };
+    registerPrivateConversationOrigin(mismatched, { profileId, runtimeId: "different-runtime" });
+    expect(
+      (await capture(mismatched, "mismatched-origin")).contributors.every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    const intent = await journal.recordIntent(scope, "native-request-old", {
+      request: "synthetic-secret-message",
+    });
+    const newIntent = await journal.recordIntent(scope, "native-request-new", {
+      request: "changed-secret-message",
+    });
+    await journal.recordResult(scope, "native-request-old", "completed");
+    await journal.recordResult(scope, "native-request-new", "completed");
+    await journal.conversation.completeSubmission({ ...scope, profileId });
+    await expect(
+      journal.recordIntent(scope, "native-request-after-completion", { request: "new-effect" }),
+    ).rejects.toThrow("completed conversation submissions cannot start another effect");
+    const changedScope = { ...scope, submissionId: "changed-content" };
+    const changed = await runtime.submit({
+      scope: changedScope,
+      profileId,
+      message: { text: "changed-secret-content" },
+    });
+    if (changed.status !== "admitted") throw new Error("missing changed-content admission");
+    await appendAdmittedUserMessage(journal, changed);
+    registerPrivateConversationOrigin(changed, { profileId, runtimeId: scope.identity.runtimeId });
+    const changedContext = await capture(changed, "changed");
+    const changedUsers = changedContext.contributors.filter(
+      (entry) => entry.redacted.kind === "user-message",
+    );
+    expect(changedUsers).toHaveLength(2);
+    expect(changedUsers[0]?.sourceId).toBe(user?.sourceId);
+    expect(changedUsers[1]?.sourceId).not.toBe(user?.sourceId);
+    expect(changedUsers[1]?.checksum).toBe(user?.checksum);
+    const otherId = "87654321-4321-4321-8321-cba987654321";
+    expect(catalog.createProfile(otherId, "Other generated profile").status).toBe("created");
+    const otherScope = {
+      ...scope,
+      identity: { ...scope.identity, sessionId: otherId },
+      submissionId: "excluded-record",
+    };
+    const other = await runtime.submit({
+      scope: otherScope,
+      profileId: otherId,
+      message: { text: "synthetic-secret-other" },
+    });
+    if (other.status !== "admitted") throw new Error("missing other admission");
+    await appendAdmittedUserMessage(journal, other);
+    const excluded = await journal.conversation.appendRecord({
+      ...otherScope,
+      profileId: otherId,
+      recordId: "empty-assistant",
+      kind: "assistant-message",
+      content: { text: "synthetic-secret-excluded" },
+      provider: {
+        providerId: "openai-responses",
+        accountBindingId: "synthetic-account",
+        opaque: [],
+      },
+    });
+    registerPrivateConversationOrigin(other, {
+      profileId: otherId,
+      runtimeId: otherScope.identity.runtimeId,
+    });
+    const projected = await captureProviderRequestContext({
+      journal,
+      admitted: other,
+      requestId: "excluded-cut",
+      provider: "responses",
+      accountBindingId: "synthetic-account",
+      apiKey: "synthetic-key",
+    });
+    expect(
+      projected.contributors.filter((entry) => entry.redacted.kind === "user-message"),
+    ).toHaveLength(1);
+    expect(
+      projected.contributors.some(
+        (entry) => entry.sourceId === `conversation-v1:${otherId}:${excluded.sequence}`,
+      ),
+    ).toBe(false);
+    expect(
+      projected.contributors.some((entry) => entry.redacted.kind === "assistant-message"),
+    ).toBe(false);
+    expect(JSON.stringify(projected.fields)).not.toContain("synthetic-secret-excluded");
+    expect(catalog.createProfile("legacy-profile", "Legacy profile").status).toBe("created");
+    const legacyScope = {
+      ...scope,
+      identity: { ...scope.identity, sessionId: "legacy-profile" },
+      submissionId: "legacy",
+    };
+    const legacy = await runtime.submit({
+      scope: legacyScope,
+      profileId: "legacy-profile",
+      message: { text: "synthetic-secret-legacy" },
+    });
+    if (legacy.status !== "admitted") throw new Error("missing legacy admission");
+    await appendAdmittedUserMessage(journal, legacy);
+    registerPrivateConversationOrigin(legacy, {
+      profileId: "legacy-profile",
+      runtimeId: scope.identity.runtimeId,
+    });
+    expect(
+      (await capture(legacy, "legacy-cut")).contributors.every(
+        (entry) => entry.sourceId === "unknown",
+      ),
+    ).toBe(true);
+    let store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    const old = {
+      scope,
+      effectId: "native-request-old",
+      intentSequence: intent.sequence,
+      contributors: generic.contributors,
+    };
+    store.record(old);
+    const directory = join(stateDirectory, "contributor-receipts");
+    const oldFile = readdirSync(directory).find((name) => name.endsWith(".json"));
+    if (!oldFile) throw new Error("missing old receipt");
+    const path = join(directory, oldFile),
+      bytes = readFileSync(path, "utf8");
+    expect(JSON.parse(bytes).schemaVersion).toBe(1);
+    expect(() => store.record({ ...old, contributors: trusted.contributors })).toThrow("conflict");
+    expect(readFileSync(path, "utf8")).toBe(bytes);
+    const fresh = {
+      ...old,
+      effectId: "native-request-new",
+      intentSequence: newIntent.sequence,
+      contributors: trusted.contributors,
+    };
+    store.record(fresh);
+    const newFile = readdirSync(directory).find(
+      (name) => name.endsWith(".json") && name !== oldFile,
+    );
+    if (!newFile) throw new Error("missing new receipt");
+    const newPath = join(directory, newFile),
+      newBytes = readFileSync(newPath, "utf8");
+    expect(JSON.parse(newBytes).schemaVersion).toBe(2);
+    expect(newBytes).not.toContain("synthetic-secret");
+    for (const unsafe of [
+      "unsafe/path",
+      `conversation-v1:${profileId}:01`,
+      `conversation-v1:${profileId}:0`,
+      `conversation-v1:${profileId.toUpperCase()}:1`,
+      `conversation-v1:${profileId}:${"1".repeat(129)}`,
+    ]) {
+      const candidate: unknown = {
+        ...fresh,
+        effectId: "unsafe",
+        contributors: [{ ...user, ordinal: 0, sourceId: unsafe }],
+      };
+      expect(() => store.record(candidate as ContributorObservation)).toThrow("invalid");
+    }
+    for (const unsafeScope of [
+      {
+        ...scope,
+        identity: { ...scope.identity, sessionId: "87654321-4321-4321-8321-cba987654321" },
+      },
+      { ...scope, identity: { ...scope.identity, historyId: "generic-history" } },
+      { ...scope, clientId: "generic-client" },
+    ])
+      expect(() => store.record({ ...fresh, scope: unsafeScope })).toThrow("invalid");
+    await journal.close();
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    expect(store.read(old)).toEqual({ status: "available", contributors: generic.contributors });
+    expect(store.read(fresh)).toEqual({ status: "available", contributors: trusted.contributors });
+    expect(readFileSync(path, "utf8")).toBe(bytes);
+    for (const mutation of [
+      { ...JSON.parse(newBytes), schemaVersion: 3 },
+      { ...JSON.parse(newBytes), schemaVersion: 1 },
+      {
+        ...JSON.parse(newBytes),
+        contributors: [{ ...user, ordinal: 0, sourceId: `conversation-v1:${profileId}:01` }],
+      },
+    ]) {
+      writeFileSync(newPath, JSON.stringify(mutation));
+      expect(store.read(fresh).status).toBe("unavailable");
+    }
+    expect(
+      (await journal.recordIntent(scope, fresh.effectId, { request: "changed-secret-message" }))
+        .created,
+    ).toBe(false);
+    expect(
+      (await journal.recordIntent(scope, old.effectId, { request: "synthetic-secret-message" }))
+        .created,
+    ).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(bytes);
+    const replayed = await journal.readSubmission(scope);
+    if (!replayed) throw new Error("missing reopened identity submission");
+    expect(
+      replayed.effects.map((effect) => ({ effectId: effect.effectId, outcome: effect.outcome })),
+    ).toEqual([
+      { effectId: "native-request-new", outcome: "completed" },
+      { effectId: "native-request-old", outcome: "completed" },
+    ]);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

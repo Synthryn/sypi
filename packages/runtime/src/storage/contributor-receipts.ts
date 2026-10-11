@@ -64,6 +64,18 @@ function validBinding(value: Omit<ContributorObservation, "contributors">): bool
     /^(?:0|[1-9]\d{0,127})$/u.test(value.intentSequence)
   );
 }
+function boundContributors(
+  contributors: readonly RequestContributor[],
+  scope: ContributorObservation["scope"],
+): boolean {
+  return contributors.every(
+    (entry) =>
+      entry.sourceId === "unknown" ||
+      (scope.clientId === "private-user" &&
+        scope.identity.historyId === "private-history-v1" &&
+        entry.sourceId.split(":")[1] === scope.identity.sessionId),
+  );
+}
 function parseReceipt(
   value: unknown,
   expected: Omit<ContributorObservation, "contributors">,
@@ -72,7 +84,7 @@ function parseReceipt(
     !object(value) ||
     Object.keys(value).length !== 6 ||
     value["kind"] !== "request-contributors" ||
-    value["schemaVersion"] !== 1 ||
+    (value["schemaVersion"] !== 1 && value["schemaVersion"] !== 2) ||
     value["effectId"] !== expected.effectId ||
     value["intentSequence"] !== expected.intentSequence
   )
@@ -87,7 +99,8 @@ function parseReceipt(
     return undefined;
   if (!sameScope(scope as unknown as ContributorObservation["scope"], expected.scope))
     return undefined;
-  return parseContributors(value["contributors"]);
+  const contributors = parseContributors(value["contributors"], value["schemaVersion"] as 1 | 2);
+  return contributors && boundContributors(contributors, expected.scope) ? contributors : undefined;
 }
 export function openContributorReceiptStore(options: {
   readonly stateDirectory: string;
@@ -118,7 +131,11 @@ export function openContributorReceiptStore(options: {
   return Object.freeze({
     record(observation: ContributorObservation): void {
       const contributors = parseContributors(observation.contributors);
-      if (!contributors || !validBinding(observation))
+      if (
+        !contributors ||
+        !validBinding(observation) ||
+        !boundContributors(contributors, observation.scope)
+      )
         throw new TypeError("invalid request contributor observation");
       const path = pathFor(observation);
       withPrivateFileLock(path, () => {
@@ -135,7 +152,7 @@ export function openContributorReceiptStore(options: {
           path,
           {
             kind: "request-contributors",
-            schemaVersion: 1,
+            schemaVersion: contributors.some((entry) => entry.sourceId !== "unknown") ? 2 : 1,
             scope: observation.scope,
             effectId: observation.effectId,
             intentSequence: observation.intentSequence,

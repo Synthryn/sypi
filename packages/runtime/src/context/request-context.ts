@@ -1,5 +1,6 @@
 import {
   requestContributor,
+  generatedConversationSourceId,
   type RequestContributor,
   type ContributorFormat,
 } from "../usage/contributors.ts";
@@ -36,6 +37,69 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+// Private attribution wiring only; this is not an execution grant or module-isolation boundary.
+const privateConversationOrigins = new WeakMap<
+  AdmittedSubmission,
+  {
+    readonly profileId: string;
+    readonly runtimeId: string;
+    readonly historyId: string;
+    readonly clientId: string;
+    readonly submissionId: string;
+  }
+>();
+export function registerPrivateConversationOrigin(
+  admitted: AdmittedSubmission,
+  expected: { readonly profileId: string; readonly runtimeId: string },
+): void {
+  const { admission } = admitted;
+  const { identity } = admission.scope;
+  if (
+    generatedConversationSourceId(expected.profileId, "1") === "unknown" ||
+    admission.profileId !== expected.profileId ||
+    admission.profile.profile.profileId !== expected.profileId ||
+    identity.sessionId !== expected.profileId ||
+    identity.runtimeId !== expected.runtimeId ||
+    identity.historyId !== "private-history-v1" ||
+    admission.scope.clientId !== "private-user"
+  )
+    return;
+  if (!privateConversationOrigins.has(admitted))
+    privateConversationOrigins.set(
+      admitted,
+      Object.freeze({
+        profileId: expected.profileId,
+        runtimeId: identity.runtimeId,
+        historyId: identity.historyId,
+        clientId: admission.scope.clientId,
+        submissionId: admission.scope.submissionId,
+      }),
+    );
+}
+function includedConversationSourceId(
+  admitted: AdmittedSubmission,
+  record: ConversationRecord,
+): RequestContributor["sourceId"] {
+  const origin = privateConversationOrigins.get(admitted);
+  const scope = admitted.admission.scope;
+  if (
+    !origin ||
+    admitted.admission.profileId !== origin.profileId ||
+    admitted.admission.profile.profile.profileId !== origin.profileId ||
+    scope.identity.sessionId !== origin.profileId ||
+    scope.identity.runtimeId !== origin.runtimeId ||
+    scope.identity.historyId !== origin.historyId ||
+    scope.clientId !== origin.clientId ||
+    scope.submissionId !== origin.submissionId ||
+    record.profileId !== origin.profileId ||
+    record.identity.sessionId !== origin.profileId ||
+    record.identity.runtimeId !== origin.runtimeId ||
+    record.identity.historyId !== origin.historyId ||
+    record.clientId !== origin.clientId
+  )
+    return "unknown";
+  return generatedConversationSourceId(origin.profileId, record.sequence);
+}
 export type NativeProviderFamily =
   | "responses"
   | "xai-responses"
@@ -1128,7 +1192,14 @@ export async function captureProviderRequestContext(input: {
   for (let index = 0; index < input.admitted.skillInstructions.skills.length; index++)
     contributors.push(requestContributor("selected-skill", format, contributors.length));
   const included = (record: ConversationRecord) =>
-    contributors.push(requestContributor(record.kind, format, contributors.length));
+    contributors.push(
+      requestContributor(
+        record.kind,
+        format,
+        contributors.length,
+        includedConversationSourceId(input.admitted, record),
+      ),
+    );
   const history =
     input.provider === "responses" ||
     input.provider === "xai-responses" ||

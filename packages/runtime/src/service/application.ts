@@ -131,6 +131,7 @@ import {
   composeInstructions,
   appendAdmittedUserMessage,
   completeRefusedConversationIfSafe,
+  registerPrivateConversationOrigin,
 } from "../context/request-context.ts";
 import {
   createRuntimeClientPeer,
@@ -1376,6 +1377,7 @@ export async function startPrivateRuntimeApplication(
     stateDirectory,
     workspaceDirectory,
   });
+  const generatedConversationProfiles = new Set<string>();
   if (profileCatalog.listProfiles().length === 0) {
     const initial = profileCatalog.createProfile(
       randomUUID(),
@@ -1384,6 +1386,7 @@ export async function startPrivateRuntimeApplication(
     );
     if (initial.status !== "created")
       throw new Error("could not create the initial private profile");
+    generatedConversationProfiles.add(initial.profile.id);
   }
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
@@ -2649,6 +2652,7 @@ export async function startPrivateRuntimeApplication(
             );
             if (result.status !== "created")
               return rpcError(call, -32602, "profile import unavailable");
+            generatedConversationProfiles.add(result.profile.id);
             return response(call, {
               status: "created",
               profile: result.profile,
@@ -2667,6 +2671,7 @@ export async function startPrivateRuntimeApplication(
             randomUUID(),
             params["displayName"],
           );
+          if (result.status === "created") generatedConversationProfiles.add(result.profile.id);
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2686,6 +2691,7 @@ export async function startPrivateRuntimeApplication(
             randomUUID(),
             params["displayName"],
           );
+          if (result.status === "copied") generatedConversationProfiles.add(result.profile.id);
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2696,6 +2702,7 @@ export async function startPrivateRuntimeApplication(
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           profileCatalog.deleteProfile(params["profileId"]);
+          generatedConversationProfiles.delete(params["profileId"]);
           skillSettingsGeneration++;
           if (selectedId === params["profileId"]) {
             const fallback = profileCatalog.listProfiles()[0];
@@ -2707,6 +2714,7 @@ export async function startPrivateRuntimeApplication(
               );
               if (result.status !== "created")
                 return rpcError(call, -32005, "default profile could not be created");
+              generatedConversationProfiles.add(result.profile.id);
               selectedId = result.profile.id;
             } else selectedId = fallback.id;
             const entry = profileCatalog.loadProfile(selectedId);
@@ -3082,6 +3090,11 @@ export async function startPrivateRuntimeApplication(
             if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
               return admittedResult.response;
             const admitted = admittedResult.admitted;
+            if (generatedConversationProfiles.has(current.execution.profileId))
+              registerPrivateConversationOrigin(admitted, {
+                profileId: current.execution.profileId,
+                runtimeId: current.identity.runtimeId,
+              });
             const actualExecution = executionOf(admitted);
             const priorSubmission = current.projection.submissions.find(
               (submission) => submission.submissionId === admitted.admission.scope.submissionId,

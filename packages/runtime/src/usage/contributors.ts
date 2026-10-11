@@ -17,7 +17,7 @@ export type ContributorFormat =
   | "chat-completions";
 export interface RequestContributor {
   readonly ordinal: number;
-  readonly sourceId: "unknown";
+  readonly sourceId: "unknown" | `conversation-v1:${string}:${string}`;
   readonly redacted: {
     readonly policy: "structure-only-v1";
     readonly kind: ContributorKind;
@@ -49,13 +49,15 @@ export function requestContributor(
   kind: ContributorKind,
   format: ContributorFormat,
   ordinal: number,
+  sourceId: RequestContributor["sourceId"] = "unknown",
 ): RequestContributor {
   if (
     !kinds.includes(kind) ||
     !formats.includes(format) ||
     !Number.isSafeInteger(ordinal) ||
     ordinal < 0 ||
-    ordinal >= 4096
+    ordinal >= 4096 ||
+    !validContributorSourceId(sourceId, kind)
   )
     throw new TypeError("invalid request contributor");
   // Hash only this explicit representation: raw content changes intentionally collide.
@@ -67,10 +69,36 @@ export function requestContributor(
   });
   return Object.freeze({
     ordinal,
-    sourceId: "unknown",
+    sourceId,
     redacted,
     checksum: `sha256:${createHash("sha256").update(JSON.stringify(redacted)).digest("hex")}`,
   });
+}
+const GENERATED_PROFILE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+// Syntax validation only; the private producer separately establishes generated provenance.
+export function generatedConversationSourceId(
+  profileId: string,
+  sequence: string,
+): RequestContributor["sourceId"] {
+  return GENERATED_PROFILE_ID.test(profileId) && /^[1-9]\d{0,127}$/u.test(sequence)
+    ? `conversation-v1:${profileId}:${sequence}`
+    : "unknown";
+}
+function validContributorSourceId(value: unknown, kind: string): boolean {
+  if (value === "unknown") return true;
+  if (
+    typeof value !== "string" ||
+    value.length > 181 ||
+    !["user-message", "assistant-message", "tool-result"].includes(kind)
+  )
+    return false;
+  const parts = value.split(":");
+  return (
+    parts.length === 3 &&
+    parts[0] === "conversation-v1" &&
+    generatedConversationSourceId(parts[1] ?? "", parts[2] ?? "") === value
+  );
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -91,7 +119,10 @@ const formats: readonly string[] = [
   "bedrock-converse",
   "chat-completions",
 ];
-export function parseContributors(value: unknown): readonly RequestContributor[] | undefined {
+export function parseContributors(
+  value: unknown,
+  version: 1 | 2 = 2,
+): readonly RequestContributor[] | undefined {
   if (!Array.isArray(value) || value.length > 4096) return undefined;
   const result: RequestContributor[] = [];
   for (const [ordinal, candidate] of value.entries()) {
@@ -99,7 +130,7 @@ export function parseContributors(value: unknown): readonly RequestContributor[]
       !object(candidate) ||
       Object.keys(candidate).length !== 4 ||
       candidate["ordinal"] !== ordinal ||
-      candidate["sourceId"] !== "unknown"
+      (version === 1 && candidate["sourceId"] !== "unknown")
     )
       return undefined;
     const redacted = candidate["redacted"];
@@ -114,10 +145,12 @@ export function parseContributors(value: unknown): readonly RequestContributor[]
       !formats.includes(redacted["format"])
     )
       return undefined;
+    if (!validContributorSourceId(candidate["sourceId"], redacted["kind"])) return undefined;
     const entry = requestContributor(
       redacted["kind"] as ContributorKind,
       redacted["format"] as ContributorFormat,
       ordinal,
+      candidate["sourceId"] as RequestContributor["sourceId"],
     );
     if (candidate["checksum"] !== entry.checksum) return undefined;
     result.push(entry);
@@ -168,6 +201,7 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
     value["requests"].length > 256
   )
     return undefined;
+  const identity = value["identity"];
   for (const entry of value["requests"]) {
     if (
       !object(entry) ||
@@ -176,12 +210,21 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
       typeof entry["intentSequence"] !== "string" ||
       !/^(?:0|[1-9]\d{0,127})$/u.test(entry["intentSequence"]) ||
       typeof entry["status"] !== "string" ||
-      !["available", "unknown", "unavailable"].includes(entry["status"]) ||
-      !parseContributors(entry["contributors"])
+      !["available", "unknown", "unavailable"].includes(entry["status"])
     )
       return undefined;
-    if (entry["status"] !== "available" && (entry["contributors"] as unknown[]).length !== 0)
+    const contributors = parseContributors(entry["contributors"]);
+    if (
+      !contributors ||
+      contributors.some(
+        (contributor) =>
+          contributor.sourceId !== "unknown" &&
+          (identity["historyId"] !== "private-history-v1" ||
+            contributor.sourceId.split(":")[1] !== value["profileId"]),
+      )
+    )
       return undefined;
+    if (entry["status"] !== "available" && contributors.length !== 0) return undefined;
   }
   const requests = value["requests"] as Record<string, unknown>[];
   const expected = requests.some((entry) => entry["status"] === "unavailable")

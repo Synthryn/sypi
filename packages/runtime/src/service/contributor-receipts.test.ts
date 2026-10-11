@@ -213,7 +213,7 @@ function providerResponse(provider: UsageProvider, round: number): Response {
                   }))
                 : [{ text: "Bounded reply." }],
             },
-            finishReason: toolRound ? "STOP" : "MAX_TOKENS",
+            finishReason: toolRound || round > 2 ? "STOP" : "MAX_TOKENS",
           },
         ],
         usageMetadata: {
@@ -319,7 +319,7 @@ function waitNotice(connection: PrivateLocalConnection, method: string): Promise
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
 
-it("trusted contributor readback captures actual five-format sources without replay", async () => {
+it("trusted contributor readback identifies only included generated conversation records", async () => {
   for (const providerKind of [
     "responses",
     "messages",
@@ -337,6 +337,7 @@ it("trusted contributor readback captures actual five-format sources without rep
     mkdirSync(join(workspaceDirectory, "allowed/reader"), { mode: 0o700 });
     writeFileSync(skillFile, skillDocument("synthetic-secret-original-skill"));
     let requests = 0;
+    let allowFreshRequests = false;
     let editingControl: PrivateLocalConnection | undefined;
     let editingProfile: string | undefined;
     const bodies: ControlObject[] = [];
@@ -345,7 +346,7 @@ it("trusted contributor readback captures actual five-format sources without rep
       if (typeof init?.body !== "string") throw new Error("missing provider body");
       bodies.push(object(JSON.parse(init.body)));
       requests++;
-      if (requests > 2) throw new Error("provider replayed");
+      if (requests > 2 && !allowFreshRequests) throw new Error("provider replayed");
       if (requests === 1) {
         writeFileSync(skillFile, skillDocument("synthetic-secret-later-skill"));
         const control = required(editingControl, "editing control"),
@@ -467,7 +468,14 @@ it("trusted contributor readback captures actual five-format sources without rep
         expect(request.contributors.map((entry) => entry.ordinal)).toEqual(
           request.contributors.map((_entry, index) => index),
         );
-        expect(request.contributors.every((entry) => entry.sourceId === "unknown")).toBe(true);
+        for (const entry of request.contributors) {
+          const expectedSource = ["user-message", "assistant-message", "tool-result"].includes(
+            entry.redacted.kind,
+          )
+            ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
+            : /^unknown$/u;
+          expect(entry.sourceId).toMatch(expectedSource);
+        }
         expect(
           request.contributors.filter((entry) => entry.redacted.kind === "profile-instructions"),
         ).toHaveLength(1);
@@ -484,6 +492,16 @@ it("trusted contributor readback captures actual five-format sources without rep
         expect(first.contributors.find((entry) => entry.redacted.kind === kind)?.checksum).toBe(
           second.contributors.find((entry) => entry.redacted.kind === kind)?.checksum,
         );
+      const firstUser = first.contributors.find((entry) => entry.redacted.kind === "user-message");
+      expect(
+        second.contributors.find((entry) => entry.redacted.kind === "user-message")?.sourceId,
+      ).toBe(firstUser?.sourceId);
+      const conversationIds = second.contributors
+        .filter((entry) =>
+          ["user-message", "assistant-message", "tool-result"].includes(entry.redacted.kind),
+        )
+        .map((entry) => entry.sourceId);
+      expect(new Set(conversationIds).size).toBe(conversationIds.length);
       expect(first.contributors.some((entry) => entry.redacted.kind === "tool-result")).toBe(false);
       expect(
         second.contributors.filter((entry) => entry.redacted.kind === "tool-result"),
@@ -529,6 +547,111 @@ it("trusted contributor readback captures actual five-format sources without rep
         identity: { ...live.identity, sessionId: "wrong" },
       });
       expect(wrong).toBeUndefined();
+      const freshProfile = object(
+        result(
+          await rpc(control, "client.profile.create", {
+            displayName: "Future persisted profile",
+          }),
+        )["result"],
+      );
+      const persistedId = object(freshProfile["profile"])["id"];
+      if (typeof persistedId !== "string") throw new Error("missing persisted profile");
+      const submitFresh = async (
+        client: PrivateLocalConnection,
+        id: string,
+        sequenceId: string,
+      ) => {
+        const selected = result(await rpc(client, "client.profile.select", { profileId: id }));
+        const frame = object(
+          parseControlFrame(new TextEncoder().encode(selected["frame"] as string)).value,
+        );
+        const accepted = object(frame["state"])["submissions"];
+        if (!Array.isArray(accepted)) throw new Error("missing fresh execution");
+        const label = `${providerKind}:${id}:${sequenceId}`;
+        const requestsBeforeSubmit = requests;
+        const freshTerminal = waitNotice(client, "runtime.session.terminal");
+        void freshTerminal.catch(() => undefined);
+        expect(
+          result(
+            await rpc(client, "client.session.submit", {
+              sequenceId,
+              payload: { text: "synthetic-secret-fresh-message" },
+              execution: object(object(accepted.at(-1))["execution"]),
+            }),
+          ),
+        ).toMatchObject({ status: "admitted" });
+        const freshOutcome = await freshTerminal;
+        expect(freshOutcome, label).toMatchObject({
+          identity: { sessionId: id, historyId: "private-history-v1" },
+          submissionId: sequenceId,
+          execution: { profileId: id },
+          status: "completed",
+        });
+        expect(requests, label).toBe(requestsBeforeSubmit + 1);
+        const readback = await createRemoteProfilePeer(client).getSessionContributors(
+          id,
+          sequenceId,
+        );
+        expect(readback.identity, label).toEqual(freshOutcome["identity"]);
+        expect(readback.submissionId, label).toBe(sequenceId);
+        expect(readback.status, label).toBe("available");
+        expect(readback.requests, label).toHaveLength(1);
+        expect(readback.requests[0]?.status, label).toBe("available");
+        return readback;
+      };
+      const generatedProfiles: ControlObject[] = [];
+      const importedProfileIds: string[] = [];
+      if (providerKind === "messages") {
+        allowFreshRequests = true;
+        const copied = object(
+          result(
+            await rpc(control, "client.profile.copy", {
+              profileId,
+              displayName: "Copied profile",
+            }),
+          )["result"],
+        );
+        const document = result(await rpc(control, "client.profile.export", { profileId }))[
+          "document"
+        ];
+        const imported = result(
+          await rpc(control, "client.profile.import", {
+            document,
+            displayName: "Imported profile",
+          }),
+        );
+        const importedId = object(imported["profile"])["id"];
+        if (typeof importedId !== "string") throw new Error("missing imported profile");
+        importedProfileIds.push(importedId);
+        generatedProfiles.push(freshProfile, copied, imported);
+      }
+      for (const importedId of importedProfileIds) {
+        result(
+          await rpc(control, "client.profile.authReferences.select", {
+            profileId: importedId,
+            credentialReference: base.credentialReference,
+            modelReference: base.modelReference,
+          }),
+        );
+        expect(
+          result(await rpc(control, "client.profile.save", { profileId: importedId }))["result"],
+        ).toMatchObject({ status: "saved" });
+      }
+      for (const generated of generatedProfiles) {
+        const id = object(generated["profile"])["id"];
+        if (typeof id !== "string") throw new Error("missing generated profile");
+        const readback = await submitFresh(control, id, `generated-${id}`);
+        expect(readback.status).toBe("available");
+        const users = readback.requests
+          .flatMap((request) => request.contributors)
+          .filter((entry) => entry.redacted.kind === "user-message");
+        expect(users).toHaveLength(1);
+        expect(users[0]?.sourceId.startsWith(`conversation-v1:${id}:`)).toBe(true);
+        expect(users[0]?.sourceId).not.toBe(firstUser?.sourceId);
+        expect(users[0]?.checksum).toBe(firstUser?.checksum);
+      }
+      allowFreshRequests = false;
+      const beforeRestart = requests;
       for (const client of clients.splice(0)) await client.close();
       await application.close();
       application = undefined;
@@ -544,7 +667,16 @@ it("trusted contributor readback captures actual five-format sources without rep
         submissionId,
       );
       expect(restored).toEqual(live);
-      expect(requests).toBe(2);
+      expect(requests).toBe(beforeRestart);
+      allowFreshRequests = true;
+      const later = await submitFresh(reopened, persistedId, "after-restart");
+      expect(later.status).toBe("available");
+      expect(
+        later.requests
+          .flatMap((request) => request.contributors)
+          .every((entry) => entry.sourceId === "unknown"),
+      ).toBe(true);
+      expect(requests).toBe(beforeRestart + 1);
     } finally {
       for (const client of clients) await client.close();
       await application?.waitForActiveDispatches();
