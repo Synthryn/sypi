@@ -1130,10 +1130,15 @@ generic adapters remain unknown for new requests; saved observations retain thei
 original identities. Actual included built-in tool definitions and descriptions use fixed
 `builtin-tool-v1:<name>` identities for read, edit, write, search, command and
 read_skill_resource. Generic or copied definitions remain unknown; this trusted
-in-process factory attribution is not OS isolation or authorization. Other contributor
-kinds remain unknown. Version 1 receipts remain unchanged; version 2 permits these
-conversation and built-in identities. Older readers may report unsupported provenance
-as unavailable without changing journals or replaying effects.
+in-process factory attribution is not OS isolation or authorization. Actual included
+permission-captured selected Skill snapshots carry anonymous generated
+`selected-skill-snapshot-v1:<UUID>` identities for their final immutable runtime objects.
+These identify one capture, not a filesystem source, grant, content fingerprint or stable
+cross-run identity. Previews and generic or copied Skill objects remain unknown; current
+revocation checks still apply. Other contributor kinds remain unknown. Version 1 receipts
+remain unchanged; version 2 permits conversation, built-in and selected Skill identities.
+Older readers may report unsupported provenance as unavailable without changing journals
+or replaying effects.
 The versioned `structure-only-v1` redaction discards all free-form contents, keys,
 labels, values and source identities before computing a checksum of fixed source-kind
 and provider-format fields. Different raw texts with the same redacted structure

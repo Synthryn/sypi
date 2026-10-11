@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createOriginalStore } from "../artifacts/originals.ts";
+import { registerSelectedSkillSnapshot } from "../usage/contributors.ts";
 import type { Journal } from "../storage/journal.ts";
 import {
   captureManagedFileSnapshotForAdmission,
@@ -409,7 +410,9 @@ export class RuntimeFileExecutionOwner {
           const skillInstructions: RuntimeSkillInstructions = Object.freeze({
             ...capturedSkills,
             skills: Object.freeze(
-              capturedSkills.skills.map((skill) => Object.freeze({ ...skill, execution })),
+              capturedSkills.skills.map((skill) =>
+                registerSelectedSkillSnapshot(Object.freeze({ ...skill, execution })),
+              ),
             ),
           });
           const tools = await createManagedFileTools({

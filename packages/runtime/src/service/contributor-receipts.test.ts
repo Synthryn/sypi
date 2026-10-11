@@ -319,7 +319,7 @@ function waitNotice(connection: PrivateLocalConnection, method: string): Promise
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
 
-it("trusted contributor readback identifies only included built-in tool definitions", async () => {
+it("trusted contributor readback identifies only included permission-captured Skill snapshots", async () => {
   for (const providerKind of [
     "responses",
     "messages",
@@ -475,7 +475,9 @@ it("trusted contributor readback identifies only included built-in tool definiti
             ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
             : ["tool-definition", "tool-description"].includes(entry.redacted.kind)
               ? /^builtin-tool-v1:(?:read|edit|write|search|command|read_skill_resource)$/u
-              : /^unknown$/u;
+              : entry.redacted.kind === "selected-skill"
+                ? /^selected-skill-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+                : /^unknown$/u;
           expect(entry.sourceId).toMatch(expectedSource);
         }
         expect(
@@ -494,6 +496,11 @@ it("trusted contributor readback identifies only included built-in tool definiti
         expect(first.contributors.find((entry) => entry.redacted.kind === kind)?.checksum).toBe(
           second.contributors.find((entry) => entry.redacted.kind === kind)?.checksum,
         );
+      expect(
+        second.contributors.find((entry) => entry.redacted.kind === "selected-skill")?.sourceId,
+      ).toBe(
+        first.contributors.find((entry) => entry.redacted.kind === "selected-skill")?.sourceId,
+      );
       const firstUser = first.contributors.find((entry) => entry.redacted.kind === "user-message");
       expect(
         second.contributors.find((entry) => entry.redacted.kind === "user-message")?.sourceId,
@@ -558,6 +565,7 @@ it("trusted contributor readback identifies only included built-in tool definiti
             .map((tool) => `builtin-tool-v1:${tool.name}`),
         );
         expect(JSON.stringify(body)).not.toContain("builtin-tool-v1:");
+        expect(JSON.stringify(body)).not.toContain("selected-skill-snapshot-v1:");
         const definitionBytes = JSON.stringify(definitions);
         expect(definitionBytes).not.toContain('"name":"write"');
         expect(definitionBytes).not.toContain('"name":"command"');

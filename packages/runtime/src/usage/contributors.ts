@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { JournalScope } from "../storage/journal.ts";
 
 export type ContributorKind =
@@ -20,7 +20,8 @@ export interface RequestContributor {
   readonly sourceId:
     | "unknown"
     | `conversation-v1:${string}:${string}`
-    | `builtin-tool-v1:${string}`;
+    | `builtin-tool-v1:${string}`
+    | `selected-skill-snapshot-v1:${string}`;
   readonly redacted: {
     readonly policy: "structure-only-v1";
     readonly kind: ContributorKind;
@@ -90,6 +91,11 @@ export function generatedConversationSourceId(
 }
 function validContributorSourceId(value: unknown, kind: string): boolean {
   if (value === "unknown") return true;
+  if (typeof value === "string" && value.startsWith("selected-skill-snapshot-v1:"))
+    return (
+      kind === "selected-skill" &&
+      GENERATED_PROFILE_ID.test(value.slice("selected-skill-snapshot-v1:".length))
+    );
   if (typeof value === "string" && value.startsWith("builtin-tool-v1:"))
     return (
       ["tool-definition", "tool-description"].includes(kind) &&
@@ -173,6 +179,16 @@ const builtinToolNames: readonly string[] = [
   "command",
   "read_skill_resource",
 ];
+const selectedSkillOrigins = new WeakMap<object, RequestContributor["sourceId"]>();
+// Trusted admission registers only final immutable captures, never previews or user inputs.
+export function registerSelectedSkillSnapshot<T extends object>(skill: T): T {
+  if (Object.isFrozen(skill) && !selectedSkillOrigins.has(skill))
+    selectedSkillOrigins.set(skill, `selected-skill-snapshot-v1:${randomUUID()}`);
+  return skill;
+}
+export function selectedSkillSnapshotSourceId(skill: object): RequestContributor["sourceId"] {
+  return selectedSkillOrigins.get(skill) ?? "unknown";
+}
 const builtinToolOrigins = new WeakMap<
   object,
   {

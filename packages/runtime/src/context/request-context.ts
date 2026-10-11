@@ -1,6 +1,7 @@
 import {
   requestContributor,
   generatedConversationSourceId,
+  selectedSkillSnapshotSourceId,
   type RequestContributor,
   type ContributorFormat,
 } from "../usage/contributors.ts";
@@ -1189,8 +1190,15 @@ export async function captureProviderRequestContext(input: {
     input.admitted.admission.profile.profile.sections.instructions.values["text"];
   if (typeof profileInstructions === "string" && profileInstructions.length > 0)
     contributors.push(requestContributor("profile-instructions", format, contributors.length));
-  for (let index = 0; index < input.admitted.skillInstructions.skills.length; index++)
-    contributors.push(requestContributor("selected-skill", format, contributors.length));
+  for (const skill of input.admitted.skillInstructions.skills)
+    contributors.push(
+      requestContributor(
+        "selected-skill",
+        format,
+        contributors.length,
+        selectedSkillSnapshotSourceId(skill),
+      ),
+    );
   const included = (record: ConversationRecord) =>
     contributors.push(
       requestContributor(

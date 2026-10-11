@@ -28,6 +28,7 @@ import {
   parseContributorReadback,
   requestContributor,
   withToolContributors,
+  selectedSkillSnapshotSourceId,
   type ContributorObservation,
 } from "../usage/contributors.ts";
 
@@ -608,6 +609,229 @@ it("built-in contributor identities preserve old observations and reject custom 
       expect(bytes).not.toContain("custom-secret");
     }
   } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("selected Skill snapshot identities preserve immutable observations without source fingerprints", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-skill-contributors-"));
+  const stateDirectory = join(temporary, "state"),
+    workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed/reader"), { recursive: true, mode: 0o700 });
+  const skillFile = join(workspaceDirectory, "allowed/reader/SKILL.md");
+  writeFileSync(
+    skillFile,
+    "---\nname: reader\ndescription: private guidance\n---\nsynthetic-secret-skill\n",
+  );
+  const profileId = "12345678-1234-4123-8123-123456789abc";
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "private-history-v1", sessionId: profileId },
+    clientId: "private-user",
+    submissionId: "skill-submission",
+  };
+  const profiles = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        profileId,
+        {
+          status: "available",
+          definition: {
+            id: profileId,
+            displayName: "Skill profile",
+            revision: "saved:1",
+            sections: { instructions: { local: { text: "" } } },
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  let journal: OpenJournal | undefined;
+  let revoked = false;
+  try {
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const owner = {
+      requestEdit: async () => undefined,
+      isRevoked: async () => revoked,
+      isRevokedNow: () => revoked,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspaceDirectory,
+      profiles,
+      journal,
+      owner,
+      selectedSkillIds: ["reader"],
+      policy: { grants: [{ id: "private-grant", directory: "allowed", operations: ["read"] }] },
+    });
+    const preview = await runtime.capturePreviewSkills(["reader"]);
+    expect(preview.status).toBe("ready");
+    expect(preview.skills).toHaveLength(1);
+    const previewSkill = preview.skills[0];
+    if (!previewSkill) throw new Error("missing preview Skill");
+    expect(selectedSkillSnapshotSourceId(previewSkill)).toBe("unknown");
+    const admitted = await runtime.submit({
+      scope,
+      profileId,
+      message: { text: "synthetic-secret-user" },
+    });
+    if (admitted.status !== "admitted") throw new Error("missing Skill admission");
+    await appendAdmittedUserMessage(journal, admitted);
+    const captureJournal = journal;
+    const capture = (candidate: typeof admitted, requestId: string) =>
+      captureProviderRequestContext({
+        journal: captureJournal,
+        admitted: candidate,
+        requestId,
+        provider: "messages",
+        accountBindingId: "account",
+        apiKey: "synthetic-key",
+      });
+    const context = await capture(admitted, "permitted");
+    const skill = context.contributors.find((entry) => entry.redacted.kind === "selected-skill");
+    if (!skill) throw new Error("missing included Skill contributor");
+    expect(skill.sourceId).toMatch(
+      /^selected-skill-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    const original = admitted.skillInstructions.skills[0];
+    if (!original) throw new Error("missing captured Skill");
+    const copied = {
+      ...admitted,
+      skillInstructions: {
+        ...admitted.skillInstructions,
+        skills: [Object.freeze({ ...original })],
+      },
+    };
+    const copiedContext = await capture(copied, "copied");
+    expect(copiedContext.fields).toEqual(context.fields);
+    expect(
+      copiedContext.contributors.find((entry) => entry.redacted.kind === "selected-skill")
+        ?.sourceId,
+    ).toBe("unknown");
+    expect((await capture(admitted, "same-capture")).contributors).toEqual(context.contributors);
+    const mismatched = { ...admitted, execution: { ...admitted.execution, runId: "wrong-run" } };
+    await expect(capture(mismatched, "wrong-binding")).rejects.toThrow(
+      "Selected Skill instructions are unavailable",
+    );
+    revoked = true;
+    await expect(capture(admitted, "revoked")).rejects.toThrow(
+      "Selected Skill instructions are unavailable",
+    );
+    revoked = false;
+    const deniedRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspaceDirectory,
+      profiles,
+      journal,
+      owner,
+      selectedSkillIds: ["reader"],
+      policy: { grants: [] },
+    });
+    const denied = await deniedRuntime.submit({
+      scope: { ...scope, submissionId: "denied" },
+      profileId,
+      message: { text: "denied" },
+    });
+    if (denied.status !== "admitted") throw new Error("missing denied admission");
+    await expect(capture(denied, "denied")).rejects.toThrow(
+      "Selected Skill instructions are unavailable",
+    );
+    const next = await runtime.submit({
+      scope: { ...scope, submissionId: "distinct" },
+      profileId,
+      message: { text: "distinct" },
+    });
+    if (next.status !== "admitted" || !next.skillInstructions.skills[0])
+      throw new Error("missing distinct capture");
+    expect(selectedSkillSnapshotSourceId(next.skillInstructions.skills[0])).not.toBe(
+      skill.sourceId,
+    );
+    expect(skill.checksum).toBe(
+      requestContributor("selected-skill", "messages", skill.ordinal).checksum,
+    );
+    let store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    const old = {
+      scope,
+      effectId: "old",
+      intentSequence: "1",
+      contributors: [requestContributor("selected-skill", "messages", 0)],
+    };
+    store.record(old);
+    const directory = join(stateDirectory, "contributor-receipts");
+    const oldFile = readdirSync(directory).find((name) => name.endsWith(".json"));
+    if (!oldFile) throw new Error("missing old receipt");
+    const oldBytes = readFileSync(join(directory, oldFile), "utf8");
+    const contributors = [requestContributor("selected-skill", "messages", 0, skill.sourceId)];
+    const current = { ...old, effectId: "current", intentSequence: "2", contributors };
+    store.record(current);
+    const currentFile = readdirSync(directory).find(
+      (name) => name.endsWith(".json") && name !== oldFile,
+    );
+    if (!currentFile) throw new Error("missing selected Skill receipt");
+    expect(JSON.parse(readFileSync(join(directory, currentFile), "utf8")).schemaVersion).toBe(2);
+    expect(() => store.record({ ...old, contributors })).toThrow("receipt conflict");
+    expect(readFileSync(join(directory, oldFile), "utf8")).toBe(oldBytes);
+    expect(JSON.parse(oldBytes).schemaVersion).toBe(1);
+    expect(parseContributors(contributors, 1)).toBeUndefined();
+    for (const sourceId of [
+      "selected-skill-snapshot-v1:reader",
+      "selected-skill-snapshot-v1:12345678-1234-1123-8123-123456789abc",
+      `${skill.sourceId}:path`,
+      "selected-skill-snapshot-v2:12345678-1234-4123-8123-123456789abc",
+    ]) {
+      const invalid = [{ ...contributors[0], sourceId }];
+      expect(parseContributors(invalid)).toBeUndefined();
+      expect(() =>
+        store.record({ ...current, contributors: invalid as typeof contributors }),
+      ).toThrow("invalid request contributor observation");
+    }
+    for (const kind of ["profile-instructions", "user-message", "tool-definition"] as const)
+      expect(
+        parseContributors([
+          { ...requestContributor(kind, "messages", 0), sourceId: skill.sourceId },
+        ]),
+      ).toBeUndefined();
+    expect(
+      parseContributorReadback({
+        identity: scope.identity,
+        profileId,
+        submissionId: scope.submissionId,
+        status: "available",
+        requests: [{ effectId: "current", intentSequence: "2", status: "available", contributors }],
+      }),
+    ).toBeDefined();
+    store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
+    expect(store.read(old)).toEqual({ status: "available", contributors: old.contributors });
+    expect(store.read(current)).toEqual({ status: "available", contributors });
+    for (const file of readdirSync(directory)) {
+      const bytes = readFileSync(join(directory, file), "utf8");
+      for (const secret of [
+        "synthetic-secret",
+        "reader",
+        "private-grant",
+        workspaceDirectory,
+        "SKILL.md",
+        "inode",
+        "synthetic-key",
+      ])
+        expect(bytes).not.toContain(secret);
+    }
+  } finally {
+    await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 });
