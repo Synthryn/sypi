@@ -822,6 +822,111 @@ export function retainedSearchOriginal(input: {
   }
 }
 
+/** Accepts only ordinary captured UTF-8 reads bound to the current session and read grant. */
+export function retainedFileReadOriginal(
+  input: Parameters<typeof retainedSearchOriginal>[0],
+): { readonly operation: ControlObject; readonly grantId: string } | undefined {
+  try {
+    const original = controlObject(input.value);
+    const operation = controlObject(original?.["operation"]);
+    const result = controlObject(original?.["result"]);
+    if (
+      !original ||
+      !hasOnlyKeys(original, ["operation", "result"]) ||
+      !operation ||
+      !result ||
+      !matchesJournalOperation(input.effect, operation)
+    )
+      return undefined;
+    const ranged = operation["kind"] === "managed-file-read-range";
+    if (!ranged && operation["kind"] !== "managed-file-read") return undefined;
+    const keys = SEARCH_OPERATION_KEYS.filter(
+      (key) =>
+        key !== "query" &&
+        key !== "maxResults" &&
+        (ranged || (key !== "offset" && key !== "length")),
+    );
+    if (!hasOnlyKeys(operation, keys)) return undefined;
+    const grantId = nonEmptyText(operation["grantId"], "permission grant id");
+    const resource = filePath(input.root, operation["path"]);
+    if (
+      !permissionGrants(input.root, input.policy).some(
+        (grant) =>
+          grant.id === grantId &&
+          grant.operations.has("read") &&
+          inside(grant.directory, resource.path),
+      )
+    )
+      return undefined;
+    const execution = executionSnapshot({
+      profileId: input.profileId,
+      runId: nonEmptyText(operation["runId"], "run id"),
+      generation: nonEmptyText(operation["generation"], "generation"),
+      configRevision: nonEmptyText(operation["configRevision"], "configuration revision"),
+    });
+    const identity = {
+      device: nonEmptyText(operation["resourceDevice"], "resource device"),
+      inode: nonEmptyText(operation["resourceInode"], "resource inode"),
+    };
+    const expected = operationIdentity({
+      root: input.root,
+      resource,
+      identity,
+      execution,
+      scope: input.scope,
+      grantId,
+    });
+    if (
+      Object.entries(expected).some(([key, value]) => operation[key] !== value) ||
+      result["status"] !== "completed" ||
+      typeof result["text"] !== "string"
+    )
+      return undefined;
+    const bytes = Buffer.from(result["text"], "utf8");
+    if (
+      bytes.length > MAX_FILE_READ_BYTES ||
+      bytes.includes(0) ||
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== result["text"]
+    )
+      return undefined;
+    if (ranged) {
+      const range = validateManagedFileReadRange({
+        offset: operation["offset"],
+        length: operation["length"],
+      });
+      if (
+        !hasOnlyKeys(result, [
+          "status",
+          "operation",
+          "offset",
+          "requestedBytes",
+          "bytesRead",
+          "eof",
+          "encoding",
+          "text",
+        ]) ||
+        result["operation"] !== "read-range" ||
+        result["encoding"] !== "utf-8" ||
+        result["offset"] !== range.offset ||
+        result["requestedBytes"] !== range.length ||
+        result["bytesRead"] !== bytes.length ||
+        bytes.length > range.length ||
+        typeof result["eof"] !== "boolean" ||
+        (bytes.length < range.length && !result["eof"])
+      )
+        return undefined;
+    } else if (
+      !hasOnlyKeys(result, ["status", "operation", "text", "revision"]) ||
+      result["operation"] !== "read" ||
+      result["revision"] !== digest(bytes)
+    )
+      return undefined;
+    return { operation, grantId };
+  } catch {
+    return undefined;
+  }
+}
+
 async function reuseStoredSearchResult(input: {
   readonly originalStore: OriginalStore;
   readonly journal: Journal;
@@ -1425,11 +1530,7 @@ export async function createManagedFileTools(input: {
               reason: "revoked",
             }
           );
-        if (!(await finish(options.journal, scope, callId, "completed")))
-          return { status: "reconcile", reason: "result-unavailable" };
-        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
-          return { status: "reconcile", reason: "prior-effect" };
-        return {
+        const readResult = {
           status: "completed",
           operation: "read-range",
           offset: result.offset,
@@ -1440,6 +1541,26 @@ export async function createManagedFileTools(input: {
             ? ({ encoding: "utf-8", text: result.text } as const)
             : ({ encoding: "binary", diagnostic: result.diagnostic } as const)),
         } as const;
+        if (!source && result.encoding === "utf-8" && options.originalStore) {
+          if (!intent.effect) return { status: "reconcile", reason: "result-unavailable" };
+          try {
+            await options.originalStore.capture(intent.effect, { operation, result: readResult });
+          } catch {
+            return { status: "reconcile", reason: "result-unavailable" };
+          }
+        }
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+          return (
+            (await cancelIntent(options.journal, scope, callId)) ?? {
+              status: "denied",
+              reason: "revoked",
+            }
+          );
+        if (!(await finish(options.journal, scope, callId, "completed")))
+          return { status: "reconcile", reason: "result-unavailable" };
+        if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+          return { status: "reconcile", reason: "prior-effect" };
+        return readResult;
       }
       let snapshot: FileSnapshot;
       try {
@@ -1473,14 +1594,7 @@ export async function createManagedFileTools(input: {
           }
         );
       }
-      if (!(await finish(options.journal, scope, callId, "completed"))) {
-        return { status: "reconcile", reason: "result-unavailable" };
-      }
-      if (!(await sourceCurrent())) return { status: "reconcile", reason: "prior-effect" };
-      if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
-        return { status: "reconcile", reason: "prior-effect" };
-      }
-      return {
+      const readResult = {
         status: "completed",
         operation: "read",
         text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
@@ -1495,6 +1609,33 @@ export async function createManagedFileTools(input: {
             }
           : {}),
       } as const;
+      if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "revoked",
+          }
+        );
+      if (!source && options.originalStore) {
+        if (!intent.effect) return { status: "reconcile", reason: "result-unavailable" };
+        try {
+          await options.originalStore.capture(intent.effect, { operation, result: readResult });
+        } catch {
+          return { status: "reconcile", reason: "result-unavailable" };
+        }
+      }
+      if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+        return (
+          (await cancelIntent(options.journal, scope, callId)) ?? {
+            status: "denied",
+            reason: "revoked",
+          }
+        );
+      if (!(await finish(options.journal, scope, callId, "completed")))
+        return { status: "reconcile", reason: "result-unavailable" };
+      if (!(await sourceCurrent()) || (await revoked(grant.id)) || !hasCurrentAuthority(grant.id))
+        return { status: "reconcile", reason: "prior-effect" };
+      return readResult;
     });
   };
   const skillSources = options.skillSources?.map((source) =>

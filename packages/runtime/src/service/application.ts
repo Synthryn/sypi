@@ -140,6 +140,7 @@ import {
 } from "../sessions/client-turn-peer.ts";
 import {
   retainedSearchOriginal,
+  retainedFileReadOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
@@ -1714,7 +1715,7 @@ export async function startPrivateRuntimeApplication(
     if (userOnly.has(call.method) && principal !== "user")
       return rpcError(call, -32001, "user principal required");
 
-    const readRetainedSearchOriginal = async (submissionId: string, effectId: string) => {
+    const readRetainedOriginal = async (submissionId: string, effectId: string) => {
       const selected = session;
       const scope = {
         identity: selected.identity,
@@ -1736,14 +1737,16 @@ export async function startPrivateRuntimeApplication(
         journal,
       }).read(effect);
       if (session !== selected || value === undefined) return undefined;
-      const retained = retainedSearchOriginal({
+      const retainedInput = {
         value,
         effect,
         scope,
         profileId: selected.execution.profileId,
         root: realpathSync(workspaceDirectory),
         policy: filePolicy,
-      });
+      };
+      const retained =
+        retainedSearchOriginal(retainedInput) ?? retainedFileReadOriginal(retainedInput);
       if (!retained || revokedFileGrantIds.has(retained.grantId)) return undefined;
       const bytes = Buffer.from(JSON.stringify(value), "utf8");
       if (session !== selected || revokedFileGrantIds.has(retained.grantId)) return undefined;
@@ -2914,10 +2917,7 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
-          const original = await readRetainedSearchOriginal(
-            params["submissionId"],
-            params["effectId"],
-          );
+          const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
           if (!original || offset > original.bytes.length) return unavailable();
           const end = Math.min(offset + length, original.bytes.length);
           const bytes = original.bytes.subarray(offset, end);
@@ -2942,10 +2942,7 @@ export async function startPrivateRuntimeApplication(
           if (!params || !identifier(params["submissionId"]) || !identifier(params["effectId"]))
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
-          const original = await readRetainedSearchOriginal(
-            params["submissionId"],
-            params["effectId"],
-          );
+          const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
           if (!original) return unavailable();
           const { bytes } = original;
           let end = Math.min(bytes.length, 8192);
