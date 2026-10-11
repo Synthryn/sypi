@@ -319,7 +319,7 @@ function waitNotice(connection: PrivateLocalConnection, method: string): Promise
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
 
-it("trusted contributor readback identifies only included permission-captured Skill snapshots", async () => {
+it("trusted contributor readback identifies only included private profile instruction snapshots", async () => {
   for (const providerKind of [
     "responses",
     "messages",
@@ -475,9 +475,11 @@ it("trusted contributor readback identifies only included permission-captured Sk
             ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
             : ["tool-definition", "tool-description"].includes(entry.redacted.kind)
               ? /^builtin-tool-v1:(?:read|edit|write|search|command|read_skill_resource)$/u
-              : entry.redacted.kind === "selected-skill"
-                ? /^selected-skill-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
-                : /^unknown$/u;
+              : entry.redacted.kind === "profile-instructions"
+                ? /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+                : entry.redacted.kind === "selected-skill"
+                  ? /^selected-skill-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+                  : /^unknown$/u;
           expect(entry.sourceId).toMatch(expectedSource);
         }
         expect(
@@ -496,6 +498,13 @@ it("trusted contributor readback identifies only included permission-captured Sk
         expect(first.contributors.find((entry) => entry.redacted.kind === kind)?.checksum).toBe(
           second.contributors.find((entry) => entry.redacted.kind === kind)?.checksum,
         );
+      expect(
+        second.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
+          ?.sourceId,
+      ).toBe(
+        first.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
+          ?.sourceId,
+      );
       expect(
         second.contributors.find((entry) => entry.redacted.kind === "selected-skill")?.sourceId,
       ).toBe(
@@ -521,6 +530,7 @@ it("trusted contributor readback identifies only included permission-captured Sk
       for (const [index, body] of bodies.entries()) {
         const encoded = JSON.stringify(body);
         expect(encoded).toContain("synthetic-secret-profile");
+        expect(encoded).not.toContain("profile-instructions-snapshot-v1:");
         expect(encoded).toContain("synthetic-secret-original-skill");
         expect(encoded).not.toContain("synthetic-secret-later-skill");
         expect(encoded).not.toContain("synthetic-secret-later-profile");
@@ -638,6 +648,7 @@ it("trusted contributor readback identifies only included permission-captured Sk
       };
       const generatedProfiles: ControlObject[] = [];
       const importedProfileIds: string[] = [];
+      const copiedOrImportedProfileIds = new Set<string>();
       if (providerKind === "messages") {
         allowFreshRequests = true;
         const copied = object(
@@ -648,6 +659,9 @@ it("trusted contributor readback identifies only included permission-captured Sk
             }),
           )["result"],
         );
+        const copiedId = object(copied["profile"])["id"];
+        if (typeof copiedId !== "string") throw new Error("missing copied profile");
+        copiedOrImportedProfileIds.add(copiedId);
         const document = result(await rpc(control, "client.profile.export", { profileId }))[
           "document"
         ];
@@ -660,6 +674,7 @@ it("trusted contributor readback identifies only included permission-captured Sk
         const importedId = object(imported["profile"])["id"];
         if (typeof importedId !== "string") throw new Error("missing imported profile");
         importedProfileIds.push(importedId);
+        copiedOrImportedProfileIds.add(importedId);
         generatedProfiles.push(freshProfile, copied, imported);
       }
       for (const importedId of importedProfileIds) {
@@ -686,6 +701,21 @@ it("trusted contributor readback identifies only included permission-captured Sk
         expect(users[0]?.sourceId.startsWith(`conversation-v1:${id}:`)).toBe(true);
         expect(users[0]?.sourceId).not.toBe(firstUser?.sourceId);
         expect(users[0]?.checksum).toBe(firstUser?.checksum);
+        const instructions = copiedOrImportedProfileIds.has(id)
+          ? readback.requests
+              .flatMap((request) => request.contributors)
+              .filter((entry) => entry.redacted.kind === "profile-instructions")
+          : [];
+        expect(instructions).toHaveLength(copiedOrImportedProfileIds.has(id) ? 1 : 0);
+        for (const instruction of instructions) {
+          expect(instruction.sourceId).toMatch(
+            /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+          );
+          expect(instruction.sourceId).not.toBe(
+            first.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
+              ?.sourceId,
+          );
+        }
       }
       allowFreshRequests = false;
       const beforeRestart = requests;
@@ -712,6 +742,12 @@ it("trusted contributor readback identifies only included permission-captured Sk
         later.requests
           .flatMap((request) => request.contributors)
           .filter((entry) => !["tool-definition", "tool-description"].includes(entry.redacted.kind))
+          .every((entry) => entry.sourceId === "unknown"),
+      ).toBe(true);
+      expect(
+        later.requests
+          .flatMap((request) => request.contributors)
+          .filter((entry) => entry.redacted.kind === "profile-instructions")
           .every((entry) => entry.sourceId === "unknown"),
       ).toBe(true);
       expect(requests).toBe(beforeRestart + 1);

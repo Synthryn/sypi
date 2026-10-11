@@ -21,6 +21,7 @@ export interface RequestContributor {
     | "unknown"
     | `conversation-v1:${string}:${string}`
     | `builtin-tool-v1:${string}`
+    | `profile-instructions-snapshot-v1:${string}`
     | `selected-skill-snapshot-v1:${string}`;
   readonly redacted: {
     readonly policy: "structure-only-v1";
@@ -91,6 +92,11 @@ export function generatedConversationSourceId(
 }
 function validContributorSourceId(value: unknown, kind: string): boolean {
   if (value === "unknown") return true;
+  if (typeof value === "string" && value.startsWith("profile-instructions-snapshot-v1:"))
+    return (
+      kind === "profile-instructions" &&
+      GENERATED_PROFILE_ID.test(value.slice("profile-instructions-snapshot-v1:".length))
+    );
   if (typeof value === "string" && value.startsWith("selected-skill-snapshot-v1:"))
     return (
       kind === "selected-skill" &&

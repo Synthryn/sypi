@@ -1135,8 +1135,16 @@ permission-captured selected Skill snapshots carry anonymous generated
 `selected-skill-snapshot-v1:<UUID>` identities for their final immutable runtime objects.
 These identify one capture, not a filesystem source, grant, content fingerprint or stable
 cross-run identity. Previews and generic or copied Skill objects remain unknown; current
-revocation checks still apply. Other contributor kinds remain unknown. Version 1 receipts
-remain unchanged; version 2 permits conversation, built-in and selected Skill identities.
+revocation checks still apply. Nonempty profile instructions included from a registered
+private admission carry anonymous generated
+`profile-instructions-snapshot-v1:<UUID>` identities. They identify that admitted snapshot,
+not a profile, revision, name, path, source, content, grant or stable cross-run identity.
+Generic, copied, mismatched and unregistered origins remain unknown, including new requests
+after restart; saved observations keep their original identity. This metadata does not alter
+provider request bytes, authority or revocation behavior and is not OS or adversarial-module
+isolation. Other unattributed contributor kinds remain unknown. Version 1 receipts remain
+unchanged; version 2 permits conversation, built-in, selected Skill and profile-instruction
+snapshot identities.
 Older readers may report unsupported provenance as unavailable without changing journals
 or replaying effects.
 The versioned `structure-only-v1` redaction discards all free-form contents, keys,

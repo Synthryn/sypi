@@ -5,7 +5,7 @@ import {
   type RequestContributor,
   type ContributorFormat,
 } from "../usage/contributors.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   JournalConflictError,
   type ConversationRecord,
@@ -38,6 +38,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+type ProfileInstructionSnapshotSourceId = `profile-instructions-snapshot-v1:${string}`;
 // Private attribution wiring only; this is not an execution grant or module-isolation boundary.
 const privateConversationOrigins = new WeakMap<
   AdmittedSubmission,
@@ -47,6 +48,8 @@ const privateConversationOrigins = new WeakMap<
     readonly historyId: string;
     readonly clientId: string;
     readonly submissionId: string;
+    readonly profileSnapshot: AdmittedSubmission["admission"]["profile"];
+    readonly profileInstructionsSourceId: ProfileInstructionSnapshotSourceId | undefined;
   }
 >();
 export function registerPrivateConversationOrigin(
@@ -65,7 +68,8 @@ export function registerPrivateConversationOrigin(
     admission.scope.clientId !== "private-user"
   )
     return;
-  if (!privateConversationOrigins.has(admitted))
+  if (!privateConversationOrigins.has(admitted)) {
+    const profileInstructions = admission.profile.profile.sections.instructions.values["text"];
     privateConversationOrigins.set(
       admitted,
       Object.freeze({
@@ -74,24 +78,43 @@ export function registerPrivateConversationOrigin(
         historyId: identity.historyId,
         clientId: admission.scope.clientId,
         submissionId: admission.scope.submissionId,
+        profileSnapshot: admission.profile,
+        profileInstructionsSourceId:
+          typeof profileInstructions === "string" && profileInstructions.length > 0
+            ? `profile-instructions-snapshot-v1:${randomUUID()}`
+            : undefined,
       }),
     );
+  }
+}
+function registeredPrivateConversationOrigin(admitted: AdmittedSubmission) {
+  const origin = privateConversationOrigins.get(admitted);
+  if (!origin) return undefined;
+  const { admission } = admitted;
+  const { identity } = admission.scope;
+  return admission.profileId === origin.profileId &&
+    admission.profile.profile.profileId === origin.profileId &&
+    admission.profile === origin.profileSnapshot &&
+    identity.sessionId === origin.profileId &&
+    identity.runtimeId === origin.runtimeId &&
+    identity.historyId === origin.historyId &&
+    admission.scope.clientId === origin.clientId &&
+    admission.scope.submissionId === origin.submissionId
+    ? origin
+    : undefined;
+}
+function includedProfileInstructionSourceId(
+  admitted: AdmittedSubmission,
+): RequestContributor["sourceId"] {
+  return registeredPrivateConversationOrigin(admitted)?.profileInstructionsSourceId ?? "unknown";
 }
 function includedConversationSourceId(
   admitted: AdmittedSubmission,
   record: ConversationRecord,
 ): RequestContributor["sourceId"] {
-  const origin = privateConversationOrigins.get(admitted);
-  const scope = admitted.admission.scope;
+  const origin = registeredPrivateConversationOrigin(admitted);
   if (
     !origin ||
-    admitted.admission.profileId !== origin.profileId ||
-    admitted.admission.profile.profile.profileId !== origin.profileId ||
-    scope.identity.sessionId !== origin.profileId ||
-    scope.identity.runtimeId !== origin.runtimeId ||
-    scope.identity.historyId !== origin.historyId ||
-    scope.clientId !== origin.clientId ||
-    scope.submissionId !== origin.submissionId ||
     record.profileId !== origin.profileId ||
     record.identity.sessionId !== origin.profileId ||
     record.identity.runtimeId !== origin.runtimeId ||
@@ -1189,7 +1212,14 @@ export async function captureProviderRequestContext(input: {
   const profileInstructions =
     input.admitted.admission.profile.profile.sections.instructions.values["text"];
   if (typeof profileInstructions === "string" && profileInstructions.length > 0)
-    contributors.push(requestContributor("profile-instructions", format, contributors.length));
+    contributors.push(
+      requestContributor(
+        "profile-instructions",
+        format,
+        contributors.length,
+        includedProfileInstructionSourceId(input.admitted),
+      ),
+    );
   for (const skill of input.admitted.skillInstructions.skills)
     contributors.push(
       requestContributor(

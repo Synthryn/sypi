@@ -613,7 +613,7 @@ it("built-in contributor identities preserve old observations and reject custom 
   }
 });
 
-it("selected Skill snapshot identities preserve immutable observations without source fingerprints", async () => {
+it("selected private profile instruction captures preserve immutable redacted observations", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-skill-contributors-"));
   const stateDirectory = join(temporary, "state"),
     workspaceDirectory = join(temporary, "workspace");
@@ -625,6 +625,7 @@ it("selected Skill snapshot identities preserve immutable observations without s
     "---\nname: reader\ndescription: private guidance\n---\nsynthetic-secret-skill\n",
   );
   const profileId = "12345678-1234-4123-8123-123456789abc";
+  const emptyProfileId = "87654321-4321-4321-8321-cba987654321";
   const scope = {
     identity: { runtimeId: "runtime", historyId: "private-history-v1", sessionId: profileId },
     clientId: "private-user",
@@ -639,6 +640,20 @@ it("selected Skill snapshot identities preserve immutable observations without s
           definition: {
             id: profileId,
             displayName: "Skill profile",
+            revision: "saved:1",
+            sections: {
+              instructions: { local: { text: "synthetic-secret-profile-instructions" } },
+            },
+          },
+        },
+      ],
+      [
+        emptyProfileId,
+        {
+          status: "available",
+          definition: {
+            id: emptyProfileId,
+            displayName: "Empty instructions profile",
             revision: "saved:1",
             sections: { instructions: { local: { text: "" } } },
           },
@@ -663,6 +678,7 @@ it("selected Skill snapshot identities preserve immutable observations without s
     bindings: { credential: new Set(), model: new Set() },
   });
   let journal: OpenJournal | undefined;
+  let isolatedJournal: OpenJournal | undefined;
   let revoked = false;
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
@@ -693,21 +709,48 @@ it("selected Skill snapshot identities preserve immutable observations without s
     if (admitted.status !== "admitted") throw new Error("missing Skill admission");
     await appendAdmittedUserMessage(journal, admitted);
     const captureJournal = journal;
-    const capture = (candidate: typeof admitted, requestId: string) =>
+    const capture = (candidate: typeof admitted, requestId: string, sourceJournal?: OpenJournal) =>
       captureProviderRequestContext({
-        journal: captureJournal,
+        journal: sourceJournal ?? captureJournal,
         admitted: candidate,
         requestId,
         provider: "messages",
         accountBindingId: "account",
         apiKey: "synthetic-key",
       });
+    const genericContext = await capture(admitted, "unregistered");
+    expect(
+      genericContext.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
+        ?.sourceId,
+    ).toBe("unknown");
+    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: "runtime" });
     const context = await capture(admitted, "permitted");
     const skill = context.contributors.find((entry) => entry.redacted.kind === "selected-skill");
     if (!skill) throw new Error("missing included Skill contributor");
     expect(skill.sourceId).toMatch(
       /^selected-skill-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     );
+    const profileInstructions = context.contributors.find(
+      (entry) => entry.redacted.kind === "profile-instructions",
+    );
+    if (!profileInstructions) throw new Error("missing included profile instructions");
+    expect(JSON.stringify(context.fields)).toContain("synthetic-secret-profile-instructions");
+    expect(JSON.stringify(context.contributors)).not.toContain(
+      "synthetic-secret-profile-instructions",
+    );
+    expect(profileInstructions.sourceId).toMatch(
+      /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    expect(profileInstructions.sourceId).not.toContain(profileId);
+    expect(profileInstructions.checksum).toBe(
+      requestContributor("profile-instructions", "messages", profileInstructions.ordinal).checksum,
+    );
+    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: "different-runtime" });
+    expect(
+      (await capture(admitted, "same-registered-snapshot")).contributors.find(
+        (entry) => entry.redacted.kind === "profile-instructions",
+      )?.sourceId,
+    ).toBe(profileInstructions.sourceId);
     const original = admitted.skillInstructions.skills[0];
     if (!original) throw new Error("missing captured Skill");
     const copied = {
@@ -719,6 +762,10 @@ it("selected Skill snapshot identities preserve immutable observations without s
     };
     const copiedContext = await capture(copied, "copied");
     expect(copiedContext.fields).toEqual(context.fields);
+    expect(
+      copiedContext.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
+        ?.sourceId,
+    ).toBe("unknown");
     expect(
       copiedContext.contributors.find((entry) => entry.redacted.kind === "selected-skill")
         ?.sourceId,
@@ -750,19 +797,64 @@ it("selected Skill snapshot identities preserve immutable observations without s
     await expect(capture(denied, "denied")).rejects.toThrow(
       "Selected Skill instructions are unavailable",
     );
-    const next = await runtime.submit({
+    isolatedJournal = await openJournal(join(stateDirectory, "distinct-session.sqlite"));
+    const distinctJournal = isolatedJournal;
+    const distinctRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspaceDirectory,
+      profiles,
+      journal: distinctJournal,
+      owner,
+      selectedSkillIds: ["reader"],
+      policy: { grants: [{ id: "private-grant", directory: "allowed", operations: ["read"] }] },
+    });
+    const next = await distinctRuntime.submit({
       scope: { ...scope, submissionId: "distinct" },
       profileId,
       message: { text: "distinct" },
     });
     if (next.status !== "admitted" || !next.skillInstructions.skills[0])
       throw new Error("missing distinct capture");
+    await appendAdmittedUserMessage(distinctJournal, next);
+    registerPrivateConversationOrigin(next, { profileId, runtimeId: "wrong-runtime" });
+    expect(
+      (await capture(next, "wrong-origin", distinctJournal)).contributors.find(
+        (entry) => entry.redacted.kind === "profile-instructions",
+      )?.sourceId,
+    ).toBe("unknown");
+    registerPrivateConversationOrigin(next, { profileId, runtimeId: "runtime" });
+    const nextContext = await capture(next, "distinct-capture", distinctJournal);
+    const nextProfileInstructions = nextContext.contributors.find(
+      (entry) => entry.redacted.kind === "profile-instructions",
+    );
+    if (!nextProfileInstructions) throw new Error("missing distinct profile instructions");
+    expect(nextProfileInstructions.sourceId).toMatch(
+      /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    expect(nextProfileInstructions.sourceId).not.toBe(profileInstructions.sourceId);
     expect(selectedSkillSnapshotSourceId(next.skillInstructions.skills[0])).not.toBe(
       skill.sourceId,
     );
     expect(skill.checksum).toBe(
       requestContributor("selected-skill", "messages", skill.ordinal).checksum,
     );
+    const emptyScope = {
+      ...scope,
+      identity: { ...scope.identity, sessionId: emptyProfileId },
+      submissionId: "empty-instructions",
+    };
+    const empty = await runtime.submit({
+      scope: emptyScope,
+      profileId: emptyProfileId,
+      message: { text: "empty-profile-instructions-control" },
+    });
+    if (empty.status !== "admitted") throw new Error("missing empty-profile admission");
+    await appendAdmittedUserMessage(journal, empty);
+    registerPrivateConversationOrigin(empty, { profileId: emptyProfileId, runtimeId: "runtime" });
+    expect(
+      (await capture(empty, "empty-profile-instructions")).contributors.filter(
+        (entry) => entry.redacted.kind === "profile-instructions",
+      ),
+    ).toHaveLength(0);
     let store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
     const old = {
       scope,
@@ -775,7 +867,7 @@ it("selected Skill snapshot identities preserve immutable observations without s
     const oldFile = readdirSync(directory).find((name) => name.endsWith(".json"));
     if (!oldFile) throw new Error("missing old receipt");
     const oldBytes = readFileSync(join(directory, oldFile), "utf8");
-    const contributors = [requestContributor("selected-skill", "messages", 0, skill.sourceId)];
+    const contributors = context.contributors;
     const current = { ...old, effectId: "current", intentSequence: "2", contributors };
     store.record(current);
     const currentFile = readdirSync(directory).find(
@@ -793,7 +885,18 @@ it("selected Skill snapshot identities preserve immutable observations without s
       `${skill.sourceId}:path`,
       "selected-skill-snapshot-v2:12345678-1234-4123-8123-123456789abc",
     ]) {
-      const invalid = [{ ...contributors[0], sourceId }];
+      const invalid = [{ ...skill, ordinal: 0, sourceId }];
+      expect(parseContributors(invalid)).toBeUndefined();
+      expect(() =>
+        store.record({ ...current, contributors: invalid as typeof contributors }),
+      ).toThrow("invalid request contributor observation");
+    }
+    for (const sourceId of [
+      "profile-instructions-snapshot-v1:reader",
+      "profile-instructions-snapshot-v1:12345678-1234-1123-8123-123456789abc",
+      `${profileInstructions.sourceId}:extra`,
+    ]) {
+      const invalid = [{ ...profileInstructions, ordinal: 0, sourceId }];
       expect(parseContributors(invalid)).toBeUndefined();
       expect(() =>
         store.record({ ...current, contributors: invalid as typeof contributors }),
@@ -803,6 +906,19 @@ it("selected Skill snapshot identities preserve immutable observations without s
       expect(
         parseContributors([
           { ...requestContributor(kind, "messages", 0), sourceId: skill.sourceId },
+        ]),
+      ).toBeUndefined();
+    for (const kind of [
+      "selected-skill",
+      "user-message",
+      "assistant-message",
+      "tool-result",
+      "tool-definition",
+      "tool-description",
+    ] as const)
+      expect(
+        parseContributors([
+          { ...requestContributor(kind, "messages", 0), sourceId: profileInstructions.sourceId },
         ]),
       ).toBeUndefined();
     expect(
@@ -821,7 +937,9 @@ it("selected Skill snapshot identities preserve immutable observations without s
       const bytes = readFileSync(join(directory, file), "utf8");
       for (const secret of [
         "synthetic-secret",
+        "synthetic-secret-profile-instructions",
         "reader",
+        "Skill profile",
         "private-grant",
         workspaceDirectory,
         "SKILL.md",
@@ -831,7 +949,14 @@ it("selected Skill snapshot identities preserve immutable observations without s
         expect(bytes).not.toContain(secret);
     }
   } finally {
-    await journal?.close();
-    rmSync(temporary, { recursive: true, force: true });
+    try {
+      await isolatedJournal?.close();
+    } finally {
+      try {
+        await journal?.close();
+      } finally {
+        rmSync(temporary, { recursive: true, force: true });
+      }
+    }
   }
 });
