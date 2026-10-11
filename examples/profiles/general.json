@@ -1,0 +1,14 @@
+{
+  "format": "sypi-core-profile",
+  "version": 1,
+  "appearance": {
+    "theme": "light",
+    "spacing": "comfortable"
+  },
+  "instructions": {
+    "text": "Work toward the user's stated goal with focused changes. State assumptions briefly, ask when important requirements are unclear, and summarize what changed."
+  },
+  "skills": {
+    "selectedSkillIds": []
+  }
+}

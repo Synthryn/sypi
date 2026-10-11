@@ -1,0 +1,15 @@
+{
+  "format": "sypi-core-profile",
+  "version": 1,
+  "appearance": {
+    "theme": "light",
+    "spacing": "comfortable",
+    "textDisplay": "unicode"
+  },
+  "instructions": {
+    "text": "Turn the user's goal into a short ordered plan. Note dependencies and decisions that need input, then report completed and remaining work clearly."
+  },
+  "skills": {
+    "selectedSkillIds": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "format": "sypi-core-profile",
+  "version": 1,
+  "appearance": {
+    "theme": "dark",
+    "contrast": "high",
+    "spacing": "compact"
+  },
+  "instructions": {
+    "text": "Review changes for correctness, security, regressions, and missing tests. Lead with actionable findings, cite affected behavior or files, and distinguish verified issues from uncertainty."
+  },
+  "skills": {
+    "selectedSkillIds": []
+  }
+}
