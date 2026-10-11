@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
+import fs, {
   existsSync,
   lstatSync,
   mkdirSync,
@@ -9,8 +9,10 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -48,6 +50,21 @@ function processIsAlive(pid) {
     if (error.code === "ESRCH") return false;
     throw error;
   }
+}
+
+function packedControlObject(value) {
+  assert.ok(value && typeof value === "object" && !Array.isArray(value));
+  return value;
+}
+
+function packedNonEmptyText(value) {
+  assert.equal(typeof value, "string");
+  assert.ok(value.length > 0);
+  return value;
+}
+
+function responsesStreamEvent(type, fields) {
+  return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 }
 
 test("private pack imports the client and admits a profile from its runtime closure", async () => {
@@ -152,6 +169,363 @@ test("private pack imports the client and admits a profile from its runtime clos
       rmSync(scratch, { recursive: true, force: true });
     }
   }
+});
+
+test("private pack retrieves retained file reads without reopening the producer", async () => {
+  const archive = process.env["SYPI_PACKED_PACKAGE"];
+  assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
+  const packedArchive = resolve(ROOT, archive);
+  assert.ok(existsSync(packedArchive), `packed artifact missing: ${packedArchive}`);
+
+  const scratch = mkdtempSync(join(realpathSync(tmpdir()), "sypi-packed-retained-read-"));
+  const packageRoot = join(scratch, "package");
+  const stateDirectory = join(scratch, "state");
+  const workspaceDirectory = join(scratch, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const producerPath = join(workspaceDirectory, "notes.txt");
+  const upstreamText = "é retained é" + "x".repeat(9_000);
+  writeFileSync(producerPath, upstreamText);
+
+  const connections = [];
+  let application;
+  let journal;
+  let producerOpens = 0;
+  let providerRequests = 0;
+  const originalOpen = fs.promises.open;
+  let openPatched = false;
+  let testFailed = false;
+  let testError;
+  try {
+    execFileSync("tar", ["-xzf", packedArchive, "-C", scratch], {
+      stdio: "pipe",
+      timeout: 10_000,
+    });
+
+    fs.promises.open = async function (...args) {
+      if (args[0] === producerPath) producerOpens++;
+      return Reflect.apply(originalOpen, this, args);
+    };
+    openPatched = true;
+    syncBuiltinESMExports();
+
+    const { startPrivateRuntimeApplication } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/service/application.js")).href
+    );
+    const { connectPrivateLocalService } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/client/src/local-connection.js")).href
+    );
+    const { createRemoteProfilePeer } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/client/src/remote-profile-peer.js")).href
+    );
+    const { encodeRpcRequest, parseRpcEnvelope } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/protocol/src/rpc-envelope.js")).href
+    );
+    const { parseControlFrame } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/protocol/src/session-contract.js")).href
+    );
+    const { openJournal } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/storage/journal.js")).href
+    );
+    const { createOriginalStore } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/artifacts/originals.js")).href
+    );
+
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      grants: [{ id: "read", directory: ".", operations: ["read"] }],
+      provider: {
+        kind: "responses",
+        label: "Offline read",
+        credentialReference: "offline-credential",
+        modelReference: "offline-model",
+        selection: { accountId: "offline", apiKey: "synthetic-key", model: "offline" },
+        toolDescriptions: { read: "Read the permitted file." },
+        fetcher: async () => {
+          providerRequests++;
+          const id = `offline-${providerRequests}`;
+          const itemId = `${id}-item`;
+          let item;
+          let body;
+          if (providerRequests === 1) {
+            const args = JSON.stringify({ path: "notes.txt" });
+            item = {
+              id: itemId,
+              type: "function_call",
+              call_id: "read-once",
+              name: "read",
+              arguments: args,
+            };
+            body =
+              responsesStreamEvent("response.output_item.added", {
+                response_id: id,
+                output_index: 0,
+                item: { ...item, arguments: "" },
+              }) +
+              responsesStreamEvent("response.function_call_arguments.delta", {
+                response_id: id,
+                output_index: 0,
+                item_id: itemId,
+                delta: args,
+              }) +
+              responsesStreamEvent("response.function_call_arguments.done", {
+                response_id: id,
+                output_index: 0,
+                item_id: itemId,
+                arguments: args,
+              });
+          } else {
+            item = {
+              id: itemId,
+              type: "message",
+              status: "completed",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Read complete." }],
+            };
+            body =
+              responsesStreamEvent("response.output_item.added", {
+                response_id: id,
+                output_index: 0,
+                item: { id: itemId, type: "message", role: "assistant", content: [] },
+              }) +
+              responsesStreamEvent("response.output_text.delta", {
+                response_id: id,
+                output_index: 0,
+                content_index: 0,
+                item_id: itemId,
+                delta: "Read complete.",
+              }) +
+              responsesStreamEvent("response.output_text.done", {
+                response_id: id,
+                output_index: 0,
+                content_index: 0,
+                item_id: itemId,
+                text: "Read complete.",
+              });
+          }
+          body +=
+            responsesStreamEvent("response.output_item.done", {
+              response_id: id,
+              output_index: 0,
+              item,
+            }) +
+            responsesStreamEvent("response.completed", {
+              response_id: id,
+              response: { id, status: "completed", output: [item] },
+            });
+          return new Response(body, { headers: { "content-type": "text/event-stream" } });
+        },
+      },
+    });
+
+    const user = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    connections.push(user);
+    const peer = createRemoteProfilePeer(user);
+    assert.equal(typeof peer.getSessionOriginal, "function");
+    assert.equal(typeof peer.getSessionOriginalRange, "function");
+
+    let rpcRequest = 0;
+    const rpc = async (method, params) =>
+      parseRpcEnvelope(
+        await user.sendFrame(encodeRpcRequest(method, `packed-original-${++rpcRequest}`, params)),
+      );
+    const result = async (method, params) => {
+      const envelope = await rpc(method, params);
+      assert.equal(envelope.kind, "response");
+      assert.equal("error" in envelope, false);
+      return packedControlObject(envelope.result);
+    };
+
+    const opened = await result("client.runtime.open", {});
+    const projection = packedControlObject(
+      parseControlFrame(Buffer.from(packedNonEmptyText(opened["frame"]))).value,
+    );
+    const identity = packedControlObject(projection["identity"]);
+    const recent = projection["recent"];
+    assert.ok(
+      Array.isArray(recent) && recent.length > 0,
+      "runtime should expose a ready execution",
+    );
+    const execution = packedControlObject(
+      packedControlObject(packedControlObject(recent.at(-1))["event"])["execution"],
+    );
+    let terminalResolve;
+    const terminal = new Promise((resolveTerminal) => {
+      terminalResolve = resolveTerminal;
+    });
+    const detach = user.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
+        return;
+      const params = packedControlObject(envelope.params);
+      if (params["submissionId"] === "read" && params["status"] === "completed")
+        terminalResolve(params);
+    });
+    try {
+      assert.equal(
+        (
+          await result("client.session.submit", {
+            sequenceId: "read",
+            payload: { text: "Read the file once." },
+            execution,
+          })
+        )["status"],
+        "admitted",
+      );
+      const completed = await terminal;
+      assert.equal(completed["submissionId"], "read");
+      assert.equal(completed["status"], "completed");
+      assert.deepEqual(completed["identity"], identity);
+    } finally {
+      detach();
+    }
+    assert.equal(providerRequests, 2);
+    assert.ok(producerOpens > 0, "the permitted file-read producer should open its source");
+
+    const scope = {
+      identity: {
+        runtimeId: packedNonEmptyText(identity["runtimeId"]),
+        historyId: packedNonEmptyText(identity["historyId"]),
+        sessionId: packedNonEmptyText(identity["sessionId"]),
+      },
+      clientId: "private-user",
+      submissionId: "read",
+    };
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const baseline = await journal.readSubmission(scope);
+    assert.ok(baseline, "completed file read should have a journal submission");
+    const receipt = baseline.effects.find((effect) => effect.effectId === "read-once");
+    assert.ok(receipt && receipt.outcome === "completed" && receipt.resultSequence !== null);
+    const originalStore = createOriginalStore({
+      directory: join(stateDirectory, "originals"),
+      scope,
+      journal,
+    });
+    const stored = await originalStore.read(receipt);
+    assert.ok(stored, "completed read should have a retained original");
+    const storedBytes = Buffer.from(JSON.stringify(stored));
+    assert.ok(storedBytes.length > 8192, "fixture should exercise a bounded multi-range read");
+
+    const sequence = await journal.lastSequence();
+    const requestCount = providerRequests;
+    const sourceOpenCount = producerOpens;
+    const previewBeforeMutation = await peer.getSessionOriginal("read", "read-once");
+    assert.equal(previewBeforeMutation["status"], "available");
+    assert.equal(previewBeforeMutation["truncated"], true);
+    assert.equal(packedControlObject(previewBeforeMutation["origin"])["grantId"], "read");
+    assert.ok(packedNonEmptyText(previewBeforeMutation["text"]).includes('"text":"é retained é'));
+
+    writeFileSync(producerPath, "changed after completion");
+    unlinkSync(producerPath);
+    assert.equal(existsSync(producerPath), false);
+    const previewAfterMutation = await peer.getSessionOriginal("read", "read-once");
+    assert.deepEqual(previewAfterMutation, previewBeforeMutation);
+
+    const first = await peer.getSessionOriginalRange("read", "read-once", 0, 8192);
+    const second = await peer.getSessionOriginalRange("read", "read-once", 8192, 8192);
+    assert.equal(first["status"], "available");
+    assert.equal(first["format"], "stored-json");
+    assert.equal(first["final"], false);
+    assert.equal(second["status"], "available");
+    assert.equal(second["final"], true);
+    assert.equal(first["totalBytes"], storedBytes.length);
+    assert.equal(second["totalBytes"], storedBytes.length);
+    const rangedBytes = Buffer.concat([
+      Buffer.from(packedNonEmptyText(first["base64"]), "base64"),
+      Buffer.from(packedNonEmptyText(second["base64"]), "base64"),
+    ]);
+    assert.deepEqual(rangedBytes, storedBytes);
+    assert.equal(
+      packedControlObject(JSON.parse(rangedBytes.toString("utf8"))["result"])["text"],
+      upstreamText,
+    );
+    assert.equal(providerRequests, requestCount);
+    assert.equal(producerOpens, sourceOpenCount);
+    assert.deepEqual(await journal.readSubmission(scope), baseline);
+    assert.equal(await journal.lastSequence(), sequence);
+
+    assert.equal((await result("client.file.grant.revoke", { grantId: "read" }))["revoked"], true);
+    assert.deepEqual(
+      { ...(await peer.getSessionOriginal("read", "read-once")) },
+      {
+        status: "unavailable",
+      },
+    );
+    assert.deepEqual(
+      { ...(await peer.getSessionOriginalRange("read", "read-once", 0, 16)) },
+      { status: "unavailable" },
+    );
+    assert.equal(providerRequests, requestCount);
+    assert.equal(producerOpens, sourceOpenCount);
+    assert.deepEqual(await journal.readSubmission(scope), baseline);
+    assert.equal(await journal.lastSequence(), sequence);
+  } catch (error) {
+    testFailed = true;
+    testError = error;
+  }
+
+  const cleanupErrors = [];
+  let resourcesClosed = true;
+  try {
+    try {
+      await journal?.close();
+    } catch (error) {
+      cleanupErrors.push(error);
+      resourcesClosed = false;
+    }
+    for (const connection of connections) {
+      try {
+        await connection.close();
+      } catch (error) {
+        cleanupErrors.push(error);
+        resourcesClosed = false;
+      }
+    }
+    try {
+      await application?.waitForActiveDispatches();
+    } catch (error) {
+      cleanupErrors.push(error);
+      resourcesClosed = false;
+    }
+    try {
+      await application?.close();
+    } catch (error) {
+      cleanupErrors.push(error);
+      resourcesClosed = false;
+    }
+  } finally {
+    if (openPatched) {
+      try {
+        fs.promises.open = originalOpen;
+        syncBuiltinESMExports();
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+    }
+  }
+  if (resourcesClosed) {
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  } else {
+    cleanupErrors.push(new Error(`resource closure unconfirmed; preserving ${scratch}`));
+  }
+  if (testFailed && cleanupErrors.length > 0) {
+    throw new AggregateError(
+      [testError, ...cleanupErrors],
+      "packed retained-file-read test and cleanup failed",
+      { cause: testError },
+    );
+  }
+  if (testFailed) throw testError;
+  if (cleanupErrors.length > 0)
+    throw new AggregateError(cleanupErrors, "packed retained-file-read cleanup failed");
 });
 
 test("private package discovers declared skill metadata with its runtime YAML closure", async () => {
