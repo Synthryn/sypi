@@ -21,6 +21,7 @@ import {
   type StoredConversationRecord,
 } from "./conversation.ts";
 import type {
+  AdmissionMetadata,
   ConversationCompletion,
   JournalDiscoveryBatch,
   JournalDiscoverySubmission,
@@ -464,6 +465,7 @@ function checkedDiscoveryBatch(
  */
 export async function openJournal(databasePath: string): Promise<
   OpenJournal & {
+    readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
   }
@@ -639,6 +641,20 @@ export async function openJournal(databasePath: string): Promise<
     readSubmission: async (unverifiedScope) => {
       const scope = checkedScope(unverifiedScope);
       return request<JournalSubmission | undefined>({ type: "read", scope });
+    },
+    readAdmissionMetadata: async (unverifiedScope) => {
+      const scope = checkedScope(unverifiedScope);
+      if (
+        typeof unverifiedScope.profileId !== "string" ||
+        !unverifiedScope.profileId ||
+        unverifiedScope.profileId.length > 256 ||
+        unverifiedScope.profileId.includes("\0")
+      )
+        throw new TypeError("invalid admission profile identity");
+      return request<AdmissionMetadata | undefined>({
+        type: "admission-metadata",
+        scope: { ...scope, profileId: unverifiedScope.profileId },
+      });
     },
     discoverSessions: async (unverifiedScope) => {
       const scope = checkedSessionDiscoveryScope(unverifiedScope);

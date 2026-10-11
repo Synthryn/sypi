@@ -1702,6 +1702,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.original.range.get",
       "client.session.usage.get",
       "client.session.recorded.page",
+      "client.session.admission.metadata.get",
       "client.session.contributors.get",
       "client.approval.decide",
       "client.command.approval.decide",
@@ -2847,6 +2848,27 @@ export async function startPrivateRuntimeApplication(
             binding: pending.request.bindings.decision,
           });
           return response(call, { decision, approvalId: supplied.approvalId });
+        }
+        case "client.session.admission.metadata.get": {
+          const params = objectParams(call.params, ["submissionId"]);
+          if (!params || !identifier(params["submissionId"]))
+            return rpcError(call, -32602, "invalid admission identity");
+          const selected = session;
+          const profileId = selected.profile.id;
+          const metadata = await journal.readAdmissionMetadata({
+            identity: selected.identity,
+            clientId: CLIENT_ID,
+            submissionId: params["submissionId"],
+            profileId,
+          });
+          if (session !== selected || selectedId !== profileId || !metadata)
+            return response(call, { status: "unavailable" });
+          return response(call, {
+            status: "available",
+            timing: "current-record",
+            submissionId: params["submissionId"],
+            ...metadata,
+          });
         }
         case "client.session.recorded.page": {
           const params = objectParamsWithOptional(call.params, [], ["cursor"]);

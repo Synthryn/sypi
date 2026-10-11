@@ -65,6 +65,12 @@ export interface JournalScope {
   readonly submissionId: string;
 }
 
+export interface AdmissionMetadata {
+  readonly admissionSequence: string;
+  readonly completion: "completed" | "incomplete" | "unavailable";
+  readonly profileId?: string;
+}
+
 export interface JournalBuild {
   readonly nodeVersion: string;
   readonly sqliteVersion: string;
@@ -115,6 +121,7 @@ export type JournalCommand =
       readonly outcome: EffectOutcome;
     }
   | { readonly type: "read"; readonly scope: JournalScope }
+  | { readonly type: "admission-metadata"; readonly scope: ConversationScope }
   | {
       readonly type: "discover";
       readonly identity: EventHistoryIdentity;
@@ -317,6 +324,70 @@ function findSubmission(database: Database, scope: JournalScope): RawSubmission 
        WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
     )
     .get(...identityValues(scope)) as RawSubmission | undefined;
+}
+
+function readAdmissionMetadata(
+  database: Database,
+  scope: ConversationScope,
+): AdmissionMetadata | undefined {
+  assertConversationScope(scope);
+  const hasConversation =
+    database
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'conversation_submissions_v1'",
+      )
+      .get() !== undefined;
+  const row = database
+    .prepare(
+      hasConversation
+        ? `SELECT admission.admission_sequence, conversation.profile_id,
+         conversation.admission_sequence AS conversation_sequence, conversation.completed
+       FROM journal_submissions AS admission
+       LEFT JOIN conversation_submissions_v1 AS conversation
+         ON conversation.runtime_id = admission.runtime_id
+         AND conversation.history_id = admission.history_id
+         AND conversation.session_id = admission.session_id
+         AND conversation.client_id = admission.client_id
+         AND conversation.submission_id = admission.submission_id
+       WHERE admission.runtime_id = ? AND admission.history_id = ? AND admission.session_id = ?
+         AND admission.client_id = ? AND admission.submission_id = ?`
+        : `SELECT admission_sequence FROM journal_submissions
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
+    )
+    .get(...identityValues(scope)) as
+    | {
+        admission_sequence: string;
+        profile_id?: string | null;
+        conversation_sequence?: string | null;
+        completed?: number | null;
+      }
+    | undefined;
+  if (!row) return undefined;
+  if (
+    typeof row.admission_sequence !== "string" ||
+    !validSequence(row.admission_sequence) ||
+    row.admission_sequence === "0"
+  )
+    throw new Error("journal admission sequence is invalid");
+  if (row.profile_id === undefined || row.profile_id === null) {
+    if (
+      (row.conversation_sequence !== null && row.conversation_sequence !== undefined) ||
+      (row.completed !== null && row.completed !== undefined)
+    )
+      throw new Error("conversation admission metadata is invalid");
+    return { admissionSequence: row.admission_sequence, completion: "unavailable" };
+  }
+  if (row.profile_id !== scope.profileId) conflict("conversation admission profile does not match");
+  if (
+    row.conversation_sequence !== row.admission_sequence ||
+    (row.completed !== 0 && row.completed !== 1)
+  )
+    throw new Error("conversation admission metadata does not match its journal admission");
+  return {
+    admissionSequence: row.admission_sequence,
+    completion: row.completed === 1 ? "completed" : "incomplete",
+    profileId: row.profile_id,
+  };
 }
 
 function readSubmission(database: Database, scope: JournalScope): JournalSubmission | undefined {
@@ -1518,6 +1589,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "result":
             value = recordResult(database, message.scope, message.effectId, message.outcome);
+            break;
+          case "admission-metadata":
+            value = readAdmissionMetadata(database, message.scope);
             break;
           case "read":
             value = readSubmission(database, message.scope);

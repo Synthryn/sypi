@@ -103,6 +103,7 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getSessionOriginalRange?(
@@ -1048,6 +1049,8 @@ export function createRemoteProfilePeer(
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
   let requestNumber = 0;
+  let selectedProfileId: string | undefined;
+  let selectionGeneration = 0;
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
     const frame = await connection.sendFrame(
@@ -1146,6 +1149,8 @@ export function createRemoteProfilePeer(
         Object.freeze({ ...cached, nextDestination: nextDestination ?? null }),
       );
     }
+    selectedProfileId = profile["id"];
+    selectionGeneration++;
     updateProfiles(snapshot["profiles"]);
     return {
       snapshotFrame,
@@ -1167,6 +1172,49 @@ export function createRemoteProfilePeer(
   return {
     async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.runtime.open", {}));
+    },
+    async getAdmissionMetadata(submissionId): Promise<ControlObject> {
+      if (
+        typeof submissionId !== "string" ||
+        !submissionId ||
+        submissionId.length > 256 ||
+        submissionId.includes("\0")
+      )
+        throw new TypeError("invalid admission identity");
+      const selected = selectedProfileId;
+      const generation = selectionGeneration;
+      const value = wireParams(
+        await call("client.session.admission.metadata.get", { submissionId }),
+      );
+      if (value["status"] === "unavailable" && Object.keys(value).length === 1) return value;
+      const sequence = value["admissionSequence"];
+      const completion = value["completion"];
+      const profileId = value["profileId"];
+      if (
+        value["status"] !== "available" ||
+        value["timing"] !== "current-record" ||
+        value["submissionId"] !== submissionId ||
+        typeof sequence !== "string" ||
+        sequence.length > 128 ||
+        !/^[1-9][0-9]*$/.test(sequence) ||
+        (completion !== "completed" &&
+          completion !== "incomplete" &&
+          completion !== "unavailable") ||
+        Object.keys(value).length !== (completion === "unavailable" ? 5 : 6) ||
+        (completion === "unavailable"
+          ? Object.hasOwn(value, "profileId")
+          : typeof profileId !== "string" ||
+            !profileId ||
+            profileId.length > 256 ||
+            profileId.includes("\0") ||
+            selected === undefined ||
+            profileId !== selected) ||
+        selected === undefined ||
+        selectedProfileId !== selected ||
+        selectionGeneration !== generation
+      )
+        throw new Error("private runtime returned invalid admission metadata");
+      return value;
     },
     async pageRecordedSessions(cursor): Promise<RemoteRecordedSessionPage> {
       const value = resultObject(
