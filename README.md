@@ -465,17 +465,22 @@ runtime imports an adapter only when that selected coding or reviewer work runs;
 all adapters remain in the installed artifact, and an unconfigured runtime can
 open its profile and session controls without initializing provider transports.
 
-The current CLI has no live-provider credential resolver or provider-selection
-flags. A trusted in-process caller can supply the private
-`PrivateRuntimeProvider` option in `packages/runtime/src/service/application.ts`;
-its explicit account, key, and model are captured for the runtime rather than
-discovered, inherited from the command reviewer, or substituted. The private
-provider option also accepts `toolDescriptions`, a partial map of `read`, `edit`,
-`search`, `write`, and `command` to non-empty text (at most 4,096 characters each).
-These captured overrides change only descriptions of tools already available
-to that provider; they cannot enable tools, change schemas, or grant permission.
-Credential-bearing text is refused. The CLI and profile editor do not yet expose
-these overrides.
+The provider examples and attach steps in [Run an isolated private demo](#run-an-isolated-private-demo)
+use provider flags accepted by the headless `sypi-runtime`, not the combined
+`sypi` TUI launcher. In attach mode, configure the runtime and connect the TUI
+with `--socket-path` and `--user-credential` as shown there. Provider selection
+does not grant file or command access or verify account/model entitlement; live
+calls require separately authorized account access and may incur charges. The
+project does not require buying subscriptions for every provider. Configured
+provider groups cannot be combined with `--fixture-provider`.
+
+A trusted in-process caller can supply the private `PrivateRuntimeProvider`
+option in `packages/runtime/src/service/application.ts`; its selected account,
+key, and model are captured for that runtime. It also accepts `toolDescriptions`
+for `read_skill_resource`, `read`, `edit`, `write`, `search`, and `command`
+(non-empty text, at most 4,096 characters each). Credential-bearing text is
+refused. These overrides change descriptions only, not tool availability,
+schemas, or permissions, and are not exposed through the CLI or profile editor.
 
 The private
 `chat-completions` family keeps OpenAI as the default and may explicitly select
