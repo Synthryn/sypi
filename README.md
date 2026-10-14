@@ -56,6 +56,45 @@ benchmarks, and the component-testing package are not part of that closure.
 The private archive installs local `sypi` and `sypi-runtime` commands; it is not
 a public release package. Startup never builds, installs, or runs checks.
 
+## CI and platform qualification
+
+The required CI and future release target is Linux x86_64 with glibc. Other
+platform implementations remain experimental/unverified; WSL2 is the intended
+Windows development route, not a tested support claim. Existing macOS scoped
+SDK evidence above is not Linux qualification.
+
+Forgejo owns CI in `.forgejo/workflows/ci.yml`; the GitHub mirror has no active
+workflow. Push checks run only on `sypi/reworkv2`; pull requests retain actual
+history validation. Superseded same-ref runs are cancelled. All jobs use the
+serial `homelab` runner with its 3-CPU, 1536-MiB, 256-PID, no-swap containment
+and at most 20 minutes per job. No services, host socket, production access or
+cross-platform matrix is required. Compiler and selected-test concurrency is
+one. npm caches downloads, not check results or release qualification.
+
+Before enabling Actions, provide `SYTUI_BUNDLE_URL` as a repository variable:
+a private directory URL on `https://git.jarodschupp.com/` ending in `/`, serving
+`manifest.json` and the manifest's `packages/*.tgz`. Provide
+`SYTUI_BUNDLE_TOKEN` as a read-only repository secret scoped to those inputs.
+The downloader refuses redirects and other hosts, authenticates requests, and
+checks the existing manifest pin before requesting packages. The existing
+`setup` loader verifies every archive and metadata pin before `npm ci`.
+Do not put credentials in URLs or source. Fork pull requests without the secret
+cannot prepare dependencies and fail rather than silently skip the gate.
+
+CI runs the full `npm run check`, the five selected protocol/measurement files,
+and exact-selection isolation proof. These checks do not cover native TUI,
+packaging, or runtime qualification. Manual workflow dispatch additionally gates a clean private archive build and
+the existing packed-runtime/native-presentation consumer tests. Its Linux
+preflight fails closed until the approved native bundle attestation and pin
+refresh land; it cannot currently produce a green packaging result. This is
+private qualification, not publication or a release workflow. Clean release and
+native qualification require authentic Linux SDK/native inputs and their own
+bounded admission and evidence. The currently pinned bundle is macOS-qualified
+only; do not substitute its Mach-O addon or claim Linux runtime success. A new
+Linux bundle/pin requires a coordinated dependency refresh. Reuse same-commit
+artifacts only when their platform, inputs and required validation match; no
+cached output substitutes for a clean release gate.
+
 ## Run an isolated private demo
 
 After the build above, create a fresh demo folder outside the checkout. Its
