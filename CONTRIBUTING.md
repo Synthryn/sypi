@@ -43,6 +43,22 @@ is unavailable on Windows. External closures verify reviewed input identities,
 not closure completeness. Do not substitute `npm test` or broad Vitest for a
 literal selection or broaden a failed/unavailable selection into a suite run.
 
+## Continuous integration
+
+Pull requests and `sypi/reworkv2` pushes run the same bounded Linux checks on
+GitHub Actions and Forgejo. Manual dispatch runs private-package and Linux
+native qualification after the green gate.
+
+Both providers need a private read-only SyTUI bundle configured in their own
+settings. Set the `SYTUI_BUNDLE_URL` repository variable to the versioned
+Forgejo generic-package URL
+(https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/<version>/)
+or the exact GitHub release API URL
+(https://api.github.com/repos/Synthryn/sytui/releases/tags/<tag>). Set
+`SYTUI_BUNDLE_TOKEN` as a provider secret with read access to that bundle. Never
+put credentials in the URL or repository. GitHub release asset redirects are
+checked and fetched without forwarding the API token.
+
 ## Native and platform evidence
 
 `apps/tui/src/**/*.native-test.ts` uses Node's built-in `node:test`, not the

@@ -1,0 +1,197 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [sypi/reworkv2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sypi-github-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "22.23.2"
+  GIT_TERMINAL_PROMPT: "0"
+  CARGO_BUILD_JOBS: "1"
+  npm_config_jobs: "1"
+
+jobs:
+  history:
+    name: validate pull request history
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: require pinned Linux runtime
+        run: |
+          node --input-type=module - <<'NODE'
+          if (process.version !== "v22.23.2" || process.platform !== "linux" ||
+              process.arch !== "x64" || !process.report.getReport().header.glibcVersionRuntime ||
+              process.versions.sqlite !== "3.51.3") {
+            throw new Error("pinned Linux x86_64/glibc Node 22.23.2 / SQLite 3.51.3 required");
+          }
+          NODE
+      - name: validate actual pull request history
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+        run: |
+          set -euo pipefail
+          oid='^([0-9a-f]{40}|[0-9a-f]{64})$'
+          [[ "$BASE_SHA" =~ $oid && "$HEAD_SHA" =~ $oid ]] || {
+            echo "pull request base/head must be full object IDs" >&2
+            exit 1
+          }
+          merge_base=$(git --no-replace-objects merge-base --all "$BASE_SHA" "$HEAD_SHA")
+          [[ "$merge_base" =~ $oid ]] || {
+            echo "pull request must have one complete merge base" >&2
+            exit 1
+          }
+          node scripts/git-hooks/history.mjs --range "$merge_base" "$HEAD_SHA"
+
+  check:
+    name: check
+    needs: [history]
+    # A push legitimately skips history; a failed history still fails the gate.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: require pinned Linux runtime and isolate private dependency cache
+        run: |
+          printf 'npm_config_cache=%s/sypi-npm-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          node --input-type=module - <<'NODE'
+          if (process.version !== "v22.23.2" || process.platform !== "linux" ||
+              process.arch !== "x64" || !process.report.getReport().header.glibcVersionRuntime ||
+              process.versions.sqlite !== "3.51.3") {
+            throw new Error("pinned Linux x86_64/glibc Node 22.23.2 / SQLite 3.51.3 required");
+          }
+          NODE
+      - name: prepare the pinned private SDK bundle
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-bundle"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - name: prepare the selected runner input
+        run: |
+          node --input-type=module - <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { resolve } from "node:path";
+
+          const id = resolve("node_modules/vitest/dist/index.js");
+          const sha256 = createHash("sha256").update(readFileSync(id)).digest("hex");
+          writeFileSync(
+            process.env.RUNNER_TEMP + "/sypi-vitest-inputs.json",
+            JSON.stringify([{ id, sha256 }]),
+          );
+          NODE
+      - name: run maintained protocol and measurement tests
+        run: >-
+          node scripts/test.mjs
+          --files packages/protocol/src/event-contract.test.ts
+          --files packages/protocol/src/handshake-contract.test.ts
+          --files packages/protocol/src/rpc-envelope.test.ts
+          --files packages/protocol/src/session-contract.test.ts
+          --files bench/measurement.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: verify exact selected-test isolation
+        env:
+          SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS: ${{ runner.temp }}/sypi-vitest-inputs.json
+        run: >-
+          timeout --signal=TERM 120s node --test --test-concurrency=1
+          --test-name-pattern='^runs only the literal selected file and case; lifecycle code stays out$'
+          scripts/test.test.mjs
+
+  gate:
+    name: green gate
+    needs: [history, check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: require a successful check
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: test "$CHECK_RESULT" = success
+      - name: require pull request history validation
+        if: github.event_name == 'pull_request'
+        env:
+          HISTORY_RESULT: ${{ needs.history.result }}
+        run: test "$HISTORY_RESULT" = success
+      - name: require skipped history validation on pushes
+        if: github.event_name != 'pull_request'
+        env:
+          HISTORY_RESULT: ${{ needs.history.result }}
+        run: test "$HISTORY_RESULT" = skipped
+
+  package:
+    name: manual Linux private-package qualification
+    if: github.event_name == 'workflow_dispatch'
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: require pinned Linux runtime and isolate private dependency cache
+        run: |
+          printf 'npm_config_cache=%s/sypi-npm-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          node --input-type=module - <<'NODE'
+          if (process.version !== "v22.23.2" || process.platform !== "linux" ||
+              process.arch !== "x64" || !process.report.getReport().header.glibcVersionRuntime ||
+              process.versions.sqlite !== "3.51.3") {
+            throw new Error("pinned Linux x86_64/glibc Node 22.23.2 / SQLite 3.51.3 required");
+          }
+          NODE
+      - name: prepare clean pinned dependencies
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-package-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-package-bundle"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: qualify pinned Linux native inputs
+        run: node scripts/ci-native.mjs
+      - name: build private package
+        run: npm run build
+      - name: qualify packed runtime closure and native presentations
+        env:
+          SYPI_PACKED_PACKAGE: .cache/package/sypi-0.5.0.tgz
+        run: >-
+          timeout --signal=TERM --kill-after=10s 180s
+          node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
