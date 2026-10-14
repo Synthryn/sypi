@@ -22,22 +22,37 @@ export async function downloadBundle(
     url.password ||
     url.search ||
     url.hash ||
-    !url.pathname.endsWith("/")
+    !/^\/api\/packages\/[A-Za-z0-9_-]+\/generic\/sytui-sdk\/[A-Za-z0-9_.-]+\/$/u.test(url.pathname)
   )
     throw new Error(
-      "SDK bundle requires a Forgejo HTTPS directory URL without credentials or query",
+      "SDK bundle requires a Forgejo generic-package version URL without credentials or query",
     );
   if (!token) throw new Error("SDK bundle requires a read-only token");
-  const download = async (name) => {
+  const download = async (name, maximumBytes) => {
     const response = await request(new URL(name, url), {
       headers: { Authorization: `Bearer ${token}` },
       redirect: "error",
       signal: AbortSignal.timeout(30000),
     });
-    if (!response.ok) throw new Error(`SDK bundle download failed: ${response.status}`);
-    return Buffer.from(await response.arrayBuffer());
+    if (!response.ok || response.body === null)
+      throw new Error(`SDK bundle download failed: ${response.status}`);
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maximumBytes) throw new Error("SDK bundle download exceeds pinned size");
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    return Buffer.concat(chunks, bytes);
   };
-  const manifest = await download("manifest.json");
+  const manifest = await download("manifest.json", 1_048_576);
   if (createHash("sha256").update(manifest).digest("hex") !== expectedManifestSha256) {
     throw new Error("SDK bundle manifest does not match setup pin");
   }
@@ -45,7 +60,12 @@ export async function downloadBundle(
   if (
     !Array.isArray(entries) ||
     entries.length !== 11 ||
-    entries.some((entry) => !/^packages\/sytui(?:-[a-z-]+)?-0\.0\.0\.tgz$/.test(entry.archive))
+    entries.some(
+      (entry) =>
+        !/^packages\/sytui(?:-[a-z-]+)?-0\.0\.0\.tgz$/.test(entry.archive) ||
+        !Number.isSafeInteger(entry.bytes) ||
+        entry.bytes < 1,
+    )
   )
     throw new Error("SDK bundle archive paths do not match setup contract");
   await mkdir(join(directory, "packages"), { recursive: true });
@@ -58,7 +78,11 @@ export async function downloadBundle(
     },
   );
   for (const entry of entries) {
-    await writeFile(join(directory, entry.archive), await download(entry.archive), { flag: "wx" });
+    await writeFile(
+      join(directory, entry.archive),
+      await download(entry.archive.slice("packages/".length), entry.bytes),
+      { flag: "wx" },
+    );
   }
 }
 

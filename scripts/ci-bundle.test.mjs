@@ -20,11 +20,14 @@ test("refuses a changed manifest and disables authenticated redirects", async ()
   await assert.rejects(
     downloadBundle(
       "unused",
-      "https://git.jarodschupp.com/bundle/",
+      "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
       "synthetic",
       async (url, options) => {
         calls++;
-        assert.equal(url.href, "https://git.jarodschupp.com/bundle/manifest.json");
+        assert.equal(
+          url.href,
+          "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/manifest.json",
+        );
         assert.equal(options.redirect, "error");
         assert.equal(options.headers.Authorization, "Bearer synthetic");
         return new Response("{}");
@@ -82,7 +85,10 @@ test("downloads an authenticated pinned bundle into a new directory", async () =
     "sytui-ui",
     "sytui-primitives",
   ];
-  const packages = names.map((name) => ({ archive: `packages/${name}-0.0.0.tgz` }));
+  const packages = names.map((name) => ({
+    archive: `packages/${name}-0.0.0.tgz`,
+    bytes: Buffer.byteLength("fixture archive"),
+  }));
   const manifest = JSON.stringify({ packages });
   const digest = createHash("sha256").update(manifest).digest("hex");
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-bundle-"));
@@ -90,7 +96,7 @@ test("downloads an authenticated pinned bundle into a new directory", async () =
   try {
     await downloadBundle(
       directory,
-      "https://git.jarodschupp.com/bundle/",
+      "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
       "synthetic",
       async (url, options) => {
         assert.equal(options.headers.Authorization, "Bearer synthetic");
@@ -101,8 +107,11 @@ test("downloads an authenticated pinned bundle into a new directory", async () =
       digest,
     );
     assert.deepEqual(paths, [
-      "/bundle/manifest.json",
-      ...packages.map((entry) => `/bundle/${entry.archive}`),
+      "/api/packages/Synthryn/generic/sytui-sdk/pinned/manifest.json",
+      ...packages.map(
+        (entry) =>
+          `/api/packages/Synthryn/generic/sytui-sdk/pinned/${entry.archive.slice("packages/".length)}`,
+      ),
     ]);
     assert.equal(await readFile(join(directory, "manifest.json"), "utf8"), manifest);
     assert.equal(
@@ -111,6 +120,19 @@ test("downloads an authenticated pinned bundle into a new directory", async () =
     );
     for (const entry of packages)
       assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
+    await assert.rejects(
+      downloadBundle(
+        join(directory, "oversized"),
+        "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
+        "synthetic",
+        async (url) =>
+          new Response(
+            url.pathname.endsWith("manifest.json") ? manifest : "oversized fixture archive",
+          ),
+        digest,
+      ),
+      /exceeds pinned size/,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

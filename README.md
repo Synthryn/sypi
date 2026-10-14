@@ -86,8 +86,10 @@ or incompatible Node/SQLite/platform versions. Building/publishing that private
 image and enabling Actions are owner-controlled setup, not performed by CI.
 
 Provide `SYTUI_BUNDLE_URL` as a repository variable:
-a private directory URL on `https://git.jarodschupp.com/` ending in `/`, serving
-`manifest.json` and the manifest's `packages/*.tgz`. Provide
+a private generic-package version URL such as
+`https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/<version>/`,
+serving `manifest.json` and the eleven tarball filenames without the local
+`packages/` prefix. The downloader recreates that prefix locally. Provide
 `SYTUI_BUNDLE_TOKEN` as a read-only repository secret scoped to those inputs.
 The downloader refuses redirects and other hosts, authenticates requests, and
 checks the existing manifest pin before requesting packages. The existing
