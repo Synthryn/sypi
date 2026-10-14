@@ -42,8 +42,9 @@ test("CI isolates private dependency caches and requires immutable Linux tool im
   const workflow = parse(
     readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
   );
-  assert.equal(workflow.env.npm_config_cache, "${{ runner.temp }}/sypi-npm-cache");
+  assert.equal(workflow.env.npm_config_cache, undefined);
   for (const job of Object.values(workflow.jobs)) {
+    assert.ok(job.steps[0].run.includes('"$RUNNER_TEMP" >> "$GITHUB_ENV"'));
     assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);
     assert.equal(
