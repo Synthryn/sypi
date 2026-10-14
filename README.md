@@ -69,9 +69,23 @@ history validation. Superseded same-ref runs are cancelled. All jobs use the
 serial `homelab` runner with its 3-CPU, 1536-MiB, 256-PID, no-swap containment
 and at most 20 minutes per job. No services, host socket, production access or
 cross-platform matrix is required. Compiler and selected-test concurrency is
-one. npm caches downloads, not check results or release qualification.
+one. npm uses a job-local cache under runner temporary storage; no private SDK
+archives, dependency cache or validated artifacts enter a shared Actions cache.
+Incremental typecheck output remains local to the job. Shared cache access across
+trusted and fork references is not qualified, so development-output caching is
+not enabled; clean manual package qualification never restores outputs.
 
-Before enabling Actions, provide `SYTUI_BUNDLE_URL` as a repository variable:
+Before enabling Actions, build `scripts/ci-runner.Dockerfile` for Linux AMD64
+under a separately admitted image-build envelope and configure `SYPI_CI_IMAGE`
+as its immutable `registry/path@sha256:<64 hex digits>` reference. The base is
+the official Node 22.23.2 Debian bookworm-slim Linux/AMD64 manifest, verified
+against the Docker Registry API. Git, CA certificates and Python are preinstalled
+for checkout/history and packed-consumer PTY tests; no compiler image is needed.
+Every job requires that image, and refuses a missing variable, a mutable tag,
+or incompatible Node/SQLite/platform versions. Building/publishing that private
+image and enabling Actions are owner-controlled setup, not performed by CI.
+
+Provide `SYTUI_BUNDLE_URL` as a repository variable:
 a private directory URL on `https://git.jarodschupp.com/` ending in `/`, serving
 `manifest.json` and the manifest's `packages/*.tgz`. Provide
 `SYTUI_BUNDLE_TOKEN` as a read-only repository secret scoped to those inputs.
