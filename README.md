@@ -85,8 +85,8 @@ CI runs the full `npm run check`, the five selected protocol/measurement files,
 and exact-selection isolation proof. These checks do not cover native TUI,
 packaging, or runtime qualification. Manual workflow dispatch additionally gates a clean private archive build and
 the existing packed-runtime/native-presentation consumer tests. Its Linux
-preflight fails closed until the approved native bundle attestation and pin
-refresh land; it cannot currently produce a green packaging result. This is
+preflight requires actual pinned ELF64 x86_64 addons and successful loading on
+glibc Linux. The currently pinned Mac-only artifacts cannot pass that gate. This is
 private qualification, not publication or a release workflow. Clean release and
 native qualification require authentic Linux SDK/native inputs and their own
 bounded admission and evidence. The currently pinned bundle is macOS-qualified
