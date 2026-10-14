@@ -62,3 +62,55 @@ test("CI isolates private dependency caches and requires immutable Linux tool im
     /^FROM --platform=linux\/amd64 node:22\.23\.2-bookworm-slim@sha256:[0-9a-f]{64}$/,
   );
 });
+
+test("downloads an authenticated pinned bundle into a new directory", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const names = [
+    "sytui",
+    "sytui-controllers",
+    "sytui-core",
+    "sytui-extension-host",
+    "sytui-extension-sdk",
+    "sytui-host-node",
+    "sytui-jsx",
+    "sytui-spec",
+    "sytui-testing",
+    "sytui-ui",
+    "sytui-primitives",
+  ];
+  const packages = names.map((name) => ({ archive: `packages/${name}-0.0.0.tgz` }));
+  const manifest = JSON.stringify({ packages });
+  const digest = createHash("sha256").update(manifest).digest("hex");
+  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-bundle-"));
+  const paths = [];
+  try {
+    await downloadBundle(
+      directory,
+      "https://git.jarodschupp.com/bundle/",
+      "synthetic",
+      async (url, options) => {
+        assert.equal(options.headers.Authorization, "Bearer synthetic");
+        assert.equal(options.redirect, "error");
+        paths.push(url.pathname);
+        return new Response(url.pathname.endsWith("manifest.json") ? manifest : "fixture archive");
+      },
+      digest,
+    );
+    assert.deepEqual(paths, [
+      "/bundle/manifest.json",
+      ...packages.map((entry) => `/bundle/${entry.archive}`),
+    ]);
+    assert.equal(await readFile(join(directory, "manifest.json"), "utf8"), manifest);
+    assert.equal(
+      await readFile(join(directory, "manifest.json.sha256"), "utf8"),
+      `${digest}  manifest.json\n`,
+    );
+    for (const entry of packages)
+      assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
