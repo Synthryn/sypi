@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -103,65 +103,60 @@ test("refuses a changed Forgejo manifest and disables authenticated redirects", 
   assert.equal(calls, 1);
 });
 
-test("both providers retain the bounded Linux checks and private package gate", () => {
+test("Forgejo retains bounded Linux checks and GitHub has no active workflow", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
-  const workflows = [
-    parse(readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8")),
-    parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")),
-  ];
-  const [forgejo, github] = workflows;
+  const forgejo = parse(
+    readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  );
+  const githubDirectory = new URL("../.github/workflows/", import.meta.url);
+  assert.deepEqual(
+    existsSync(githubDirectory)
+      ? readdirSync(githubDirectory).filter((name) => /\.ya?ml$/iu.test(name))
+      : [],
+    [],
+  );
 
   assert.deepEqual(forgejo.jobs.package.needs, ["gate"]);
-  assert.deepEqual(github.jobs.package.needs, ["gate"]);
-  assert.equal(Object.hasOwn(github.on, "pull_request"), true);
-  assert.equal(Object.hasOwn(github.on, "workflow_dispatch"), true);
-  assert.deepEqual(github.on.push.branches, ["sypi/reworkv2"]);
-  assert.equal(github.permissions.contents, "read");
-  assert.match(github.concurrency.group, /github[.]ref/);
-  assert.equal(github.jobs.check["runs-on"], "ubuntu-latest");
-  assert.equal(github.jobs.check.container, undefined);
-  assert.equal(github.concurrency["cancel-in-progress"], true);
-  assert.equal(github.env.NODE_VERSION, "22.23.2");
-  assert.equal(github.env.CARGO_BUILD_JOBS, "1");
-  assert.equal(github.env.npm_config_jobs, "1");
+  assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
+  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check"]);
+  assert.equal(forgejo.jobs.gate.if, "always()");
+  assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
+  assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
+  assert.deepEqual(forgejo.on.push.branches, ["sypi/reworkv2"]);
+  assert.equal(forgejo.permissions.contents, "read");
+  assert.match(forgejo.concurrency.group, /forgejo[.]ref/);
+  assert.equal(forgejo.concurrency["cancel-in-progress"], true);
+  assert.equal(forgejo.env.NODE_VERSION, "22.23.2");
+  assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
+  assert.equal(forgejo.env.npm_config_jobs, "1");
 
-  for (const job of Object.values(github.jobs)) {
-    assert.equal(job["runs-on"], "ubuntu-latest");
+  for (const job of Object.values(forgejo.jobs)) {
+    assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);
-    assert.equal(job.container, undefined);
-    assert.equal(
-      job.steps.some((step) => step.uses?.includes("setup-node") && !step.uses.includes("@")),
-      false,
-    );
+    assert.ok(job.container.image);
+    assert.equal(job.strategy?.matrix, undefined);
     assert.equal(
       job.steps.some((step) => step.uses?.includes("/cache@")),
       false,
     );
   }
   for (const jobName of ["history", "check", "package"]) {
-    const job = github.jobs[jobName];
-    assert.ok(
-      job.steps.some(
-        (step) => step.uses === "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
-      ),
+    const checkout = forgejo.jobs[jobName].steps.find((step) => step.uses);
+    assert.equal(
+      checkout.uses,
+      "https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
     );
+    assert.equal(checkout.with["persist-credentials"], false);
   }
 
-  assert.equal(
-    findNamed(forgejo, "history", "validate actual pull request history").run,
-    findNamed(github, "history", "validate actual pull request history").run,
-  );
-  assert.equal(
-    findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run,
-    findNamed(github, "check", "prepare the pinned private SDK bundle").run,
-  );
+  assert.ok(findNamed(forgejo, "history", "validate actual pull request history").run);
+  assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
-  assert.equal(findRun(github, "check", "npm run check").run, "npm run check");
   for (const name of [
     "run maintained protocol and measurement tests",
     "verify exact selected-test isolation",
   ]) {
-    assert.equal(findNamed(forgejo, "check", name).run, findNamed(github, "check", name).run);
+    assert.ok(findNamed(forgejo, "check", name).run);
   }
   for (const name of [
     "prepare clean pinned dependencies",
@@ -169,7 +164,7 @@ test("both providers retain the bounded Linux checks and private package gate", 
     "build private package",
     "qualify packed runtime closure and native presentations",
   ]) {
-    assert.equal(findNamed(forgejo, "package", name).run, findNamed(github, "package", name).run);
+    assert.ok(findNamed(forgejo, "package", name).run);
   }
 });
 
