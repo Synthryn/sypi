@@ -592,6 +592,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
   let stopRequest: StopRequest | undefined;
+  let approvalTarget: StopTarget | undefined =
+    approval && activeStop && sameExecution(approval.execution, activeStop.execution)
+      ? activeStop
+      : undefined;
+  if (approval && !approvalTarget) activeStop = undefined;
+  let approvalOwnerResyncRequested = false;
+  let stopProjectionNeedsResync = false;
+  let approvalProjectionNeedsResync = false;
+  let continuationNotice: string | undefined;
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
     options.sendFrame,
@@ -878,7 +887,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
     runtimeSnapshot = runtime;
     nextDestination = destinationForProfile(snapshot.nextDestination, runtime.profile.id);
-    activeStop = snapshot.activeStop;
+    if (
+      !approval ||
+      (approvalTarget && snapshot.activeStop && sameStopTarget(approvalTarget, snapshot.activeStop))
+    )
+      activeStop = snapshot.activeStop ?? (approval ? activeStop : undefined);
+    else if (snapshot.activeStop) stopProjectionNeedsResync = true;
     shell.updateSnapshot(runtimeSnapshot);
     if (snapshot.pendingApproval) {
       view = "approval";
@@ -886,8 +900,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         snapshot.pendingApproval,
         "User decision required · model output cannot authorize this file change",
       );
-    } else if (approval) {
-      setApproval(null, "No pending file approval");
+    } else if (approval && !approvalTarget) {
+      requestApprovalOwnerResync();
     }
     invalidate();
   }
@@ -902,11 +916,46 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function setApproval(next: PrivateRuntimeApproval | null, status: string): void {
+    if (
+      next &&
+      approval &&
+      (next.approvalId !== approval.approvalId ||
+        next.approvalBinding !== approval.approvalBinding ||
+        !sameExecution(next.execution, approval.execution))
+    ) {
+      if (!approvalProjectionNeedsResync) {
+        approvalProjectionNeedsResync = true;
+        options.requestResync("pending-file-approval-owner-conflict");
+      }
+      return;
+    }
+    if (!next) {
+      approvalTarget = undefined;
+      approvalOwnerResyncRequested = false;
+    } else if (!approval && activeStop && sameExecution(next.execution, activeStop.execution))
+      approvalTarget = activeStop;
+    if (next && !approvalTarget) activeStop = undefined;
     approval = next;
     approvalPending = false;
     approvalStatus = !transportAvailable && next ? "Disconnected · approval unavailable" : status;
     refreshApprovalView();
     invalidate();
+    if (!next && (stopProjectionNeedsResync || approvalProjectionNeedsResync)) {
+      const reason = approvalProjectionNeedsResync
+        ? "runtime-pending-approval-refresh"
+        : "runtime-stop-state-owner-refresh";
+      stopProjectionNeedsResync = false;
+      approvalProjectionNeedsResync = false;
+      options.requestResync(reason);
+    }
+  }
+
+  function requestApprovalOwnerResync(): void {
+    approvalStatus = "User decision required · task association unavailable · resynchronize";
+    refreshApprovalView();
+    if (approvalOwnerResyncRequested) return;
+    approvalOwnerResyncRequested = true;
+    options.requestResync("pending-file-approval-owner-unresolved");
   }
 
   function requestStop(): void {
@@ -1263,6 +1312,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                       })}
                 />
               ) : null}
+              {continuationNotice ? <Text text={continuationNotice} /> : null}
               <Text
                 text={displayAppearanceText(
                   nextDestinationLabel(shownDestination),
@@ -1600,6 +1650,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
         if (stopRequest?.status === "stopped" && sameStopTarget(stopRequest.target, nextStop))
           return;
+        if (approval && (!approvalTarget || !sameStopTarget(approvalTarget, nextStop))) {
+          stopProjectionNeedsResync = true;
+          if (!approvalTarget) requestApprovalOwnerResync();
+          return;
+        }
         activeStop = nextStop;
         if (
           nextStop.status === "stopping" &&
@@ -1609,16 +1664,30 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           stopRequest = { target: nextStop, status: "pending" };
         }
       } else if (envelope.method === "runtime.session.terminal") {
-        if (typeof params["submissionId"] !== "string") return;
         const settledTarget = terminalTarget(params);
-        if (settledTarget) {
-          if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
-          if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
-            stopRequest =
-              params["status"] === "stopped"
-                ? { target: settledTarget, status: "stopped" }
-                : undefined;
-          }
+        if (!settledTarget) {
+          options.requestResync("invalid-runtime-terminal-target");
+          return;
+        }
+        const settlesApproval = approvalTarget && sameStopTarget(approvalTarget, settledTarget);
+        const settlesObservedWork =
+          settlesApproval ||
+          (activeStop && sameStopTarget(activeStop, settledTarget)) ||
+          (stopRequest && sameStopTarget(stopRequest.target, settledTarget));
+        if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
+        if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
+          stopRequest =
+            params["status"] === "stopped"
+              ? { target: settledTarget, status: "stopped" }
+              : undefined;
+        }
+        if (settlesApproval) setApproval(null, "File decision settled");
+        else if (approval && !approvalTarget) requestApprovalOwnerResync();
+        if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
+          if (settlesObservedWork)
+            continuationNotice = `Finished under ${settledTarget.execution.profileId}; its result remains in that session's history`;
+          invalidate();
+          return;
         }
         const id = `assistant-${params["submissionId"]}`;
         const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
@@ -1642,7 +1711,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           ],
         };
         session.updateRuntimeSnapshot(next);
-        if (approval?.execution.runId) setApproval(null, "File decision settled");
+        continuationNotice = undefined;
       } else if (envelope.method === "runtime.approval.pending") {
         const next = approvalProjection(params);
         if (!next) return;
@@ -1785,7 +1854,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         return;
       }
       runtimeSnapshot = runtime;
-      activeStop = nextStop;
+      if (!approval || (approvalTarget && nextStop && sameStopTarget(approvalTarget, nextStop)))
+        activeStop = nextStop ?? (approval ? activeStop : undefined);
+      else if (nextStop) stopProjectionNeedsResync = true;
       nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
       shell.updateSnapshot(runtime);
       if (pendingApproval) {
@@ -1794,8 +1865,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           pendingApproval,
           "User decision required · model output cannot authorize this file change",
         );
-      } else if (approval) {
-        setApproval(null, "No pending file approval");
+      } else if (approval && !approvalTarget) {
+        requestApprovalOwnerResync();
       }
       invalidate();
     },
