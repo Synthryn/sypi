@@ -565,7 +565,8 @@ function destinationForProfile(
 
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
-  const presentation = options.presentation ?? selectPresentation("full");
+  const presentation =
+    options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView =
@@ -619,6 +620,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.sendFrame,
     options.presentationMode === "full",
     currentPalette,
+    options.presentationMode ?? "full",
   );
   const session = createClientSession(
     (snapshot) => {
@@ -1334,14 +1336,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             </Stack>
           );
         },
-        renderToolbar: (mode: PresentationMode) => {
+        renderToolbar: (mode: PresentationMode, region) => {
           const palette = selectedPalette ?? FULL_PALETTE;
           const applyPalette = mode === "full" || selectedPalette !== undefined;
+          const minimalButtonLayout =
+            mode === "minimal"
+              ? { height: { kind: "cells" as const, value: 1 }, padding: 0 }
+              : undefined;
           const buttonProps = (active: boolean) =>
             applyPalette
               ? {
                   ...(active ? { className: "bold" } : {}),
                   style: {
+                    ...(minimalButtonLayout ? { layout: minimalButtonLayout } : {}),
                     paint: active
                       ? {
                           background: palette.indigo,
@@ -1360,7 +1367,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                         },
                   },
                 }
-              : { className: active ? "fg-accent bold" : "fg-muted" };
+              : {
+                  className: active ? "fg-accent bold" : "fg-muted",
+                  ...(minimalButtonLayout ? { style: { layout: minimalButtonLayout } } : {}),
+                };
           const selection = (
             <Text
               {...(applyPalette
@@ -1408,116 +1418,130 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               )}
               direction="row"
               gap={toolbarGap}
-              bindings={view === "profiles" ? [] : [stopBinding]}
+              bindings={view === "profiles" || region === "menu" ? [] : [stopBinding]}
             >
-              <Button
-                id={globalSearchInvokerId}
-                label="Search"
-                commandId="workspace.global-search"
-                disabled={!globalSearchContext().connected || selectingSearchProfile}
-                {...buttonProps(false)}
-              >
-                Search
-              </Button>
-              <Button
-                label="Session"
-                commandId="workspace.session"
-                disabled={view === "session"}
-                {...buttonProps(view === "session")}
-              >
-                {showSelectionMarker && view === "session" ? selection : null}
-                Session
-              </Button>
-              <Button
-                label="Profiles"
-                commandId="workspace.profiles"
-                disabled={view === "profiles"}
-                {...buttonProps(view === "profiles")}
-              >
-                {showSelectionMarker && view === "profiles" ? selection : null}
-                Profiles
-              </Button>
-              <Button
-                label="Approvals"
-                commandId="workspace.approvals"
-                disabled={fileApprovalViewSelected}
-                {...buttonProps(fileApprovalViewSelected)}
-              >
-                {showSelectionMarker && fileApprovalViewSelected ? selection : null}
-                Approvals
-              </Button>
-              {options.commandPeer || commandApproval ? (
-                <Button
-                  label="Commands"
-                  commandId="workspace.commands"
-                  disabled={fileApprovalViewSelected || commandViewSelected}
-                  {...buttonProps(commandViewSelected)}
-                >
-                  {showSelectionMarker && commandViewSelected ? selection : null}
-                  Commands
-                </Button>
+              {region !== "priority" ? (
+                <>
+                  <Button
+                    id={globalSearchInvokerId}
+                    label="Search"
+                    commandId="workspace.global-search"
+                    disabled={!globalSearchContext().connected || selectingSearchProfile}
+                    {...buttonProps(false)}
+                  >
+                    {mode === "minimal" ? "Menu" : "Search"}
+                  </Button>
+                  <Button
+                    label="Session"
+                    commandId="workspace.session"
+                    disabled={view === "session"}
+                    {...buttonProps(view === "session")}
+                  >
+                    {showSelectionMarker && view === "session" ? selection : null}
+                    Session
+                  </Button>
+                  <Button
+                    label="Profiles"
+                    commandId="workspace.profiles"
+                    disabled={view === "profiles"}
+                    {...buttonProps(view === "profiles")}
+                  >
+                    {showSelectionMarker && view === "profiles" ? selection : null}
+                    Profiles
+                  </Button>
+                </>
               ) : null}
-              <Button
-                label="Stop"
-                commandId="workspace.stop"
-                disabled={stopDisabled}
-                {...(applyPalette
-                  ? {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.muted,
-                            palette.surface,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    }
-                  : { className: "fg-muted" })}
-              >
-                Stop
-              </Button>
-              {stopStatus ? (
-                <Text
-                  text={displayAppearanceText(stopStatus, palette.textDisplay)}
-                  {...(applyPalette
-                    ? {
-                        style: {
-                          paint: {
-                            foreground: appearanceTextColor(
-                              stopRequest?.status === "unknown" ? palette.coral : palette.muted,
-                              palette.surface,
-                              palette.contrast,
-                            ),
+              {region !== "menu" ? (
+                <>
+                  <Button
+                    label="Approvals"
+                    commandId="workspace.approvals"
+                    disabled={fileApprovalViewSelected}
+                    {...buttonProps(fileApprovalViewSelected)}
+                  >
+                    {showSelectionMarker && fileApprovalViewSelected ? selection : null}
+                    Approvals
+                  </Button>
+                  {options.commandPeer || commandApproval ? (
+                    <Button
+                      label="Commands"
+                      commandId="workspace.commands"
+                      disabled={fileApprovalViewSelected || commandViewSelected}
+                      {...buttonProps(commandViewSelected)}
+                    >
+                      {showSelectionMarker && commandViewSelected ? selection : null}
+                      Commands
+                    </Button>
+                  ) : null}
+                  <Button
+                    label="Stop"
+                    commandId="workspace.stop"
+                    disabled={stopDisabled}
+                    {...(applyPalette
+                      ? {
+                          style: {
+                            ...(minimalButtonLayout ? { layout: minimalButtonLayout } : {}),
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.muted,
+                                palette.surface,
+                                palette.contrast,
+                              ),
+                            },
                           },
-                        },
-                      }
-                    : {
-                        className: "fg-muted",
-                        tone: stopRequest?.status === "unknown" ? "danger" : "muted",
-                      })}
-                />
+                        }
+                      : {
+                          className: "fg-muted",
+                          ...(minimalButtonLayout
+                            ? { style: { layout: minimalButtonLayout } }
+                            : {}),
+                        })}
+                  >
+                    Stop
+                  </Button>
+                  {stopStatus ? (
+                    <Text
+                      text={displayAppearanceText(stopStatus, palette.textDisplay)}
+                      {...(applyPalette
+                        ? {
+                            style: {
+                              paint: {
+                                foreground: appearanceTextColor(
+                                  stopRequest?.status === "unknown" ? palette.coral : palette.muted,
+                                  palette.surface,
+                                  palette.contrast,
+                                ),
+                              },
+                            },
+                          }
+                        : {
+                            className: "fg-muted",
+                            tone: stopRequest?.status === "unknown" ? "danger" : "muted",
+                          })}
+                    />
+                  ) : null}
+                  {continuationNotice ? <Text text={continuationNotice} /> : null}
+                  <Text
+                    text={displayAppearanceText(
+                      nextDestinationLabel(shownDestination),
+                      palette.textDisplay,
+                    )}
+                    {...(applyPalette
+                      ? {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.muted,
+                                palette.surface,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        }
+                      : { className: "fg-muted", tone: "muted" })}
+                  />
+                </>
               ) : null}
-              {continuationNotice ? <Text text={continuationNotice} /> : null}
-              <Text
-                text={displayAppearanceText(
-                  nextDestinationLabel(shownDestination),
-                  palette.textDisplay,
-                )}
-                {...(applyPalette
-                  ? {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.muted,
-                            palette.surface,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    }
-                  : { className: "fg-muted", tone: "muted" })}
-              />
             </Stack>
           );
         },

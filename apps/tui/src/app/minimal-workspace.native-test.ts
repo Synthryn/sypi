@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { createClientWorkspace } from "./client-app.tsx";
+
+const identity = {
+  runtimeId: "search-runtime",
+  historyId: "search-history",
+  sessionId: "search-session",
+};
+const execution = {
+  profileId: "work",
+  runId: "work-run",
+  generation: "1",
+  configRevision: "work-revision",
+};
+const stop = { identity, execution, submissionId: "admitted-work", status: "active" as const };
+
+function capture(profileId = "work") {
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity,
+      cursor: "0",
+      state: {
+        submissions: [
+          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const result = replayEventProjection(frame, []);
+  assert.equal(result.status, "applied");
+  if (result.status !== "applied") throw new Error("invalid search workspace snapshot");
+  const snapshot: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: profileId, label: profileId === "work" ? "Work" : "Personal" },
+    projection: result.projection,
+    transcript: [
+      { id: "answer", kind: "assistant", status: "running", content: "Retained runtime answer" },
+    ],
+  };
+  return { snapshot, frame };
+}
+
+function fixture() {
+  const initial = capture();
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(
+      ["work", "personal"].map((id) => [
+        id,
+        {
+          status: "available" as const,
+          definition: {
+            id,
+            displayName: id === "work" ? "Work" : "Personal",
+            revision: "1",
+            sections: {},
+          },
+        },
+      ]),
+    ),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const stops: unknown[][] = [];
+  const sent: Uint8Array[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.snapshot,
+    initialSnapshotFrame: initial.frame,
+    initialStopTarget: stop,
+    presentationMode: "minimal",
+    profilePeer: createProfileEditorPeer(catalog, "minimal-workspace"),
+    requestResync: (reason) => {
+      throw new Error(`unexpected resync: ${reason}`);
+    },
+    sendFrame: async (frame) => {
+      sent.push(frame.slice());
+    },
+    approvalPeer: {
+      stopSession: async (...args) => {
+        stops.push(args);
+      },
+      decideApproval: async () => {
+        throw new Error("navigation must not decide approvals");
+      },
+    },
+  });
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 100, rows: 40 },
+      actions: workspace.actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+  async function idle() {
+    assert.equal((await renderer.user.idle()).ok, true);
+  }
+  async function click(role: "button" | "textbox" | "listitem", name: string) {
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok,
+      true,
+    );
+    await idle();
+  }
+  async function query(value: string) {
+    await click("textbox", "Scoped search");
+    assert.equal((await renderer.user.text(value)).ok, true);
+    await idle();
+  }
+  return {
+    workspace,
+    renderer,
+    initial,
+    stops,
+    sent,
+    idle,
+    click,
+    query,
+    dispose() {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        workspace.source.dispose();
+      }
+    },
+  };
+}
+
+function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
+  assert.equal(renderer.native.acknowledgement.accepted, true);
+  const frame = renderer.screen.captureText();
+  assert.ok(frame.includes("Menu"), frame);
+  assert.ok(!frame.includes("Info only"), frame);
+  assert.equal(renderer.screen.queryByRole("region", { name: "runtime context" }), null);
+  assert.ok(renderer.screen.getByRole("log", { name: "Captured transcript" }));
+  const editor = renderer.screen.getByRole("textbox", { name: "Message input" }).node?.bounds;
+  assert.ok(editor && editor.width > 0 && editor.height > 0);
+  assert.ok(editor.row > rows / 2 && editor.row + editor.height <= rows);
+  assert.ok(frame.includes("Retained runtime answer"), frame);
+}
+
+void test(
+  "minimal workspace exposes navigation and search without Full scaffold",
+  { timeout: 15_000 },
+  async () => {
+    const current = fixture();
+    const { renderer } = current;
+    try {
+      await current.idle();
+      assertMinimal(renderer);
+      await current.click("button", "Search");
+      assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
+      await current.query("@commands profiles");
+      await current.click("listitem", "Profiles");
+      assert.ok(renderer.screen.getByRole("textbox", { name: "Profile name" }));
+      await current.click("button", "Session");
+      assertMinimal(renderer);
+      await current.click("button", "Search");
+      assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+      await current.idle();
+      assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
+      assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+      await current.idle();
+      assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
+      await current.click("button", "Close search");
+      assert.deepEqual(current.stops, []);
+      assert.deepEqual(current.sent, []);
+    } finally {
+      current.dispose();
+    }
+  },
+);
+
+void test(
+  "minimal workspace preserves draft and targeted Stop through menu navigation",
+  { timeout: 15_000 },
+  async () => {
+    const current = fixture();
+    const { renderer, workspace } = current;
+    try {
+      await current.click("textbox", "Message input");
+      assert.equal((await renderer.user.text("retained Minimal draft")).ok, true);
+      await current.click("button", "Search");
+      await current.query("@commands profiles");
+      await current.click("listitem", "Profiles");
+      await current.click("button", "Session");
+      assert.equal((await renderer.user.resize({ columns: 80, rows: 32 })).ok, true);
+      workspace.updateSnapshot(
+        { ...current.initial.snapshot, profile: { id: "personal", label: "Personal" } },
+        current.initial.frame,
+        undefined,
+        stop,
+      );
+      await current.idle();
+      assertMinimal(renderer, 32);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "retained Minimal draft",
+      );
+      await current.click("button", "Search");
+      assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+      await current.idle();
+      assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
+      assert.deepEqual(current.stops, []);
+      await current.click("button", "Stop");
+      assert.deepEqual(current.stops, [[identity, stop.submissionId, execution]]);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "retained Minimal draft",
+      );
+      assert.ok(renderer.screen.captureText().includes("Stop pending"));
+      assert.deepEqual(current.sent, []);
+    } finally {
+      current.dispose();
+    }
+  },
+);
