@@ -116,6 +116,7 @@ async function fixture(t, afterResult = async () => {}) {
   let sequence = 0;
   return {
     journal,
+    databasePath: join(temporary, "journal.sqlite"),
     controller() {
       const controller = new AbortController();
       controllers.add(controller);
@@ -411,6 +412,65 @@ test(
       });
       assert.equal(control.status, "completed");
       assert.equal(control.text, "independent reply");
+    }
+  },
+);
+
+test(
+  "stopped display projection reads only original owned records",
+  { timeout: 20000 },
+  async (t) => {
+    let controller;
+    const f = await fixture(t, async ({ outcome }) => {
+      assert.equal(outcome, "completed");
+      controller.abort();
+    });
+    controller = f.controller();
+    const admitted = await f.admit("display", "original display request");
+    const stopped = await f.run({
+      admitted,
+      signal: controller.signal,
+      fetcher: async (url, init) => {
+        bodyOf(url, init);
+        return completed("original stopped display text");
+      },
+    });
+    assert.equal(stopped.status, "reconciliation-required");
+    const scope = { ...admitted.admission.scope, profileId: admitted.admission.profileId };
+    const before = await f.journal.readSubmission(admitted.admission.scope);
+    const sequence = await f.journal.lastSequence();
+    assert.equal(
+      await f.journal.conversation.readLatestAssistantText(scope),
+      "original stopped display text",
+    );
+    assert.equal(
+      await f.journal.conversation.readLatestAssistantText({ ...scope, clientId: "other-client" }),
+      undefined,
+    );
+    assert.equal(
+      await f.journal.conversation.readLatestAssistantText({
+        ...scope,
+        submissionId: "other-submission",
+      }),
+      undefined,
+    );
+    await assert.rejects(
+      f.journal.conversation.readLatestAssistantText({ ...scope, profileId: "other-profile" }),
+    );
+    assert.equal(await f.journal.lastSequence(), sequence);
+    assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), before);
+    await f.journal.close();
+    const { openJournal } = await compiled(runtimeRoot, "storage/journal.js");
+    const reopened = await openJournal(f.databasePath);
+    try {
+      assert.equal(
+        await reopened.conversation.readLatestAssistantText(scope),
+        "original stopped display text",
+      );
+      assert.equal(await reopened.lastSequence(), sequence);
+      assert.deepEqual(await reopened.readSubmission(admitted.admission.scope), before);
+    } finally {
+      await reopened.close();
     }
   },
 );

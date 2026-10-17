@@ -574,6 +574,14 @@ export async function openJournal(databasePath: string): Promise<
   const build = await ready;
   let closePromise: Promise<void> | undefined;
   const conversation: ConversationStore = {
+    readLatestAssistantText: async (unverifiedScope) => {
+      const scope = prepareConversationScope(unverifiedScope);
+      const text = await request<unknown>({ type: "conversation-read-assistant-text", scope });
+      if (text !== undefined && (typeof text !== "string" || Buffer.byteLength(text) > 1_048_576)) {
+        throw new Error("journal worker returned invalid assistant display text");
+      }
+      return text as string | undefined;
+    },
     appendRecord: async (input) => {
       const write = prepareConversationWrite(input);
       const record = await request<StoredConversationRecord>({

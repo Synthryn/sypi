@@ -100,6 +100,7 @@ import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
   openJournal,
   type Journal,
+  type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../storage/journal.ts";
 import {
@@ -1046,11 +1047,23 @@ function matchesCommandApprovalTarget(
   );
 }
 
-function transcript(
+function assistantDisplayKey(scope: ConversationScope): string {
+  return JSON.stringify([
+    scope.identity.runtimeId,
+    scope.identity.historyId,
+    scope.identity.sessionId,
+    scope.clientId,
+    scope.submissionId,
+    scope.profileId,
+  ]);
+}
+
+function visibleTranscriptEntries(
   views: readonly SavedSessionView[],
   currentSubmissionIds: ReadonlySet<string>,
   recovery?: JournalDiscoveryBatch,
-): PrivateRuntimeSnapshot["transcript"] {
+  assistantText?: ReadonlyMap<string, string>,
+) {
   const savedSubmissionIds = new Set(
     views.filter((view) => view.clientId === CLIENT_ID).map((view) => view.submissionId),
   );
@@ -1058,7 +1071,9 @@ function transcript(
     readonly sequence: string;
     readonly submissionId: string;
     readonly entry: PrivateRuntimeSnapshot["transcript"][number];
+    readonly view?: SavedSessionView;
   }[] = views.map((view) => ({
+    view,
     sequence: view.sequence,
     submissionId: view.submissionId,
     entry: {
@@ -1067,7 +1082,7 @@ function transcript(
       status: view.status === "completed" ? ("completed" as const) : ("failed" as const),
       title: view.status === "completed" ? "assistant" : "saved run status",
       content:
-        view.text?.slice(0, MAX_HISTORY_TEXT) ??
+        (view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(0, MAX_HISTORY_TEXT) ??
         (view.effectStatus === "outcome-unknown"
           ? "Operation outcome unknown. No automatic replay was attempted."
           : view.status === "provider-failed"
@@ -1105,7 +1120,21 @@ function transcript(
         ? 1
         : 0;
   });
-  const visible = entries.slice(-MAX_HISTORY_ENTRIES).map(({ entry }) => entry);
+  return entries.slice(-(MAX_HISTORY_ENTRIES - (recovery?.truncated ? 1 : 0)));
+}
+
+function transcript(
+  views: readonly SavedSessionView[],
+  currentSubmissionIds: ReadonlySet<string>,
+  recovery?: JournalDiscoveryBatch,
+  assistantText?: ReadonlyMap<string, string>,
+): PrivateRuntimeSnapshot["transcript"] {
+  const visible = visibleTranscriptEntries(
+    views,
+    currentSubmissionIds,
+    recovery,
+    assistantText,
+  ).map(({ entry }) => entry);
   if (!recovery?.truncated) return visible;
   return [
     ...visible,
@@ -1204,6 +1233,7 @@ function makeSnapshotFor(
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
   recovery?: JournalDiscoveryBatch,
+  assistantText?: ReadonlyMap<string, string>,
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
@@ -1220,6 +1250,7 @@ function makeSnapshotFor(
       persisted,
       new Set(session.projection.submissions.map((submission) => submission.submissionId)),
       recovery,
+      assistantText,
     ),
     providerLabel:
       provider?.label ??
@@ -1408,6 +1439,34 @@ export async function startPrivateRuntimeApplication(
   } catch (error) {
     throw new Error("could not open the private runtime journal", { cause: error });
   }
+  const assistantText = new Map<string, string>();
+  let assistantWindowGeneration = 0;
+  async function refreshAssistantText(scope: ConversationScope, generation: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const text = await Promise.race([
+        journal.conversation.readLatestAssistantText({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+          profileId: scope.profileId,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("assistant display read timed out")), 500);
+        }),
+      ]);
+      if (generation !== assistantWindowGeneration) return;
+      const key = assistantDisplayKey(scope);
+      if (text === undefined || text.length === 0) assistantText.delete(key);
+      else assistantText.set(key, text.slice(0, MAX_HISTORY_TEXT));
+    } catch {
+      // Display readback must never prevent the actual turn from becoming terminal.
+      if (generation === assistantWindowGeneration)
+        assistantText.delete(assistantDisplayKey(scope));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const startupRecovery = new Map<string, JournalDiscoveryBatch>();
   try {
     for (const profile of profileCatalog.listProfiles()) {
@@ -1421,6 +1480,25 @@ export async function startPrivateRuntimeApplication(
   } catch (error) {
     await journal.close().catch(() => undefined);
     throw new Error("could not discover private runtime journal submissions", { cause: error });
+  }
+  async function refreshAssistantWindow(current: SessionContext): Promise<void> {
+    if (current !== session) return;
+    const generation = ++assistantWindowGeneration;
+    const visible = visibleTranscriptEntries(
+      views.loadSessionView(current.identity),
+      new Set(current.projection.submissions.map((submission) => submission.submissionId)),
+      startupRecovery.get(current.profile.id),
+    );
+    const needed = visible.flatMap(({ view }) =>
+      view !== undefined && view.text === undefined ? [view] : [],
+    );
+    const keys = new Set(needed.map(assistantDisplayKey));
+    for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
+    for (const view of needed) {
+      if (generation !== assistantWindowGeneration) return;
+      if (!assistantText.has(assistantDisplayKey(view)))
+        await refreshAssistantText(view, generation);
+    }
   }
   function snapshotFor(
     session: SessionContext,
@@ -1440,6 +1518,7 @@ export async function startPrivateRuntimeApplication(
       pendingApproval,
       activeStop,
       startupRecovery.get(session.profile.id),
+      assistantText,
     );
   }
   const activeSessions = new Set<string>();
@@ -1604,6 +1683,7 @@ export async function startPrivateRuntimeApplication(
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
+  await refreshAssistantWindow(session);
   let skillSettingsGeneration = 0;
   const workspaceIdentityIsCurrent = (): boolean => {
     try {
@@ -2721,6 +2801,7 @@ export async function startPrivateRuntimeApplication(
             if (entry?.status !== "available")
               return rpcError(call, -32004, "fallback profile unavailable");
             session = initialSession(stateDirectory, entry.definition, providers.length > 0);
+            await refreshAssistantWindow(session);
           }
           return response(call, {
             deleted: true,
@@ -2749,6 +2830,7 @@ export async function startPrivateRuntimeApplication(
           skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);
           session = initialSession(stateDirectory, entry.definition, providers.length > 0);
+          await refreshAssistantWindow(session);
           return response(
             call,
             snapshotFor(
@@ -3279,14 +3361,22 @@ export async function startPrivateRuntimeApplication(
               : (result?.status ?? "reconciliation-required");
             const text =
               result?.status === "completed" ? result.text : stopped ? capturedText : undefined;
-            const saved = await storeView(current, admitted, status, text, journal, views);
+            const saved = await storeView(
+              current,
+              admitted,
+              status,
+              status === "completed" ? text : undefined,
+              journal,
+              views,
+            );
+            await refreshAssistantWindow(current);
             if (!saved) {
               finishTurn(
                 current,
                 admitted,
                 actualExecution,
                 stopped ? "cancelled" : "failed",
-                undefined,
+                text,
                 sendFrame,
                 connectionId,
               );

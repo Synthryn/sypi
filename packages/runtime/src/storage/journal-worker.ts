@@ -1,13 +1,14 @@
 import { parentPort, workerData } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import type {
-  ConversationCutRequest,
-  ConversationRecordKind,
-  ConversationScope,
-  ConversationWrite,
-  StoredConversationCut,
-  StoredConversationRecord,
+import {
+  decodeAssistantText,
+  type ConversationCutRequest,
+  type ConversationRecordKind,
+  type ConversationScope,
+  type ConversationWrite,
+  type StoredConversationCut,
+  type StoredConversationRecord,
 } from "./conversation.ts";
 
 const SQLITE_VERSION = "3.51.3";
@@ -136,6 +137,7 @@ export type JournalCommand =
     }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
   | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
+  | { readonly type: "conversation-read-assistant-text"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
   | {
       readonly type: "conversation-read-cut";
@@ -849,6 +851,25 @@ function findConversationRecord(
          AND submission_id = ? AND profile_id = ? AND record_id = ?`,
     )
     .get(...conversationScopeValues(scope), recordId) as RawConversationRecord | undefined;
+}
+
+function readLatestAssistantText(database: Database, scope: ConversationScope): string | undefined {
+  assertConversationScope(scope);
+  const submission = conversationSubmission(database, scope);
+  const admission = findSubmission(database, scope);
+  if (!submission || !admission) return undefined;
+  if (submission.admission_sequence !== admission.admission_sequence) {
+    throw new Error("conversation submission sequence does not match its journal admission");
+  }
+  const row = database
+    .prepare(
+      `SELECT content_json FROM conversation_records_v1
+     WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+       AND submission_id = ? AND profile_id = ? AND kind = 'assistant-message'
+     ORDER BY length(sequence) DESC, sequence DESC LIMIT 1`,
+    )
+    .get(...conversationScopeValues(scope)) as { readonly content_json: string } | undefined;
+  return row === undefined ? undefined : decodeAssistantText(row.content_json);
 }
 
 function sameConversationWrite(row: RawConversationRecord, write: ConversationWrite): boolean {
@@ -1618,6 +1639,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-capture-cut":
             value = captureConversationCut(database, message.request);
+            break;
+          case "conversation-read-assistant-text":
+            value = readLatestAssistantText(database, message.scope);
             break;
           case "conversation-read-cut":
             value = readConversationCut(database, message.scope, message.requestId);

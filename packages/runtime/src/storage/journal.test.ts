@@ -568,3 +568,97 @@ it("bounded session pages preserve one scoped journal cut", async () => {
     }
   }
 });
+
+it("assistant display reads preserve exact ownership and journal state across reopen", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-assistant-display-"));
+  const path = join(root, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  const scope = {
+    identity: {
+      runtimeId: "display-runtime",
+      historyId: "display-history",
+      sessionId: "display-session",
+    },
+    clientId: "display-client",
+    submissionId: "display-submission",
+    profileId: "display-profile",
+  };
+  try {
+    journal = await openJournal(path);
+    await journal.admit({ scope, payload: { text: "original request" } });
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "original request" },
+    });
+    await journal.recordIntent(scope, "unknown-provider", { kind: "provider-request" });
+    for (let index = 0; index < 12; index++) {
+      await journal.conversation.appendRecord({
+        ...scope,
+        recordId: `assistant-${index}`,
+        kind: "assistant-message",
+        content: { text: `original reply ${index}` },
+        provider: {
+          providerId: "responses",
+          accountBindingId: "original-account",
+          opaque: { ignoredForDisplay: true },
+        },
+      });
+    }
+    const neighbor = { ...scope, clientId: "neighbor-client" };
+    await journal.admit({ scope: neighbor, payload: { text: "neighbor request" } });
+    await journal.conversation.appendRecord({
+      ...neighbor,
+      recordId: "neighbor-user",
+      kind: "user-message",
+      content: { text: "neighbor request" },
+    });
+    await journal.conversation.appendRecord({
+      ...neighbor,
+      recordId: "neighbor-assistant",
+      kind: "assistant-message",
+      content: { text: "neighbor reply" },
+      provider: { providerId: "responses", accountBindingId: "neighbor-account" },
+    });
+    const before = await journal.readSubmission(scope);
+    const sequence = await journal.lastSequence();
+    const { DatabaseSync } = await import("node:sqlite");
+    const metadata = () => {
+      const database = new DatabaseSync(path, { readOnly: true });
+      try {
+        return database
+          .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
+          .get();
+      } finally {
+        database.close();
+      }
+    };
+    const conversationSequence = metadata();
+    expect(await journal.conversation.readLatestAssistantText(scope)).toBe("original reply 11");
+    expect(await journal.conversation.readLatestAssistantText(neighbor)).toBe("neighbor reply");
+    for (const missing of [
+      { ...scope, submissionId: "missing" },
+      { ...scope, clientId: "missing" },
+      { ...scope, identity: { ...scope.identity, runtimeId: "missing" } },
+      { ...scope, identity: { ...scope.identity, historyId: "missing" } },
+      { ...scope, identity: { ...scope.identity, sessionId: "missing" } },
+    ])
+      expect(await journal.conversation.readLatestAssistantText(missing)).toBeUndefined();
+    await expect(
+      journal.conversation.readLatestAssistantText({ ...scope, profileId: "wrong-profile" }),
+    ).rejects.toThrow("conversation submission is already bound to another profile");
+    expect(await journal.readSubmission(scope)).toEqual(before);
+    expect(await journal.lastSequence()).toBe(sequence);
+    expect(metadata()).toEqual(conversationSequence);
+    await journal.close();
+    journal = await openJournal(path);
+    expect(await journal.conversation.readLatestAssistantText(scope)).toBe("original reply 11");
+    expect(await journal.readSubmission(scope)).toEqual(before);
+    expect(await journal.lastSequence()).toBe(sequence);
+    expect(metadata()).toEqual(conversationSequence);
+  } finally {
+    await journal?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

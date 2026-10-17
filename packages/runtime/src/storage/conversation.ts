@@ -47,6 +47,7 @@ export interface ConversationRequestCut extends ConversationRequestCutInput {
 }
 
 export interface ConversationStore {
+  readLatestAssistantText(scope: ConversationScope): Promise<string | undefined>;
   appendRecord(input: ConversationRecordInput): Promise<ConversationRecord>;
   completeSubmission(scope: ConversationScope): Promise<boolean>;
   captureRequestCut(input: ConversationRequestCutInput): Promise<ConversationRequestCut>;
@@ -299,6 +300,17 @@ export function prepareConversationCutRead(
   });
   identifier(input.requestId, "conversation request id");
   return { scope, requestId: input.requestId };
+}
+
+export function decodeAssistantText(contentJson: string): string {
+  if (typeof contentJson !== "string" || Buffer.byteLength(contentJson) > MAX_RECORD_BYTES) {
+    throw new Error("stored assistant display text exceeds its bound");
+  }
+  const content = parseStoredValue(contentJson, "assistant display text");
+  if (!exactKeys(content, ["text"]) || typeof content["text"] !== "string") {
+    throw new Error("stored assistant display text is invalid");
+  }
+  return content["text"];
 }
 
 export function decodeConversationRecord(record: StoredConversationRecord): ConversationRecord {

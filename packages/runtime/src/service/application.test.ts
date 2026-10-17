@@ -2594,6 +2594,176 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     throw new AggregateError(cleanupFailures, "test cleanup did not complete");
 }, 30_000);
 
+it("deleting an active profile preserves fallback stopped text after late settlement", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-delete-active-display-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const fallbackText = "Original stopped fallback reply.";
+  const deletedText = "Late reply belonging only to the deleted profile.";
+  const streams = [
+    holdForStop(responsesText("fallback-response", 0, "fallback-message", fallbackText)),
+    holdForStop(responsesText("deleted-response", 0, "deleted-message", deletedText)),
+  ];
+  const requests: CapturedRequest[] = [];
+  const provider = createProvider(
+    "responses",
+    async (input, init) => {
+      requests.push(captureRequest(input, init));
+      const stream = streams[requests.length - 1];
+      if (!stream || !init?.signal)
+        throw new Error("unexpected provider request in profile deletion control");
+      stream.bind(init.signal);
+      return stream.response;
+    },
+    {},
+  );
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let controlClient: PrivateLocalConnection | undefined;
+  let notices: ReturnType<typeof notificationReader> | undefined;
+  const submissions: Promise<Uint8Array>[] = [];
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    controlClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notices = notificationReader(client);
+    const original = object(result(await rpc(client, "client.runtime.open", {})));
+    const profileA = object(original["profile"])["id"];
+    const created = object(
+      object(
+        result(
+          await rpc(controlClient, "client.profile.create", { displayName: "Fallback display" }),
+        ),
+      )["result"],
+    );
+    expect(created["status"]).toBe("created");
+    const profileB = object(created["profile"])["id"];
+    if (typeof profileA !== "string" || typeof profileB !== "string")
+      throw new Error("profile control did not create both identities");
+    const selectedB = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileB })),
+    );
+    const bAccepted = waitForAdmittedTarget(notices, "fallback-stopped");
+    const bTerminal = notices.wait("runtime.session.terminal");
+    const bSubmit = client.sendFrame(
+      encodeRpcRequest("client.session.submit", "fallback-rpc", {
+        sequenceId: "fallback-stopped",
+        payload: { text: "receive fallback text before Stop" },
+        execution: executionOf(selectedB),
+      }),
+    );
+    submissions.push(bSubmit);
+    const bTarget = await bAccepted;
+    const bStream = streams[0];
+    if (!bStream) throw new Error("fallback stream missing");
+    await bStream.ready;
+    expect(result(await rpc(controlClient, "client.session.stop", bTarget))).toMatchObject({
+      status: "pending",
+    });
+    await bStream.aborted;
+    bStream.finish(
+      responsesDone("fallback-response", [textItem("fallback-message", fallbackText)]),
+    );
+    await bSubmit;
+    const bNotice = object((await bTerminal).params);
+    expect(bNotice).toMatchObject({
+      identity: bTarget["identity"],
+      execution: bTarget["execution"],
+      status: "stopped",
+      text: fallbackText,
+    });
+    const viewStore = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const bView = viewStore
+      .loadSessionView(bTarget["identity"] as unknown as EventHistoryIdentity)
+      .find((view) => view.submissionId === "fallback-stopped");
+    expect(bView).toMatchObject({ status: "reconciliation-required" });
+    expect(bView).not.toHaveProperty("text");
+    expect(transcript(object(bNotice["snapshot"]))).toContainEqual(
+      expect.objectContaining({ content: fallbackText }),
+    );
+
+    const selectedA = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileA })),
+    );
+    const aAccepted = waitForAdmittedTarget(notices, "deleted-active");
+    const aTerminal = notices.wait("runtime.session.terminal");
+    const aSubmit = client.sendFrame(
+      encodeRpcRequest("client.session.submit", "deleted-active-rpc", {
+        sequenceId: "deleted-active",
+        payload: { text: "retain this admitted owner after deletion" },
+        execution: executionOf(selectedA),
+      }),
+    );
+    submissions.push(aSubmit);
+    const aTarget = await aAccepted;
+    const aStream = streams[1];
+    if (!aStream) throw new Error("active profile stream missing");
+    await aStream.ready;
+    const deleted = object(
+      result(await rpc(controlClient, "client.profile.delete", { profileId: profileA })),
+    );
+    expect(deleted["deleted"]).toBe(true);
+    const fallbackSnapshot = object(deleted["snapshot"]);
+    expect(object(fallbackSnapshot["profile"])["id"]).toBe(profileB);
+    expect(transcript(fallbackSnapshot)).toContainEqual(
+      expect.objectContaining({ content: fallbackText }),
+    );
+    aStream.finish(responsesDone("deleted-response", [textItem("deleted-message", deletedText)]));
+    await aSubmit;
+    expect((await aTerminal).params).toMatchObject({
+      identity: aTarget["identity"],
+      submissionId: "deleted-active",
+      execution: aTarget["execution"],
+    });
+    for (const connection of [client, controlClient]) {
+      const snapshot = object(result(await rpc(connection, "client.runtime.open", {})));
+      expect(object(snapshot["profile"])["id"]).toBe(profileB);
+      expect(transcript(snapshot)).toContainEqual(
+        expect.objectContaining({ status: "failed", content: fallbackText }),
+      );
+      expect(transcript(snapshot).some((entry) => object(entry)["content"] === deletedText)).toBe(
+        false,
+      );
+    }
+    expect(requests).toHaveLength(2);
+  } finally {
+    for (const stream of streams) stream.finishAbort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(submissions),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("profile deletion submissions did not settle during cleanup")),
+            3000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      notices?.close();
+      try {
+        await Promise.all([client?.close(), controlClient?.close()]);
+      } finally {
+        await application?.close();
+      }
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
 it("targeted Stop halts native turns and preserves completed effects", async () => {
   const pendingPath = "allowed/pending.txt";
   for (const format of ["responses", "messages", "generate-content"] as const) {
@@ -2848,6 +3018,16 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(readFileSync(join(workspaceDirectory, filePath), "utf8")).toBe(after);
       expect(requests).toHaveLength(2);
 
+      const savedViews = openSessionViewStore({ stateDirectory, workspaceDirectory });
+      const firstSavedView = savedViews
+        .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
+        .find((view) => view.submissionId === firstId);
+      expect(firstSavedView).toMatchObject({ status: "reconciliation-required" });
+      expect(firstSavedView).not.toHaveProperty("text");
+      const expectedStoppedDisplay =
+        format === "responses"
+          ? progress
+          : "Operation outcome unknown. No automatic replay was attempted.";
       const firstJournal = await journalSubmission(firstTarget, firstId);
       expect(firstJournal?.recovery).toBe("outcome-unknown");
       expect(firstJournal?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
@@ -2857,7 +3037,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       ).toContainEqual(
         expect.objectContaining({
           status: "failed",
-          content: progress,
+          content: expectedStoppedDisplay,
         }),
       );
 
@@ -3082,6 +3262,19 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         kind: "response",
         error: { code: -32008 },
       });
+      const reopenedOriginal = object(
+        result(
+          await rpc(client, "client.profile.select", { profileId: initialExecution["profileId"] }),
+        ),
+      );
+      expect(transcript(reopenedOriginal)).toContainEqual(
+        expect.objectContaining({ status: "failed", content: expectedStoppedDisplay }),
+      );
+      expect(
+        savedViews
+          .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
+          .find((view) => view.submissionId === firstId),
+      ).not.toHaveProperty("text");
       const reopenedPending = object(
         result(await rpc(client, "client.profile.select", { profileId: pendingProfileId })),
       );
@@ -5616,6 +5809,20 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
         scope: { identity: boundedIdentity, clientId, submissionId },
         payload: { message: "saved terminal control" },
       });
+      if (index === 0 || index === 63) {
+        await journal.conversation.appendRecord({
+          identity: boundedIdentity,
+          clientId,
+          submissionId,
+          profileId: boundedProfileId,
+          recordId: "display-assistant",
+          kind: "assistant-message",
+          content: {
+            text: index === 63 ? "visible original reply ".repeat(300) : "outside visible window",
+          },
+          provider: { providerId: "responses", accountBindingId: "original-display-account" },
+        });
+      }
       expect(
         views.saveSessionView({
           identity: boundedIdentity,
@@ -5680,6 +5887,19 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
       result(await rpc(client, "client.profile.select", { profileId: boundedProfileId })),
     );
     const boundedTranscript = transcript(boundedSnapshot).map(object);
+    expect(boundedTranscript.some((entry) => entry["content"] === "outside visible window")).toBe(
+      false,
+    );
+    await rpc(client, "client.profile.select", { profileId: otherProfileId });
+    const boundedReopened = object(
+      result(await rpc(client, "client.profile.select", { profileId: boundedProfileId })),
+    );
+    expect(transcript(boundedReopened)).toContainEqual(
+      expect.objectContaining({
+        id: "assistant-saved-cap-63",
+        content: "visible original reply ".repeat(300).slice(0, 4096),
+      }),
+    );
     expect(boundedTranscript).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -5687,7 +5907,11 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
           title: "recovery limit",
           content: expect.stringContaining("latest 64 journal submissions"),
         }),
-        expect.objectContaining({ id: "assistant-saved-cap-63", status: "failed" }),
+        expect.objectContaining({
+          id: "assistant-saved-cap-63",
+          status: "failed",
+          content: "visible original reply ".repeat(300).slice(0, 4096),
+        }),
       ]),
     );
     expect(boundedTranscript.map((entry) => entry["id"])).not.toContain(
