@@ -33,12 +33,16 @@ import {
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
+  assertFileTurnIdentitySecretFree,
+  captureSelectedMcpTools,
   executeFileToolBatch,
+  filterCurrentMcpTools,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
   type FileTurnToolResult,
+  type SelectedMcpTool,
 } from "./file-turn-core.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -280,6 +284,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
+  readonly mcpTools?: readonly SelectedMcpTool[];
 }): Promise<AdmittedGenerateContentFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -297,16 +302,55 @@ export function runAdmittedGenerateContentFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  assertFileTurnIdentitySecretFree(selection);
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = admitted.tools.write !== undefined;
   const commandExecutor = input.commandExecutor;
   const allowCommand = commandExecutor !== undefined;
-  const toolDefinitions = toolDefinitionsWithDescriptions(
+  const builtinDefinitions = toolDefinitionsWithDescriptions(
     descriptions,
     allowWrite,
     allowCommand,
     admitted.skillResources !== undefined,
   );
+  const mcpTools = captureSelectedMcpTools(
+    input.mcpTools,
+    ["read", "edit", "write", "search", "command", "read_skill_resource"],
+    [selection.apiKey],
+  );
+  const declarations = mcpTools.map((tool) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(tool.alias))
+      throw new TypeError("Generate Content MCP function name is unsupported");
+    const schema = tool.entry.descriptor["inputSchema"];
+    if (!isObject(schema) || schema["type"] !== "object")
+      throw new TypeError("Generate Content MCP parameters must have object type");
+    return {
+      tool,
+      declaration: {
+        name: tool.alias,
+        ...(typeof tool.entry.descriptor["description"] === "string"
+          ? { description: tool.entry.descriptor["description"] }
+          : {}),
+        parametersJsonSchema: schema,
+      },
+    };
+  });
+  const captureToolDefinitions = () => {
+    const advertisedMcpTools = filterCurrentMcpTools(mcpTools);
+    const currentTools = new Set(advertisedMcpTools);
+    const currentDeclarations = declarations
+      .filter(({ tool }) => currentTools.has(tool))
+      .map(({ declaration }) => declaration);
+    return {
+      advertisedMcpTools,
+      toolDefinitions: freezeFileTurnValue([
+        ...builtinDefinitions,
+        ...(currentDeclarations.length === 0
+          ? []
+          : [{ functionDeclarations: currentDeclarations }]),
+      ]),
+    };
+  };
   const fetcher = input.fetcher;
   const onProgress = input.onProgress;
   const signal = input.signal;
@@ -330,6 +374,16 @@ export function runAdmittedGenerateContentFileLoop(input: {
       commandExecutor,
       maxModelRequests,
       maxOutputTokens,
+      ...mcpTools.flatMap((tool) => [
+        tool.alias,
+        tool.entry,
+        tool.catalogue,
+        tool.authorizeInvocation,
+        tool.execution.profileId,
+        tool.execution.runId,
+        tool.execution.generation,
+        tool.execution.configRevision,
+      ]),
     ],
     execute: (scope) =>
       executeGenerateContentFileLoop(
@@ -341,11 +395,12 @@ export function runAdmittedGenerateContentFileLoop(input: {
         onProgress,
         maxModelRequests,
         maxOutputTokens,
-        toolDefinitions,
+        captureToolDefinitions,
         commandExecutor,
         signal,
         input.recordUsage,
         input.recordContributors,
+        mcpTools,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -370,11 +425,15 @@ async function executeGenerateContentFileLoop(
   onProgress: ((text: string) => void) | undefined,
   maxModelRequests: number,
   maxOutputTokens: number,
-  toolDefinitions: readonly ControlValue[],
+  captureToolDefinitions: () => {
+    readonly advertisedMcpTools: readonly SelectedMcpTool[];
+    readonly toolDefinitions: readonly ControlValue[];
+  },
   commandExecutor: CommandToolExecutor | undefined,
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
+  mcpTools: readonly SelectedMcpTool[],
 ): Promise<AdmittedGenerateContentFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -413,6 +472,7 @@ async function executeGenerateContentFileLoop(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
+    let advertisedMcpTools: readonly SelectedMcpTool[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -422,6 +482,9 @@ async function executeGenerateContentFileLoop(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
+      const capturedTools = captureToolDefinitions();
+      const toolDefinitions = capturedTools.toolDefinitions;
+      advertisedMcpTools = capturedTools.advertisedMcpTools;
       body = freezeFileTurnValue({
         ...context.fields,
         generationConfig: { candidateCount: 1, maxOutputTokens },
@@ -458,6 +521,7 @@ async function executeGenerateContentFileLoop(
       requestId,
       intent,
       contributors,
+      advertisedMcpTools,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -599,6 +663,7 @@ async function executeGenerateContentFileLoop(
       admitted.tools.write !== undefined,
       commandExecutor !== undefined,
       admitted.skillResources !== undefined,
+      mcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
@@ -623,6 +688,7 @@ async function executeGenerateContentFileLoop(
       signal,
       commandExecutor,
       requestId,
+      journal,
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
@@ -699,6 +765,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
+  readonly advertisedMcpTools: readonly SelectedMcpTool[];
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly onProgress?: (text: string) => void;
@@ -747,7 +814,10 @@ async function requestRound(input: {
 
   let response: GenerateContentResult;
   try {
-    if (!hasCurrentSkillAuthority(input.admitted)) {
+    if (
+      !hasCurrentSkillAuthority(input.admitted) ||
+      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+    ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
         if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };
