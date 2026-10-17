@@ -32,6 +32,9 @@ import type {
   ProfileDraftInstructionsDetachResult,
   ProfileDraftInstructionsFollowResult,
   ProfileDraftInstructionsFreezeResult,
+  ProfileDraftSkillsFollowResult,
+  ProfileDraftSkillsFreezeResult,
+  ProfileDraftSkillsDetachResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftNameResult,
@@ -135,6 +138,20 @@ export interface ProfileEditorPeer {
   ):
     | ProfileDraftPluginConfigurationDetachResult
     | Promise<ProfileDraftPluginConfigurationDetachResult>;
+  getSkillsSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getSkillsFollowSourceId?(profileId: string): string | undefined;
+  setSkillsSelection?(profileId: string, selectedSkillIds: readonly string[]): void | Promise<void>;
+  clearSkillsSelection?(profileId: string): void | Promise<void>;
+  setSkillsFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftSkillsFollowResult | Promise<ProfileDraftSkillsFollowResult>;
+  freezeFollowedSkills?(
+    profileId: string,
+  ): ProfileDraftSkillsFreezeResult | Promise<ProfileDraftSkillsFreezeResult>;
+  detachSkillsSource?(
+    profileId: string,
+  ): ProfileDraftSkillsDetachResult | Promise<ProfileDraftSkillsDetachResult>;
   getInstructionsSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getInstructionsFollowSourceId?(profileId: string): string | undefined;
   setInstructionsText?(profileId: string, text: string): void | Promise<void>;
@@ -415,6 +432,92 @@ export function createProfileEditor(
   const authReferencesSourceId = new TextInputController();
   const pluginConfigurationSourceId = new TextInputController();
   const instructionsSourceId = new TextInputController();
+  let skillsVisible = true;
+  let skillsVisibilityGeneration = 0;
+  let skillsWorkspaceIdentity: string | undefined;
+  const skillsSourceId = new TextInputController();
+  const skillsSelection = new TextInputController();
+  let skillsUpdates = Promise.resolve();
+  let skillsError: string | undefined;
+  let suppressSkillsUpdate = false;
+  let lastSkillsText = "";
+  function resetSkillsInput() {
+    suppressSkillsUpdate = true;
+    lastSkillsText = JSON.stringify(resolved?.sections.skills?.values["selectedSkillIds"] ?? []);
+    skillsSelection.setValue(lastSkillsText);
+    skillsSourceId.setValue(peer.getSkillsFollowSourceId?.(identity.id) ?? "");
+    suppressSkillsUpdate = false;
+  }
+  const unsubscribeSkills = skillsSelection.subscribe?.(() => {
+    const value = skillsSelection.snapshot.value;
+    if (
+      suppressSkillsUpdate ||
+      value === lastSkillsText ||
+      !skillsVisible ||
+      disposed ||
+      closed ||
+      saving ||
+      !isConnected() ||
+      !peer.setSkillsSelection
+    )
+      return;
+    lastSkillsText = value;
+    const setSkillsSelection = peer.setSkillsSelection.bind(peer);
+    const profileId = identity.id,
+      revision = selectionRevision,
+      visibility = skillsVisibilityGeneration;
+    skillsUpdates = skillsUpdates.then(async () => {
+      if (
+        disposed ||
+        closed ||
+        revision !== selectionRevision ||
+        visibility !== skillsVisibilityGeneration ||
+        !skillsVisible ||
+        identity.id !== profileId ||
+        !isConnected()
+      )
+        return undefined;
+      try {
+        const ids: unknown = JSON.parse(value);
+        if (
+          !Array.isArray(ids) ||
+          ids.length > 4096 ||
+          ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 4096) ||
+          new Set(ids).size !== ids.length
+        )
+          throw new Error("Use a JSON array of unique Skill IDs");
+        await setSkillsSelection(profileId, ids);
+        if (
+          disposed ||
+          closed ||
+          revision !== selectionRevision ||
+          visibility !== skillsVisibilityGeneration ||
+          !skillsVisible ||
+          identity.id !== profileId ||
+          !isConnected()
+        )
+          return undefined;
+        resolved = peer.resolveDraft(profileId);
+        skillsError = undefined;
+        status = "Skills draft updated · Save to publish";
+      } catch {
+        if (
+          disposed ||
+          closed ||
+          revision !== selectionRevision ||
+          visibility !== skillsVisibilityGeneration ||
+          !skillsVisible ||
+          !isConnected() ||
+          identity.id !== profileId
+        )
+          return undefined;
+        skillsError = "Skills update rejected · use a JSON array of unique IDs";
+        status = mutationFailure("Skills update failed · draft kept");
+      }
+      refresh();
+      return undefined;
+    });
+  });
   let suppressDraftNameUpdate = false;
   let lastDraftName = initial.label;
   let draftNameInvalid = false;
@@ -507,6 +610,17 @@ export function createProfileEditor(
   const unsubscribeInstructions = instructionsText.subscribe?.(updateInstructionsFromInput);
 
   async function flushInstructions(profileId: string): Promise<boolean> {
+    while (true) {
+      const pending = skillsUpdates;
+      await pending;
+      if (pending === skillsUpdates) break;
+    }
+    if (skillsError) {
+      status = skillsError;
+      refresh();
+      return false;
+    }
+
     while (true) {
       const pending = instructionsUpdates;
       await pending;
@@ -1925,6 +2039,93 @@ export function createProfileEditor(
                 </Stack>
               </>
             ) : null}
+            {(showAllSettings || showInstructionsControls) &&
+            (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
+              <Text className="fg-muted" text="Profile Skills controls unsupported by this peer" />
+            ) : null}
+            {(showAllSettings || showInstructionsControls) &&
+            resolved?.sections.skills &&
+            peer.setSkillsSelection ? (
+              <>
+                <Text
+                  text={`Profile Skills: ${sectionSourceLabel(peer.getSkillsSourceKind?.(identity.id), peer.getSkillsFollowSourceId?.(identity.id))}`}
+                />
+                <Text
+                  className="fg-muted"
+                  text="Future admissions only · selection grants no file, script or MCP rights"
+                />
+                <RichText
+                  label="Profile Skills provenance"
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={0}
+                  blocks={authReferenceProvenanceBlocks(
+                    "Skills",
+                    resolved?.sections.skills?.provenance["/selectedSkillIds"],
+                  )}
+                />
+                <Input
+                  controller={skillsSelection}
+                  label="Profile selected Skill IDs (JSON array)"
+                  disabled={
+                    !canEdit ||
+                    saving ||
+                    closePromptOpen ||
+                    deletePromptOpen ||
+                    !peer.setSkillsSelection
+                  }
+                />
+                {skillsError ? <Text className="fg-danger" text={skillsError} /> : null}
+                <Input
+                  controller={skillsSourceId}
+                  label="Skills follow source ID"
+                  placeholder="Saved profile ID"
+                  disabled={
+                    !canWrite ||
+                    saving ||
+                    profileState !== "available" ||
+                    closePromptOpen ||
+                    deletePromptOpen
+                  }
+                />
+                <Stack direction="row" gap={1}>
+                  <Button
+                    label="Follow Skills source"
+                    commandId="profile.skills.follow"
+                    disabled={!canWrite || saving || !peer.setSkillsFollowSource}
+                  >
+                    Follow
+                  </Button>
+                  <Button
+                    label="Freeze followed Skills"
+                    commandId="profile.skills.freeze"
+                    disabled={
+                      !canWrite ||
+                      saving ||
+                      !!resolved?.draftError ||
+                      peer.getSkillsSourceKind?.(identity.id) !== "follow" ||
+                      !peer.freezeFollowedSkills
+                    }
+                  >
+                    Freeze
+                  </Button>
+                  <Button
+                    label="Detach Skills source"
+                    commandId="profile.skills.detach"
+                    disabled={!canWrite || saving || !peer.detachSkillsSource}
+                  >
+                    Detach
+                  </Button>
+                  <Button
+                    label="Clear local Skills selection"
+                    commandId="profile.skills.clear"
+                    disabled={!canWrite || saving || !peer.clearSkillsSelection}
+                  >
+                    Inherit
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
             {showInstructionsControls ? (
               <>
                 {!compact ? <Text text={`Instructions: ${instructionsSource}`} /> : null}
@@ -2059,6 +2260,7 @@ export function createProfileEditor(
     authReferencesSourceError = undefined;
     pluginConfigurationSourceError = undefined;
     instructionsSourceError = undefined;
+    skillsError = undefined;
     if (!isConnected()) {
       resolved = null;
       setAppearanceColorInput(null);
@@ -2098,6 +2300,8 @@ export function createProfileEditor(
           setAppearanceColorInput(current);
           setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
           setInstructionsInput(instructionsValue(current));
+          skillsError = undefined;
+          resetSkillsInput();
           instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
           appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
           authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
@@ -2155,6 +2359,7 @@ export function createProfileEditor(
     setAppearanceColorInput(current);
     setDraftNameInput(peer.getDraftName?.(identity.id) ?? identity.label);
     setInstructionsInput(instructionsValue(current));
+    resetSkillsInput();
     instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(identity.id) ?? "");
     appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
     authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
@@ -2429,6 +2634,8 @@ export function createProfileEditor(
       profileName,
       instructionsText,
       instructionsSourceId,
+      skillsSourceId,
+      skillsSelection,
       appearanceSourceId,
       authReferencesSourceId,
       pluginConfigurationSourceId,
@@ -2437,6 +2644,78 @@ export function createProfileEditor(
     },
     source: appSource,
   });
+
+  async function changeSkillsSource(action: "follow" | "freeze" | "detach" | "clear") {
+    if (
+      disposed ||
+      closed ||
+      !skillsVisible ||
+      !isConnected() ||
+      saving ||
+      profileState !== "available" ||
+      !resolved ||
+      resolved.profileId !== identity.id ||
+      closePromptOpen ||
+      deletePromptOpen
+    )
+      return;
+    if (
+      (action === "follow" && !peer.setSkillsFollowSource) ||
+      (action === "freeze" && !peer.freezeFollowedSkills) ||
+      (action === "detach" && !peer.detachSkillsSource) ||
+      (action === "clear" && !peer.clearSkillsSelection)
+    )
+      return;
+    if (
+      action === "freeze" &&
+      (resolved.draftError || peer.getSkillsSourceKind?.(identity.id) !== "follow")
+    )
+      return;
+    const profileId = identity.id,
+      revision = selectionRevision,
+      visibility = skillsVisibilityGeneration;
+    const current = () =>
+      !disposed &&
+      !closed &&
+      isConnected() &&
+      skillsVisible &&
+      visibility === skillsVisibilityGeneration &&
+      revision === selectionRevision &&
+      identity.id === profileId;
+    saving = true;
+    refresh();
+    try {
+      await skillsUpdates;
+      if (!current()) return;
+      if (action === "clear") skillsError = undefined;
+      if (!(await flushDraftName(profileId)) || !current()) return;
+      const result =
+        action === "follow"
+          ? await peer.setSkillsFollowSource?.(profileId, skillsSourceId.snapshot.value)
+          : action === "freeze"
+            ? await peer.freezeFollowedSkills?.(profileId)
+            : action === "detach"
+              ? await peer.detachSkillsSource?.(profileId)
+              : await peer.clearSkillsSelection?.(profileId);
+      if (!current()) return;
+      if (result && (result.status === "invalid" || result.status === "conflict")) {
+        status = result.status === "invalid" ? result.error : "Skills source conflict · draft kept";
+        resolved = peer.resolveDraft(profileId);
+      } else {
+        skillsError = undefined;
+        resolved = peer.resolveDraft(profileId);
+        resetSkillsInput();
+        status = "Skills draft updated · Save to publish";
+      }
+    } catch {
+      if (current()) status = mutationFailure("Skills source update failed · draft kept");
+    } finally {
+      if (!disposed && !closed && revision === selectionRevision && identity.id === profileId) {
+        saving = false;
+        if (current()) refresh();
+      }
+    }
+  }
 
   async function changePluginConfigurationSource(
     action: "follow" | "freeze" | "detach",
@@ -2741,6 +3020,18 @@ export function createProfileEditor(
 
   return {
     source,
+    setSkillsVisible(visible: boolean, workspaceIdentity: string): void {
+      if (visible === skillsVisible && workspaceIdentity === skillsWorkspaceIdentity) return;
+      skillsVisible = visible;
+      skillsWorkspaceIdentity = workspaceIdentity;
+      skillsVisibilityGeneration++;
+    },
+    actions: {
+      "profile.skills.follow": () => changeSkillsSource("follow"),
+      "profile.skills.freeze": () => changeSkillsSource("freeze"),
+      "profile.skills.detach": () => changeSkillsSource("detach"),
+      "profile.skills.clear": () => changeSkillsSource("clear"),
+    },
     appearancePreview(): ProfileAppearancePreview | undefined {
       if (
         resolved === null ||
@@ -3131,6 +3422,7 @@ export function createProfileEditor(
         appearanceSourceError ||
         pluginConfigurationSourceError ||
         instructionsSourceError ||
+        skillsError ||
         resolved?.draftError
       ) {
         closeStatus = "Draft invalid · correct the inheritance source before saving";
@@ -3908,6 +4200,7 @@ export function createProfileEditor(
       try {
         await draftNameUpdates;
         await instructionsUpdates;
+        await skillsUpdates;
         const discarded = await peer.discardDraft(profileId);
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         if (!discarded) throw new Error("profile draft could not be discarded");
@@ -3924,6 +4217,8 @@ export function createProfileEditor(
         identity = { id: profileId, label: savedName };
         setDraftNameInput(peer.getDraftName?.(profileId) ?? savedName);
         setInstructionsInput(instructionsValue(restored));
+        skillsError = undefined;
+        resetSkillsInput();
         saving = false;
         appearanceSourceError = undefined;
         authReferencesSourceError = undefined;
@@ -3954,6 +4249,7 @@ export function createProfileEditor(
         appearanceSourceError ||
         pluginConfigurationSourceError ||
         instructionsSourceError ||
+        skillsError ||
         providerBindingSelectionError ||
         saving
       )
@@ -4016,6 +4312,7 @@ export function createProfileEditor(
         appearanceSourceError ||
         pluginConfigurationSourceError ||
         instructionsSourceError ||
+        skillsError ||
         providerBindingSelectionError
       )
         return Promise.resolve();
@@ -4028,6 +4325,7 @@ export function createProfileEditor(
     },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed || closed) return;
+      skillsError = undefined;
       selectionRevision++;
       saving = false;
       closePromptOpen = false;
@@ -4053,12 +4351,15 @@ export function createProfileEditor(
       source.dispose();
       providerBindingSelection.dispose();
       unsubscribeDraftName?.();
+      unsubscribeSkills?.();
       unsubscribeAppearanceColor?.();
       unsubscribeInstructions?.();
       draftName.dispose();
       profileName.dispose();
       instructionsText.dispose();
       instructionsSourceId.dispose();
+      skillsSourceId.dispose();
+      skillsSelection.dispose();
       appearanceSourceId.dispose();
       authReferencesSourceId.dispose();
       pluginConfigurationSourceId.dispose();

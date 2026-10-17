@@ -60,6 +60,33 @@ export function createProfileEditorPeer(
       catalog.freezeFollowedPluginConfiguration(clientId, profileId),
     detachPluginConfigurationSource: (profileId) =>
       catalog.detachPluginConfigurationSource(clientId, profileId),
+    getSkillsSourceKind: (profileId) => catalog.getSkillsSourceKind(clientId, profileId),
+    getSkillsFollowSourceId: (profileId) => catalog.getSkillsFollowSourceId(clientId, profileId),
+    setSkillsSelection(profileId, selectedSkillIds) {
+      const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        skills: {
+          ...draft.sections.skills,
+          local: { ...draft.sections.skills?.local, selectedSkillIds: [...selectedSkillIds] },
+        },
+      });
+    },
+    clearSkillsSelection(profileId) {
+      const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
+      const skills = { ...draft.sections.skills },
+        local = { ...skills.local };
+      Reflect.deleteProperty(local, "selectedSkillIds");
+      if (Object.keys(local).length) skills.local = local;
+      else Reflect.deleteProperty(skills, "local");
+      catalog.updateDraft(clientId, profileId, { ...draft.sections, skills });
+    },
+    setSkillsFollowSource(profileId, sourceProfileId) {
+      catalog.openDraft(clientId, profileId);
+      return catalog.setSkillsFollowSource(clientId, profileId, sourceProfileId);
+    },
+    freezeFollowedSkills: (profileId) => catalog.freezeFollowedSkills(clientId, profileId),
+    detachSkillsSource: (profileId) => catalog.detachSkillsSource(clientId, profileId),
     getInstructionsSourceKind: (profileId) =>
       catalog.getInstructionsSourceKind(clientId, profileId),
     getInstructionsFollowSourceId: (profileId) =>

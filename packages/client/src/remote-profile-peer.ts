@@ -60,6 +60,9 @@ import type {
   ProfileDraftInstructionsDetachResult,
   ProfileDraftInstructionsFollowResult,
   ProfileDraftInstructionsFreezeResult,
+  ProfileDraftSkillsFollowResult,
+  ProfileDraftSkillsFreezeResult,
+  ProfileDraftSkillsDetachResult,
   ProfileDraftSaveResult,
 } from "../../runtime/src/profiles/drafts.ts";
 import type {
@@ -69,6 +72,40 @@ import type {
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
+
+export interface RemoteSkillSettings {
+  readonly projectIdentity: string;
+  readonly profileId: string;
+  readonly revision: number;
+  readonly global: RemoteSkillSettingsLayer;
+  readonly project: RemoteSkillSettingsLayer;
+  readonly effective: {
+    readonly selectedSkillIds: readonly string[];
+    readonly enabledSkillIds: readonly string[];
+    readonly disabledSkillIds: readonly string[];
+    readonly selectionSource: {
+      readonly kind: "cli" | "profile" | "project" | "global";
+      readonly profileId?: string;
+      readonly revision?: string;
+    };
+    readonly enablement: Readonly<
+      Record<
+        string,
+        { readonly enabled: boolean; readonly source: "project" | "global" | "default" }
+      >
+    >;
+  };
+  readonly availableSkillIds: readonly string[];
+}
+export interface RemoteSkillSettingsLayer {
+  readonly selectedSkillIds?: readonly string[];
+  readonly enabled?: Readonly<Record<string, boolean>>;
+}
+export interface RemoteSkillSettingsMutation {
+  readonly status: "updated" | "unchanged" | "conflict";
+  readonly revision: number;
+  readonly scope: "global" | "project";
+}
 
 export interface RemoteWorkspaceSnapshot {
   readonly snapshotFrame: Uint8Array;
@@ -97,6 +134,8 @@ interface CachedProfileView {
   readonly pluginConfigurationFollowSourceId: string | undefined;
   readonly instructionsSourceKind: "follow" | "snapshot" | "none";
   readonly instructionsFollowSourceId: string | undefined;
+  readonly skillsSourceKind?: "follow" | "snapshot" | "none";
+  readonly skillsFollowSourceId?: string;
   readonly draftName: string;
   readonly hasUnsavedChanges: boolean;
   readonly nextDestination: PrivateNextDestination | null;
@@ -112,6 +151,17 @@ export interface RemoteProfilePeer {
     offset: number,
     length: number,
   ): Promise<ControlObject>;
+  getSkillSettings?(profileId: string, projectIdentity: string): Promise<RemoteSkillSettings>;
+  setSkillSettings?(
+    scope: "global" | "project",
+    expectedRevision: number,
+    patch: RemoteSkillSettingsLayer,
+  ): Promise<RemoteSkillSettingsMutation>;
+  clearSkillSettings?(
+    scope: "global" | "project",
+    expectedRevision: number,
+    clear: { readonly selectedSkillIds?: true; readonly enabledSkillIds?: readonly string[] },
+  ): Promise<RemoteSkillSettingsMutation>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -180,6 +230,16 @@ export interface RemoteProfilePeer {
     profileId: string,
   ): CachedProfileView["instructionsSourceKind"] | undefined;
   getInstructionsFollowSourceId(profileId: string): string | undefined;
+  getSkillsSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getSkillsFollowSourceId?(profileId: string): string | undefined;
+  setSkillsSelection?(profileId: string, selectedSkillIds: readonly string[]): Promise<void>;
+  clearSkillsSelection?(profileId: string): Promise<void>;
+  setSkillsFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ): Promise<ProfileDraftSkillsFollowResult>;
+  freezeFollowedSkills?(profileId: string): Promise<ProfileDraftSkillsFreezeResult>;
+  detachSkillsSource?(profileId: string): Promise<ProfileDraftSkillsDetachResult>;
   previewInstructions?(profileId: string): Promise<ControlObject>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(
@@ -834,6 +894,13 @@ function resolvedProfile(value: unknown): ResolvedProfile {
     if (!record(candidate) || !record(candidate["values"]) || !record(candidate["provenance"]))
       throw new Error("private runtime returned an invalid profile section");
   }
+  if (Object.hasOwn(sections, "skills")) {
+    const skills = sections["skills"];
+    if (!record(skills) || !record(skills["values"]) || !record(skills["provenance"]))
+      throw new Error("private runtime returned an invalid Skills profile section");
+    if (Object.hasOwn(skills["values"], "selectedSkillIds"))
+      skillIds(skills["values"]["selectedSkillIds"]);
+  }
   if (
     !Array.isArray(value["warnings"]) ||
     (value["draftError"] !== undefined && typeof value["draftError"] !== "string")
@@ -1003,6 +1070,173 @@ function mcpSettings(value: unknown): EffectiveMcpSettings {
   return Object.freeze({ revision, servers: Object.freeze(servers) });
 }
 
+function skillId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    Array.from(value).length <= 64 &&
+    value === value.toLowerCase() &&
+    /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(value)
+  );
+}
+function skillIds(value: unknown): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 256 ||
+    value.some((id) => !skillId(id)) ||
+    new Set(value).size !== value.length
+  )
+    throw new Error("private runtime returned invalid Skill IDs");
+  return Object.freeze([...value] as string[]);
+}
+function skillLayer(value: unknown, global = false): RemoteSkillSettingsLayer {
+  const input = resultObject(value);
+  if (
+    Object.keys(input).some((key) => key !== "selectedSkillIds" && key !== "enabled") ||
+    (global && (!Object.hasOwn(input, "selectedSkillIds") || !Object.hasOwn(input, "enabled")))
+  )
+    throw new Error("private runtime returned invalid Skill preferences");
+  const enabled: Record<string, boolean> = Object.create(null);
+  if (input["enabled"] !== undefined) {
+    const entries = Object.entries(resultObject(input["enabled"]));
+    if (entries.length > 256)
+      throw new Error("private runtime returned too many Skill preferences");
+    for (const [id, state] of entries) {
+      if (!skillId(id) || typeof state !== "boolean")
+        throw new Error("private runtime returned invalid Skill enablement");
+      enabled[id] = state;
+    }
+  }
+  return Object.freeze({
+    ...(input["selectedSkillIds"] === undefined
+      ? {}
+      : { selectedSkillIds: skillIds(input["selectedSkillIds"]) }),
+    ...(input["enabled"] === undefined ? {} : { enabled: Object.freeze(enabled) }),
+  });
+}
+function skillSettings(
+  value: unknown,
+  profileId: string,
+  projectIdentity: string,
+): RemoteSkillSettings {
+  const input = resultObject(value);
+  if (
+    input["profileId"] !== profileId ||
+    input["projectIdentity"] !== projectIdentity ||
+    !isAbsolute(projectIdentity) ||
+    !mcpRevision(input["revision"])
+  )
+    throw new Error("private runtime returned mismatched Skill settings");
+  const effective = resultObject(input["effective"]);
+  const selectedSkillIds = skillIds(effective["selectedSkillIds"]);
+  const enabledSkillIds = skillIds(effective["enabledSkillIds"]);
+  const disabledSkillIds = skillIds(effective["disabledSkillIds"]);
+  const selection = resultObject(effective["selectionSource"]);
+  const kind = selection["kind"];
+  if (kind !== "cli" && kind !== "profile" && kind !== "project" && kind !== "global")
+    throw new Error("private runtime returned invalid Skill selection source");
+  if (kind === "profile" && (!text(selection["profileId"]) || !text(selection["revision"])))
+    throw new Error("private runtime returned mismatched Skill selection source");
+  const enablement: Record<
+    string,
+    { readonly enabled: boolean; readonly source: "project" | "global" | "default" }
+  > = Object.create(null);
+  const entries = Object.entries(resultObject(effective["enablement"]));
+  if (entries.length > 1536) throw new Error("private runtime returned too many Skill states");
+  for (const [id, raw] of entries) {
+    const state = resultObject(raw),
+      enabled = state["enabled"],
+      source = state["source"];
+    if (
+      !skillId(id) ||
+      typeof enabled !== "boolean" ||
+      (source !== "project" && source !== "global" && source !== "default")
+    )
+      throw new Error("private runtime returned invalid Skill state");
+    enablement[id] = Object.freeze({ enabled, source });
+  }
+  if (
+    enabledSkillIds.some((id) => enablement[id]?.enabled !== true) ||
+    disabledSkillIds.some((id) => enablement[id]?.enabled !== false) ||
+    selectedSkillIds.some(
+      (id) => !(enablement[id]?.enabled ? enabledSkillIds : disabledSkillIds).includes(id),
+    ) ||
+    [...enabledSkillIds, ...disabledSkillIds].some((id) => !selectedSkillIds.includes(id))
+  )
+    throw new Error("private runtime returned inconsistent Skill state");
+  const skills = input["skills"],
+    diagnostics = input["diagnostics"];
+  if (
+    !Array.isArray(skills) ||
+    skills.length > 4096 ||
+    !Array.isArray(diagnostics) ||
+    diagnostics.length > 4128
+  )
+    throw new Error("private runtime returned invalid Skill metadata");
+  const availableSkillIds = skillIds([
+    ...new Set(skills.map((raw) => resultObject(resultObject(raw)["metadata"])["name"])),
+  ]);
+  for (const raw of diagnostics) {
+    const diagnostic = resultObject(raw);
+    if (
+      (diagnostic["skillId"] !== undefined && !skillId(diagnostic["skillId"])) ||
+      ![
+        "invalid-name",
+        "input-limit",
+        "unavailable-root",
+        "missing-skill",
+        "unsafe-path",
+        "safe-open-unavailable",
+        "missing-frontmatter",
+        "frontmatter-limit",
+        "invalid-metadata",
+        "read-failed",
+      ].includes(String(diagnostic["reason"]))
+    )
+      throw new Error("private runtime returned invalid Skill diagnostics");
+  }
+  return Object.freeze({
+    projectIdentity,
+    profileId,
+    revision: input["revision"],
+    global: skillLayer(input["global"], true),
+    project: skillLayer(input["project"]),
+    effective: Object.freeze({
+      selectedSkillIds,
+      enabledSkillIds,
+      disabledSkillIds,
+      selectionSource: Object.freeze(
+        kind === "profile"
+          ? {
+              kind,
+              profileId: String(selection["profileId"]),
+              revision: String(selection["revision"]),
+            }
+          : { kind },
+      ),
+      enablement: Object.freeze(enablement),
+    }),
+    availableSkillIds,
+  });
+}
+function skillMutation(
+  value: unknown,
+  scope: "global" | "project",
+  expectedRevision: number,
+): RemoteSkillSettingsMutation {
+  const input = resultObject(value),
+    status = input["status"],
+    revision = input["revision"];
+  if (
+    input["scope"] !== scope ||
+    !mcpRevision(revision) ||
+    (status !== "updated" && status !== "unchanged" && status !== "conflict") ||
+    (status === "updated" && revision !== expectedRevision + 1) ||
+    (status === "unchanged" && revision !== expectedRevision)
+  )
+    throw new Error("private runtime returned invalid Skill mutation");
+  return Object.freeze({ status, revision, scope });
+}
+
 function wireParams(value: unknown): ControlObject {
   const json = JSON.stringify(value);
   if (json === undefined) throw new Error("private runtime request is not JSON-compatible");
@@ -1048,16 +1282,24 @@ export function createRemoteProfilePeer(
   const views = new Map<string, CachedProfileView>();
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
+  const skillsWriteGenerations = new Map<string, number>();
   let requestNumber = 0;
   let selectedProfileId: string | undefined;
   let selectionGeneration = 0;
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const requestId = `profile-${++requestNumber}`;
     const frame = await connection.sendFrame(
-      encodeRpcRequest(method, `profile-${++requestNumber}`, wireParams(params)),
+      encodeRpcRequest(method, requestId, wireParams(params)),
     );
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
+    if (
+      (method.startsWith("client.skills.settings.") ||
+        method.startsWith("client.profile.skills.")) &&
+      envelope.id !== requestId
+    )
+      throw new Error("private runtime returned a mismatched Skill response");
     if ("error" in envelope) throw new Error(envelope.error.message);
     return envelope.result;
   }
@@ -1093,6 +1335,17 @@ export function createRemoteProfilePeer(
     ) {
       throw new Error("private runtime returned an invalid profile editor projection");
     }
+    const skillsSourceKind = view["skillsSourceKind"];
+    const skillsFollowSourceId = view["skillsFollowSourceId"];
+    if (
+      skillsSourceKind !== undefined &&
+      ((skillsSourceKind !== "follow" &&
+        skillsSourceKind !== "snapshot" &&
+        skillsSourceKind !== "none") ||
+        (skillsFollowSourceId !== null && !stopIdentifier(skillsFollowSourceId)))
+    ) {
+      throw new Error("private runtime returned invalid Skills provenance");
+    }
     const cached = Object.freeze({
       resolved,
       authReferencesSourceKind,
@@ -1106,6 +1359,12 @@ export function createRemoteProfilePeer(
       instructionsSourceKind,
       instructionsFollowSourceId:
         typeof instructionsSourceId === "string" ? instructionsSourceId : undefined,
+      ...(skillsSourceKind === "follow" ||
+      skillsSourceKind === "snapshot" ||
+      skillsSourceKind === "none"
+        ? { skillsSourceKind }
+        : {}),
+      ...(typeof skillsFollowSourceId === "string" ? { skillsFollowSourceId } : {}),
       draftName: view["draftName"],
       hasUnsavedChanges: view["hasUnsavedChanges"],
       nextDestination:
@@ -1113,6 +1372,48 @@ export function createRemoteProfilePeer(
     });
     views.set(resolved.profileId, cached);
     return cached;
+  }
+
+  async function skillProfileMutation(
+    action: string,
+    profileId: string,
+    params: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    if (
+      !stopIdentifier(profileId) ||
+      (action === "follow" && !stopIdentifier(params["sourceProfileId"]))
+    )
+      throw new Error("invalid Skills profile identity");
+    const generation = (skillsWriteGenerations.get(profileId) ?? 0) + 1;
+    skillsWriteGenerations.set(profileId, generation);
+    const value = resultObject(
+      await call(`client.profile.skills.${action}`, { profileId, ...params }),
+    );
+    if (skillsWriteGenerations.get(profileId) !== generation)
+      throw new Error("superseded Skills profile response");
+    const projected = resolvedProfile(value["profile"]);
+    skillIds(projected.sections.skills?.values["selectedSkillIds"] ?? []);
+    if (projected.profileId !== profileId)
+      throw new Error("private runtime returned mismatched Skills profile");
+    if (action !== "set" && action !== "clear") {
+      const result = resultObject(value["result"]);
+      const allowed =
+        action === "follow"
+          ? ["updated", "conflict", "invalid"]
+          : action === "freeze"
+            ? ["frozen", "not-followed", "conflict", "invalid"]
+            : ["detached", "not-attached", "conflict", "invalid"];
+      if (
+        !allowed.includes(String(result["status"])) ||
+        (result["status"] === "invalid" && !text(result["error"])) ||
+        (result["status"] === "conflict" &&
+          (!Array.isArray(result["changedProfileIds"]) ||
+            !result["changedProfileIds"].every(stopIdentifier)))
+      )
+        throw new Error("private runtime returned invalid Skills mutation");
+    }
+    cacheView(value);
+    return value["result"];
   }
 
   function updateProfiles(value: unknown): void {
@@ -1323,6 +1624,48 @@ export function createRemoteProfilePeer(
       }
       return commandId;
     },
+    async getSkillSettings(profileId, projectIdentity) {
+      return skillSettings(
+        await call("client.skills.settings.get", { profileId }),
+        profileId,
+        projectIdentity,
+      );
+    },
+    async setSkillSettings(scope, expectedRevision, patch) {
+      if (!mcpRevision(expectedRevision) || (scope !== "global" && scope !== "project"))
+        throw new Error("invalid Skill mutation request");
+      const validated = skillLayer(patch);
+      if (validated.selectedSkillIds === undefined && validated.enabled === undefined)
+        throw new Error("empty Skill mutation request");
+      return skillMutation(
+        await call("client.skills.settings.set", { scope, expectedRevision, ...validated }),
+        scope,
+        expectedRevision,
+      );
+    },
+    async clearSkillSettings(scope, expectedRevision, clear) {
+      const selectedSkillIds: unknown = clear.selectedSkillIds;
+      if (
+        !mcpRevision(expectedRevision) ||
+        (scope !== "global" && scope !== "project") ||
+        Object.keys(clear).some((key) => key !== "selectedSkillIds" && key !== "enabledSkillIds") ||
+        (selectedSkillIds !== undefined && selectedSkillIds !== true)
+      )
+        throw new Error("invalid Skill clear request");
+      if (selectedSkillIds === undefined && clear.enabledSkillIds === undefined)
+        throw new Error("empty Skill clear request");
+      const validated = {
+        ...(selectedSkillIds === true ? { selectedSkillIds: true } : {}),
+        ...(clear.enabledSkillIds === undefined
+          ? {}
+          : { enabledSkillIds: skillIds(clear.enabledSkillIds) }),
+      };
+      return skillMutation(
+        await call("client.skills.settings.clear", { scope, expectedRevision, ...validated }),
+        scope,
+        expectedRevision,
+      );
+    },
     async getMcpSettings(profileId) {
       return mcpSettings(await call("client.mcp.settings.get", { profileId }));
     },
@@ -1438,6 +1781,27 @@ export function createRemoteProfilePeer(
       );
       cacheView(value);
       return value["result"] as ProfileDraftPluginConfigurationDetachResult;
+    },
+    getSkillsSourceKind: (profileId) => views.get(profileId)?.skillsSourceKind,
+    getSkillsFollowSourceId: (profileId) => views.get(profileId)?.skillsFollowSourceId,
+    async setSkillsSelection(profileId, selectedSkillIds) {
+      await skillProfileMutation("set", profileId, {
+        selectedSkillIds: skillIds(selectedSkillIds),
+      });
+    },
+    async clearSkillsSelection(profileId) {
+      await skillProfileMutation("clear", profileId);
+    },
+    async setSkillsFollowSource(profileId, sourceProfileId) {
+      return (await skillProfileMutation("follow", profileId, {
+        sourceProfileId,
+      })) as ProfileDraftSkillsFollowResult;
+    },
+    async freezeFollowedSkills(profileId) {
+      return (await skillProfileMutation("freeze", profileId)) as ProfileDraftSkillsFreezeResult;
+    },
+    async detachSkillsSource(profileId) {
+      return (await skillProfileMutation("detach", profileId)) as ProfileDraftSkillsDetachResult;
     },
     getInstructionsSourceKind: (profileId) => views.get(profileId)?.instructionsSourceKind,
     getInstructionsFollowSourceId: (profileId) => views.get(profileId)?.instructionsFollowSourceId,

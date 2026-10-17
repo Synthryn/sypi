@@ -820,9 +820,53 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
+  function skillsEditorVisible(): boolean {
+    return (
+      !disposed &&
+      editorCreated &&
+      editorLive &&
+      !editorClosed &&
+      view === "profiles" &&
+      transportAvailable &&
+      runtimeSnapshot.connection === "connected" &&
+      !globalSearch?.isOpen() &&
+      !profileDialogOpen &&
+      !approval &&
+      !commandApproval
+    );
+  }
+
+  function refreshSkillsActions(): void {
+    if (!editorCreated) return;
+    const instance = editor;
+    const identity = JSON.stringify([
+      runtimeSnapshot.profile.id,
+      runtimeSnapshot.projection.identity,
+    ]);
+    instance.setSkillsVisible(skillsEditorVisible(), identity);
+    for (const [commandId, childAction] of Object.entries(instance.actions)) {
+      const action = (context?: UIActionContext) => {
+        if (
+          !context ||
+          context.commandId !== commandId ||
+          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
+          actions[commandId] !== action ||
+          instance !== editor ||
+          !skillsEditorVisible() ||
+          identity !==
+            JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
+        )
+          return;
+        return childAction();
+      };
+      actions[commandId] = action;
+    }
+  }
+
   function invalidate(): void {
     if (disposed) return;
     globalSearch?.updateContext();
+    refreshSkillsActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
   }
@@ -1580,6 +1624,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         context,
       );
       refreshGlobalSearchActions();
+      refreshSkillsActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))

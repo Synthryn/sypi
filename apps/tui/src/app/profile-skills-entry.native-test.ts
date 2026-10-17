@@ -1,0 +1,452 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { UIActionContext } from "sytui";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import type {
+  ProfileEntry,
+  SectionSchemas,
+} from "../../../../packages/runtime/src/profiles/resolve.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { createClientWorkspace } from "./client-app.tsx";
+
+void test(
+  "workspace profile Skills controls mutate only the visible current editor draft",
+  { timeout: 15_000 },
+  async (context) => {
+    const schemas: SectionSchemas = {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    };
+    const profiles = new Map<string, ProfileEntry>([
+      [
+        "child",
+        {
+          status: "available",
+          definition: {
+            id: "child",
+            displayName: "Child",
+            revision: "child-1",
+            sections: {
+              instructions: { local: { text: "Keep instructions" } },
+            },
+          },
+        },
+      ],
+      [
+        "parent",
+        {
+          status: "available",
+          definition: {
+            id: "parent",
+            displayName: "Parent",
+            revision: "parent-1",
+            sections: {
+              skills: { local: { selectedSkillIds: ["alpha"] } },
+            },
+          },
+        },
+      ],
+    ]);
+    const catalog = new ProfileDraftCatalog({
+      profiles,
+      schemas,
+      builtin: {
+        revision: "builtin-1",
+        sections: {
+          authReferences: {},
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set<string>(), model: new Set<string>() },
+    });
+    const peer = createProfileEditorPeer(catalog, "workspace-skills");
+    const setSkillsSelection = peer.setSkillsSelection?.bind(peer);
+    if (!setSkillsSelection) throw new Error("Skills selection unavailable");
+    let selectionWritten = Promise.resolve();
+    peer.setSkillsSelection = (profileId, ids) => {
+      const result = setSkillsSelection(profileId, ids);
+      selectionWritten = Promise.resolve(result);
+      return result;
+    };
+    const frame = new TextEncoder().encode(
+      JSON.stringify({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: {
+          runtimeId: "runtime-skills",
+          historyId: "history-skills",
+          sessionId: "session-skills",
+        },
+        cursor: "0",
+        state: {
+          submissions: [],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "quiescent",
+        },
+        recent: [],
+      }) + "\n",
+    );
+    const replay = replayEventProjection(frame, []);
+    if (replay.status !== "applied") throw new Error("workspace snapshot unavailable");
+    const snapshot = {
+      connection: "connected" as const,
+      profile: { id: "child", label: "Child" },
+      projection: replay.projection,
+      transcript: [],
+    };
+    const workspace = createClientWorkspace({
+      initialSnapshotFrame: frame,
+      initialSnapshot: snapshot,
+      profilePeer: peer,
+      requestResync: (reason) => {
+        throw new Error(reason);
+      },
+      sendFrame: async () => {
+        throw new Error("Skills controls must not submit a message");
+      },
+    });
+    let trustedInput: UIActionContext | undefined;
+    let pendingAction = Promise.resolve();
+    let heldMutation: Promise<unknown> = Promise.resolve();
+    let releaseHeld: (() => void) | undefined;
+    let restoreHeld: (() => void) | undefined;
+    let actionEntered: (() => void) | undefined;
+    let observeHeldClick: (() => Promise<void>) | undefined;
+    const rendererActions = new Proxy(workspace.actions, {
+      get(target, commandId: string | symbol) {
+        const action = Reflect.get(target, commandId);
+        if (typeof action !== "function") return action;
+        return (input?: UIActionContext) => {
+          trustedInput = input;
+          pendingAction = Promise.resolve(Reflect.apply(action, target, [input]));
+          if (commandId === "profile.skills.follow") actionEntered?.();
+          return pendingAction;
+        };
+      },
+    });
+    const renderer = testRender(workspace.source, {
+      viewport: { columns: 120, rows: 100 },
+      actions: rendererActions,
+    });
+    async function joinHeldWork(): Promise<void> {
+      const results = await Promise.allSettled([heldMutation, pendingAction, observeHeldClick?.()]);
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+    }
+    context.after(async () => {
+      releaseHeld?.();
+      restoreHeld?.();
+      try {
+        await joinHeldWork();
+      } finally {
+        renderer.dispose();
+        workspace.source.dispose();
+      }
+    });
+    async function idle() {
+      await renderer.user.idle();
+    }
+    async function click(name: string) {
+      pendingAction = Promise.resolve();
+      assert.ok(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      );
+      await pendingAction;
+      await idle();
+    }
+    async function fill(name: string, value: string) {
+      const target = renderer.screen.getByRole("textbox", { name });
+      const focusResult = await renderer.user.clickTarget(target);
+      if (!focusResult.ok) {
+        const geometry = renderer.native.applied.geometry ?? renderer.native.geometry;
+        const evidence = JSON.stringify(
+          {
+            focusResult,
+            target: {
+              nodeId: target.nodeId,
+              role: target.role,
+              name: target.name,
+              state: target.node?.state,
+              bounds: target.node?.bounds,
+            },
+            viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+            acknowledgement: renderer.native.acknowledgement,
+            placement: renderer.output.rendered.layout.placements.find(
+              ({ id }) => id === target.nodeId,
+            ),
+            nativePlacement: geometry?.placements.find(({ node }) => node === target.nodeId),
+          },
+          (_key, entry: unknown) =>
+            entry instanceof Error
+              ? { name: entry.name, message: entry.message }
+              : typeof entry === "bigint"
+                ? entry.toString()
+                : entry,
+        );
+        assert.ok(focusResult.ok, Buffer.from(evidence).subarray(0, 16_000).toString("utf8"));
+      }
+      assert.ok((await renderer.user.fill(value)).ok);
+      await idle();
+    }
+    const draft = () => peer.resolveDraft("child");
+    const sourceKind = () => peer.getSkillsSourceKind?.("child");
+    await idle();
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    await click("Profiles");
+    await fill("Skills follow source ID", "parent");
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow");
+    assert.deepEqual(draft().sections.skills.values["selectedSkillIds"], ["alpha"]);
+    assert.equal(catalog.hasUnsavedChanges("workspace-skills", "child"), true);
+    assert.equal(draft().sections.instructions.values["text"], "Keep instructions");
+
+    await fill("Profile selected Skill IDs (JSON array)", '["beta"]');
+    await selectionWritten;
+    assert.deepEqual(draft().sections.skills.values["selectedSkillIds"], ["beta"]);
+    await click("Clear local Skills selection");
+    assert.deepEqual(draft().sections.skills.values["selectedSkillIds"], ["alpha"]);
+    await click("Freeze followed Skills");
+    assert.equal(sourceKind(), "snapshot");
+    await click("Detach Skills source");
+    assert.equal(sourceKind(), "none");
+
+    if (!trustedInput) throw new Error("native input context unavailable");
+    const followInput = { ...trustedInput, commandId: "profile.skills.follow" };
+    await fill("Skills follow source ID", "parent");
+    const stale = workspace.actions["profile.skills.follow"];
+    if (!stale) throw new Error("workspace Skills forwarding unavailable");
+    await stale();
+    await stale({ ...followInput, commandId: "profile.skills.detach" });
+    assert.equal(sourceKind(), "none", "missing or wrong command context cannot mutate");
+    await click("Session");
+    await stale(followInput);
+    assert.equal(sourceKind(), "none", "hidden editor cannot mutate");
+    await click("Profiles");
+    await stale(followInput);
+    assert.equal(sourceKind(), "none", "old visibility lifetime cannot mutate after reopening");
+    await fill("Skills follow source ID", "parent");
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow", "current native input remains permitted");
+
+    await click("Detach Skills source");
+    await fill("Skills follow source ID", "parent");
+    const beforeOverlay = workspace.actions["profile.skills.follow"];
+    if (!beforeOverlay) throw new Error("overlay forwarding unavailable");
+    await click("Search");
+    assert.match(renderer.screen.captureText(), /Search/);
+    await beforeOverlay(followInput);
+    assert.equal(sourceKind(), "none", "overlay hides the editor");
+    await workspace.actions["global-search.close"]?.({
+      ...followInput,
+      commandId: "global-search.close",
+    });
+    await idle();
+    assert.ok(!renderer.screen.queryByRole("dialog", { name: "Search" }));
+    await beforeOverlay(followInput);
+    assert.equal(sourceKind(), "none", "closing an overlay cannot revive its cached handler");
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow", "fresh native handler works after overlay closure");
+    await click("Detach Skills source");
+    await fill("Skills follow source ID", "parent");
+    const beforeClose = workspace.actions["profile.skills.follow"];
+    if (!beforeClose) throw new Error("current forwarding unavailable");
+    await workspace.actions["profile.discard"]?.();
+    await Promise.resolve(workspace.actions["profile.close.request"]?.());
+    await idle();
+    await beforeClose(followInput);
+    assert.equal(sourceKind(), "none", "closed editor cannot mutate");
+    await click("Profiles");
+    await fill("Skills follow source ID", "parent");
+    await beforeClose(followInput);
+    assert.equal(
+      sourceKind(),
+      "none",
+      "callback from disposed editor cannot mutate its replacement",
+    );
+    await fill("Skills follow source ID", "parent");
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow");
+
+    await click("Detach Skills source");
+    await fill("Skills follow source ID", "parent");
+    // Hold a real selection update while Follow waits, without hiding Profiles.
+    const select = peer.setSkillsSelection.bind(peer);
+    let enterSelection!: () => void;
+    let releaseSelection!: () => void;
+    const selectionEntered = new Promise<void>((resolve) => {
+      enterSelection = resolve;
+    });
+    const selectionRelease = new Promise<void>((resolve) => {
+      releaseSelection = resolve;
+    });
+    releaseHeld = releaseSelection;
+    restoreHeld = () => {
+      peer.setSkillsSelection = select;
+    };
+    peer.setSkillsSelection = (profileId, ids) => {
+      const mutation = (async () => {
+        await select(profileId, ids);
+        enterSelection();
+        await selectionRelease;
+      })();
+      heldMutation = mutation;
+      return mutation;
+    };
+    await fill("Profile selected Skill IDs (JSON array)", '["held"]');
+    await selectionEntered;
+    const waitingEntered = new Promise<void>((resolve) => {
+      actionEntered = resolve;
+    });
+    const waitingClick = renderer.user
+      .clickTarget(renderer.screen.getByRole("button", { name: "Follow Skills source" }))
+      .then(
+        (result) => ({ result }),
+        (cause: unknown) => ({ cause }),
+      );
+    observeHeldClick = async () => {
+      const outcome = await waitingClick;
+      if ("cause" in outcome) throw outcome.cause;
+      assert.ok(outcome.result.ok);
+      assert.equal(outcome.result.value.command?.commandId, "profile.skills.follow");
+      assert.equal(outcome.result.value.pointer?.activated, true);
+    };
+    try {
+      await Promise.race([
+        waitingEntered,
+        waitingClick.then((outcome) => {
+          if ("cause" in outcome) throw outcome.cause;
+          assert.ok(outcome.result.ok);
+          throw new Error("Follow click completed without entering the held action");
+        }),
+      ]);
+      workspace.updateSnapshot(
+        { ...snapshot, profile: { id: "parent", label: "Parent" } },
+        frame,
+        undefined,
+        undefined,
+      );
+    } finally {
+      actionEntered = undefined;
+      releaseSelection();
+      peer.setSkillsSelection = select;
+      await joinHeldWork();
+    }
+    await idle();
+    assert.equal(sourceKind(), "none", "entered Follow cannot issue after a context transition");
+    assert.deepEqual(draft().sections.skills.values["selectedSkillIds"], ["held"]);
+    peer.setSkillsSelection = select;
+    workspace.updateSnapshot(snapshot, frame, undefined, undefined);
+    await idle();
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow", "current context still permits Follow");
+
+    // An issued mutation may finish, but its old-context result cannot replace the editor view.
+    await click("Detach Skills source");
+    await fill("Profile name", "Context transition draft");
+    const follow = peer.setSkillsFollowSource?.bind(peer);
+    if (!follow) throw new Error("Skills follow unavailable");
+    let enterFollow!: () => void;
+    let releaseFollow!: () => void;
+    const followEntered = new Promise<void>((resolve) => {
+      enterFollow = resolve;
+    });
+    const followRelease = new Promise<void>((resolve) => {
+      releaseFollow = resolve;
+    });
+    releaseHeld = releaseFollow;
+    restoreHeld = () => {
+      peer.setSkillsFollowSource = follow;
+    };
+    peer.setSkillsFollowSource = (profileId, sourceProfileId) => {
+      const mutation = (async () => {
+        const result = await follow(profileId, sourceProfileId);
+        enterFollow();
+        await followRelease;
+        return result;
+      })();
+      heldMutation = mutation;
+      return mutation;
+    };
+    await fill("Skills follow source ID", "parent");
+    const lateClick = renderer.user
+      .clickTarget(renderer.screen.getByRole("button", { name: "Follow Skills source" }))
+      .then(
+        (result) => ({ result }),
+        (cause: unknown) => ({ cause }),
+      );
+    observeHeldClick = async () => {
+      const outcome = await lateClick;
+      if ("cause" in outcome) throw outcome.cause;
+      assert.ok(outcome.result.ok);
+      assert.equal(outcome.result.value.command?.commandId, "profile.skills.follow");
+      assert.equal(outcome.result.value.pointer?.activated, true);
+    };
+    try {
+      await Promise.race([
+        followEntered,
+        lateClick.then((outcome) => {
+          if ("cause" in outcome) throw outcome.cause;
+          assert.ok(outcome.result.ok);
+          throw new Error("Follow click completed without entering the held mutation");
+        }),
+      ]);
+      workspace.updateSnapshot(
+        { ...snapshot, profile: { id: "parent", label: "Parent" } },
+        frame,
+        undefined,
+        undefined,
+      );
+    } finally {
+      releaseFollow();
+      peer.setSkillsFollowSource = follow;
+      await joinHeldWork();
+    }
+    await idle();
+    assert.doesNotMatch(
+      renderer.screen.captureText(),
+      /Skills draft updated/,
+      "old-context completion must not publish its editor status",
+    );
+    assert.equal(peer.getDraftName?.("child"), "Context transition draft");
+    peer.setSkillsFollowSource = follow;
+    workspace.updateSnapshot(snapshot, frame, undefined, undefined);
+    await idle();
+    await click("Detach Skills source");
+    await fill("Skills follow source ID", "parent");
+    const wrongProfile = workspace.actions["profile.skills.follow"];
+    if (!wrongProfile) throw new Error("current forwarding unavailable");
+    workspace.updateSnapshot(
+      { ...snapshot, profile: { id: "parent", label: "Parent" } },
+      frame,
+      undefined,
+      undefined,
+    );
+    await wrongProfile(followInput);
+    assert.equal(sourceKind(), "none", "changed runtime profile cannot reuse old input");
+    workspace.updateSnapshot(snapshot, frame, undefined, undefined);
+    await Promise.resolve(workspace.actions["workspace.profiles"]?.());
+    await idle();
+    await wrongProfile(followInput);
+    assert.equal(
+      sourceKind(),
+      "none",
+      "returning to the old identity cannot revive an old handler",
+    );
+    await click("Follow Skills source");
+    assert.equal(sourceKind(), "follow");
+    workspace.source.dispose();
+    await workspace.actions["profile.skills.detach"]?.({
+      ...followInput,
+      commandId: "profile.skills.detach",
+    });
+    assert.equal(sourceKind(), "follow", "disposed workspace cannot mutate");
+  },
+);
