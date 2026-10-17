@@ -170,7 +170,12 @@ function interruptedMessagesResponse(signal: AbortSignal): Response {
       controller.enqueue(
         new TextEncoder().encode(
           events
-            .map((value) => `event: ${value["type"]}\ndata: ${JSON.stringify(value)}\n\n`)
+            .map((value) => {
+              const type = value["type"];
+              if (typeof type !== "string")
+                throw new Error("Messages fixture event type must be a string");
+              return `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
+            })
             .join(""),
         ),
       );
