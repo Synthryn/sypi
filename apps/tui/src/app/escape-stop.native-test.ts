@@ -376,7 +376,61 @@ void test(
       assert.deepEqual(current.decisions, []);
       assert.deepEqual(current.sent, []);
       await current.click("Commands");
-      assert.match(renderer.screen.captureText(), /call-command/u);
+      const details = renderer.screen.getByRole("region", { name: "command approval details" });
+      assert.ok(details.nodeId);
+      const press = async (key: string) => {
+        const result = await renderer.user.keyboard(key);
+        if (!result.ok)
+          throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
+        await renderer.user.idle();
+        return result.value;
+      };
+      const scrollPlacement = () => {
+        const placement = renderer.native.applied.geometry?.placements.find(
+          (candidate) => candidate.node === details.nodeId,
+        );
+        assert.ok(placement, "native geometry must include command approval details");
+        return placement;
+      };
+      const assertCommandDisclosure = async () => {
+        for (let tabs = 0; tabs < 32 && renderer.screen.queryFocused() !== details.nodeId; tabs++) {
+          await press("Tab");
+        }
+        renderer.screen.assertFocus(details.nodeId);
+        const top = scrollPlacement();
+        assert.equal(top.scrollOffset.rows, 0);
+        const bottomRow = Math.max(0, top.scrollExtent.height - top.contentRect.height);
+        assert.ok(
+          bottomRow > top.scrollOffset.rows,
+          "command details must require native scrolling",
+        );
+        const end = await press("End");
+        assert.equal(end.command?.commandId, "command-approval.scroll");
+        const bottom = scrollPlacement();
+        assert.equal(bottom.scrollOffset.rows, bottomRow);
+        assert.ok(bottom.scrollOffset.rows > top.scrollOffset.rows);
+        const raster = renderer.screen.captureText().replace(/\s+/gu, "");
+        for (const field of [
+          `Profile: ${execution.profileId}`,
+          `Run: ${execution.runId}`,
+          `Generation: ${execution.generation}`,
+          `Configuration: ${execution.configRevision}`,
+          `Call: ${approval.callId}`,
+          `Action binding: ${approval.bindings.action}`,
+          `Context binding: ${approval.bindings.context}`,
+          `Policy binding: ${approval.bindings.policy}`,
+          `Decision binding: ${approval.bindings.decision}`,
+        ]) {
+          assert.ok(
+            raster.includes(field.replace(/\s+/gu, "")),
+            `native disclosure must show ${field}`,
+          );
+        }
+        const home = await press("Home");
+        assert.equal(home.command?.commandId, "command-approval.scroll");
+        assert.equal(scrollPlacement().scrollOffset.rows, 0);
+      };
+      await assertCommandDisclosure();
       const modeButton = renderer.screen.getByRole("button", { name: "Select Auto-approve mode" });
       assert.ok(modeButton.nodeId);
       for (
@@ -391,7 +445,7 @@ void test(
       const approvalEscape = await renderer.user.keyboard({ key: "Escape" });
       assert.ok(approvalEscape.ok);
       await renderer.user.idle();
-      assert.match(renderer.screen.captureText(), /call-command/u);
+      await assertCommandDisclosure();
       assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
       assert.deepEqual(current.decisions, []);
       assert.match(renderer.screen.captureText(), /Stop pending/u);
@@ -403,12 +457,12 @@ void test(
       current.terminal("unrelated-work");
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /Stop pending/u);
-      assert.match(renderer.screen.captureText(), /call-command/u);
+      await assertCommandDisclosure();
       assert.deepEqual(current.decisions, []);
       current.terminal(target.submissionId);
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
-      assert.match(renderer.screen.captureText(), /call-command/u);
+      await assertCommandDisclosure();
       assert.deepEqual(current.decisions, []);
       workspace.disconnect();
       await current.click("Session");
