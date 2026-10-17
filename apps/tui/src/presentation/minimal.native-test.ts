@@ -338,7 +338,7 @@ void test(
                 }),
               );
               const capture = renderer.screen.captureText();
-              assert.match(capture, /Approve edit/u);
+              assert.match(capture, /Approve file edit/u);
               assert.match(capture, /Deny/u);
               return JSON.stringify({ viewport: `${columns}x${rows}`, text: capture, actions });
             };
@@ -496,7 +496,6 @@ void test(
             }
             assert.equal(placement.scrollOffset.rows, 0);
             assert.match(renderer.screen.captureText(), /Review the requested file change/u);
-            assert.ok(renderer.screen.captureText().includes("allowed/notes.txt"));
             visualEvidence.push(
               `--- compact approval disclosure at top ---${JSON.stringify({
                 scrollOffset: placement.scrollOffset,
@@ -505,6 +504,31 @@ void test(
                 text: renderer.screen.captureText(),
               })}`,
             );
+            for (
+              let attempts = 0;
+              !renderer.screen.captureText().includes("allowed/notes.txt") &&
+              placement.scrollOffset.rows < maximumScroll &&
+              attempts < maximumScroll;
+              attempts++
+            ) {
+              const before: number = placement.scrollOffset.rows;
+              const down = await renderer.user.keyboard({ key: "ArrowDown" });
+              if (!down.ok)
+                throw new Error(`${down.error.code}: ${down.error.received.join(", ")}`);
+              assert.equal(down.value.command?.commandId, "approval.scroll");
+              assert.equal(
+                down.value.command?.targetId === undefined || down.value.command?.targetId === null
+                  ? null
+                  : String(down.value.command.targetId),
+                focusedDetailsNodeId,
+              );
+              assert.equal((await renderer.user.idle()).ok, true);
+              placement = approvalDetailsPlacement(focusedDetailsNodeId);
+              assert.ok(placement.scrollOffset.rows > before);
+              assert.ok(placement.scrollOffset.rows > 0);
+              assert.ok(placement.scrollOffset.rows <= maximumScroll);
+            }
+            assert.ok(renderer.screen.captureText().includes("allowed/notes.txt"));
             visualEvidence.push(
               `--- compact pending approval controls ---\n${assertControls(40, 24)}`,
             );
