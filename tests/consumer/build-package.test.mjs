@@ -622,6 +622,11 @@ test("one private package launches either selected SyTUI presentation", async ()
     false,
   );
 
+  const npmCli = process.env["npm_execpath"];
+  assert.ok(
+    npmCli && existsSync(npmCli) && statSync(npmCli).isFile(),
+    "npm_execpath must name an existing prepared npm CLI",
+  );
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sypi-installed-commands-")));
   const prefix = join(scratch, "prefix");
   const workspaceDirectory = join(scratch, "workspace");
@@ -699,8 +704,9 @@ test("one private package launches either selected SyTUI presentation", async ()
     mkdirSync(workspaceDirectory, { mode: 0o700 });
     writeFileSync(preservedWorkspaceFile, "preserve this workspace file\n", { mode: 0o600 });
     execFileSync(
-      "npm",
+      process.execPath,
       [
+        npmCli,
         "install",
         "--offline",
         "--ignore-scripts",
