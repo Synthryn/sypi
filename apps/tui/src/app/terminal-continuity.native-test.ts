@@ -301,7 +301,7 @@ void test(
       assert.doesNotMatch(renderer.screen.captureText(), /original A result/u);
       assert.deepEqual(decisions, []);
       assert.ok(resyncs.includes("invalid-runtime-terminal-target"));
-      workspace.actions["workspace.session"]?.();
+      await workspace.actions["workspace.session"]?.();
       terminal({
         identity: other.runtime.projection.identity,
         execution: { ...execution, profileId: "profile-b" },
@@ -360,7 +360,7 @@ void test(
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /original-a.txt/u);
       assert.ok(resyncs.includes("pending-file-approval-owner-unresolved"));
-      workspace.actions["workspace.session"]?.();
+      await workspace.actions["workspace.session"]?.();
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /received result/u);
       const other = snapshot(
@@ -387,7 +387,7 @@ void test(
           },
         }),
       );
-      workspace.actions["workspace.approvals"]?.();
+      await workspace.actions["workspace.approvals"]?.();
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /original-a.txt/u);
       assert.match(renderer.screen.captureText(), /task association unavailable/u);

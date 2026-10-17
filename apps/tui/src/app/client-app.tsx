@@ -1927,7 +1927,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           invalidate();
           return;
         }
-        const id = `assistant-${params["submissionId"]}`;
+        const id = `assistant-${settledTarget.submissionId}`;
         const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
         const content =
           typeof params["text"] === "string"
