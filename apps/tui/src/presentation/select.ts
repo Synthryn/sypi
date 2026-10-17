@@ -70,7 +70,10 @@ export function displayAppearanceText(
 export interface WorkspacePresentationFrame {
   readonly viewport: UIViewport;
   readonly palette?: PresentationPalette;
-  readonly renderToolbar: (mode: PresentationMode) => UIElement;
+  readonly renderToolbar: (
+    mode: PresentationMode,
+    region?: "navigation" | "priority" | "menu",
+  ) => UIElement;
   readonly renderContent: (viewport: UIViewport) => UIElement;
 }
 

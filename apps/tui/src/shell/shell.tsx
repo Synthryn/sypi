@@ -72,6 +72,7 @@ export function createRuntimeClientShell(
   sendFrame: RuntimeClientPeer,
   fullBranding = false,
   getPalette: () => PresentationPalette | undefined = () => undefined,
+  presentation: "full" | "minimal" = "full",
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -260,6 +261,45 @@ export function createRuntimeClientShell(
           <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
         </Panel>
       );
+
+      if (presentation === "minimal") {
+        return (
+          <Stack
+            {...fullSurfaceStyle(palette.canvas)}
+            className="col h-full overflow-clip"
+            direction="column"
+            label="Minimal session"
+          >
+            <Text
+              {...textProps(palette.muted, "fg-muted", "muted")}
+              text={displayAppearanceText(
+                `${current.connection} · ${current.profile.label}${pending.length ? ` · ${pending.length} approvals` : ""}`,
+                palette.textDisplay,
+              )}
+            />
+            <Panel
+              {...fullSurfaceStyle(palette.canvas)}
+              className="col grow overflow-clip"
+              label="conversation"
+            >
+              {transcript.view(columns, Math.max(0, rows - 9))}
+            </Panel>
+            <Panel
+              {...fullSurfaceStyle(palette.surface)}
+              className="col gap-1 bg-surface border-border"
+              label="message composer"
+            >
+              {composer.source.render(composer.source.getSnapshot(), context)}
+              {displayedComposerMessage === undefined ? null : (
+                <Text
+                  {...textProps(palette.coral, undefined, "muted")}
+                  text={displayedComposerMessage}
+                />
+              )}
+            </Panel>
+          </Stack>
+        );
+      }
 
       return (
         <AppShell
