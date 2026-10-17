@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import * as nodeModule from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -35,6 +36,8 @@ function parseArgs(args) {
   let caseName;
   let processScope;
   let externalInputsFile;
+  let runnerKind = "ordinary";
+  let nativeInputsFile;
   let deadlineMs = MAX_DEADLINE_MS;
   for (let i = 0; i < args.length; i++) {
     const option = args[i];
@@ -54,6 +57,15 @@ function parseArgs(args) {
       externalInputsFile = args[++i];
       if (!externalInputsFile || externalInputsFile.startsWith("--"))
         fail("--external-inputs requires a reviewed prepared closure file");
+    } else if (option === "--runner") {
+      if (runnerKind !== "ordinary") fail("--runner may be supplied only once");
+      runnerKind = args[++i];
+      if (runnerKind !== "native-tool-vitest") fail("unsupported named runner");
+    } else if (option === "--native-tool-inputs") {
+      if (nativeInputsFile !== undefined) fail("--native-tool-inputs may be supplied only once");
+      nativeInputsFile = args[++i];
+      if (!nativeInputsFile || nativeInputsFile.startsWith("--"))
+        fail("--native-tool-inputs requires a reviewed prepared closure file");
     } else if (option === "--deadline-ms") {
       const raw = args[++i];
       if (!/^[1-9]\d*$/u.test(raw ?? "")) fail("--deadline-ms must be a positive integer");
@@ -68,7 +80,17 @@ function parseArgs(args) {
   if (processScope !== "group")
     fail("--process-scope group is required; other process boundaries are unsupported");
   if (files.length === 0) fail("at least one --files selection is required");
-  return { files, caseName, deadlineMs, processScope, externalInputsFile };
+  if ((runnerKind === "native-tool-vitest") !== (nativeInputsFile !== undefined))
+    fail("named native-tool runner requires its separate frozen native-tool inputs");
+  return {
+    files,
+    caseName,
+    deadlineMs,
+    processScope,
+    externalInputsFile,
+    runnerKind,
+    nativeInputsFile,
+  };
 }
 
 function isWithin(root, path) {
@@ -234,7 +256,7 @@ function inputCandidateStates(paths, deadlineAt) {
   return states;
 }
 
-function readPreparedInputs(path) {
+function readPreparedInputs(path, nativeTools = false) {
   if (path === undefined) return [];
   if (!existsSync(path) || !statSync(path).isFile())
     fail("reviewed prepared closure file is unavailable");
@@ -258,26 +280,76 @@ function readPreparedInputs(path) {
       fail(`prepared input is unavailable or not canonical: ${item.id}`);
     if (seen.has(item.id)) fail(`prepared input is duplicated: ${item.id}`);
     seen.add(item.id);
-    if (item.id.endsWith(".node"))
+    if (nativeTools && !item.id.endsWith(".node"))
+      fail(`native-tool closure requires an exact native addon: ${item.id}`);
+    if (!nativeTools && item.id.endsWith(".node"))
       fail(`native artifact requires a named direct runner: ${item.id}`);
     if (hash(item.id) !== item.sha256) fail(`prepared input identity differs: ${item.id}`);
     return { id: item.id, sha256: item.sha256, kind: "file", preparedExternal: true };
   });
 }
 
-function readInputReceipt(path, baseline, deadlineAt) {
+function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
   if (!existsSync(path) || statSync(path).size === 0)
     fail("runner produced no import/setup receipt");
   if (statSync(path).size > MAX_INPUT_RECEIPT_BYTES)
     fail(`import/setup receipt exceeded ${MAX_INPUT_RECEIPT_BYTES} bytes`);
   const inputs = new Map();
+  const bootstrap = [];
   for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
     const item = JSON.parse(line);
+    if (item.kind === "bootstrap-event" && nativeTools.length > 0) {
+      bootstrap.push(item);
+      continue;
+    }
     if (typeof item.id !== "string" || !/^[a-f0-9]{64}$/u.test(item.sha256)) {
       fail("runner produced an invalid import/setup identity");
     }
     const prior = inputs.get(item.id);
     if (prior && prior.sha256 !== item.sha256) fail(`input changed during collection: ${item.id}`);
+    if (item.loadedSourceSha256 !== undefined) {
+      if (
+        !/^[a-f0-9]{64}$/u.test(item.loadedSourceSha256) ||
+        !/^[a-f0-9]{64}$/u.test(item.executedSourceSha256)
+      )
+        fail("runner produced an invalid executed source identity");
+      if (prior?.executedSourceSha256 && prior.executedSourceSha256 !== item.executedSourceSha256)
+        fail(`conflicting executed startup source across workers: ${item.id}`);
+      let expected = item.sha256;
+      if (
+        item.sourceContract === "node22.23.2-strip" &&
+        /\.(?:ts|mts|cts)$/u.test(item.id) &&
+        process.version === "v22.23.2" &&
+        typeof nodeModule.stripTypeScriptTypes === "function"
+      ) {
+        expected = createHash("sha256")
+          .update(nodeModule.stripTypeScriptTypes(readFileSync(item.id, "utf8"), { mode: "strip" }))
+          .digest("hex");
+        const typed =
+          item.loadedFormat === "module-typescript" || item.loadedFormat === "commonjs-typescript";
+        if (
+          !(typed && item.loadedSourceSha256 === item.sha256) &&
+          !(
+            (typed || item.loadedFormat === "module" || item.loadedFormat === "commonjs") &&
+            item.loadedSourceSha256 === expected
+          )
+        )
+          fail(`unexplained executed startup source: ${item.id}`);
+      } else if (
+        item.sourceContract !== "raw" ||
+        item.loadedSourceSha256 !== expected ||
+        (!["module", "commonjs", "json"].includes(item.loadedFormat) &&
+          !(
+            item.loadedFormat === "node22.23.2-deferred" &&
+            process.version === "v22.23.2" &&
+            item.id.endsWith(".js")
+          ))
+      ) {
+        fail(`unexplained executed startup source: ${item.id}`);
+      }
+      if (item.executedSourceSha256 !== expected)
+        fail(`executed startup source is not bound to reviewed input: ${item.id}`);
+    }
     inputs.set(item.id, { ...prior, ...item });
   }
   for (const [id, sha256] of baseline) {
@@ -291,7 +363,11 @@ function readInputReceipt(path, baseline, deadlineAt) {
         fail(`imported input changed or vanished during execution: ${item.id}`);
       }
       if (item.id.endsWith(".node")) item.nativeArtifact = true;
-      if (item.nativeArtifact) fail(`native artifact requires a named direct runner: ${item.id}`);
+      if (
+        item.nativeArtifact &&
+        !nativeTools.some((native) => native.id === item.id && native.sha256 === item.sha256)
+      )
+        fail(`native artifact requires a named direct runner: ${item.id}`);
       const relativePath = relative(ROOT, item.id);
       if (
         isWithin(ROOT, item.id) &&
@@ -312,8 +388,52 @@ function readInputReceipt(path, baseline, deadlineAt) {
             : "external"),
     };
   });
-  const digest = createHash("sha256").update(JSON.stringify(receipt)).digest("hex");
-  return { receipt, digest };
+  if (nativeTools.length > 0) {
+    const expected = new Set(["main"]);
+    const handshakes = new Map();
+    for (const event of bootstrap) {
+      if (typeof event.worker !== "string" || !/^(?:main|worker-[1-9]\d*)$/u.test(event.worker))
+        fail("invalid native-tool worker identity");
+      if (event.event === "created") {
+        if (event.worker === "main" || expected.has(event.worker))
+          fail("duplicate native-tool worker creation");
+        expected.add(event.worker);
+      } else if (event.event === "handshake") {
+        if (!Number.isSafeInteger(event.pid) || event.pid <= 0 || handshakes.has(event.worker))
+          fail("invalid or duplicate native-tool preload handshake");
+        if (
+          event.node !== process.version ||
+          event.modules !== process.versions.modules ||
+          event.napi !== process.versions.napi
+        )
+          fail("native-tool worker runtime identity differs");
+        handshakes.set(event.worker, event);
+      } else if (event.event === "native-loaded") {
+        if (!nativeTools.some((native) => native.id === event.id && native.sha256 === event.sha256))
+          fail("unexpected native-tool load identity");
+      } else {
+        fail("unsupported native-tool bootstrap event");
+      }
+    }
+    if (
+      expected.size < 2 ||
+      expected.size !== handshakes.size ||
+      [...expected].some((worker) => !handshakes.has(worker))
+    )
+      fail("native-tool preload or worker handshake is missing");
+    if (
+      !bootstrap.some(
+        (event) =>
+          event.event === "native-loaded" &&
+          nativeTools.some((native) => native.id === event.id && native.sha256 === event.sha256),
+      )
+    )
+      fail("named native-tool runner produced no actual native load receipt");
+  }
+  const digest = createHash("sha256")
+    .update(JSON.stringify(nativeTools.length > 0 ? { receipt, bootstrap } : receipt))
+    .digest("hex");
+  return { receipt, digest, ...(nativeTools.length > 0 ? { bootstrap } : {}) };
 }
 
 function compareFingerprints(before) {
@@ -669,21 +789,43 @@ function summarizeReport(report, selected, caseName, lane) {
 
 async function main() {
   const started = performance.now();
-  const { files, caseName, deadlineMs, processScope, externalInputsFile } = parseArgs(
-    process.argv.slice(2),
-  );
+  const {
+    files,
+    caseName,
+    deadlineMs,
+    processScope,
+    externalInputsFile,
+    runnerKind,
+    nativeInputsFile,
+  } = parseArgs(process.argv.slice(2));
   const deadlineAt = performance.now() + deadlineMs;
   if (process.platform === "win32")
     fail("reviewed process-group scope is unavailable on Windows; use a named direct runner");
   const { selected, lane } = resolveSelection(files);
   const before = fingerprints(selected, lane);
   const preparedInputs = readPreparedInputs(externalInputsFile);
+  const nativeTools = nativeInputsFile ? readPreparedInputs(nativeInputsFile, true) : [];
+  if (runnerKind === "native-tool-vitest") {
+    if (!externalInputsFile || process.version !== "v22.23.2")
+      fail("named native-tool runner requires prepared Node22.23.2 and complete tool JS inputs");
+    if (
+      process.execArgv.length > 0 ||
+      (process.env["NODE_OPTIONS"] && process.env["NODE_OPTIONS"] !== "--max-old-space-size=512")
+    )
+      fail("named native-tool runner requires the frozen caller without unreviewed Node preloads");
+    before.set(realpathSync(nativeInputsFile), hash(nativeInputsFile));
+    before.set(realpathSync(process.execPath), hash(process.execPath));
+  }
   if (externalInputsFile) {
     const closurePath = realpathSync(externalInputsFile);
     before.set(closurePath, hash(closurePath));
   }
   inputCandidateStates(
-    [...selected.map((entry) => entry.path), ...preparedInputs.map((item) => item.id)],
+    [
+      ...selected.map((entry) => entry.path),
+      ...preparedInputs.map((item) => item.id),
+      ...nativeTools.map((item) => item.id),
+    ],
     deadlineAt,
   );
   const nodeVersion = process.version;
@@ -698,10 +840,12 @@ async function main() {
   const reportFile = join(tempDir, "vitest.json");
   const inputReceiptFile = join(tempDir, "inputs.jsonl");
   const preparedInputsFile = join(tempDir, "external-inputs.json");
-  writeFileSync(preparedInputsFile, JSON.stringify(preparedInputs));
+  const nativeToolsFile = join(tempDir, "native-tools.json");
+  writeFileSync(nativeToolsFile, JSON.stringify(nativeTools));
+  writeFileSync(preparedInputsFile, JSON.stringify([...preparedInputs, ...nativeTools]));
   writeFileSync(
     inputReceiptFile,
-    preparedInputs.map((item) => JSON.stringify(item)).join("\n") + "\n",
+    [...preparedInputs, ...nativeTools].map((item) => JSON.stringify(item)).join("\n") + "\n",
   );
   const selectedFiles = selected.map((entry) =>
     relative(lane.root, entry.path).split(sep).join("/"),
@@ -727,8 +871,10 @@ async function main() {
     const child = await runChild(
       process.execPath,
       [
+        ...(runnerKind === "native-tool-vitest" ? ["--import", TEST_CONFIG] : []),
         lane.runner,
         "run",
+        ...(runnerKind === "native-tool-vitest" ? ["--configLoader", "native"] : []),
         "--config",
         TEST_CONFIG,
         "--root",
@@ -742,6 +888,8 @@ async function main() {
         env: {
           ...process.env,
           SYPI_SELECTED_CONFIG: lane.config,
+          SYPI_SELECTED_RUNNER_KIND: runnerKind,
+          SYPI_SELECTED_NATIVE_TOOLS: nativeToolsFile,
           SYPI_SELECTED_RUNNER: lane.runner,
           SYPI_SELECTED_ROOT: lane.root,
           SYPI_SELECTED_FILES: JSON.stringify(selectedFiles),
@@ -810,7 +958,7 @@ async function main() {
     } catch (error) {
       validationError = error;
     }
-    const inputReceipt = readInputReceipt(inputReceiptFile, before, deadlineAt);
+    const inputReceipt = readInputReceipt(inputReceiptFile, before, deadlineAt, nativeTools);
     const changed = compareFingerprints(before);
     if (changed.length > 0)
       fail(`validated inputs changed during execution: ${changed.join(", ")}`);
@@ -826,6 +974,10 @@ async function main() {
     console.log(
       `selected-test: input-closure scope=${processScope} external=reviewed-prepared/${preparedInputs.length} count=${inputReceipt.receipt.length} sha256=${inputReceipt.digest} inputs=${JSON.stringify(inputReceipt.receipt)}`,
     );
+    if (inputReceipt.bootstrap)
+      console.log(
+        `selected-test: native-tool-startup scope=observed-node-loads-and-default-fork-handshakes;not-os-sandbox sha256=${inputReceipt.digest} events=${JSON.stringify(inputReceipt.bootstrap)}`,
+      );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
     if (performance.now() > deadlineAt)

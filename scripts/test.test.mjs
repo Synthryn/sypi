@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -99,6 +100,361 @@ function preparedExternalArgs() {
   );
   return ["--external-inputs", closure];
 }
+
+function nativeToolArgs() {
+  const js = process.env["SYPI_SUPERVISOR_TEST_NATIVE_TOOL_JS_INPUTS"];
+  const native = process.env["SYPI_SUPERVISOR_TEST_NATIVE_TOOL_INPUTS"];
+  assert.ok(
+    js && existsSync(js) && native && existsSync(native),
+    "named runner regressions require reviewed complete tool JS and native inputs",
+  );
+  return [
+    "--runner",
+    "native-tool-vitest",
+    "--external-inputs",
+    js,
+    "--native-tool-inputs",
+    native,
+  ];
+}
+
+void test("named native-tool route admits frozen startup and rejects missing or changed native identities", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/native-tool-control.test.ts";
+  const marker = join(root, "ran.marker");
+  const helper = join(root, "scripts/test.mjs");
+  const native = join(root, "native-inputs.json");
+  try {
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("permitted native-tool startup", () => { writeFileSync(${JSON.stringify(marker)}, "ran"); });`,
+      ),
+    );
+    const args = ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()];
+    const permitted = await runHelper(args, { helper, cwd: root, timeoutMs: 25000 });
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    assert.equal(readFileSync(marker, "utf8"), "ran");
+    assert.match(permitted.stdout, /native-tool-startup.*handshake.*worker-[1-9]/u);
+    assert.match(permitted.stdout, /native-tool-startup.*native-loaded/u);
+    const declared = JSON.parse(
+      readFileSync(process.env["SYPI_SUPERVISOR_TEST_NATIVE_TOOL_INPUTS"], "utf8"),
+    );
+    for (const [value, message] of [
+      [[], /prepared closure must contain/u],
+      [
+        declared.map((item, i) => (i === 0 ? { ...item, sha256: "0".repeat(64) } : item)),
+        /prepared input identity differs/u,
+      ],
+    ]) {
+      rmSync(marker);
+      writeFileSync(native, JSON.stringify(value));
+      const modified = [...args];
+      modified[modified.indexOf("--native-tool-inputs") + 1] = native;
+      const refused = await runHelper(modified, { helper, cwd: root });
+      assert.notEqual(refused.code, 0);
+      assert.match(refused.stderr, message);
+      assert.equal(existsSync(marker), false);
+      writeFileSync(marker, "previous control");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route refuses unexpected product native loads", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/native-product-refusal.test.ts";
+  const addon = join(root, "unexpected.node");
+  const marker = join(root, "native-effect.marker");
+  try {
+    writeFileSync(addon, "must never reach native loader");
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("unexpected product native load", () => { process.dlopen({ exports: {} }, ${JSON.stringify(addon)}); writeFileSync(${JSON.stringify(marker)}, "ran"); });`,
+      ),
+    );
+    const result = await runHelper(
+      ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()],
+      { helper: join(root, "scripts/test.mjs"), cwd: root, timeoutMs: 25000 },
+    );
+    assert.notEqual(result.code, 0);
+    assert.match(result.stdout + result.stderr, /unexpected native tool input/u);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route refuses missing early preload and worker handshakes", async () => {
+  for (const boundary of ["main", "worker"]) {
+    const root = await s00Fixture();
+    const file = "packages/protocol/src/preload-refusal.test.ts";
+    const marker = join(root, "preload-effect.marker");
+    try {
+      writeFileSync(
+        join(root, file),
+        testSource(
+          `it("preload required", () => { writeFileSync(${JSON.stringify(marker)}, "ran"); });`,
+        ),
+      );
+      const path = join(root, "scripts", boundary === "main" ? "test.mjs" : "test.config.mjs");
+      const source = readFileSync(path, "utf8");
+      const changed =
+        boundary === "main"
+          ? source.replace(
+              /\.\.\.\(\s*runnerKind === "native-tool-vitest"\s*\? \["--import", TEST_CONFIG\]\s*:\s*\[\]\s*\),/u,
+              "",
+            )
+          : source.replace(
+              'execArgv: ["--import", fileURLToPath(import.meta.url)],',
+              "execArgv: [],",
+            );
+      assert.notEqual(changed, source, `missing ${boundary} preload mutation target`);
+      writeFileSync(path, changed);
+      gitIn(root, ["add", "--", relative(root, path)]);
+      const result = await runHelper(
+        ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()],
+        { helper: join(root, "scripts/test.mjs"), cwd: root, timeoutMs: 25000 },
+      );
+      assert.notEqual(result.code, 0);
+      assert.match(
+        result.stdout + result.stderr,
+        /early preload is missing|worker preload handshake is missing|native-tool preload or worker handshake is missing/u,
+      );
+      assert.equal(existsSync(marker), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+void test("named native-tool route rejects malformed and oversized reports before qualification", async () => {
+  for (const report of ["{", "x".repeat(4 * 1024 * 1024 + 1)]) {
+    const root = await s00Fixture();
+    try {
+      rmSync(join(root, "node_modules"));
+      await mkdir(join(root, "node_modules/vitest"), { recursive: true });
+      const runner = join(root, "node_modules/vitest/vitest.mjs");
+      writeFileSync(join(root, "node_modules/vitest/package.json"), '{"version":"4.1.10"}');
+      writeFileSync(
+        runner,
+        `import {writeFileSync} from "node:fs";writeFileSync(process.env.SYPI_SELECTED_REPORT,${JSON.stringify(report)});`,
+      );
+      const closure = join(root, "js-inputs.json");
+      writeFileSync(
+        closure,
+        JSON.stringify([
+          {
+            id: realpathSync(runner),
+            sha256: createHash("sha256").update(readFileSync(runner)).digest("hex"),
+          },
+        ]),
+      );
+      const file = "packages/protocol/src/report-refusal.test.ts";
+      writeFileSync(join(root, file), testSource('it("required report case",()=>{});'));
+      const args = ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()];
+      args[args.indexOf("--external-inputs") + 1] = closure;
+      const result = await runHelper(args, { helper: join(root, "scripts/test.mjs"), cwd: root });
+      assert.notEqual(result.code, 0);
+      assert.match(
+        result.stderr,
+        report.length > 4 * 1024 * 1024 ? /runner report exceeded/u : /JSON/u,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+void test("named native-tool route rejects staged candidate divergence before startup", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/divergence-refusal.test.ts";
+  const marker = join(root, "divergence.marker");
+  try {
+    writeFileSync(join(root, file), testSource('it("staged source",()=>{});'));
+    gitIn(root, ["add", "--", file]);
+    writeFileSync(
+      join(root, file),
+      testSource(`it("unstaged source",()=>{writeFileSync(${JSON.stringify(marker)},"ran");});`),
+    );
+    const result = await runHelper(["--files", file, ...nativeToolArgs()], {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+    });
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /staged candidate differs from worktree input/u);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route binds actual loader output to unchanged disk source", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/loader-output.test.ts";
+  const loaded = join(root, "packages/protocol/src/loaded-output.cjs");
+  const marker = join(root, "loader-output.marker");
+  const disk = 'module.exports = { value: "disk" };\n';
+  try {
+    writeFileSync(loaded, disk);
+    const imports =
+      'import { createRequire, registerHooks } from "node:module"; import { pathToFileURL } from "node:url";';
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("raw loader permitted", () => { const result = createRequire(import.meta.url)(${JSON.stringify(loaded)}); if (result.value !== "disk") throw Error("raw loader changed output"); writeFileSync(${JSON.stringify(marker)}, result.value); });`,
+        imports,
+      ),
+    );
+    const args = ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()];
+    const permitted = await runHelper(args, {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+      timeoutMs: 25000,
+    });
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    assert.equal(readFileSync(marker, "utf8"), "disk");
+    rmSync(marker);
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("unchanged disk substitution refused", () => { const target = pathToFileURL(${JSON.stringify(loaded)}).href; const hook = registerHooks({ load(url, context, nextLoad) { const result = nextLoad(url, context); return url === target ? { ...result, source: 'module.exports = { value: "substituted" };\\n' } : result; } }); try { createRequire(import.meta.url)(${JSON.stringify(loaded)}); writeFileSync(${JSON.stringify(marker)}, "executed"); } finally { hook.deregister(); } });`,
+        imports,
+      ),
+    );
+    const refused = await runHelper(args, {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+      timeoutMs: 25000,
+    });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stdout + refused.stderr, /unexplained startup loader output/u);
+    assert.equal(readFileSync(loaded, "utf8"), disk);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route binds deferred-format loader output to unchanged untyped JavaScript", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/deferred-loader-output.test.ts";
+  const directory = join(root, "packages/protocol/src/untyped");
+  await mkdir(directory);
+  writeFileSync(join(directory, "package.json"), "{}");
+  const loaded = join(directory, "untyped.js");
+  const marker = join(root, "deferred-loader-output.marker");
+  const disk = 'module.exports = { value: "disk" };\n';
+  try {
+    writeFileSync(loaded, disk);
+    const imports =
+      'import { createRequire, registerHooks } from "node:module"; import { pathToFileURL } from "node:url";';
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("raw loader permitted", () => { const target = pathToFileURL(${JSON.stringify(loaded)}).href; let deferred = false; const hook = registerHooks({ load(url, context, nextLoad) { const result = nextLoad(url, context); if (url === target) deferred = result.format === undefined; return result; } }); let result; try { result = createRequire(import.meta.url)(${JSON.stringify(loaded)}); } finally { hook.deregister(); } if (!deferred) throw Error("fixture did not exercise deferred format"); if (result.value !== "disk") throw Error("raw loader changed output"); writeFileSync(${JSON.stringify(marker)}, result.value); });`,
+        imports,
+      ),
+    );
+    const args = ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()];
+    const permitted = await runHelper(args, {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+      timeoutMs: 25000,
+    });
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    assert.equal(readFileSync(marker, "utf8"), "disk");
+    rmSync(marker);
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("unchanged disk substitution refused", () => { const target = pathToFileURL(${JSON.stringify(loaded)}).href; const hook = registerHooks({ load(url, context, nextLoad) { const result = nextLoad(url, context); return url === target ? { ...result, source: 'module.exports = { value: "substituted" };\\n' } : result; } }); try { createRequire(import.meta.url)(${JSON.stringify(loaded)}); writeFileSync(${JSON.stringify(marker)}, "executed"); } finally { hook.deregister(); } });`,
+        imports,
+      ),
+    );
+    const refused = await runHelper(args, {
+      helper: join(root, "scripts/test.mjs"),
+      cwd: root,
+      timeoutMs: 25000,
+    });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stdout + refused.stderr, /unexplained startup loader output/u);
+    assert.equal(readFileSync(loaded, "utf8"), disk);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route rejects conflicting fork output identities with unchanged disk", async () => {
+  const root = await s00Fixture();
+  const loaded = join(root, "packages/protocol/src/fork-output.cjs");
+  const disk = 'module.exports = { value: "disk" };\n';
+  const first = "packages/protocol/src/first-fork.test.ts";
+  const second = "packages/protocol/src/second-fork.test.ts";
+  try {
+    writeFileSync(loaded, disk);
+    const imports =
+      'import { appendFileSync, realpathSync } from "node:fs"; import { createHash } from "node:crypto"; import { createRequire } from "node:module";';
+    writeFileSync(
+      join(root, first),
+      testSource(
+        `it("first fork raw output", () => { createRequire(import.meta.url)(${JSON.stringify(loaded)}); });`,
+        imports,
+      ),
+    );
+    writeFileSync(
+      join(root, second),
+      testSource(
+        `it("conflicting peer output receipt", () => { createRequire(import.meta.url)(${JSON.stringify(loaded)}); const id = realpathSync(${JSON.stringify(loaded)}); const sha256 = createHash("sha256").update(readFileSync(id)).digest("hex"); appendFileSync(process.env.SYPI_SELECTED_INPUTS, JSON.stringify({id, sha256, kind:"file", startupWorker:process.env.SYPI_SELECTED_BOOTSTRAP_WORKER, loadedSourceSha256:"f".repeat(64), executedSourceSha256:"f".repeat(64), sourceContract:"raw", loadedFormat:"commonjs"}) + "\\n"); });`,
+        imports,
+      ),
+    );
+    const result = await runHelper(
+      ["--files", first, "--files", second, "--deadline-ms", "20000", ...nativeToolArgs()],
+      { helper: join(root, "scripts/test.mjs"), cwd: root, timeoutMs: 25000 },
+    );
+    assert.notEqual(result.code, 0);
+    assert.match(
+      result.stdout + result.stderr,
+      /conflicting executed startup source across workers/u,
+    );
+    assert.equal(readFileSync(loaded, "utf8"), disk);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route preserves byte-identical Uint16Array loader output with an offset", async () => {
+  const root = await s00Fixture();
+  const file = "packages/protocol/src/typed-view-loader.test.ts";
+  const loaded = join(root, "packages/protocol/src/typed-view-output.cjs");
+  const marker = join(root, "typed-view.marker");
+  const disk = 'module.exports = { value: "disk" };\n';
+  try {
+    writeFileSync(loaded, disk);
+    const imports =
+      'import { createRequire, registerHooks } from "node:module"; import { pathToFileURL } from "node:url";';
+    writeFileSync(
+      join(root, file),
+      testSource(
+        `it("byte-preserving offset view", () => { const target = pathToFileURL(${JSON.stringify(loaded)}).href; const hook = registerHooks({ load(url, context, nextLoad) { const result = nextLoad(url, context); if (url !== target) return result; const bytes = readFileSync(${JSON.stringify(loaded)}); if (bytes.length % 2 !== 0) throw Error("fixture requires an even byte count"); const backing = new ArrayBuffer(bytes.length + 8); new Uint8Array(backing).fill(255); new Uint8Array(backing, 4, bytes.length).set(bytes); return { ...result, source: new Uint16Array(backing, 4, bytes.length / 2) }; } }); try { const result = createRequire(import.meta.url)(${JSON.stringify(loaded)}); if (result.value !== "disk") throw Error("typed view changed execution"); writeFileSync(${JSON.stringify(marker)}, result.value); } finally { hook.deregister(); } });`,
+        imports,
+      ),
+    );
+    const result = await runHelper(
+      ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()],
+      { helper: join(root, "scripts/test.mjs"), cwd: root, timeoutMs: 25000 },
+    );
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.equal(readFileSync(marker, "utf8"), "disk");
+    assert.equal(readFileSync(loaded, "utf8"), disk);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 function recordNestedResult(directory, result) {
   writeFileSync(
