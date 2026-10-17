@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
@@ -15,10 +19,14 @@ import type {
 } from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
+import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
+import type { ContributorObservation } from "../usage/contributors.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
-import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
+import type { SelectedMcpTool } from "./file-turn-core.ts";
+import { LOOP_REQUEST_PREFIX, runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 
 const identity = { runtimeId: "runtime-messages", historyId: "history-messages" };
 const execution: ExecutionIdentity = {
@@ -677,6 +685,498 @@ it("admitted Messages loops preserve native tool pairs", async () => {
     await Promise.allSettled(outstanding);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("Messages MCP calls preserve admitted binding without replay", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-mcp-"));
+  const workspace = join(directory, "workspace");
+  mkdirSync(workspace);
+  const openedJournal = await openJournal(join(directory, "journal.sqlite"));
+  const catalogue = new CurrentMcpCatalogue("tools");
+  const calls: unknown[] = [];
+  let inputPattern = "^[a-z]+$";
+  const createTransport = (): CurrentMcpTransport => {
+    const frames: Uint8Array[] = [];
+    let receiver: ((frame: Uint8Array) => void) | undefined;
+    let rejectReceiver: ((reason: Error) => void) | undefined;
+    let closed = false;
+    const push = (frame: Uint8Array) => {
+      if (receiver) {
+        const deliver = receiver;
+        receiver = undefined;
+        rejectReceiver = undefined;
+        deliver(frame);
+      } else frames.push(frame);
+    };
+    return {
+      send: async (frame) => {
+        if (closed) throw new Error("closed");
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") return;
+        if (call.method === "initialize") {
+          push(
+            encodeRpcResponse(call.id, {
+              result: {
+                protocolVersion: "2025-11-25",
+                serverInfo: { name: "synthetic", version: "1" },
+                capabilities: { tools: {} },
+              },
+            }),
+          );
+        }
+        if (call.method === "tools/list") {
+          push(
+            encodeRpcResponse(call.id, {
+              result: {
+                tools: [
+                  {
+                    name: "echo",
+                    description: "Echo approved input",
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        text: { type: "string", minLength: 1, pattern: inputPattern },
+                      },
+                      required: ["text"],
+                      additionalProperties: false,
+                    },
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        if (call.method === "tools/call") {
+          calls.push(call.params);
+          push(
+            encodeRpcResponse(call.id, {
+              result: { content: [{ type: "text", text: "safe" }] },
+            }),
+          );
+        }
+      },
+      receive: () => {
+        if (closed) return Promise.reject(new Error("closed"));
+        const frame = frames.shift();
+        return frame
+          ? Promise.resolve(frame)
+          : new Promise((resolve, reject) => {
+              receiver = resolve;
+              rejectReceiver = reject;
+            });
+      },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        rejectReceiver?.(new Error("closed"));
+        receiver = undefined;
+        rejectReceiver = undefined;
+      },
+    };
+  };
+  try {
+    const enable = (generation: string) =>
+      catalogue.enable({
+        source: "server",
+        context: "workspace",
+        account: "synthetic",
+        version: "1",
+        generation,
+        enabled: true,
+        signal: new AbortController().signal,
+        isCurrentAuthority: () => true,
+        createTransport,
+      });
+    const [entry] = await enable("1");
+    if (!entry) throw new Error("missing Messages MCP tool");
+
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-messages-mcp" },
+        clientId: "client-messages",
+        execution,
+      },
+    })(submitFrame("messages-mcp", "Use the selected echo tool"));
+    if (!submitted.admitted) throw new Error("Messages MCP call was not admitted");
+
+    const authorizationInputs: unknown[] = [];
+    const binding: SelectedMcpTool = {
+      alias: "selected_echo",
+      catalogue,
+      entry,
+      execution: submitted.admitted.execution,
+      authorizeInvocation: (input) => {
+        authorizationInputs.push(input);
+        return true;
+      },
+    };
+    const selection = {
+      accountId: "messages-mcp-account",
+      apiKey: "messages-mcp-key",
+      model: "messages-model",
+    };
+    const requestBodies: Record<string, unknown>[] = [];
+    const observations: ContributorObservation[] = [];
+    const input = {
+      admitted: submitted.admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 37,
+      mcpTools: [binding],
+      recordContributors: (observation: ContributorObservation) => observations.push(observation),
+      fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
+        requestBodies.push(requestBody(init));
+        return requestBodies.length === 1
+          ? syntheticMessagesResponse("message-mcp-call", [
+              thinkingBlock("signed-mcp-call"),
+              toolUse("call-messages-mcp", "selected_echo", { text: "safe" }),
+            ])
+          : syntheticMessagesResponse("message-mcp-final", [{ type: "text", text: "done" }]);
+      },
+    };
+
+    for (const alias of ["write", "command", "search"] as const) {
+      expect(() =>
+        runAdmittedMessagesFileLoop({
+          ...input,
+          mcpTools: [{ ...binding, alias }],
+        }),
+      ).toThrow("MCP tool alias is invalid or duplicated");
+    }
+    expect(() => runAdmittedMessagesFileLoop({ ...input, mcpTools: [binding, binding] })).toThrow(
+      "MCP tool alias is invalid or duplicated",
+    );
+    expect(requestBodies).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+
+    const turnPromise = runAdmittedMessagesFileLoop(input);
+    expect(runAdmittedMessagesFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({ status: "completed", text: "done" });
+    expect(turn.toolResults).toMatchObject([
+      {
+        callId: "call-messages-mcp",
+        result: {
+          status: "completed",
+          operation: "mcp-tool",
+          value: { content: [{ type: "text", text: "safe" }] },
+        },
+      },
+    ]);
+    expect(requestBodies).toHaveLength(2);
+    expect(calls).toEqual([{ name: "echo", arguments: { text: "safe" } }]);
+    const expectedAuthorizationInput = {
+      entry,
+      arguments: { text: "safe" },
+      execution: submitted.admitted.execution,
+      scope: submitted.admitted.admission.scope,
+    };
+    expect(authorizationInputs).toEqual([expectedAuthorizationInput, expectedAuthorizationInput]);
+
+    const firstTools = requestBodies[0]?.["tools"] as readonly ControlObject[] | undefined;
+    expect(firstTools?.map((tool) => tool["name"])).toEqual(["read", "edit", "selected_echo"]);
+    expect(firstTools?.[2]).toEqual({
+      name: "selected_echo",
+      description: "Echo approved input",
+      input_schema: entry.descriptor["inputSchema"],
+    });
+    const firstToolContributors = observations
+      .find(({ effectId }) => effectId === `${LOOP_REQUEST_PREFIX}1__`)
+      ?.contributors.filter(({ redacted }) => redacted.kind === "tool-definition")
+      .map(({ sourceId }) => sourceId);
+    expect(firstToolContributors).toContain("builtin-tool-v1:read");
+    expect(firstToolContributors).toContain("builtin-tool-v1:edit");
+    expect(firstToolContributors).toContain("unknown");
+
+    const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
+    expect(record(continuation?.[1])).toEqual({
+      role: "assistant",
+      content: [
+        thinkingBlock("signed-mcp-call"),
+        toolUse("call-messages-mcp", "selected_echo", { text: "safe" }),
+      ],
+    });
+    const toolResults = record(continuation?.[2])["content"] as readonly ControlValue[];
+    expect(toolResults).toMatchObject([
+      {
+        type: "tool_result",
+        tool_use_id: "call-messages-mcp",
+        content: expect.any(String),
+      },
+    ]);
+    expect(JSON.parse(record(toolResults[0])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "mcp-tool",
+      value: { content: [{ type: "text", text: "safe" }] },
+    });
+
+    const receipt = await openedJournal.readSubmission(submitted.admitted.admission.scope);
+    expect(receipt?.effects.find(({ effectId }) => effectId === "call-messages-mcp")).toMatchObject(
+      {
+        operationDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+        outcome: "completed",
+        recovery: "completed",
+        resultSequence: expect.any(String),
+      },
+    );
+    for (const field of ["profileId", "runId", "generation", "configRevision"] as const) {
+      const next = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: `session-messages-mismatch-${field}` },
+          clientId: "client-messages",
+          execution,
+        },
+      })(submitFrame(`messages-mismatch-${field}`, "Use the selected echo tool"));
+      if (!next.admitted) throw new Error("Messages binding mismatch was not admitted");
+      const bodies: Record<string, unknown>[] = [];
+      const callsBefore = calls.length;
+      const mismatchedExecution: ExecutionIdentity = {
+        ...next.admitted.execution,
+        [field]: `mismatch-${field}`,
+      };
+      const outcome = await runAdmittedMessagesFileLoop({
+        ...input,
+        admitted: next.admitted,
+        mcpTools: [{ ...binding, execution: mismatchedExecution }],
+        fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
+          bodies.push(requestBody(init));
+          return syntheticMessagesResponse(`message-mismatch-${field}`, [
+            toolUse(`call-mismatch-${field}`, "selected_echo", { text: "safe" }),
+          ]);
+        },
+      });
+      expect(
+        (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
+      ).toEqual(["read", "edit"]);
+      expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "unsupported-tool" });
+      expect(calls).toHaveLength(callsBefore);
+    }
+    const unknownAdmission = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-messages-mcp-unknown" },
+        clientId: "client-messages",
+        execution,
+      },
+    })(submitFrame("messages-mcp-unknown", "Use the selected echo tool"));
+    if (!unknownAdmission.admitted)
+      throw new Error("Messages MCP unknown-outcome turn was not admitted");
+    const unknownBodies: Record<string, unknown>[] = [];
+    let unknownRequests = 0;
+    const callsBeforeUnknown = calls.length;
+    const unknownInput = {
+      ...input,
+      admitted: unknownAdmission.admitted,
+      mcpTools: [{ ...binding, execution: unknownAdmission.admitted.execution }],
+      maxModelRequests: 3,
+      fetcher: async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        unknownRequests++;
+        unknownBodies.push(requestBody(init));
+        if (unknownRequests === 1) {
+          return syntheticMessagesResponse("message-mcp-unknown-call", [
+            toolUse("call-mcp-before-unknown", "selected_echo", { text: "safe" }),
+          ]);
+        }
+        throw new Error("synthetic Messages delivery uncertainty");
+      },
+    };
+    const unknownPromise = runAdmittedMessagesFileLoop(unknownInput);
+    const unknownResult = await unknownPromise;
+    expect(unknownResult).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [
+        {
+          callId: "call-mcp-before-unknown",
+          result: { status: "completed", operation: "mcp-tool" },
+        },
+      ],
+    });
+    expect(unknownRequests).toBe(2);
+    expect(runAdmittedMessagesFileLoop(unknownInput)).toBe(unknownPromise);
+    expect(calls).toHaveLength(callsBeforeUnknown + 1);
+    const unknownReceipt = await openedJournal.readSubmission(
+      unknownAdmission.admitted.admission.scope,
+    );
+    expect(
+      unknownReceipt?.effects.find(({ effectId }) => effectId === "call-mcp-before-unknown"),
+    ).toMatchObject({
+      outcome: "completed",
+      recovery: "completed",
+      resultSequence: expect.any(String),
+    });
+    expect(
+      unknownReceipt?.effects.find(({ effectId }) => effectId === `${LOOP_REQUEST_PREFIX}2__`),
+    ).toMatchObject({ outcome: null, recovery: "outcome-unknown", resultSequence: null });
+    const unknownContinuation = unknownBodies[1]?.["messages"] as
+      | readonly ControlValue[]
+      | undefined;
+    expect(record(unknownContinuation?.[1])["content"]).toMatchObject([
+      toolUse("call-mcp-before-unknown", "selected_echo", { text: "safe" }),
+    ]);
+    for (const change of ["before-request", "between-rounds", "replacement"] as const) {
+      const [currentEntry] = await enable(`current-${change}`);
+      if (!currentEntry) throw new Error("missing current Messages MCP tool");
+      const next = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: `session-messages-${change}` },
+          clientId: "client-messages",
+          execution,
+        },
+      })(submitFrame(`messages-${change}`, "Use the selected echo tool"));
+      if (!next.admitted) throw new Error("Messages discovery case was not admitted");
+      const bodies: Record<string, unknown>[] = [];
+      const callsBefore = calls.length;
+      const replacementObservations: boolean[] = [];
+      const pending = runAdmittedMessagesFileLoop({
+        ...input,
+        admitted: next.admitted,
+        mcpTools: [{ ...binding, entry: currentEntry, execution: next.admitted.execution }],
+        fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
+          bodies.push(requestBody(init));
+          if (change === "before-request" || bodies.length === 2) {
+            return syntheticMessagesResponse(`message-${change}-final`, [
+              { type: "text", text: "done" },
+            ]);
+          }
+          if (change === "replacement") {
+            inputPattern = "^[A-Z]+$";
+            const [replacement] = await enable("replacement-generation");
+            replacementObservations.push(
+              replacement !== undefined &&
+                replacement !== currentEntry &&
+                JSON.stringify(replacement.descriptor["inputSchema"]) !==
+                  JSON.stringify(currentEntry.descriptor["inputSchema"]),
+            );
+          } else catalogue.disable();
+          return syntheticMessagesResponse(`message-${change}-call`, [
+            toolUse(`call-${change}`, "selected_echo", { text: "safe" }),
+          ]);
+        },
+      });
+      if (change === "before-request") catalogue.disable();
+      const outcome = await pending;
+      expect(outcome).toMatchObject({ status: "completed", text: "done" });
+      expect(bodies).toHaveLength(change === "before-request" ? 1 : 2);
+      expect(
+        (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
+      ).toEqual(change === "before-request" ? ["read", "edit"] : ["read", "edit", "selected_echo"]);
+      expect(
+        (bodies.at(-1)?.["tools"] as readonly ControlObject[] | undefined)?.map(
+          (tool) => tool["name"],
+        ),
+      ).toEqual(["read", "edit"]);
+      expect(calls).toHaveLength(callsBefore);
+      expect(replacementObservations).toEqual(change === "replacement" ? [true] : []);
+      expect(outcome.toolResults).toMatchObject(
+        change === "before-request"
+          ? []
+          : [{ callId: `call-${change}`, result: { status: "denied", reason: "policy" } }],
+      );
+    }
+    for (const change of ["intent-control", "intent-disable", "contributors-disable"] as const) {
+      const [currentEntry] = await enable(`current-${change}`);
+      if (!currentEntry) throw new Error("missing Messages intent-boundary tool");
+      const next = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: `session-messages-${change}` },
+          clientId: "client-messages",
+          execution,
+        },
+      })(submitFrame(`messages-${change}`, "Use the selected echo tool"));
+      if (!next.admitted) throw new Error("Messages intent-boundary case was not admitted");
+      let enterIntent: (() => void) | undefined;
+      let releaseIntent: (() => void) | undefined;
+      const enteredIntent = new Promise<void>((resolve) => {
+        enterIntent = resolve;
+      });
+      const intentReleased = new Promise<void>((resolve) => {
+        releaseIntent = resolve;
+      });
+      const recordedIntents: ControlValue[] = [];
+      const contributorObservations: ContributorObservation[] = [];
+      const journal = {
+        ...openedJournal,
+        recordIntent: async (...args: Parameters<typeof openedJournal.recordIntent>) => {
+          const recorded = await openedJournal.recordIntent(...args);
+          if (args[1] === `${LOOP_REQUEST_PREFIX}1__`) {
+            recordedIntents.push(args[2]);
+            enterIntent?.();
+            await intentReleased;
+          }
+          return recorded;
+        },
+      };
+      const bodies: Record<string, unknown>[] = [];
+      const intentInput = {
+        ...input,
+        admitted: next.admitted,
+        journal,
+        mcpTools: [{ ...binding, entry: currentEntry, execution: next.admitted.execution }],
+        recordContributors: (observation: ContributorObservation) => {
+          contributorObservations.push(observation);
+          observations.push(observation);
+          if (change === "contributors-disable") catalogue.disable();
+        },
+        fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
+          bodies.push(requestBody(init));
+          return syntheticMessagesResponse(`message-${change}-final`, [
+            { type: "text", text: "done" },
+          ]);
+        },
+      };
+      const pending = runAdmittedMessagesFileLoop(intentInput);
+      await enteredIntent;
+      if (change === "intent-disable") catalogue.disable();
+      releaseIntent?.();
+      const outcome = await pending;
+      expect(runAdmittedMessagesFileLoop(intentInput)).toBe(pending);
+      expect(bodies).toHaveLength(change === "intent-control" ? 1 : 0);
+      expect(outcome).toMatchObject({
+        status: change === "intent-control" ? "completed" : "context-unavailable",
+      });
+      expect(
+        bodies.map((body) =>
+          (body["tools"] as readonly ControlObject[]).map((tool) => tool["name"]),
+        ),
+      ).toEqual(change === "intent-control" ? [["read", "edit", "selected_echo"]] : []);
+      expect(recordedIntents).toMatchObject([
+        { body: { tools: [{ name: "read" }, { name: "edit" }, { name: "selected_echo" }] } },
+      ]);
+      expect(contributorObservations).toHaveLength(1);
+      expect(contributorObservations.map(({ effectId }) => effectId)).toEqual([
+        `${LOOP_REQUEST_PREFIX}1__`,
+      ]);
+      const recorded = await openedJournal.readSubmission(next.admitted.admission.scope);
+      expect(
+        recorded?.effects.find(({ effectId }) => effectId === `${LOOP_REQUEST_PREFIX}1__`),
+      ).toMatchObject({
+        outcome: change === "intent-control" ? "completed" : "cancelled",
+        recovery: change === "intent-control" ? "completed" : "cancelled",
+        resultSequence: expect.any(String),
+      });
+    }
+  } finally {
+    catalogue.disable();
+    await openedJournal.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 

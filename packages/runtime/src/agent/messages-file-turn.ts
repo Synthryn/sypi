@@ -31,12 +31,16 @@ import {
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import {
+  assertFileTurnIdentitySecretFree,
+  captureSelectedMcpTools,
+  filterCurrentMcpTools,
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
   type FileTurnToolResult,
+  type SelectedMcpTool,
 } from "./file-turn-core.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -269,6 +273,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
+  readonly mcpTools?: readonly SelectedMcpTool[];
 }): Promise<AdmittedMessagesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -290,6 +295,7 @@ export function runAdmittedMessagesFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  assertFileTurnIdentitySecretFree(selection);
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = admitted.tools.write !== undefined;
   const allowCommand = commandExecutor !== undefined;
@@ -298,6 +304,16 @@ export function runAdmittedMessagesFileLoop(input: {
     allowWrite,
     allowCommand,
     admitted.skillResources !== undefined,
+  );
+  const mcpTools = captureSelectedMcpTools(
+    input.mcpTools,
+    [
+      "search",
+      ...TOOL_DEFINITIONS.flatMap((tool) =>
+        isObject(tool) && typeof tool["name"] === "string" ? [tool["name"]] : [],
+      ),
+    ],
+    [selection.apiKey],
   );
 
   return runSharedFileTurn({
@@ -317,6 +333,16 @@ export function runAdmittedMessagesFileLoop(input: {
       descriptions.command,
       allowWrite,
       commandExecutor,
+      ...mcpTools.flatMap((tool) => [
+        tool.alias,
+        tool.entry,
+        tool.catalogue,
+        tool.authorizeInvocation,
+        tool.execution.profileId,
+        tool.execution.runId,
+        tool.execution.generation,
+        tool.execution.configRevision,
+      ]),
       maxModelRequests,
       maxOutputTokens,
     ],
@@ -335,6 +361,7 @@ export function runAdmittedMessagesFileLoop(input: {
         signal,
         input.recordUsage,
         input.recordContributors,
+        mcpTools,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -364,6 +391,7 @@ async function executeMessagesFileLoop(
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
+  mcpTools: readonly SelectedMcpTool[],
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -401,6 +429,7 @@ async function executeMessagesFileLoop(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
+    let advertisedMcpTools: readonly SelectedMcpTool[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -410,12 +439,30 @@ async function executeMessagesFileLoop(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
+      advertisedMcpTools = filterCurrentMcpTools(mcpTools).filter(
+        (tool) =>
+          tool.authorizeInvocation !== undefined &&
+          tool.execution.profileId === admitted.execution.profileId &&
+          tool.execution.runId === admitted.execution.runId &&
+          tool.execution.generation === admitted.execution.generation &&
+          tool.execution.configRevision === admitted.execution.configRevision,
+      );
+      const requestToolDefinitions = freezeFileTurnValue([
+        ...toolDefinitions,
+        ...advertisedMcpTools.map((tool) => ({
+          name: tool.alias,
+          ...(typeof tool.entry.descriptor["description"] === "string"
+            ? { description: tool.entry.descriptor["description"] }
+            : {}),
+          input_schema: tool.entry.descriptor["inputSchema"],
+        })),
+      ]);
       body = freezeFileTurnValue({
         max_tokens: maxOutputTokens,
         ...context.fields,
-        tools: toolDefinitions,
+        tools: requestToolDefinitions,
       });
-      contributors = withToolContributors(context.contributors, "messages", toolDefinitions);
+      contributors = withToolContributors(context.contributors, "messages", requestToolDefinitions);
       intent = buildProviderRequestIntent({
         provider: "messages",
         phase: "loop-round",
@@ -442,6 +489,7 @@ async function executeMessagesFileLoop(
       requestId,
       intent,
       contributors,
+      advertisedMcpTools,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -546,6 +594,7 @@ async function executeMessagesFileLoop(
       admitted.tools.write !== undefined,
       commandExecutor !== undefined,
       admitted.skillResources !== undefined,
+      advertisedMcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
@@ -570,6 +619,7 @@ async function executeMessagesFileLoop(
       signal,
       commandExecutor,
       requestId,
+      journal,
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
@@ -632,6 +682,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
+  readonly advertisedMcpTools: readonly SelectedMcpTool[];
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -671,7 +722,10 @@ async function requestRound(input: {
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
-    if (!hasCurrentSkillAuthority(input.admitted)) {
+    if (
+      !hasCurrentSkillAuthority(input.admitted) ||
+      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+    ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
         if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };
