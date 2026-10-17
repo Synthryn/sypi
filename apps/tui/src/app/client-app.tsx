@@ -1,7 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import { Button, Stack, Text, cx } from "sytui/ui";
+import { Button, Stack, Text, createActionBinding, cx } from "sytui/ui";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -1103,16 +1103,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : {}),
           };
           const renderView = (renderContext: typeof childContext) =>
-            view === "session"
-              ? shell.source.render(shell.source.getSnapshot(), renderContext)
-              : view === "profiles"
-                ? editor.source.render(editor.source.getSnapshot(), renderContext)
-                : commandViewSelected
-                  ? commandApprovalView.source.render(
-                      commandApprovalView.source.getSnapshot(),
-                      renderContext,
-                    )
-                  : approvalView.source.render(approvalView.source.getSnapshot(), renderContext);
+            view === "session" ? (
+              <Stack
+                className="col grow overflow-clip"
+                direction="column"
+                bindings={[
+                  createActionBinding({
+                    commandId: "workspace.stop",
+                    title: "Stop current task",
+                    disabled: stopDisabled,
+                    keyboardRoutes: [{ keys: ["Escape"] }],
+                    pointerRoutes: [],
+                  }),
+                ]}
+              >
+                {shell.source.render(shell.source.getSnapshot(), renderContext)}
+              </Stack>
+            ) : view === "profiles" ? (
+              editor.source.render(editor.source.getSnapshot(), renderContext)
+            ) : commandViewSelected ? (
+              commandApprovalView.source.render(
+                commandApprovalView.source.getSnapshot(),
+                renderContext,
+              )
+            ) : (
+              approvalView.source.render(approvalView.source.getSnapshot(), renderContext)
+            );
           if (view !== "session" || !visibleUsage) return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
