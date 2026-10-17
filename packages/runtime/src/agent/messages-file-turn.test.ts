@@ -129,6 +129,55 @@ function syntheticMessagesResponse(
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
+function interruptedMessagesResponse(signal: AbortSignal): Response {
+  const events: ControlObject[] = [
+    {
+      type: "message_start",
+      message: {
+        type: "message",
+        id: "message-stopped",
+        model: "messages-model",
+        role: "assistant",
+        content: [],
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "Stopped Messages text." },
+    },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: thinkingBlock("private-reasoning") },
+    { type: "content_block_stop", index: 1 },
+    {
+      type: "content_block_start",
+      index: 2,
+      content_block: toolUse("unfinished-call", "command", {}),
+    },
+    {
+      type: "content_block_delta",
+      index: 2,
+      delta: { type: "input_json_delta", partial_json: '{"executable":"' },
+    },
+  ];
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+        once: true,
+      });
+      controller.enqueue(
+        new TextEncoder().encode(
+          events
+            .map((value) => `event: ${value["type"]}\ndata: ${JSON.stringify(value)}\n\n`)
+            .join(""),
+        ),
+      );
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
 function thinkingBlock(signature: string): ControlObject {
   return {
     type: "thinking",
@@ -620,6 +669,114 @@ it("admitted Messages loops preserve native tool pairs", async () => {
   } finally {
     releaseFirst?.();
     await Promise.allSettled(outstanding);
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("stopped Messages text remains canonical without settling unknown effects", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-messages-text-"));
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-stopped-messages" },
+        clientId: "client-messages",
+        execution,
+      },
+    })(submitFrame("messages-stopped-text", "keep stopped provider text"));
+    expect(submissionStatus(submitted.response)).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("Messages stop test did not retain its admission");
+
+    const selection = {
+      accountId: "stopped-messages-account",
+      apiKey: "stopped-messages-key",
+      model: "messages-model",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === "Stopped Messages text.") stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        return interruptedMessagesResponse(stop.signal);
+      },
+    };
+    const turnPromise = runAdmittedMessagesFileLoop(input);
+    expect(runAdmittedMessagesFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      messages: [{ status: "unknown", text: "Stopped Messages text." }],
+    });
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_messages_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_messages_file_loop_round_1__",
+    );
+    if (!firstCut) throw new Error("Messages request did not capture its canonical history");
+    const retainedCut = await openedJournal.conversation.captureRequestCut({
+      ...conversationScope,
+      providerId: firstCut.providerId,
+      accountBindingId: selection.accountId,
+      requestId: "__sypi_messages_file_loop_round_2__",
+    });
+    expect(retainedCut.records.map((entry) => entry.kind)).toEqual([
+      "user-message",
+      "assistant-message",
+    ]);
+    expect(retainedCut.records[1]).toMatchObject({
+      profileId: admitted.admission.profileId,
+      content: { text: "Stopped Messages text." },
+      provider: {
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        opaque: [{ type: "text", text: "Stopped Messages text." }],
+      },
+    });
+  } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

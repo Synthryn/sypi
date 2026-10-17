@@ -450,7 +450,34 @@ async function executeMessagesFileLoop(
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
-      if (round.status === "response") responses.push(round.response);
+      const response = round.response;
+      if (response) {
+        responses.push(response);
+        const content = response.message?.["content"];
+        const textContent = Array.isArray(content)
+          ? content.flatMap((block) =>
+              isObject(block) && block["type"] === "text" && typeof block["text"] === "string"
+                ? [{ type: "text", text: block["text"] }]
+                : [],
+            )
+          : [];
+        if (response.text.length > 0 && textContent.length > 0) {
+          try {
+            await appendAssistantMessage({
+              journal,
+              admitted,
+              requestId,
+              provider: "messages",
+              accountBindingId: selection.accountId,
+              apiKey: selection.apiKey,
+              text: response.text,
+              opaque: textContent,
+            });
+          } catch (error) {
+            if (!(error instanceof ProviderRequestContextError)) throw error;
+          }
+        }
+      }
       return result("reconciliation-required", {
         reason: "provider-outcome",
         messages: Object.freeze(responses),

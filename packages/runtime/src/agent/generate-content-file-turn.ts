@@ -466,7 +466,42 @@ async function executeGenerateContentFileLoop(
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
-      if (round.status === "response") responses.push(round.response);
+      const response = round.response;
+      if (response) {
+        responses.push(response);
+        const candidate =
+          response.candidates.length === 1 && response.candidates[0]?.index === 0
+            ? response.candidates[0]
+            : undefined;
+        const textParts: ControlValue[] = [];
+        if (candidate) {
+          for (const chunk of candidate.chunks) {
+            const content = chunk["content"];
+            if (!isObject(content) || !Array.isArray(content["parts"])) continue;
+            for (const part of content["parts"]) {
+              if (isObject(part) && typeof part["text"] === "string" && part["thought"] !== true) {
+                textParts.push({ text: part["text"] });
+              }
+            }
+          }
+        }
+        if (candidate && candidate.text.length > 0 && textParts.length > 0) {
+          try {
+            await appendAssistantMessage({
+              journal,
+              admitted,
+              requestId,
+              provider: "generate-content",
+              accountBindingId: selection.accountId,
+              apiKey: selection.apiKey,
+              text: candidate.text,
+              opaque: freezeFileTurnValue({ role: "model", parts: textParts }),
+            });
+          } catch (error) {
+            if (!(error instanceof ProviderRequestContextError)) throw error;
+          }
+        }
+      }
       return result("reconciliation-required", {
         reason: "provider-outcome",
         responses: Object.freeze(responses),

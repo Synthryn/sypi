@@ -130,6 +130,40 @@ function streamedResponse(events: readonly ControlObject[]): Response {
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
+function interruptedGenerateContentResponse(signal: AbortSignal): Response {
+  const event: ControlObject = {
+    candidates: [
+      {
+        index: 0,
+        content: {
+          role: "model",
+          parts: [
+            { text: "Private Generate Content thought.", thought: true },
+            { text: "Stopped Generate Content text.", thoughtSignature: "opaque-reasoning" },
+            {
+              functionCall: {
+                id: "unfinished-call",
+                name: "write",
+                args: { path: "unused.txt" },
+              },
+              thoughtSignature: "opaque-call-signature",
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+        once: true,
+      });
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
 function candidateEvent(parts: readonly ControlObject[], finish = true): ControlObject {
   return { candidates: [candidateChunk(parts, finish)] };
 }
@@ -599,6 +633,117 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
   } finally {
     releaseFirst?.();
     await Promise.allSettled(outstanding);
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("stopped Generate Content text remains canonical without settling unknown effects", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-generate-content-text-"));
+  let journal: OpenJournal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-stopped-generate-content" },
+        clientId: "client-generate-content",
+        execution,
+      },
+    })(submitFrame("generate-content-stopped-text", "keep stopped provider text"));
+    expect(submissionStatus(submitted.response)).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("GenerateContent stop test did not retain its admission");
+
+    const selection = {
+      accountId: "stopped-generate-content-account",
+      apiKey: "stopped-generate-content-key",
+      model: "gemini-test",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === "Stopped Generate Content text.") stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        return interruptedGenerateContentResponse(stop.signal);
+      },
+    };
+    const turnPromise = runAdmittedGenerateContentFileLoop(input);
+    expect(runAdmittedGenerateContentFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      responses: [{ status: "unknown", candidates: [{ text: "Stopped Generate Content text." }] }],
+    });
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_generate_content_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_generate_content_file_loop_round_1__",
+    );
+    if (!firstCut) throw new Error("GenerateContent request did not capture its canonical history");
+    const retainedCut = await openedJournal.conversation.captureRequestCut({
+      ...conversationScope,
+      providerId: firstCut.providerId,
+      accountBindingId: selection.accountId,
+      requestId: "__sypi_generate_content_file_loop_round_2__",
+    });
+    expect(retainedCut.records.map((entry) => entry.kind)).toEqual([
+      "user-message",
+      "assistant-message",
+    ]);
+    expect(retainedCut.records[1]).toMatchObject({
+      profileId: admitted.admission.profileId,
+      content: { text: "Stopped Generate Content text." },
+      provider: {
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        opaque: {
+          role: "model",
+          parts: [{ text: "Stopped Generate Content text." }],
+        },
+      },
+    });
+  } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
