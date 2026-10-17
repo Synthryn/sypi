@@ -13,7 +13,7 @@ import { createClientWorkspace } from "./client-app.tsx";
 
 void test(
   "workspace profile Skills controls mutate only the visible current editor draft",
-  { timeout: 15_000 },
+  { timeout: 45_000 },
   async (context) => {
     const schemas: SectionSchemas = {
       authReferences: { kind: "object", fields: {} },
@@ -154,11 +154,28 @@ void test(
     async function idle() {
       await renderer.user.idle();
     }
+    let lastClickResult: unknown;
     async function click(name: string) {
       pendingAction = Promise.resolve();
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
-      );
+      const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+      lastClickResult = result;
+      const evidence = Buffer.from(
+        JSON.stringify(result, (_key, entry: unknown) =>
+          typeof entry === "bigint" ? entry.toString() : entry,
+        ),
+      )
+        .subarray(0, 16_000)
+        .toString("utf8");
+      assert.ok(result.ok, evidence);
+      const commands: Record<string, string> = {
+        Profiles: "workspace.profiles",
+        "Follow Skills source": "profile.skills.follow",
+        "Detach Skills source": "profile.skills.detach",
+      };
+      if (commands[name]) {
+        assert.equal(result.value.command?.commandId, commands[name], evidence);
+        assert.equal(result.value.pointer?.activated, true, evidence);
+      }
       await pendingAction;
       await idle();
     }
@@ -241,7 +258,7 @@ void test(
     const beforeOverlay = workspace.actions["profile.skills.follow"];
     if (!beforeOverlay) throw new Error("overlay forwarding unavailable");
     await click("Search");
-    assert.match(renderer.screen.captureText(), /Search/);
+    assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
     await beforeOverlay(followInput);
     assert.equal(sourceKind(), "none", "overlay hides the editor");
     await workspace.actions["global-search.close"]?.({
@@ -249,21 +266,50 @@ void test(
       commandId: "global-search.close",
     });
     await idle();
-    assert.ok(!renderer.screen.queryByRole("dialog", { name: "Search" }));
+    assert.ok(!renderer.screen.queryByRole("dialog", { name: "Global search" }));
     await beforeOverlay(followInput);
     assert.equal(sourceKind(), "none", "closing an overlay cannot revive its cached handler");
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow", "fresh native handler works after overlay closure");
     await click("Detach Skills source");
+    await workspace.actions["profile.discard"]?.();
+    await idle();
     await fill("Skills follow source ID", "parent");
     const beforeClose = workspace.actions["profile.skills.follow"];
     if (!beforeClose) throw new Error("current forwarding unavailable");
-    await workspace.actions["profile.discard"]?.();
-    await Promise.resolve(workspace.actions["profile.close.request"]?.());
-    await idle();
+    await workspace.actions["profile.close.request"]?.();
+    await renderer.screen.waitFor(
+      () => {
+        const profilesButton = renderer.screen.getByRole("button", { name: "Profiles" });
+        assert.equal(
+          profilesButton.node?.state.disabled,
+          false,
+          "Close must finish before reopening Profiles",
+        );
+        assert.equal(
+          renderer.screen.queryByRole("textbox", { name: "Skills follow source ID" }),
+          null,
+          "completed Close must remove the prior editor",
+        );
+        return profilesButton;
+      },
+      { attempts: 20 },
+    );
     await beforeClose(followInput);
     assert.equal(sourceKind(), "none", "closed editor cannot mutate");
     await click("Profiles");
+    await renderer.screen.waitFor(
+      () => {
+        const input = renderer.screen.getByRole("textbox", { name: "Skills follow source ID" });
+        assert.equal(input.node?.state.disabled, false, "reopened Skills must be editable");
+        assert.ok(
+          input.node?.bounds && input.node.bounds.width > 0 && input.node.bounds.height > 0,
+          "reopened Skills must have visible native bounds",
+        );
+        return input;
+      },
+      { attempts: 20 },
+    );
     await fill("Skills follow source ID", "parent");
     await beforeClose(followInput);
     assert.equal(
@@ -345,8 +391,29 @@ void test(
     peer.setSkillsSelection = select;
     workspace.updateSnapshot(snapshot, frame, undefined, undefined);
     await idle();
+    const currentSource = renderer.screen.getByRole("textbox", { name: "Skills follow source ID" });
+    const currentSourceEvidence = {
+      value: currentSource.node?.value,
+      state: currentSource.node?.state,
+      bounds: currentSource.node?.bounds,
+    };
     await click("Follow Skills source");
-    assert.equal(sourceKind(), "follow", "current context still permits Follow");
+    assert.equal(
+      sourceKind(),
+      "follow",
+      Buffer.from(
+        JSON.stringify(
+          {
+            message: "current context still permits Follow",
+            source: currentSourceEvidence,
+            lastClickResult,
+          },
+          (_key, entry: unknown) => (typeof entry === "bigint" ? entry.toString() : entry),
+        ),
+      )
+        .subarray(0, 16_000)
+        .toString("utf8"),
+    );
 
     // An issued mutation may finish, but its old-context result cannot replace the editor view.
     await click("Detach Skills source");

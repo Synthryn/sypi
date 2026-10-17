@@ -486,6 +486,7 @@ export function createProfileEditor(
           new Set(ids).size !== ids.length
         )
           throw new Error("Use a JSON array of unique Skill IDs");
+        skillsError = undefined;
         await setSkillsSelection(profileId, ids);
         if (
           disposed ||
@@ -498,7 +499,6 @@ export function createProfileEditor(
         )
           return undefined;
         resolved = peer.resolveDraft(profileId);
-        skillsError = undefined;
         status = "Skills draft updated · Save to publish";
       } catch {
         if (
