@@ -587,7 +587,8 @@ export function createRuntimeClientShell(
 
   return {
     draft,
-    revealCapturedEntry: transcript.revealCapturedEntry,
+    revealCapturedEntry: (entry: RuntimeClientSnapshot["transcript"][number]) =>
+      transcript.revealCapturedEntry(entry),
     source,
     get actions() {
       return { ...transcript.actions, ...composer.actions };
