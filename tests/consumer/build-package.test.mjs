@@ -38,6 +38,104 @@ const TERMINAL_CONTROL = new RegExp(
   "gu",
 );
 
+const ptySupervisor = String.raw`
+import errno, fcntl, json, os, pty, selectors, signal, struct, subprocess, sys, termios, time
+
+process_group = os.getpgrp()
+session_id = os.getsid(0)
+master, slave = pty.openpty()
+fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
+rows, columns, _, _ = struct.unpack(
+    "HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
+)
+pty_is_tty = os.isatty(slave)
+environment = os.environ.copy()
+environment.update({"TERM": "xterm-256color", "COLUMNS": "100", "LINES": "32"})
+child = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave,
+                         close_fds=True, env=environment)
+os.close(slave)
+info = {
+    "processGroup": process_group,
+    "parentProcessGroup": os.getpgid(os.getppid()),
+    "sessionId": session_id,
+    "parentSessionId": os.getsid(os.getppid()),
+    "clientPid": child.pid,
+    "clientGroup": os.getpgid(child.pid),
+    "clientSession": os.getsid(child.pid),
+    "rows": rows,
+    "columns": columns,
+    "stdinIsTty": pty_is_tty,
+    "stdoutIsTty": pty_is_tty,
+}
+os.write(sys.stderr.fileno(), ("SYPI_PTY_START " + json.dumps(info) + "\n").encode())
+os.set_blocking(master, False)
+selector = selectors.DefaultSelector()
+selector.register(master, selectors.EVENT_READ, "terminal")
+selector.register(sys.stdin.fileno(), selectors.EVENT_READ, "control")
+drained = False
+shutdown_started = None
+termination_sent = False
+kill_sent = False
+while not drained or child.poll() is None:
+    for key, _ in selector.select(0.1):
+        if key.data == "control":
+            control = os.read(sys.stdin.fileno(), 4096)
+            if not control:
+                selector.unregister(sys.stdin.fileno())
+            if not control or b"\x03" in control:
+                if shutdown_started is None:
+                    shutdown_started = time.monotonic()
+                    child.send_signal(signal.SIGINT)
+            else:
+                os.write(master, control)
+        else:
+            try:
+                output = os.read(master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                drained = True
+            else:
+                if output:
+                    os.write(sys.stdout.fileno(), output)
+                else:
+                    drained = True
+    if drained and master in selector.get_map():
+        selector.unregister(master)
+    if shutdown_started is not None:
+        elapsed = time.monotonic() - shutdown_started
+        if elapsed >= 4 and not termination_sent and child.poll() is None:
+            child.terminate()
+            termination_sent = True
+        if elapsed >= 6 and not kill_sent and child.poll() is None:
+            child.kill()
+            kill_sent = True
+        if elapsed >= 8 and (not drained or child.poll() is None):
+            raise TimeoutError("installed UI cleanup incomplete")
+    if child.poll() is not None and not drained:
+        try:
+            output = os.read(master, 65536)
+        except BlockingIOError:
+            continue
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            drained = True
+        else:
+            if output:
+                os.write(sys.stdout.fileno(), output)
+            else:
+                drained = True
+selector.close()
+os.close(master)
+status = child.wait()
+os.write(sys.stderr.fileno(), ("SYPI_PTY_REAPED " + json.dumps({
+    "clientPid": child.pid, "status": status,
+    "forced": termination_sent or kill_sent,
+}) + "\n").encode())
+sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 else 1))
+`;
+
 function terminalText(output) {
   return output.replace(TERMINAL_CONTROL, "").replaceAll("\r", "\n");
 }
@@ -66,6 +164,91 @@ function packedNonEmptyText(value) {
 function responsesStreamEvent(type, fields) {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 }
+
+test("PTY owner reaps a child that refuses graceful shutdown", { timeout: 24_000 }, async () => {
+  const childSource = `
+    process.on("SIGINT", () => {});
+    process.on("SIGTERM", () => {});
+    process.stdout.write("SYPI_CHILD_READY\\n");
+    setInterval(() => {}, 1_000);
+  `;
+  const owner = spawn("python3", ["-c", ptySupervisor, process.execPath, "-e", childSource], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const lines = createInterface({ input: owner.stderr });
+  let startup;
+  let reaped;
+  let output = "";
+  let diagnostic = "";
+  let closed;
+  let ownerKilled = false;
+  let resolveReady;
+  let rejectReady;
+  const deadline = Date.now() + 22_000;
+  const ready = new Promise((resolveReadiness, reject) => {
+    resolveReady = resolveReadiness;
+    rejectReady = reject;
+  });
+  const exited = new Promise((resolveExit) => {
+    owner.once("error", rejectReady);
+    owner.once("close", (code, signal) => {
+      closed = { code, signal };
+      rejectReady(new Error(`PTY owner closed before readiness: ${diagnostic}`));
+      resolveExit(closed);
+    });
+  });
+  lines.on("line", (line) => {
+    if (line.startsWith("SYPI_PTY_START "))
+      startup = JSON.parse(line.slice("SYPI_PTY_START ".length));
+    else if (line.startsWith("SYPI_PTY_REAPED "))
+      reaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
+    else diagnostic = (diagnostic + line + "\n").slice(-8_192);
+  });
+  owner.stdout.setEncoding("utf8");
+  owner.stdout.on("data", (chunk) => {
+    output = (output + chunk).slice(-8_192);
+    if (output.includes("SYPI_CHILD_READY")) resolveReady();
+  });
+  async function within(promise, milliseconds, message) {
+    let timer;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(message)),
+            Math.max(0, Math.min(milliseconds, deadline - Date.now())),
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  try {
+    await within(ready, 2_000, "controlled child did not become ready");
+    owner.stdin.end();
+    const result = await within(exited, 9_000, "PTY owner did not reap resistant child");
+    assert.ok(startup, "PTY startup ownership missing");
+    assert.deepEqual(reaped, { clientPid: startup.clientPid, status: -9, forced: true });
+    assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
+  } finally {
+    if (!closed) {
+      if (!owner.stdin.destroyed && !owner.stdin.writableEnded) owner.stdin.end();
+      await within(exited, 9_000, "PTY owner cleanup incomplete").catch(() => undefined);
+    }
+    if (!closed) {
+      ownerKilled = true;
+      owner.kill("SIGKILL");
+      await within(exited, 1_000, "PTY owner remains after kill").catch(() => undefined);
+    }
+    lines.close();
+    assert.ok(
+      closed && reaped && !ownerKilled,
+      "child cleanup unknown; retain process reservation",
+    );
+  }
+});
 
 test("private pack imports the client and admits a profile from its runtime closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
@@ -640,6 +823,7 @@ test("one private package launches either selected SyTUI presentation", async ()
     PATH: [dirname(process.execPath), binDirectory, basePath].filter(Boolean).join(delimiter),
     HOME: scratch,
     TMPDIR: scratch,
+    NODE_OPTIONS: "--max-old-space-size=512",
   };
 
   let runtimeProcess;
@@ -828,83 +1012,6 @@ test("one private package launches either selected SyTUI presentation", async ()
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
-    const ptySupervisor = String.raw`
-import errno, fcntl, json, os, pty, selectors, signal, struct, subprocess, sys, termios
-
-process_group = os.getpgrp()
-session_id = os.getsid(0)
-master, slave = pty.openpty()
-fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
-rows, columns, _, _ = struct.unpack(
-    "HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
-)
-pty_is_tty = os.isatty(slave)
-environment = os.environ.copy()
-environment.update({"TERM": "xterm-256color", "COLUMNS": "100", "LINES": "32"})
-child = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave,
-                         close_fds=True, env=environment)
-os.close(slave)
-info = {
-    "processGroup": process_group,
-    "parentProcessGroup": os.getpgid(os.getppid()),
-    "sessionId": session_id,
-    "parentSessionId": os.getsid(os.getppid()),
-    "clientPid": child.pid,
-    "clientGroup": os.getpgid(child.pid),
-    "clientSession": os.getsid(child.pid),
-    "rows": rows,
-    "columns": columns,
-    "stdinIsTty": pty_is_tty,
-    "stdoutIsTty": pty_is_tty,
-}
-os.write(sys.stderr.fileno(), ("SYPI_PTY_START " + json.dumps(info) + "\n").encode())
-os.set_blocking(master, False)
-selector = selectors.DefaultSelector()
-selector.register(master, selectors.EVENT_READ, "terminal")
-selector.register(sys.stdin.fileno(), selectors.EVENT_READ, "control")
-drained = False
-while not drained:
-    for key, _ in selector.select(0.1):
-        if key.data == "control":
-            control = os.read(sys.stdin.fileno(), 4096)
-            if not control:
-                selector.unregister(sys.stdin.fileno())
-            elif b"\x03" in control and child.poll() is None:
-                child.send_signal(signal.SIGINT)
-            else:
-                os.write(master, control)
-        else:
-            try:
-                output = os.read(master, 65536)
-            except OSError as error:
-                if error.errno != errno.EIO:
-                    raise
-                drained = True
-            else:
-                if output:
-                    os.write(sys.stdout.fileno(), output)
-                else:
-                    drained = True
-    if child.poll() is not None:
-        try:
-            output = os.read(master, 65536)
-        except BlockingIOError:
-            continue
-        except OSError as error:
-            if error.errno != errno.EIO:
-                raise
-            drained = True
-        else:
-            if output:
-                os.write(sys.stdout.fileno(), output)
-            else:
-                drained = True
-selector.close()
-os.close(master)
-status = child.wait()
-sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 else 1))
-`;
-
     async function launchInstalledPresentation(mode) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const command = [
@@ -924,6 +1031,7 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
       let output = "";
       let diagnostic = "";
       let terminalInfo;
+      let clientReaped;
       let exit;
       let processError;
       let resolveReady;
@@ -955,6 +1063,16 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
         ]).finally(() => clearTimeout(timer));
       }
 
+      const readinessLabels = [
+        mode === "full" ? "SyPi" : "Menu",
+        "Session",
+        "Profiles",
+        "Approvals",
+        "Default",
+        "connected",
+        "No captured entries",
+      ];
+
       function checkReady() {
         if (readySettled) return;
         if (processError) {
@@ -970,18 +1088,7 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
           return;
         }
         const screen = terminalText(output);
-        if (
-          terminalInfo &&
-          [
-            "SyPi",
-            "Session",
-            "Profiles",
-            "Approvals",
-            "Default",
-            "connected",
-            "No runtime messages yet",
-          ].every((text) => screen.includes(text))
-        ) {
+        if (terminalInfo && readinessLabels.every((text) => screen.includes(text))) {
           settleReady({ info: terminalInfo, screen });
         }
       }
@@ -1001,6 +1108,8 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
       ptyLineReader.on("line", (line) => {
         if (line.startsWith("SYPI_PTY_START "))
           terminalInfo = JSON.parse(line.slice("SYPI_PTY_START ".length));
+        else if (line.startsWith("SYPI_PTY_REAPED "))
+          clientReaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
         else diagnostic = (diagnostic + line + "\n").slice(-8_192);
         checkReady();
       });
@@ -1009,9 +1118,11 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
       let processCleanupError;
       try {
         readinessTimer = setTimeout(() => {
+          const screen = terminalText(output);
+          const missingLabels = readinessLabels.filter((text) => !screen.includes(text));
           settleReady({
             error: new Error(
-              `timed out waiting for ${mode} native client output: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
+              `timed out waiting for ${mode} native client output; missing labels: ${JSON.stringify(missingLabels)}: ${diagnostic}\n${screen.slice(-2_000)}`,
             ),
           });
         }, 8_000);
@@ -1040,31 +1151,22 @@ sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 els
         const result = await waitForExit(6_000, `${mode} client did not exit after Ctrl-C`);
         assert.deepEqual(result, { code: 0, signal: null }, diagnostic);
       } finally {
-        if (!exit && !uiProcess.stdin.destroyed) {
-          uiProcess.stdin.end("\x03");
-          await waitForExit(4_000, `${mode} client cleanup timed out`).catch(() => undefined);
+        if (!exit) {
+          if (!uiProcess.stdin.destroyed && !uiProcess.stdin.writableEnded)
+            uiProcess.stdin.end("\x03");
+          await waitForExit(9_000, `${mode} client cleanup timed out`).catch(() => undefined);
         }
         if (!exit) {
           forcedClientTermination = true;
-          if (terminalInfo?.clientPid) {
-            try {
-              process.kill(terminalInfo.clientPid, "SIGTERM");
-            } catch {}
-          }
-          await waitForExit(2_000, `${mode} client termination timed out`).catch(() => undefined);
-        }
-        if (!exit) {
-          if (terminalInfo?.clientPid) {
-            try {
-              process.kill(terminalInfo.clientPid, "SIGKILL");
-            } catch {}
-          }
+          cleanupIncomplete = true;
           uiProcess.kill("SIGKILL");
           await waitForExit(2_000, `${mode} client kill timed out`).catch(() => undefined);
         }
         ptyLineReader.close();
-        if (!exit) cleanupIncomplete = true;
+        if (!exit || !terminalInfo || clientReaped?.clientPid !== terminalInfo.clientPid)
+          cleanupIncomplete = true;
         else {
+          forcedClientTermination ||= clientReaped.forced;
           try {
             assert.equal(
               processIsAlive(uiProcess.pid),
