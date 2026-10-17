@@ -113,7 +113,19 @@ async function completedTurn(reflected: boolean) {
   writeFileSync(file, "Safe note.\n");
   let journal: OpenJournal | undefined;
   try {
-    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    const persistedRecords: Awaited<ReturnType<OpenJournal["conversation"]["appendRecord"]>>[] = [];
+    journal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const record = await openedJournal.conversation.appendRecord(input);
+          persistedRecords.push(record);
+          return record;
+        },
+      },
+    };
     let effects = 0;
     const owner: ManagedFileOwnerPort = {
       requestEdit: async () => {
@@ -170,19 +182,35 @@ async function completedTurn(reflected: boolean) {
         });
       },
     });
+    const cutResult = reflected
+      ? await journal.conversation
+          .captureRequestCut({
+            ...admitted.admission.scope,
+            profileId: admitted.admission.profileId,
+            requestId: "credential-refusal-inspection",
+            providerId: "openai-chat-completions",
+            accountBindingId: selection.accountId,
+          })
+          .then(
+            (cut) => ({ status: "captured" as const, cut }),
+            (error: unknown) => ({ status: "refused" as const, error }),
+          )
+      : undefined;
     const history = reflected
-      ? await journal.conversation.captureRequestCut({
-          ...admitted.admission.scope,
-          profileId: admitted.admission.profileId,
-          requestId: "credential-refusal-inspection",
-          providerId: "openai-chat-completions",
-          accountBindingId: selection.accountId,
-        })
+      ? undefined
       : await journal.conversation.readRequestCut(
           { ...admitted.admission.scope, profileId: admitted.admission.profileId },
           "__sypi_chat_completions_file_loop_round_2__",
         );
-    return { turn, sends, effects, bytes: readFileSync(file, "utf8"), history };
+    return {
+      turn,
+      sends,
+      effects,
+      bytes: readFileSync(file, "utf8"),
+      history,
+      cutResult,
+      persistedRecords,
+    };
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
@@ -190,7 +218,7 @@ async function completedTurn(reflected: boolean) {
 }
 
 it("Admitted completed tools refuse reflected credentials without effects or history append", async () => {
-  const { turn, sends, effects, bytes, history } = await completedTurn(true);
+  const { turn, sends, effects, bytes, cutResult, persistedRecords } = await completedTurn(true);
   expect(effects).toBe(0);
   expect(bytes).toBe("Safe note.\n");
   const serialized = JSON.stringify(turn.responses);
@@ -201,8 +229,15 @@ it("Admitted completed tools refuse reflected credentials without effects or his
   expect(sends).toBe(1);
   expect(turn.toolResults).toEqual([]);
   expect(turn.responses).toMatchObject([{ status: "unknown", events: [], toolCalls: [] }]);
-  expect(history?.records).toMatchObject([{ kind: "user-message" }]);
-  expect(history?.records).toHaveLength(1);
+  expect(cutResult).toMatchObject({
+    status: "refused",
+    error: {
+      name: "JournalConflictError",
+      message: "conversation request cut cannot include an unknown effect outcome",
+    },
+  });
+  expect(persistedRecords).toMatchObject([{ kind: "user-message" }]);
+  expect(persistedRecords).toHaveLength(1);
 });
 
 it("Admitted completed tools permit benign completion and coherent history", async () => {
