@@ -231,7 +231,7 @@ function pinSelection(selection: GenerateContentSelection): PinnedSelection {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u.test(model)) {
     throw new TypeError("model must be a single safe model identifier");
   }
-  if (accountId.includes(apiKey) || model.includes(apiKey)) {
+  if (reflectsCredential(accountId, apiKey) || reflectsCredential(model, apiKey)) {
     throw new TypeError("provider identity must not contain the API key");
   }
   return Object.freeze({ accountId, apiKey, model });

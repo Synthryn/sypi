@@ -251,10 +251,18 @@ function pinSelection(
         : "API key must be an ASCII bearer token",
     );
   }
+  const accountId = text(selected("accountId"), "account identity");
+  const model = text(selected("model"), "model");
+  if (
+    apiKey !== "" &&
+    (reflectsSelectedCredential(accountId, apiKey) || reflectsSelectedCredential(model, apiKey))
+  ) {
+    throw new TypeError("provider identity must not contain the API key");
+  }
   return Object.freeze({
-    accountId: text(selected("accountId"), "account identity"),
+    accountId,
     apiKey,
-    model: text(selected("model"), "model"),
+    model,
   });
 }
 

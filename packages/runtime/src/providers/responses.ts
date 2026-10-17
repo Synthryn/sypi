@@ -452,10 +452,15 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
   if (azureResourceHost !== undefined && reflectsSelectedCredential(azureResourceHost, apiKey)) {
     throw new TypeError("Azure Responses resource host must not contain credential bytes");
   }
+  const accountId = text(selected("accountId"), "account identity");
+  const model = text(selected("model"), "model");
+  if (reflectsSelectedCredential(accountId, apiKey) || reflectsSelectedCredential(model, apiKey)) {
+    throw new TypeError("provider identity must not contain the API key");
+  }
   return Object.freeze({
-    accountId: text(selected("accountId"), "account identity"),
+    accountId,
     apiKey,
-    model: text(selected("model"), "model"),
+    model,
     service,
     ...(azureResourceHost === undefined ? {} : { azureResourceHost }),
     ...(metaOptions === undefined ? {} : { metaOptions }),

@@ -204,7 +204,7 @@ function pinSelection(selection: MessagesSelection): PinnedSelection {
     throw new TypeError("API key must be a visible ASCII header value");
   }
   const model = text(selected("model"), "model");
-  if (accountId.includes(apiKey) || model.includes(apiKey)) {
+  if (reflectsSelectedCredential(accountId, apiKey) || reflectsSelectedCredential(model, apiKey)) {
     throw new TypeError("provider identity must not contain the API key");
   }
   return Object.freeze({ accountId, apiKey, model });
