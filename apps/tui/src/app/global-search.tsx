@@ -1,0 +1,617 @@
+/** @jsxImportSource sytui */
+
+import {
+  createAppSource,
+  createControllerSource,
+  createInputAttachment,
+  attachInput,
+  type UIActionContext,
+  type UIElement,
+} from "sytui";
+import { collectSceneNodeIds, type UIActionBinding } from "@sytui/jsx";
+import {
+  Button,
+  createActionBinding,
+  DialogController,
+  dispatchControllerAction,
+  EmptyState,
+  filterCommandPaletteItems,
+  Input,
+  List,
+  ListController,
+  Popover,
+  Stack,
+  Text,
+  TextInputController,
+  type CommandPaletteItem,
+} from "sytui/ui";
+import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
+import type { ProfileEditorPeer } from "../profiles/editor.tsx";
+
+export interface GlobalSearchContext {
+  readonly connectionId: string;
+  readonly profileId: string;
+  readonly uiGeneration: string;
+  readonly connected: boolean;
+}
+
+const scopes = ["profiles", "sessions", "settings", "commands"] as const;
+type Scope = (typeof scopes)[number];
+
+/** The host owns cached category producers, lifecycle and trusted navigation. */
+export function createGlobalSearch(options: {
+  readonly peer: { readonly listProfiles: NonNullable<ProfileEditorPeer["listProfiles"]> };
+  readonly invokerId?: string;
+  readonly getNavigationCommands?: () => readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly owner: string;
+    readonly available: boolean;
+    readonly navigate: () => void | Promise<void>;
+  }[];
+  readonly getSettingsFields?: () => readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly section: string;
+    readonly available: boolean;
+    readonly navigate: () => void | Promise<void>;
+  }[];
+  readonly onSelectSetting?: (
+    navigate: () => void | Promise<void>,
+    context: GlobalSearchContext,
+  ) => void | Promise<void>;
+  readonly getCapturedEntries?: () => readonly RuntimeTranscriptEntry[];
+  readonly onSelectCapturedEntry?: (
+    entry: RuntimeTranscriptEntry,
+    context: GlobalSearchContext,
+  ) => void;
+  readonly getContext: () => GlobalSearchContext;
+  readonly onSelectProfile: (
+    profileId: string,
+    context: GlobalSearchContext,
+  ) => void | Promise<void>;
+}) {
+  const dialog = new DialogController();
+  const query = new TextInputController({ maxLength: 128 });
+  const queryAttachment = createInputAttachment(query);
+  let queryNodeIds: ReadonlySet<string> = new Set();
+  function attachQuery(element: UIElement): UIElement {
+    queryNodeIds = new Set();
+    if (!dialog.snapshot.open || !current()) return element;
+    const attached = attachInput(element, queryAttachment);
+    queryNodeIds = collectSceneNodeIds(attached);
+    return attached;
+  }
+  const results = new ListController({ items: [] });
+  let disposed = false;
+  let epoch = 0;
+  let context: GlobalSearchContext | undefined;
+  let scope: Scope = "profiles";
+  let searchCaptured = false;
+  let capturedEntries: readonly RuntimeTranscriptEntry[] | undefined;
+  let captureDisclosure = "";
+  let items: readonly CommandPaletteItem[] = [];
+  let resultCommands: string[] = [];
+  let resultBindings: readonly UIActionBinding[] = [];
+  let resultNodeIds = new Set<string>();
+  let resultViewportIds: ReadonlySet<string> = new Set();
+  const actions: Record<string, (input?: UIActionContext) => void | Promise<void>> = {};
+
+  function handlesInputAction(input: UIActionContext): boolean {
+    return (
+      dialog.snapshot.open &&
+      current() &&
+      input.commandId === "input.focus" &&
+      queryNodeIds.has(input.nodeId) &&
+      (input.inputRoute === "keyboard" || input.inputRoute === "pointer")
+    );
+  }
+
+  actions["input.focus"] = (input) => {
+    if (!input || !handlesInputAction(input)) return;
+    const result = dispatchControllerAction(query, input);
+    if (!result.ok) throw new Error(`Global search input failed: ${result.error.code}`);
+  };
+
+  function current(candidate = context): boolean {
+    const live = options.getContext();
+    return (
+      !disposed &&
+      live.connected &&
+      candidate !== undefined &&
+      candidate.connectionId === live.connectionId &&
+      candidate.profileId === live.profileId &&
+      candidate.uiGeneration === live.uiGeneration
+    );
+  }
+
+  function clearResults(): void {
+    epoch++;
+    for (const command of resultCommands) Reflect.deleteProperty(actions, command);
+    resultCommands = [];
+    resultBindings = [];
+    resultNodeIds.clear();
+    resultViewportIds = new Set();
+    items = [];
+    results.setItems([]);
+  }
+
+  function close(): void {
+    if (disposed) return;
+    clearResults();
+    context = undefined;
+    searchCaptured = false;
+    capturedEntries = undefined;
+    captureDisclosure = "";
+    dialog.close();
+    query.setValue("");
+    appSource.updateState((revision) => revision + 1);
+  }
+
+  function prepareResults(): void {
+    items = filterCommandPaletteItems(items, query.snapshot.value);
+    const updated = results.setItems(
+      items.map((item) => ({ id: String(item.id), label: item.label })),
+    );
+    if (!updated.ok) throw new Error(`Global search results failed: ${updated.error.code}`);
+    const selectedEpoch = epoch;
+    resultBindings = (
+      [
+        ["previous", ["ArrowUp", "k"]],
+        ["next", ["ArrowDown", "j"]],
+        ["first", ["Home"]],
+        ["last", ["End"]],
+        ["scroll", []],
+      ] as const
+    ).map(([movement, keys]) => {
+      const commandId = `global-search.navigation.${selectedEpoch}.${movement}`;
+      resultCommands.push(commandId);
+      actions[commandId] = (input) => {
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          epoch !== selectedEpoch ||
+          !dialog.snapshot.open ||
+          !current() ||
+          (movement === "scroll"
+            ? input.inputRoute !== "pointer" ||
+              input.gesture !== "scroll" ||
+              !resultViewportIds.has(input.nodeId)
+            : input.inputRoute !== "keyboard" || !resultNodeIds.has(input.nodeId))
+        )
+          return;
+        const result = dispatchControllerAction(results, input, {
+          commandId: `selection.${movement}`,
+        });
+        if (!result.ok) throw new Error(`Global search navigation failed: ${result.error.code}`);
+      };
+      return createActionBinding({
+        commandId,
+        title: `${movement} Global search results`,
+        keyboardRoutes: keys.map((key) => ({ keys: [key] })),
+        pointerRoutes: movement === "scroll" ? [{ gesture: "scroll", button: null }] : [],
+      });
+    });
+  }
+
+  function renderResults(emptyLabel: string): UIElement {
+    resultNodeIds = new Set();
+    resultViewportIds = new Set();
+    if (items.length === 0)
+      return EmptyState({ label: "Global search status", message: emptyLabel });
+    const scrollCommandId = resultBindings.find((binding) =>
+      binding.commandId.endsWith(".scroll"),
+    )?.commandId;
+    const list = List({
+      id: `global-search.results.${epoch}`,
+      label: "Global search results",
+      items,
+      controller: results,
+      navigation: false,
+      bindings: resultBindings.filter((binding) => !binding.commandId.endsWith(".scroll")),
+      ...(scrollCommandId === undefined ? {} : { scrollCommandId }),
+      maxVisibleItems: 5,
+      emptyLabel,
+      style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+    });
+    function remember(node: UIElement): void {
+      const semantics = node.props["semantics"];
+      if (semantics && typeof semantics === "object" && "role" in semantics) {
+        const bindings = node.props["bindings"];
+        if (
+          semantics["role"] === "listitem" &&
+          Array.isArray(bindings) &&
+          bindings.some(
+            (binding: unknown) =>
+              binding !== null &&
+              typeof binding === "object" &&
+              "commandId" in binding &&
+              resultBindings.some((candidate) => candidate.commandId === binding.commandId),
+          )
+        ) {
+          for (const id of collectSceneNodeIds({ ...node, children: [] })) resultNodeIds.add(id);
+        } else if (semantics["role"] === "list") {
+          resultViewportIds = collectSceneNodeIds({ ...node, children: [] });
+        }
+      }
+      for (const child of node.children) remember(child);
+    }
+    if (dialog.snapshot.open && current()) remember(list);
+    return list;
+  }
+
+  function refresh(): void {
+    clearResults();
+    if (!dialog.snapshot.open) return;
+    if (!current()) {
+      close();
+      return;
+    }
+    const value = query.snapshot.value.trim();
+    const prefix = /^@(\S+)(?:\s|$)/u.exec(value);
+    if (prefix) scope = scopes.find((candidate) => candidate === prefix[1]) ?? "profiles";
+    const unknownScope = prefix !== null && !scopes.some((candidate) => candidate === prefix[1]);
+    if (scope === "profiles" && !unknownScope) {
+      const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
+      const selectedEpoch = epoch;
+      const selectedContext = context;
+      if (!selectedContext) return;
+      // Filter the whole selected category before the palette bounds its result window.
+      items = options.peer
+        .listProfiles()
+        .filter(
+          (profile) =>
+            profile.label.toLowerCase().includes(search) ||
+            profile.id.toLowerCase().includes(search),
+        )
+        .map((profile, index) => {
+          const commandId = `global-search.result.${selectedEpoch}.${index}`;
+          resultCommands.push(commandId);
+          actions[commandId] = () => {
+            if (epoch !== selectedEpoch || !dialog.snapshot.open || !current()) return;
+            if (!options.peer.listProfiles().some((entry) => entry.id === profile.id)) {
+              refresh();
+              return;
+            }
+            close();
+            if (
+              current(selectedContext) &&
+              options.peer.listProfiles().some((entry) => entry.id === profile.id)
+            ) {
+              return options.onSelectProfile(profile.id, selectedContext);
+            }
+          };
+          return {
+            id: profile.id,
+            label: profile.label,
+            description: profile.id,
+            keywords: ["@profiles"],
+            commandId,
+          };
+        });
+    }
+    if (scope === "commands" && !unknownScope && options.getNavigationCommands) {
+      const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
+      const selectedEpoch = epoch;
+      const selectedContext = context;
+      if (!selectedContext) return;
+      items = options
+        .getNavigationCommands()
+        .filter(
+          (entry) =>
+            entry.available &&
+            (entry.label.toLowerCase().includes(search) || entry.id.toLowerCase().includes(search)),
+        )
+        .map((entry, index) => {
+          const commandId = `global-search.result.${selectedEpoch}.${index}`;
+          resultCommands.push(commandId);
+          const stillRegistered = () =>
+            options
+              .getNavigationCommands?.()
+              .some(
+                (live) =>
+                  live.id === entry.id && live.available && live.navigate === entry.navigate,
+              );
+          actions[commandId] = () => {
+            if (epoch !== selectedEpoch || !dialog.snapshot.open || !current()) return;
+            if (!stillRegistered()) {
+              refresh();
+              return;
+            }
+            close();
+            if (current(selectedContext) && stillRegistered()) return entry.navigate();
+          };
+          return {
+            id: entry.id,
+            label: entry.label,
+            description: `${entry.owner} · ${entry.id}`,
+            keywords: ["@commands"],
+            commandId,
+          };
+        });
+    }
+    if (
+      scope === "settings" &&
+      !unknownScope &&
+      options.getSettingsFields &&
+      options.onSelectSetting
+    ) {
+      const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
+      const selectedEpoch = epoch;
+      const selectedContext = context;
+      if (!selectedContext) return;
+      items = options
+        .getSettingsFields()
+        .filter(
+          (field) =>
+            field.available &&
+            `${field.id} ${field.label} ${field.section}`.toLowerCase().includes(search),
+        )
+        .map((field, index) => {
+          const commandId = `global-search.result.${selectedEpoch}.${index}`;
+          resultCommands.push(commandId);
+          const stillAvailable = () =>
+            options
+              .getSettingsFields?.()
+              .some(
+                (live) =>
+                  live.id === field.id &&
+                  live.section === field.section &&
+                  live.available &&
+                  live.navigate === field.navigate,
+              );
+          actions[commandId] = () => {
+            if (epoch !== selectedEpoch || !dialog.snapshot.open || !current()) return;
+            if (!stillAvailable()) {
+              refresh();
+              return;
+            }
+            close();
+            if (current(selectedContext) && stillAvailable())
+              return options.onSelectSetting?.(field.navigate, selectedContext);
+          };
+          return {
+            id: field.id,
+            label: field.label,
+            description: `Show ${field.section} section · ${field.id}`,
+            keywords: ["@settings"],
+            commandId,
+          };
+        });
+    }
+    if (
+      scope === "sessions" &&
+      !unknownScope &&
+      searchCaptured &&
+      options.getCapturedEntries &&
+      options.onSelectCapturedEntry
+    ) {
+      const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
+      captureDisclosure =
+        "Enter a query to search visible assistant entries in the current captured window.";
+      if (search.length > 0) {
+        const entries = options.getCapturedEntries();
+        capturedEntries = entries;
+        const selectedEpoch = epoch;
+        const selectedContext = context;
+        if (!selectedContext) return;
+        const start = Math.max(0, entries.length - 200);
+        let scanned = 0;
+        let characters = 0;
+        const matches: CommandPaletteItem[] = [];
+        for (
+          let index = start;
+          index < entries.length && characters < 65_536 && matches.length < 20;
+          index++
+        ) {
+          const entry = entries[index];
+          scanned++;
+          if (!entry || entry.kind !== "assistant") continue;
+          const text = entry.content.slice(0, Math.min(2_048, 65_536 - characters));
+          characters += text.length;
+          const match = text.toLowerCase().indexOf(search);
+          if (match < 0) continue;
+          const commandId = `global-search.result.${selectedEpoch}.${index}`;
+          resultCommands.push(commandId);
+          actions[commandId] = () => {
+            if (epoch !== selectedEpoch || !dialog.snapshot.open || !current()) return;
+            if (options.getCapturedEntries?.() !== entries || entries[index] !== entry) {
+              close();
+              return;
+            }
+            close();
+            if (
+              current(selectedContext) &&
+              options.getCapturedEntries?.() === entries &&
+              entries[index] === entry
+            )
+              options.onSelectCapturedEntry?.(entry, selectedContext);
+          };
+          matches.push({
+            id: entry.id,
+            label: `Captured entry ${index + 1}`,
+            description: text.slice(Math.max(0, match - 24), Math.max(0, match - 24) + 96),
+            keywords: ["@sessions", search],
+            commandId,
+          });
+        }
+        items = matches;
+        captureDisclosure = `Current captured window only: entries ${entries.length === 0 ? 0 : start + 1}–${entries.length}; inspected ${scanned}. Limits: 200 entries, first 2048 characters per assistant entry, 65536 characters total, 20 results. Not stored history or user messages; matches beyond these limits may be omitted.`;
+      }
+    }
+    prepareResults();
+    appSource.updateState((revision) => revision + 1);
+  }
+
+  function open(): void {
+    if (disposed || !options.getContext().connected) return;
+    context = { ...options.getContext() };
+    scope = "profiles";
+    query.setValue("");
+    dialog.open(options.invokerId ?? "global-search.invoker");
+    refresh();
+  }
+
+  actions["global-search.captured"] = () => {
+    if (!dialog.snapshot.open || !current() || scope !== "sessions") return;
+    searchCaptured = true;
+    query.setValue("@sessions ");
+    refresh();
+  };
+  actions["global-search.open"] = open;
+  actions["global-search.close"] = close;
+  for (const category of scopes) {
+    actions[`global-search.scope.${category}`] = () => {
+      if (!dialog.snapshot.open || !current()) return;
+      searchCaptured = false;
+      capturedEntries = undefined;
+      captureDisclosure = "";
+      scope = category;
+      query.setValue(`@${category} `);
+      refresh();
+    };
+  }
+
+  const appSource = createAppSource({
+    initialState: 0,
+    render: (_revision, host) => (
+      <>
+        {options.invokerId ? null : (
+          <Button id="global-search.invoker" label="Search" commandId="global-search.open">
+            Search
+          </Button>
+        )}
+        <Popover
+          label="Global search"
+          description="Search one category"
+          columns={host?.viewport.columns ?? 80}
+          style={{
+            layout: { width: { kind: "cells", value: host?.viewport.columns ?? 80 } },
+            interaction: { focusable: false },
+          }}
+          open={dialog.snapshot.open && current()}
+          controller={dialog}
+          invokerId={options.invokerId ?? "global-search.invoker"}
+          role="dialog"
+          layer="modal"
+          dismissible
+          closeCommandId="global-search.close"
+        >
+          <Stack direction="column" style={{ layout: { overflow: "clip" } }}>
+            {attachQuery(
+              <Input
+                label="Scoped search"
+                placeholder="@profiles name or id"
+                controller={query}
+                style={{ layout: { width: { kind: "percent", basisPoints: 10_000 } } }}
+                bindings={[
+                  createActionBinding({
+                    commandId: "input.focus",
+                    keyboardRoutes: [{ keys: ["Enter"] }],
+                    pointerRoutes: [
+                      { gesture: "activate", button: "primary" },
+                      { gesture: "drag", button: "primary" },
+                    ],
+                  }),
+                  createActionBinding({
+                    commandId: "global-search.close",
+                    keyboardRoutes: [{ keys: ["Escape"] }],
+                    pointerRoutes: [],
+                  }),
+                ]}
+              />,
+            )}
+            {renderResults(
+              scope === "profiles"
+                ? "No matching profiles"
+                : scope === "commands" && options.getNavigationCommands
+                  ? "No matching available commands"
+                  : scope === "settings" && options.getSettingsFields && options.onSelectSetting
+                    ? "No matching available settings"
+                    : scope === "sessions" && searchCaptured
+                      ? "No matching captured assistant entries"
+                      : `@${scope} search unavailable`,
+            )}
+            <Stack
+              direction="row"
+              style={{ layout: { width: { kind: "cells", value: host?.viewport.columns ?? 80 } } }}
+            >
+              {scopes.map((category) => (
+                <Button
+                  id={`global-search.scope.${category}`}
+                  label={`@${category}`}
+                  commandId={`global-search.scope.${category}`}
+                  style={{ layout: { width: { kind: "percent", basisPoints: 2_500 } } }}
+                >
+                  @{category}
+                </Button>
+              ))}
+            </Stack>
+            <Button label="Close search" commandId="global-search.close">
+              Close
+            </Button>
+            {scope === "sessions" && options.getCapturedEntries && options.onSelectCapturedEntry ? (
+              <>
+                <Button
+                  label="Search captured assistant entries"
+                  commandId="global-search.captured"
+                >
+                  Search captured assistant entries
+                </Button>
+                <Text
+                  text={
+                    searchCaptured
+                      ? captureDisclosure
+                      : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
+                  }
+                />
+              </>
+            ) : null}
+            <Text
+              text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
+            />
+          </Stack>
+        </Popover>
+      </>
+    ),
+  });
+  const source = createControllerSource({
+    source: appSource,
+    controllers: { dialog, query, results },
+  });
+  let lastQuery = query.snapshot.value;
+  const unsubscribeQuery = query.subscribe(() => {
+    const value = query.snapshot.value;
+    if (value === lastQuery) return;
+    lastQuery = value;
+    refresh();
+  });
+  function dispose(): void {
+    if (disposed) return;
+    close();
+    disposed = true;
+    unsubscribeQuery();
+    source.dispose();
+    dialog.dispose();
+    query.dispose();
+    results.dispose();
+  }
+  return {
+    source: { ...source, dispose },
+    actions,
+    handlesInputAction,
+    isOpen: () => dialog.snapshot.open,
+    open,
+    close,
+    // The host calls this on connection/profile/UI generation changes, including disconnect.
+    updateContext(): void {
+      if (
+        dialog.snapshot.open &&
+        (!current() ||
+          (capturedEntries !== undefined && options.getCapturedEntries?.() !== capturedEntries))
+      )
+        close();
+    },
+    dispose,
+  };
+}
