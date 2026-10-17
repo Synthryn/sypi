@@ -2195,7 +2195,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       model: "model-first",
     };
     const secondSelection = {
-      accountId: "account-second",
+      accountId: firstSelection.accountId,
       apiKey: "key-second",
       model: "model-second",
     };
@@ -2257,7 +2257,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const independentResult = await runAdmittedResponsesFileLoop({
       admitted: independentAdmission,
       selection: independentSelection,
-      journal,
+      journal: observedJournal,
       maxModelRequests: 3,
       fetcher: independentScript.fetcher,
     });
