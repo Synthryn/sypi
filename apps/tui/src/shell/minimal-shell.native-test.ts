@@ -115,8 +115,11 @@ void test(
       assert.equal(request.method, "client.session.submit");
       assert.equal((request.params as { payload: { text: string } }).payload.text, "kept draft");
     } finally {
-      renderer.dispose();
-      shell.dispose();
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        shell.dispose();
+      }
     }
   },
 );
@@ -135,8 +138,11 @@ void test(
       assert.ok(control.screen.captureText().includes("Info only"));
       assert.ok(control.screen.captureText().includes("active run"));
     } finally {
-      control.dispose();
-      full.dispose();
+      try {
+        assert.equal(control.dispose().ok, true);
+      } finally {
+        full.dispose();
+      }
     }
     const requests: Uint8Array[] = [];
     const shell = createRuntimeClientShell(
@@ -176,8 +182,11 @@ void test(
       assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
       assert.equal(requests.length, 1);
     } finally {
-      renderer.dispose();
-      shell.dispose();
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        shell.dispose();
+      }
     }
   },
 );
