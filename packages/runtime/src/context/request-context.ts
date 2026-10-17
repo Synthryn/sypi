@@ -164,6 +164,7 @@ const NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "novita-chat-completions:";
 const MOONSHOT_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "moonshot-chat-completions:";
 const LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "local-chat-completions:";
 const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
+const STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID = "stepfun-chat-completions";
 const GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID = "gmi-cloud-chat-completions";
 const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
 const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
@@ -177,6 +178,7 @@ const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
   PROVIDER_IDS["chat-completions"],
   SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID,
   DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID,
+  STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID,
   GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID,
   MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID,
   NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID,
@@ -318,6 +320,7 @@ function providerIdFor(
   }
   if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service === "stepfun") return STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "gmi-cloud") return GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "mistral") return MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID;
   if (service === "nvidia") return NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID;
@@ -1022,7 +1025,7 @@ function chatCompletionsHistory(
       const reasoningField =
         service === "deepseek" || service === "fireworks" || service === "moonshot"
           ? "reasoning_content"
-          : service === "cerebras" || service === "groq"
+          : service === "stepfun" || service === "cerebras" || service === "groq"
             ? "reasoning"
             : undefined;
       const hasReasoning = reasoningField !== undefined && Object.hasOwn(opaque, reasoningField);

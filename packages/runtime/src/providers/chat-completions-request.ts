@@ -29,7 +29,8 @@ export type ChatCompletionsService =
   | "coreweave"
   | "novita"
   | "moonshot"
-  | "gmi-cloud";
+  | "gmi-cloud"
+  | "stepfun";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type MoonshotReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
@@ -125,6 +126,7 @@ export type CapturedChatCompletionsOptions =
         readonly responseMode: "json" | "sse";
       };
     }
+  | { readonly service: "stepfun" }
   | { readonly service: "gmi-cloud" }
   | { readonly service: "openai" }
   | {
@@ -305,6 +307,7 @@ export function captureChatCompletionsOptions(
   if (
     service !== "local" &&
     service !== "openai" &&
+    service !== "stepfun" &&
     service !== "gmi-cloud" &&
     service !== "siliconflow-cn" &&
     service !== "mistral" &&
@@ -615,6 +618,7 @@ export function captureChatCompletionsOptions(
   }
   if (
     service === "openai" ||
+    service === "stepfun" ||
     service === "gmi-cloud" ||
     service === "siliconflow-cn" ||
     service === "together" ||
@@ -1241,7 +1245,8 @@ export function serializeChatCompletionsRequestBody(
     options.service === "groq" ? groqRequestSettings(selectedModel, options.groq) : undefined;
   const providerTools =
     Array.isArray(tools) &&
-    (options.service === "gmi-cloud" ||
+    (options.service === "stepfun" ||
+      options.service === "gmi-cloud" ||
       options.service === "siliconflow-cn" ||
       options.service === "openrouter" ||
       options.service === "deepseek" ||
@@ -1258,6 +1263,17 @@ export function serializeChatCompletionsRequestBody(
         : undefined;
   const request: ControlObject = {
     ...fields,
+    ...(options.service === "stepfun"
+      ? {
+          messages: fields["messages"].map((message) => {
+            if (!isObject(message) || message["role"] !== "assistant") return message;
+            // Reasoning is canonical output; the assistant input schema does not document it.
+            const projected = { ...message };
+            Reflect.deleteProperty(projected, "reasoning");
+            return projected;
+          }),
+        }
+      : {}),
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
     ...(options.service === "gmi-cloud" ? { context_length_exceeded_behavior: "error" } : {}),
@@ -1325,7 +1341,8 @@ export function serializeChatCompletionsRequestBody(
                       ? { stream_options: { include_usage: true } }
                       : {}),
                   }
-                : options.service === "local" ||
+                : options.service === "stepfun" ||
+                    options.service === "local" ||
                     options.service === "siliconflow-cn" ||
                     options.service === "deepinfra" ||
                     options.service === "mistral" ||
@@ -1372,7 +1389,7 @@ function supportedMessage(
     const reasoningField =
       service === "deepseek" || service === "fireworks" || service === "moonshot"
         ? "reasoning_content"
-        : service === "cerebras" || service === "groq"
+        : service === "stepfun" || service === "cerebras" || service === "groq"
           ? "reasoning"
           : undefined;
     const hasReasoning = reasoningField !== undefined && Object.hasOwn(value, reasoningField);

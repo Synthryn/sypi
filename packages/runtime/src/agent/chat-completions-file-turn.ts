@@ -708,7 +708,8 @@ function assistantProjection(
       ? {}
       : response.provider === "deepseek-chat-completions"
         ? { reasoning_content: response.reasoningContent }
-        : response.provider === "cerebras-chat-completions"
+        : response.provider === "stepfun-chat-completions" ||
+            response.provider === "cerebras-chat-completions"
           ? { reasoning: response.reasoningContent }
           : response.provider === "groq-chat-completions"
             ? { reasoning: response.reasoningContent }

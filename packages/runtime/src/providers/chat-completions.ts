@@ -59,6 +59,7 @@ export type {
   OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
+const STEPFUN_ENDPOINT = "https://api.stepfun.ai/v1/chat/completions";
 const GMI_CLOUD_ENDPOINT = "https://api.gmi-serving.com/v1/chat/completions";
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const SILICONFLOW_CN_ENDPOINT = "https://api.siliconflow.cn/v1/chat/completions";
@@ -133,6 +134,7 @@ type ChatCompletionsError =
 interface ResultBase {
   readonly provider:
     | "local-chat-completions"
+    | "stepfun-chat-completions"
     | "gmi-cloud-chat-completions"
     | "openai-chat-completions"
     | "siliconflow-cn-chat-completions"
@@ -333,39 +335,41 @@ function base(
 ): ResultBase {
   return {
     provider:
-      state.options.service === "gmi-cloud"
-        ? "gmi-cloud-chat-completions"
-        : state.options.service === "deepseek"
-          ? "deepseek-chat-completions"
-          : state.options.service === "siliconflow-cn"
-            ? "siliconflow-cn-chat-completions"
-            : state.options.service === "mistral"
-              ? "mistral-chat-completions"
-              : state.options.service === "nvidia"
-                ? "nvidia-chat-completions"
-                : state.options.service === "deepinfra"
-                  ? "deepinfra-chat-completions"
-                  : state.options.service === "together"
-                    ? "together-chat-completions"
-                    : state.options.service === "cerebras"
-                      ? "cerebras-chat-completions"
-                      : state.options.service === "groq"
-                        ? "groq-chat-completions"
-                        : state.options.service === "fireworks"
-                          ? "fireworks-chat-completions"
-                          : state.options.service === "openrouter"
-                            ? "openrouter-chat-completions"
-                            : state.options.service === "venice"
-                              ? "venice-chat-completions"
-                              : state.options.service === "coreweave"
-                                ? "coreweave-chat-completions"
-                                : state.options.service === "novita"
-                                  ? "novita-chat-completions"
-                                  : state.options.service === "moonshot"
-                                    ? "moonshot-chat-completions"
-                                    : state.options.service === "local"
-                                      ? "local-chat-completions"
-                                      : "openai-chat-completions",
+      state.options.service === "stepfun"
+        ? "stepfun-chat-completions"
+        : state.options.service === "gmi-cloud"
+          ? "gmi-cloud-chat-completions"
+          : state.options.service === "deepseek"
+            ? "deepseek-chat-completions"
+            : state.options.service === "siliconflow-cn"
+              ? "siliconflow-cn-chat-completions"
+              : state.options.service === "mistral"
+                ? "mistral-chat-completions"
+                : state.options.service === "nvidia"
+                  ? "nvidia-chat-completions"
+                  : state.options.service === "deepinfra"
+                    ? "deepinfra-chat-completions"
+                    : state.options.service === "together"
+                      ? "together-chat-completions"
+                      : state.options.service === "cerebras"
+                        ? "cerebras-chat-completions"
+                        : state.options.service === "groq"
+                          ? "groq-chat-completions"
+                          : state.options.service === "fireworks"
+                            ? "fireworks-chat-completions"
+                            : state.options.service === "openrouter"
+                              ? "openrouter-chat-completions"
+                              : state.options.service === "venice"
+                                ? "venice-chat-completions"
+                                : state.options.service === "coreweave"
+                                  ? "coreweave-chat-completions"
+                                  : state.options.service === "novita"
+                                    ? "novita-chat-completions"
+                                    : state.options.service === "moonshot"
+                                      ? "moonshot-chat-completions"
+                                      : state.options.service === "local"
+                                        ? "local-chat-completions"
+                                        : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -525,11 +529,14 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (value === undefined) return;
   if (value === null) {
     if (state.options.service === "groq") state.hasNullReasoning = true;
-    else if (state.options.service === "moonshot") protocolError("malformed-reasoning-content");
+    else if (state.options.service === "moonshot" || state.options.service === "stepfun") {
+      protocolError("malformed-reasoning-content");
+    }
     return;
   }
   if (
-    (state.options.service !== "deepseek" &&
+    (state.options.service !== "stepfun" &&
+      state.options.service !== "deepseek" &&
       state.options.service !== "moonshot" &&
       state.options.service !== "cerebras" &&
       state.options.service !== "groq" &&
@@ -558,11 +565,44 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   }
 }
 
+function validateStepFunUsage(
+  value: ControlObject,
+  previous: ControlObject | null | undefined,
+): void {
+  const counts = ["prompt_tokens", "completion_tokens", "total_tokens"] as const;
+  const keys = [...counts, "cached_tokens"];
+  if (Object.keys(value).some((key) => !keys.includes(key))) protocolError("malformed-usage");
+  for (const key of keys) {
+    const count = value[key];
+    if (key === "cached_tokens" && count === undefined) {
+      if (previous?.[key] !== undefined) protocolError("usage-mismatch");
+      continue;
+    }
+    if (!Number.isSafeInteger(count) || typeof count !== "number" || count < 0) {
+      protocolError("malformed-usage");
+    }
+    const prior = previous?.[key];
+    if (typeof prior === "number" && count < prior) protocolError("usage-mismatch");
+  }
+  if (
+    (value["prompt_tokens"] as number) + (value["completion_tokens"] as number) !==
+      value["total_tokens"] ||
+    (typeof value["cached_tokens"] === "number" &&
+      value["cached_tokens"] > (value["prompt_tokens"] as number))
+  )
+    protocolError("malformed-usage");
+}
+
 function updateUsage(state: StreamState, ...values: readonly (ControlValue | undefined)[]): void {
   let usage: ControlObject | undefined;
   for (const value of values) {
     if (value === undefined || value === null) continue;
     if (!isObject(value)) protocolError("malformed-usage");
+    if (state.options.service === "stepfun") {
+      validateStepFunUsage(value, usage ?? state.usage);
+      usage = value;
+      continue;
+    }
     if (
       (usage !== undefined && !isDeepStrictEqual(usage, value)) ||
       (state.usage !== null && !isDeepStrictEqual(state.usage, value))
@@ -718,6 +758,12 @@ function processEvent(
   state: StreamState,
   event: ChatCompletionsRawEvent,
 ): ChatCompletionsResult | undefined {
+  if (
+    state.options.service === "stepfun" &&
+    reflectsCompletedCredential(event, state.selection.apiKey)
+  ) {
+    protocolError("credential-reflected-in-response");
+  }
   state.events.push(freezeTree(event));
   if (event.payload === null) return finish(state);
   const chunk = event.payload;
@@ -827,7 +873,9 @@ function processEvent(
         ) &&
         !(
           key === "reasoning" &&
-          (state.options.service === "cerebras" || state.options.service === "groq")
+          (state.options.service === "stepfun" ||
+            state.options.service === "cerebras" ||
+            state.options.service === "groq")
         ) &&
         !(
           state.options.service === "mistral" &&
@@ -845,6 +893,7 @@ function processEvent(
       (state.options.service === "cerebras" || state.options.service === "mistral") &&
       acceptedDelta["role"] === null
     ) &&
+    !(state.options.service === "stepfun" && acceptedDelta["role"] === "") &&
     acceptedDelta["role"] !== "assistant"
   ) {
     protocolError("unexpected-message-role");
@@ -866,7 +915,9 @@ function processEvent(
     state.options.service === "fireworks" ||
     state.options.service === "moonshot"
       ? "reasoning_content"
-      : state.options.service === "cerebras" || state.options.service === "groq"
+      : state.options.service === "stepfun" ||
+          state.options.service === "cerebras" ||
+          state.options.service === "groq"
         ? "reasoning"
         : undefined;
   appendReasoningDelta(
@@ -887,7 +938,11 @@ function processEvent(
     const indexesInDelta = new Set<number>();
     for (const toolCall of toolCalls) appendToolDelta(state, toolCall, indexesInDelta);
   }
-  if (reason !== undefined && reason !== null) {
+  if (
+    reason !== undefined &&
+    reason !== null &&
+    !(state.options.service === "stepfun" && reason === "")
+  ) {
     if (typeof reason !== "string") protocolError("malformed-finish-reason");
     state.finishReason = reason;
   }
@@ -1355,39 +1410,41 @@ export async function requestChatCompletions(
   let response: Response;
   try {
     const endpoint =
-      options.service === "gmi-cloud"
-        ? GMI_CLOUD_ENDPOINT
-        : options.service === "siliconflow-cn"
-          ? SILICONFLOW_CN_ENDPOINT
-          : options.service === "deepseek"
-            ? DEEPSEEK_ENDPOINT
-            : options.service === "mistral"
-              ? MISTRAL_ENDPOINT
-              : options.service === "nvidia"
-                ? NVIDIA_ENDPOINT
-                : options.service === "deepinfra"
-                  ? DEEPINFRA_ENDPOINT
-                  : options.service === "together"
-                    ? TOGETHER_ENDPOINT
-                    : options.service === "cerebras"
-                      ? CEREBRAS_ENDPOINT
-                      : options.service === "groq"
-                        ? GROQ_ENDPOINT
-                        : options.service === "fireworks"
-                          ? FIREWORKS_ENDPOINT
-                          : options.service === "openrouter"
-                            ? OPENROUTER_ENDPOINT
-                            : options.service === "venice"
-                              ? VENICE_ENDPOINT
-                              : options.service === "coreweave"
-                                ? COREWEAVE_ENDPOINT
-                                : options.service === "novita"
-                                  ? NOVITA_ENDPOINT
-                                  : options.service === "moonshot"
-                                    ? MOONSHOT_ENDPOINT
-                                    : options.service === "local"
-                                      ? options.local.endpoint
-                                      : OPENAI_ENDPOINT;
+      options.service === "stepfun"
+        ? STEPFUN_ENDPOINT
+        : options.service === "gmi-cloud"
+          ? GMI_CLOUD_ENDPOINT
+          : options.service === "siliconflow-cn"
+            ? SILICONFLOW_CN_ENDPOINT
+            : options.service === "deepseek"
+              ? DEEPSEEK_ENDPOINT
+              : options.service === "mistral"
+                ? MISTRAL_ENDPOINT
+                : options.service === "nvidia"
+                  ? NVIDIA_ENDPOINT
+                  : options.service === "deepinfra"
+                    ? DEEPINFRA_ENDPOINT
+                    : options.service === "together"
+                      ? TOGETHER_ENDPOINT
+                      : options.service === "cerebras"
+                        ? CEREBRAS_ENDPOINT
+                        : options.service === "groq"
+                          ? GROQ_ENDPOINT
+                          : options.service === "fireworks"
+                            ? FIREWORKS_ENDPOINT
+                            : options.service === "openrouter"
+                              ? OPENROUTER_ENDPOINT
+                              : options.service === "venice"
+                                ? VENICE_ENDPOINT
+                                : options.service === "coreweave"
+                                  ? COREWEAVE_ENDPOINT
+                                  : options.service === "novita"
+                                    ? NOVITA_ENDPOINT
+                                    : options.service === "moonshot"
+                                      ? MOONSHOT_ENDPOINT
+                                      : options.service === "local"
+                                        ? options.local.endpoint
+                                        : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
