@@ -233,7 +233,7 @@ for (const [name, fixture] of [
   [CASE, shortFixture],
   ["packed multi-turn corpus preserves actual history and tool results", corpusFixture],
 ])
-  test(name, { timeout: 27000 }, async () => {
+  await test(name, { timeout: 27000 }, async () => {
     const report = {
       version: "packed-context-baseline-v1",
       fixture,

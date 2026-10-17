@@ -1579,8 +1579,10 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
   }
 }
 
-test(CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(CATALOG_CASE));
-test(RSS_CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(RSS_CATALOG_CASE, true));
+await test(CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(CATALOG_CASE));
+await test(RSS_CATALOG_CASE, { timeout: 160_000 }, () =>
+  runCatalogWorkload(RSS_CATALOG_CASE, true),
+);
 
 function outputDirectory(value) {
   assert.ok(
@@ -1598,7 +1600,7 @@ function outputDirectory(value) {
   return path;
 }
 
-test(CASE, async () => {
+await test(CASE, async () => {
   assert.equal(process.versions.node.split(".")[0], "22", "workload requires prepared Node 22");
   assert.notEqual(process.platform, "win32", "workload requires POSIX process-group cleanup");
   const archiveInput = process.env["SYPI_PACKED_PACKAGE"];

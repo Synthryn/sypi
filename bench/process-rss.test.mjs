@@ -14,7 +14,7 @@ const ownership = (role, identity) =>
     })}\n`,
   );
 
-test(
+await test(
   "owned process RSS preserves identity and refuses stale observations",
   { timeout: 20_000 },
   async () => {
@@ -75,7 +75,10 @@ test(
       } finally {
         clearTimeout(timer);
       }
-      assert.throws(() => process.kill(-child.pid, 0), { code: "ESRCH" });
+      const childPID = child.pid;
+      if (childPID !== undefined) {
+        assert.throws(() => process.kill(-childPID, 0), { code: "ESRCH" });
+      }
     }
     const retired = await observeOwnedProcessRSS(child, options());
     assert.equal(retired.status, "unknown");

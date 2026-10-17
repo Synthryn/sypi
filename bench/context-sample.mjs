@@ -389,7 +389,7 @@ async function run() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   assert.equal(process.versions.node, "22.23.2");
-  assert.ok(process.send, "sample must be started by the workload parent");
+  assert.ok(typeof process.send === "function", "sample must be started by the workload parent");
   process.send({ kind: "ready", pid: process.pid });
   process.once("message", (message) => {
     if (message?.kind !== "run") throw new Error("missing parent admission");
