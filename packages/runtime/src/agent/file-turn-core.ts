@@ -503,6 +503,14 @@ export function prepareFileToolBatch(
       );
       continue;
     }
+    if (
+      call.name !== "read" &&
+      call.name !== "edit" &&
+      call.name !== "search" &&
+      call.name !== "write"
+    ) {
+      return { status: "invalid", reason: "unsupported-tool" };
+    }
     const path = value["path"];
     if (typeof path !== "string") return { status: "invalid", reason: "malformed-call" };
     if (
@@ -637,14 +645,6 @@ export function prepareFileToolBatch(
         }),
       );
       continue;
-    }
-    if (
-      call.name !== "read" &&
-      call.name !== "edit" &&
-      call.name !== "search" &&
-      call.name !== "write"
-    ) {
-      return { status: "invalid", reason: "unsupported-tool" };
     }
     return { status: "invalid", reason: "malformed-call" };
   }
