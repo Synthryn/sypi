@@ -972,8 +972,84 @@ interface StreamState {
   readonly calls: Map<number, MutableToolCall>;
   readonly textDeltas: Map<string, string>;
   readonly textDone: Map<string, string>;
+  credentialRefused?: boolean;
+  refusedUsage?: ControlObject | null;
+  refusedText?: string;
   responseId?: string;
   textBytes: number;
+}
+
+function containsCredential(value: ControlValue | undefined, apiKey: string): boolean {
+  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
+  if (Array.isArray(value)) return value.some((entry) => containsCredential(entry, apiKey));
+  if (isObject(value)) {
+    return Object.entries(value).some(
+      ([key, entry]) =>
+        reflectsSelectedCredential(key, apiKey) || containsCredential(entry, apiKey),
+    );
+  }
+  return false;
+}
+
+function embeddedOutputIsSafe(value: ControlValue | undefined, apiKey: string): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value)) return false;
+  for (const item of value) {
+    if (!isObject(item) || typeof item["type"] !== "string" || item["type"].length === 0)
+      return false;
+    const args = item["arguments"];
+    if (item["type"] !== "function_call" && args === undefined) continue;
+    if (typeof args !== "string") return false;
+    try {
+      const parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
+      if (!isObject(parsed) || containsCredential(parsed, apiKey)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function retainEvent(state: StreamState, event: ResponsesRawEvent): void {
+  const response = event.payload["response"];
+  if (isObject(response) && !embeddedOutputIsSafe(response["output"], state.selection.apiKey)) {
+    if (
+      event.type === "response.failed" ||
+      event.type === "error" ||
+      event.type === "response.incomplete"
+    ) {
+      state.refusedUsage = refusedUsage(response["usage"]);
+    }
+    // Raw, data and payload are copies of one aggregate, not independently safe projections.
+    return;
+  }
+  state.events.push(freezeTree(event));
+}
+
+function refusedUsage(value: ControlValue | undefined): ControlObject | null {
+  if (!isObject(value)) return null;
+  const usage: Record<string, ControlValue> = {};
+  for (const key of ["input_tokens", "output_tokens", "total_tokens"]) {
+    const count = value[key];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) usage[key] = count;
+  }
+  for (const key of ["input_tokens_details", "output_tokens_details"]) {
+    const details = value[key];
+    if (!isObject(details)) continue;
+    const counts: Record<string, ControlValue> = {};
+    for (const name of ["cached_tokens", "reasoning_tokens"]) {
+      const count = details[name];
+      if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0)
+        counts[name] = count;
+    }
+    if (Object.keys(counts).length > 0) usage[key] = Object.freeze(counts);
+  }
+  return Object.keys(usage).length > 0 ? Object.freeze(usage) : null;
+}
+
+function refuseCredential(state: StreamState): never {
+  state.credentialRefused = true;
+  protocolError("credential-reflected-in-response");
 }
 
 function eventValue(event: ResponsesRawEvent): ControlObject {
@@ -1060,6 +1136,8 @@ function validateCompletion(
     protocolError("malformed-completion-output");
   }
   const output = response["output"];
+  const completedText = finalText(output, state);
+  state.refusedText = completedText;
   if (state.items.size !== output.length || state.doneItems.size !== output.length) {
     protocolError("output-item-count-mismatch");
   }
@@ -1088,6 +1166,12 @@ function validateCompletion(
     }
     const parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
     if (!isObject(parsed)) protocolError("tool-arguments-not-object");
+    if (
+      reflectsSelectedCredential(args, state.selection.apiKey) ||
+      containsCredential(parsed, state.selection.apiKey)
+    ) {
+      refuseCredential(state);
+    }
     calls.push(
       Object.freeze({
         itemId: actual.id,
@@ -1105,7 +1189,7 @@ function validateCompletion(
         ? freezeTree(usageValue)
         : protocolError("malformed-usage");
   return {
-    text: finalText(output, state),
+    text: completedText,
     calls: Object.freeze(calls),
     usage,
   };
@@ -1113,11 +1197,33 @@ function validateCompletion(
 
 function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResult | undefined {
   const value = eventValue(raw);
+  const completedResponse = value["response"];
+  if (value["type"] === "response.completed" && isObject(completedResponse)) {
+    state.refusedUsage = refusedUsage(completedResponse["usage"]);
+  }
+  if (
+    containsCredential(value, state.selection.apiKey) ||
+    [raw.id, raw.sseEvent, raw.data, raw.raw].some((field) =>
+      reflectsSelectedCredential(field ?? undefined, state.selection.apiKey),
+    )
+  ) {
+    if (
+      isObject(completedResponse) &&
+      completedResponse["status"] === "completed" &&
+      Array.isArray(completedResponse["output"])
+    ) {
+      try {
+        state.refusedText = finalText(completedResponse["output"], state);
+      } catch {
+        // Invalid completed text cannot replace the independently assembled projection.
+      }
+    }
+    refuseCredential(state);
+  }
   const type = requiredText(value["type"], "malformed-event-type");
   if (state.selection.service === "meta" && type.startsWith("response.reasoning_text.")) {
     protocolError("unsupported-reasoning-event");
   }
-  state.events.push(freezeTree(raw));
   if (raw.sseEvent !== null && raw.sseEvent !== type) protocolError("sse-event-type-mismatch");
   responseIdentifier(state, value);
 
@@ -1198,7 +1304,7 @@ function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResu
     }
     appendText(state, contentKey(index, contentIndex), delta);
     if (!state.projectProgress(partialText(state))) {
-      protocolError("credential-reflected-in-response");
+      refuseCredential(state);
     }
   } else if (type === "response.output_text.done") {
     const index = boundedIndex(value["output_index"]);
@@ -1219,20 +1325,28 @@ function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResu
   } else if (type === "response.completed") {
     const completed = validateCompletion(state, value);
     if (!state.projectProgress(completed.text, true)) {
-      protocolError("credential-reflected-in-response");
+      refuseCredential(state);
     }
+    retainEvent(state, raw);
     const base = resultBase(state.selection, state.events, completed.text, completed.usage);
     return Object.freeze({ ...base, toolCalls: completed.calls, status: "completed" });
   } else if (type === "response.failed" || type === "error") {
     const response = isObject(value["response"]) ? value["response"] : undefined;
     const errorValue = value["error"] ?? response?.["error"];
     const error = providerError(errorValue);
-    return responseResult(state.selection, state.events, partialText(state), "failed", error);
+    retainEvent(state, raw);
+    return failureBase(state.selection, state, "failed", error, state.refusedUsage ?? null);
   } else if (type === "response.incomplete") {
-    return responseResult(state.selection, state.events, partialText(state), "incomplete", {
-      kind: "provider-incomplete",
-    });
+    retainEvent(state, raw);
+    return failureBase(
+      state.selection,
+      state,
+      "incomplete",
+      { kind: "provider-incomplete" },
+      state.refusedUsage ?? null,
+    );
   }
+  retainEvent(state, raw);
   return undefined;
 }
 
@@ -1346,7 +1460,42 @@ function failureBase(
   error: ResponsesError,
   usage: ControlObject | null = null,
 ): ResponsesResult {
-  return responseResult(selection, state.events, partialText(state), status, error, usage);
+  if (state.credentialRefused) {
+    const textValue = state.refusedText ?? partialText(state);
+    return responseResult(
+      {
+        ...selection,
+        accountId: reflectsSelectedCredential(selection.accountId, selection.apiKey)
+          ? ""
+          : selection.accountId,
+        model: reflectsSelectedCredential(selection.model, selection.apiKey) ? "" : selection.model,
+      },
+      [],
+      reflectsSelectedCredential(textValue, selection.apiKey) ? "" : textValue,
+      status,
+      error,
+      state.refusedUsage ?? null,
+    );
+  }
+  const safeCalls = new Set(
+    [...state.calls]
+      .filter(([, call]) => {
+        if (reflectsSelectedCredential(call.arguments, selection.apiKey)) return false;
+        try {
+          const parsed = parseControlFrame(new TextEncoder().encode(`${call.arguments}\n`)).value;
+          return isObject(parsed) && !containsCredential(parsed, selection.apiKey);
+        } catch {
+          // Incomplete arguments have no established credential-safe projection.
+          return false;
+        }
+      })
+      .map(([index]) => index),
+  );
+  const events = state.events.filter((event) => {
+    const index = event.payload["output_index"];
+    return typeof index !== "number" || !state.calls.has(index) || safeCalls.has(index);
+  });
+  return responseResult(selection, events, partialText(state), status, error, usage);
 }
 
 async function cancelBody(response: Response): Promise<void> {

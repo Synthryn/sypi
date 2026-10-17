@@ -300,6 +300,19 @@ function responseOutput(response: ResponsesResult): readonly ControlValue[] | un
   return Array.isArray(output) ? output : undefined;
 }
 
+function outputReflectsCredential(value: ControlValue, apiKey: string): boolean {
+  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
+  if (Array.isArray(value)) return value.some((entry) => outputReflectsCredential(entry, apiKey));
+  if (isObject(value)) {
+    return Object.entries(value).some(
+      ([key, entry]) =>
+        reflectsSelectedCredential(key, apiKey) ||
+        (entry !== undefined && outputReflectsCredential(entry, apiKey)),
+    );
+  }
+  return false;
+}
+
 function result(
   status: AdmittedResponsesFileTurnResult["status"],
   details: Record<string, unknown>,
@@ -663,6 +676,31 @@ async function executeTurn(
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
+    }
+    if (
+      reflectsSelectedCredential(response.text, selection.apiKey) ||
+      outputReflectsCredential(providerOutput, selection.apiKey)
+    ) {
+      const usage: Record<string, ControlValue> = {};
+      for (const key of ["input_tokens", "output_tokens", "total_tokens"]) {
+        const count = response.usage?.[key];
+        if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0)
+          usage[key] = count;
+      }
+      responses[responses.length - 1] = Object.freeze({
+        ...response,
+        status: "unknown",
+        accountId: reflectsSelectedCredential(response.accountId, selection.apiKey)
+          ? ""
+          : response.accountId,
+        model: reflectsSelectedCredential(response.model, selection.apiKey) ? "" : response.model,
+        text: reflectsSelectedCredential(response.text, selection.apiKey) ? "" : response.text,
+        events: Object.freeze([]),
+        toolCalls: Object.freeze([]),
+        usage: Object.keys(usage).length === 0 ? null : Object.freeze(usage),
+        error: Object.freeze({ kind: "protocol", reason: "credential-reflected-in-response" }),
+      });
+      return refuseContext();
     }
     try {
       await appendAssistantMessage({
