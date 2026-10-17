@@ -14,6 +14,7 @@ import {
   cx,
 } from "sytui/ui";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface FileApprovalState {
   readonly approval: PrivateRuntimeApproval | null;
@@ -33,12 +34,77 @@ const approvalScrollBinding = createActionBinding({
   pointerRoutes: [{ gesture: "scroll", button: null }],
 });
 
+function approvalKey(approval: PrivateRuntimeApproval | null): string | null {
+  if (!approval) return null;
+  const { execution } = approval;
+  return (
+    JSON.stringify([
+      approval.approvalId,
+      approval.approvalBinding,
+      execution.profileId,
+      execution.runId,
+      execution.generation,
+      execution.configRevision,
+    ]) ?? ""
+  );
+}
+
+function approvalDisclosureKey(approval: PrivateRuntimeApproval | null): string | null {
+  if (!approval) return null;
+  return (
+    JSON.stringify([
+      approval.operation,
+      approval.principal,
+      approval.grantId,
+      approval.path,
+      approval.resourcePath,
+      approval.expectedRevision,
+      approval.replacementDigest,
+      approval.replacement,
+    ]) ?? ""
+  );
+}
+
+function capturedApproval(approval: PrivateRuntimeApproval): PrivateRuntimeApproval {
+  return Object.freeze({
+    ...approval,
+    execution: Object.freeze({ ...approval.execution }),
+    ...(approval.principal ? { principal: Object.freeze({ ...approval.principal }) } : {}),
+  });
+}
+
+function trustedInput(context: UIActionContext): boolean {
+  return context.inputRoute === "keyboard" || context.inputRoute === "pointer";
+}
+
 /** Shows the runtime-bound file target and exact replacement before a user decision. */
 export function createFileApprovalView(
   initial: FileApprovalState,
-  actions: { readonly approve: () => void; readonly deny: () => void },
+  actions: {
+    readonly approve: (approval: PrivateRuntimeApproval) => void;
+    readonly deny: (approval: PrivateRuntimeApproval) => void;
+  },
 ) {
   let state = initial;
+  let approvalGeneration = 1;
+  let currentApprovalKey = approvalKey(initial.approval);
+  let currentApprovalDisclosureKey = approvalDisclosureKey(initial.approval);
+  let currentDecisionTarget = initial.approval ? capturedApproval(initial.approval) : null;
+  let disposed = false;
+  let decisionButtonIds: {
+    readonly generation: number;
+    readonly approve: string;
+    readonly deny: string;
+  } | null = null;
+  const decisionNodes = new Map<
+    string,
+    {
+      readonly kind: "approve" | "deny";
+      readonly key: string;
+      readonly generation: number;
+      readonly target: PrivateRuntimeApproval;
+    }
+  >();
   let scrollColumn = 0;
   let scrollRow = 0;
   let scrollNodeId: string | null = null;
@@ -52,7 +118,7 @@ export function createFileApprovalView(
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const approval = state.approval;
+      const approval = currentDecisionTarget;
       const operation = approval?.operation ?? "edit";
       const operationLabel =
         operation === "create"
@@ -102,6 +168,31 @@ export function createFileApprovalView(
         }
       }
       const textColumns = Math.max(1, columns - 4);
+      const decisionPending = state.pendingDecision;
+      if (approval && decisionButtonIds?.generation !== approvalGeneration) {
+        decisionButtonIds = {
+          generation: approvalGeneration,
+          approve: allocateNodeId(),
+          deny: allocateNodeId(),
+        };
+      }
+      const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
+      const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
+      decisionNodes.clear();
+      if (currentDecisionTarget && currentApprovalKey && approveNodeId && denyNodeId) {
+        decisionNodes.set(approveNodeId, {
+          kind: "approve",
+          key: currentApprovalKey,
+          generation: approvalGeneration,
+          target: currentDecisionTarget,
+        });
+        decisionNodes.set(denyNodeId, {
+          kind: "deny",
+          key: currentApprovalKey,
+          generation: approvalGeneration,
+          target: currentDecisionTarget,
+        });
+      }
       return (
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
@@ -125,7 +216,7 @@ export function createFileApprovalView(
                   id: "approval",
                   label: operationLabel,
                   value: approval
-                    ? state.pendingDecision
+                    ? decisionPending
                       ? "decision pending"
                       : "awaiting you"
                     : "none",
@@ -317,19 +408,19 @@ export function createFileApprovalView(
             {approval ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Button
-                  id="approval-approve"
+                  {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
                   label={`Approve this ${operationLabel}`}
                   commandId="approval.approve"
-                  disabled={state.pendingDecision}
+                  disabled={decisionPending}
                   className="bg-accent fg-text"
                 >
                   Approve {operationLabel}
                 </Button>
                 <Button
-                  id="approval-deny"
+                  {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
                   label={`Deny this ${operationLabel}`}
                   commandId="approval.deny"
-                  disabled={state.pendingDecision}
+                  disabled={decisionPending}
                   className="bg-raised"
                 >
                   Deny {operationLabel}
@@ -347,7 +438,7 @@ export function createFileApprovalView(
                     runs: [
                       {
                         text: state.status,
-                        tone: state.pendingDecision ? "accent" : "muted",
+                        tone: decisionPending ? "accent" : "muted",
                       },
                     ],
                   },
@@ -359,14 +450,23 @@ export function createFileApprovalView(
       );
     },
   });
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    decisionNodes.clear();
+    currentApprovalKey = null;
+    currentApprovalDisclosureKey = null;
+    currentDecisionTarget = null;
+    appSource.dispose();
+  }
   const source: AppSource<number> = {
     getSnapshot: () => appSource.getSnapshot(),
     subscribe: (listener) => appSource.subscribe(listener),
     render: (revision, context) => appSource.render(revision, context),
-    dispose: () => appSource.dispose(),
+    dispose,
   };
   function scroll(context?: UIActionContext): void {
-    if (!state.approval || context === undefined) return;
+    if (disposed || !state.approval || context === undefined) return;
     scrollNodeId = context.nodeId;
 
     let columnDelta = 0;
@@ -384,28 +484,62 @@ export function createFileApprovalView(
     appSource.updateState((revision) => revision + 1);
   }
 
+  function decide(kind: "approve" | "deny", context?: UIActionContext): void {
+    if (disposed || !context || !trustedInput(context) || context.commandId !== `approval.${kind}`)
+      return;
+    const captured = decisionNodes.get(context.nodeId);
+    if (
+      !captured ||
+      captured.kind !== kind ||
+      currentApprovalKey === null ||
+      captured.key !== currentApprovalKey ||
+      captured.generation !== approvalGeneration ||
+      approvalKey(state.approval) !== captured.key ||
+      state.pendingDecision
+    )
+      return;
+    actions[kind](captured.target);
+  }
+
   return {
     source,
     actions: {
-      "approval.approve": actions.approve,
-      "approval.deny": actions.deny,
+      "approval.approve": (context: UIActionContext) => decide("approve", context),
+      "approval.deny": (context: UIActionContext) => decide("deny", context),
       "approval.scroll": scroll,
     },
     update(next: FileApprovalState): void {
-      if (
-        state.approval?.approvalId !== next.approval?.approvalId ||
-        state.approval?.approvalBinding !== next.approval?.approvalBinding
-      ) {
+      if (disposed) return;
+      const nextApprovalKey = approvalKey(next.approval);
+      const nextDisclosureKey = approvalDisclosureKey(next.approval);
+      if (nextApprovalKey !== currentApprovalKey) {
+        currentApprovalKey = nextApprovalKey;
+        currentApprovalDisclosureKey = nextDisclosureKey;
+        currentDecisionTarget = next.approval ? capturedApproval(next.approval) : null;
+        approvalGeneration += 1;
         scrollColumn = 0;
         scrollRow = 0;
         scrollNodeId = null;
         pendingScroll = null;
+      } else if (
+        nextDisclosureKey !== currentApprovalDisclosureKey ||
+        next.pendingDecision !== state.pendingDecision
+      ) {
+        const disclosureChanged = nextDisclosureKey !== currentApprovalDisclosureKey;
+        currentApprovalDisclosureKey = nextDisclosureKey;
+        if (disclosureChanged)
+          currentDecisionTarget = next.approval ? capturedApproval(next.approval) : null;
+        approvalGeneration += 1;
+        if (disclosureChanged) {
+          scrollColumn = 0;
+          scrollRow = 0;
+          scrollNodeId = null;
+          pendingScroll = null;
+        }
       }
       state = next;
       appSource.updateState((revision) => revision + 1);
     },
-    dispose(): void {
-      source.dispose();
-    },
+    dispose,
   };
 }

@@ -17,6 +17,7 @@ import type {
   CommandApprovalMode,
   CommandUserApprovalRequest,
 } from "../../../../packages/runtime/src/commands/command-approval.ts";
+import { allocateNodeId } from "../presentation/node-id.ts";
 
 export type CommandApprovalDecisionTarget = Readonly<{
   approvalId: string;
@@ -91,15 +92,6 @@ const callbackFailures = {
   grant:
     "The runtime did not confirm this grant revocation; refresh trusted state before retrying.",
 } as const;
-
-// Decimal IDs stay canonical in SyTUI and unique across separately mounted views.
-let nextCanonicalNodeId = 1n;
-
-function allocateCanonicalNodeId(): string {
-  const nodeId = nextCanonicalNodeId.toString(10);
-  nextCanonicalNodeId += 1n;
-  return nodeId;
-}
 
 const approvalScrollBinding = createActionBinding({
   commandId: "command-approval.scroll",
@@ -252,7 +244,7 @@ export function createCommandApprovalView(
     readonly key: string;
   } | null = null;
   let currentGrantsKey = JSON.stringify(initial.settings.grants) ?? "";
-  const detailsNodeId = allocateCanonicalNodeId();
+  const detailsNodeId = allocateNodeId();
   let decisionButtonIds: {
     readonly generation: number;
     readonly approve: string;
@@ -372,8 +364,8 @@ export function createCommandApprovalView(
       if (approval && decisionButtonIds?.generation !== approvalGeneration) {
         decisionButtonIds = {
           generation: approvalGeneration,
-          approve: allocateCanonicalNodeId(),
-          deny: allocateCanonicalNodeId(),
+          approve: allocateNodeId(),
+          deny: allocateNodeId(),
         };
       }
       const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
@@ -402,7 +394,7 @@ export function createCommandApprovalView(
       const modeActions = modeOptions.map((option) => {
         let nodeId = modeNodeIds.get(option.mode);
         if (nodeId === undefined) {
-          nodeId = allocateCanonicalNodeId();
+          nodeId = allocateNodeId();
           modeNodeIds.set(option.mode, nodeId);
         }
         modeNodes.set(nodeId, option.mode);
@@ -419,7 +411,7 @@ export function createCommandApprovalView(
         const cacheKey = `${index}:${key}`;
         let nodeId = grantNodeIds.get(cacheKey);
         if (nodeId === undefined) {
-          nodeId = allocateCanonicalNodeId();
+          nodeId = allocateNodeId();
           grantNodeIds.set(cacheKey, nodeId);
         }
         grantNodes.set(nodeId, { grant, key });

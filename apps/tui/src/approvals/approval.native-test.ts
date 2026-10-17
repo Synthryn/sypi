@@ -88,7 +88,7 @@ async function press(
 ): Promise<{ readonly commandId: string | null; readonly key: string | null }> {
   const result = await renderer.user.keyboard(key);
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
-  await renderer.user.idle();
+  assert.ok((await renderer.user.idle()).ok);
   return {
     commandId: result.value.command?.commandId ?? null,
     key: result.value.command?.key ?? null,
@@ -213,7 +213,7 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     ) {
       const focused = await renderer.user.keyboard("Tab");
       assert.ok(focused.ok);
-      await renderer.user.idle();
+      assert.ok((await renderer.user.idle()).ok);
     }
     renderer.screen.assertFocus(details.nodeId);
 
@@ -244,14 +244,17 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
 
     const resized = await renderer.user.resize({ columns: 40, rows: 20 });
     assert.ok(resized.ok);
-    await renderer.user.idle();
+    assert.ok((await renderer.user.idle()).ok);
     assert.equal(renderer.native.applied.columns, 40);
     assert.equal(renderer.native.applied.rows, 20);
     renderer.screen.assertFocus(details.nodeId);
     visibleButton(renderer, "Approve this file replacement");
     visibleButton(renderer, "Deny this file replacement");
 
-    for (let step = 0; step < 64; step += 1) await press(renderer, "ArrowUp");
+    for (let step = 0; step < 64 && detailsPlacement().scrollOffset.rows > 0; step += 1) {
+      await press(renderer, "ArrowUp");
+    }
+    assert.equal(detailsPlacement().scrollOffset.rows, 0);
     const compactFrames = [captureCompactFrame()];
     for (let step = 0; step < 64; step += 1) {
       const current = compactFrames.at(-1);
@@ -381,19 +384,39 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
       "one Up after a bottom overscroll attempt must move immediately",
     );
 
-    for (let step = 0; step < 64; step += 1) await press(renderer, "ArrowUp");
-    let horizontalRoute: Awaited<ReturnType<typeof press>> = {
-      commandId: null,
-      key: null,
-    };
-    for (let step = 0; step < 80; step += 1) {
+    for (let step = 0; step < 64 && detailsPlacement().scrollOffset.rows > 0; step += 1) {
+      await press(renderer, "ArrowUp");
+    }
+    assert.equal(detailsPlacement().scrollOffset.rows, 0);
+    let horizontalRoute = await press(renderer, "ArrowRight");
+    for (
+      let step = 1;
+      step < 80 &&
+      detailsPlacement().scrollOffset.columns <
+        Math.max(0, detailsPlacement().scrollExtent.width - detailsPlacement().contentRect.width);
+      step += 1
+    ) {
       horizontalRoute = await press(renderer, "ArrowRight");
     }
+    assert.equal(
+      detailsPlacement().scrollOffset.columns,
+      Math.max(0, detailsPlacement().scrollExtent.width - detailsPlacement().contentRect.width),
+    );
     const horizontalFrames = [renderer.screen.captureText()];
-    for (let step = 0; step < 64; step += 1) {
+    for (
+      let step = 0;
+      step < 64 &&
+      detailsPlacement().scrollOffset.rows <
+        Math.max(0, detailsPlacement().scrollExtent.height - detailsPlacement().contentRect.height);
+      step += 1
+    ) {
       await press(renderer, "ArrowDown");
       horizontalFrames.push(renderer.screen.captureText());
     }
+    assert.equal(
+      detailsPlacement().scrollOffset.rows,
+      Math.max(0, detailsPlacement().scrollExtent.height - detailsPlacement().contentRect.height),
+    );
     const compactSuffixes = horizontalFrames.join("\n");
     const revisionSuffix = approval.expectedRevision.slice(-14);
     const digestSuffix = approval.replacementDigest.slice(-14);
@@ -443,7 +466,7 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     assert.deepEqual(decisions, ["approve:approval-current"]);
 
     view.update({ approval, status: "Decision pending", pendingDecision: true });
-    await renderer.user.idle();
+    assert.ok((await renderer.user.idle()).ok);
     for (const name of ["Approve this file replacement", "Deny this file replacement"]) {
       const button = visibleButton(renderer, name);
       assert.equal(button.node?.state.disabled, true);
@@ -453,7 +476,7 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
 
     const wide = await renderer.user.resize({ columns: 100, rows: 28 });
     assert.ok(wide.ok);
-    await renderer.user.idle();
+    assert.ok((await renderer.user.idle()).ok);
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 28);
     for (const name of ["Approve this file replacement", "Deny this file replacement"]) {
@@ -471,7 +494,7 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
       status: "",
       pendingDecision: false,
     });
-    await renderer.user.idle();
+    assert.ok((await renderer.user.idle()).ok);
     const nextFrame = renderer.screen.captureText();
     assert.ok(nextFrame.includes("Operation: file creation"), nextFrame);
     assert.ok(nextFrame.includes("Target state: file must not already exist"), nextFrame);
@@ -952,6 +975,335 @@ void test("compact approval decisions remain visible with long runtime status", 
         },
       }),
     );
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});
+
+void test("file approval decisions reject replaced request contexts", async () => {
+  const approvalA: PrivateRuntimeApproval = {
+    approvalId: "approval-a",
+    approvalBinding: "binding-a",
+    operation: "edit",
+    principal: { kind: "model", provider: "responses", model: "approval-context-model" },
+    grantId: "grant-a",
+    execution: {
+      profileId: "profile-a",
+      runId: "run-a",
+      generation: "generation-a",
+      configRevision: "config-a",
+    },
+    path: "note-a.txt",
+    resourcePath: "/workspace/note-a.txt",
+    expectedRevision: "revision-a",
+    replacementDigest: "digest-a",
+    replacement: "A",
+  };
+  const approvalB: PrivateRuntimeApproval = {
+    ...approvalA,
+    approvalId: "approval-b",
+    approvalBinding: "binding-b",
+    grantId: "grant-b",
+    execution: {
+      profileId: "profile-a",
+      runId: "run-b",
+      generation: "generation-b",
+      configRevision: "config-b",
+    },
+    path: "note-b.txt",
+    resourcePath: "/workspace/note-b.txt",
+    expectedRevision: "revision-b",
+    replacementDigest: "digest-b",
+    replacement: "B",
+  };
+  const snapshotFrame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "runtime-approval-context",
+        historyId: "history-approval-context",
+        sessionId: "session-approval-context",
+      },
+      cursor: "0",
+      state: {
+        submissions: [],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const projection = replayEventProjection(snapshotFrame, []);
+  assert.equal(projection.status, "applied");
+  if (projection.status !== "applied") throw new Error("approval context snapshot is invalid");
+  const initialSnapshot = {
+    connection: "connected" as const,
+    profile: { id: approvalA.execution.profileId, label: "Approval" },
+    projection: projection.projection,
+    transcript: [],
+  };
+
+  const peerDecisions: {
+    readonly decision: "approve" | "deny";
+    readonly approvalId: string;
+    readonly approvalBinding: string;
+    readonly execution: PrivateRuntimeApproval["execution"];
+  }[] = [];
+  const peerTargets: PrivateRuntimeApproval[] = [];
+  const pendingDecisions: {
+    readonly resolve: () => void;
+    readonly reject: (error: Error) => void;
+  }[] = [];
+  const resyncReasons: string[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: snapshotFrame,
+    initialSnapshot,
+    profilePeer: {
+      openDraft: () => undefined,
+      resolveDraft: () => {
+        throw new Error("approval context workspace does not open profile drafts");
+      },
+      hasUnsavedChanges: () => false,
+      setAppearanceTheme: () => undefined,
+      discardDraft: () => false,
+      saveDraft: () => {
+        throw new Error("approval context workspace does not save profiles");
+      },
+      createProfile: () => {
+        throw new Error("approval context workspace does not create profiles");
+      },
+      saveDraftAsCopy: () => {
+        throw new Error("approval context workspace does not copy profiles");
+      },
+    },
+    requestResync: (reason) => resyncReasons.push(reason),
+    sendFrame: async () => undefined,
+    initialApproval: approvalA,
+    approvalPeer: {
+      decideApproval: async (target, decision) => {
+        peerTargets.push(target);
+        peerDecisions.push({
+          decision,
+          approvalId: target.approvalId,
+          approvalBinding: target.approvalBinding,
+          execution: { ...target.execution },
+        });
+        await new Promise<void>((resolve, reject) => {
+          pendingDecisions.push({ resolve, reject });
+        });
+      },
+      stopSession: async () => undefined,
+    },
+  });
+
+  let captureStaleContext = true;
+  const nativeContexts: {
+    stale: UIActionContext | null;
+    pointer: UIActionContext | null;
+    keyboard: UIActionContext | null;
+  } = { stale: null, pointer: null, keyboard: null };
+  function invokeApprovalAction(
+    commandId: "approval.approve" | "approval.deny",
+    context?: UIActionContext,
+  ): void | Promise<void> {
+    const action = workspace.actions[commandId];
+    assert.ok(action, `${commandId} must be registered`);
+    return action(context);
+  }
+  const actions = {
+    ...workspace.actions,
+    "approval.approve": (context?: UIActionContext) => {
+      if (captureStaleContext && context) {
+        captureStaleContext = false;
+        nativeContexts.stale = context;
+        return;
+      }
+      if (context?.inputRoute === "pointer") nativeContexts.pointer = context;
+      return invokeApprovalAction("approval.approve", context);
+    },
+    "approval.deny": (context?: UIActionContext) => {
+      if (context?.inputRoute === "keyboard") nativeContexts.keyboard = context;
+      return invokeApprovalAction("approval.deny", context);
+    },
+  };
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 100, rows: 32 },
+    actions,
+  });
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    const capturedA = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this file edit"),
+    );
+    assertAction(capturedA, "approval.approve");
+    await renderer.user.idle();
+    const staleContext = nativeContexts.stale;
+    assert.ok(staleContext);
+    assert.equal(staleContext.inputRoute, "pointer");
+    assert.deepEqual(peerDecisions, []);
+
+    workspace.updateSnapshot(initialSnapshot, snapshotFrame, approvalB, undefined);
+    await renderer.user.idle();
+    assert.deepEqual(workspace.getPendingApproval(), approvalA);
+    assert.deepEqual(resyncReasons, ["pending-file-approval-owner-conflict"]);
+    const settleA = await renderer.user.clickTarget(visibleButton(renderer, "Deny this file edit"));
+    assertAction(settleA, "approval.deny");
+    await renderer.user.idle();
+    const decisionA = pendingDecisions.shift();
+    assert.ok(decisionA);
+    assert.deepEqual(peerTargets.splice(0), [approvalA]);
+    assert.deepEqual(peerDecisions.splice(0), [
+      {
+        decision: "deny",
+        approvalId: approvalA.approvalId,
+        approvalBinding: approvalA.approvalBinding,
+        execution: approvalA.execution,
+      },
+    ]);
+    decisionA.resolve();
+    await renderer.user.idle();
+    assert.equal(workspace.getPendingApproval(), null);
+    assert.deepEqual(resyncReasons.splice(0), [
+      "pending-file-approval-owner-conflict",
+      "runtime-pending-approval-refresh",
+    ]);
+    workspace.updateSnapshot(initialSnapshot, snapshotFrame, approvalB, undefined);
+    await renderer.user.idle();
+    assert.deepEqual(workspace.getPendingApproval(), approvalB);
+    await invokeApprovalAction("approval.approve", staleContext);
+    await invokeApprovalAction("approval.approve");
+    assert.deepEqual(peerDecisions, []);
+
+    const freshPointer = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this file edit"),
+    );
+    assertAction(freshPointer, "approval.approve");
+    await renderer.user.idle();
+    const pointerContext = nativeContexts.pointer;
+    assert.ok(pointerContext);
+    assert.equal(pointerContext.inputRoute, "pointer");
+    assert.deepEqual(peerDecisions, [
+      {
+        decision: "approve",
+        approvalId: approvalB.approvalId,
+        approvalBinding: approvalB.approvalBinding,
+        execution: approvalB.execution,
+      },
+    ]);
+    const pendingDeny = visibleButton(renderer, "Deny this file edit");
+    assert.equal(pendingDeny.node?.state.disabled, true);
+    const pendingClick = await renderer.user.clickTarget(pendingDeny);
+    assert.ok(pendingClick.ok);
+    assert.equal(pendingClick.value.command, null);
+    assert.equal(peerDecisions.length, 1);
+
+    workspace.updateSnapshot(initialSnapshot, snapshotFrame, approvalB, undefined);
+    await renderer.user.idle();
+    const denyButton = visibleButton(renderer, "Deny this file edit");
+    assert.ok(denyButton.nodeId);
+    for (
+      let attempts = 0;
+      attempts < 16 && renderer.screen.queryFocused() !== denyButton.nodeId;
+      attempts += 1
+    ) {
+      await press(renderer, "Tab");
+    }
+    renderer.screen.assertFocus(denyButton.nodeId);
+    const freshKeyboard = await press(renderer, "Enter");
+    assert.equal(freshKeyboard.commandId, "approval.deny");
+    await renderer.user.idle();
+    const keyboardContext = nativeContexts.keyboard;
+    assert.ok(keyboardContext);
+    assert.equal(keyboardContext.inputRoute, "keyboard");
+    assert.deepEqual(peerDecisions, [
+      {
+        decision: "approve",
+        approvalId: approvalB.approvalId,
+        approvalBinding: approvalB.approvalBinding,
+        execution: approvalB.execution,
+      },
+      {
+        decision: "deny",
+        approvalId: approvalB.approvalId,
+        approvalBinding: approvalB.approvalBinding,
+        execution: approvalB.execution,
+      },
+    ]);
+
+    const changedB: PrivateRuntimeApproval = {
+      ...approvalB,
+      replacement: "B revised",
+      replacementDigest: "digest-b-revised",
+    };
+    workspace.updateSnapshot(initialSnapshot, snapshotFrame, changedB, undefined);
+    await renderer.user.idle();
+    const earlierApproval = pendingDecisions[0];
+    const earlierDenial = pendingDecisions[1];
+    assert.ok(earlierApproval);
+    assert.ok(earlierDenial);
+    earlierApproval.resolve();
+    earlierDenial.reject(new Error("old decision connection lost"));
+    await renderer.user.idle();
+    assert.deepEqual(workspace.getPendingApproval(), changedB);
+    assert.equal(visibleButton(renderer, "Approve this file edit").node?.state.disabled, false);
+    assert.deepEqual(resyncReasons, []);
+
+    const changedClick = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this file edit"),
+    );
+    assertAction(changedClick, "approval.approve");
+    await renderer.user.idle();
+    const unknownDecision = pendingDecisions[2];
+    assert.ok(unknownDecision);
+    unknownDecision.reject(new Error("decision connection lost"));
+    await renderer.user.idle();
+    assert.deepEqual(workspace.getPendingApproval(), changedB);
+    assert.deepEqual(resyncReasons, ["file-approval-decision-outcome-unknown"]);
+    assert.equal(visibleButton(renderer, "Approve this file edit").node?.state.disabled, true);
+    assert.equal(visibleButton(renderer, "Deny this file edit").node?.state.disabled, true);
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.approval.pending", {
+        ...changedB,
+        principal: changedB.principal ? { ...changedB.principal } : undefined,
+        execution: { ...changedB.execution },
+      }),
+    );
+    await renderer.user.idle();
+    assert.deepEqual(workspace.getPendingApproval(), changedB);
+    assert.equal(visibleButton(renderer, "Approve this file edit").node?.state.disabled, true);
+    assert.equal(visibleButton(renderer, "Deny this file edit").node?.state.disabled, true);
+    assert.deepEqual(resyncReasons, ["file-approval-decision-outcome-unknown"]);
+    const unknownClick = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this file edit"),
+    );
+    assert.ok(unknownClick.ok);
+    assert.equal(unknownClick.value.command, null);
+    await invokeApprovalAction("approval.deny", keyboardContext);
+    assert.equal(peerDecisions.length, 3);
+
+    workspace.updateSnapshot(initialSnapshot, snapshotFrame, changedB, undefined);
+    await renderer.user.idle();
+    const reconciledClick = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this file edit"),
+    );
+    assertAction(reconciledClick, "approval.approve");
+    await renderer.user.idle();
+    assert.equal(peerDecisions.length, 4);
+    assert.deepEqual(peerTargets, [approvalB, approvalB, changedB, changedB]);
+    const reconciledDecision = pendingDecisions[3];
+    assert.ok(reconciledDecision);
+    reconciledDecision.resolve();
+    await renderer.user.idle();
+    assert.equal(workspace.getPendingApproval(), null);
+
+    workspace.source.dispose();
+    await invokeApprovalAction("approval.deny", keyboardContext);
+    assert.equal(peerDecisions.length, 4);
+    assert.deepEqual(resyncReasons, ["file-approval-decision-outcome-unknown"]);
   } finally {
     assert.equal(renderer.dispose().ok, true);
     workspace.source.dispose();

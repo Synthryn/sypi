@@ -415,6 +415,28 @@ function sameCommandTarget(
   );
 }
 
+function sameFileApprovalTarget(
+  approval: PrivateRuntimeApproval | null,
+  target: PrivateRuntimeApproval,
+): boolean {
+  return (
+    approval !== null &&
+    approval.approvalId === target.approvalId &&
+    approval.approvalBinding === target.approvalBinding &&
+    sameExecution(approval.execution, target.execution) &&
+    approval.operation === target.operation &&
+    approval.principal?.kind === target.principal?.kind &&
+    approval.principal?.provider === target.principal?.provider &&
+    approval.principal?.model === target.principal?.model &&
+    approval.grantId === target.grantId &&
+    approval.path === target.path &&
+    approval.resourcePath === target.resourcePath &&
+    approval.expectedRevision === target.expectedRevision &&
+    approval.replacementDigest === target.replacementDigest &&
+    approval.replacement === target.replacement
+  );
+}
+
 function sameStopTarget(left: StopTarget, right: StopTarget): boolean {
   return (
     left.identity.runtimeId === right.identity.runtimeId &&
@@ -596,6 +618,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let commandActiveStop = options.initialCommandState?.activeStop;
   let commandResult: RuntimeCommandResultProjection | null = null;
   let approvalStatus = approval ? "User decision required" : "";
+  let approvalOutcomeUnknown: PrivateRuntimeApproval | null = null;
   let approvalPending = false;
   let commandApprovalStatus = commandApproval ? "User decision required" : "";
   let commandApprovalPending = false;
@@ -653,8 +676,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const approvalView = createFileApprovalView(
     { approval, status: approvalStatus, pendingDecision: approvalPending },
     {
-      approve: () => decideApproval("approve"),
-      deny: () => decideApproval("deny"),
+      approve: (target) => decideApproval("approve", target),
+      deny: (target) => decideApproval("deny", target),
     },
   );
   const unsubscribeApproval = approvalView.source.subscribe(invalidate);
@@ -1075,7 +1098,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  function setApproval(next: PrivateRuntimeApproval | null, status: string): void {
+  function setApproval(
+    next: PrivateRuntimeApproval | null,
+    status: string,
+    reconciled = false,
+  ): void {
     if (
       next &&
       approval &&
@@ -1089,6 +1116,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }
       return;
     }
+    if (approvalOutcomeUnknown && next && !reconciled) return;
+    if (!next || reconciled) approvalOutcomeUnknown = null;
     if (!next) {
       approvalTarget = undefined;
       approvalOwnerResyncRequested = false;
@@ -1166,36 +1195,43 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
   }
 
-  function decideApproval(decision: "approve" | "deny"): void {
-    const target = approval;
-    if (disposed || !transportAvailable || !target || approvalPending || !options.approvalPeer)
+  function decideApproval(decision: "approve" | "deny", target: PrivateRuntimeApproval): void {
+    const peer = options.approvalPeer;
+    if (
+      disposed ||
+      !transportAvailable ||
+      !peer ||
+      approvalPending ||
+      !sameFileApprovalTarget(approval, target)
+    )
       return;
     approvalPending = true;
     approvalStatus =
       decision === "approve" ? "Sending approval to runtime" : "Sending denial to runtime";
     refreshApprovalView();
-    void options.approvalPeer.decideApproval(target, decision).then(
-      () => {
-        if (disposed || approval?.approvalId !== target.approvalId) return null;
-        setApproval(
-          null,
-          decision === "approve"
-            ? "Runtime accepted this approval"
-            : "File change denied; no change authorized",
-        );
-        return null;
-      },
-      () => {
-        if (disposed || approval?.approvalId !== target.approvalId) return null;
-        approvalPending = false;
-        approvalStatus =
-          runtimeSnapshot.connection === "connected"
-            ? "Decision rejected · review the unchanged request"
-            : "Connection lost · approval outcome unknown";
-        refreshApprovalView();
-        return null;
-      },
-    );
+    void Promise.resolve()
+      .then(() => peer.decideApproval(target, decision))
+      .then(
+        () => {
+          if (disposed || !sameFileApprovalTarget(approval, target)) return null;
+          setApproval(
+            null,
+            decision === "approve"
+              ? "Runtime accepted this approval"
+              : "File change denied; no change authorized",
+          );
+          return null;
+        },
+        () => {
+          if (disposed || !sameFileApprovalTarget(approval, target)) return null;
+          approvalOutcomeUnknown = target;
+          approvalPending = true;
+          approvalStatus = "Decision outcome unknown · resynchronize before retrying";
+          refreshApprovalView();
+          options.requestResync("file-approval-decision-outcome-unknown");
+          return null;
+        },
+      );
   }
 
   const appSource = createAppSource({
@@ -1762,9 +1798,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.select.close": () => {
       if (!disposed) editor.closeProfileOptions();
     },
-    "approval.approve": () => decideApproval("approve"),
-    "approval.deny": () => decideApproval("deny"),
-    "approval.scroll": approvalView.actions["approval.scroll"],
+    "approval.approve": (context?: UIActionContext) =>
+      !disposed && context ? approvalView.actions["approval.approve"](context) : undefined,
+    "approval.deny": (context?: UIActionContext) =>
+      !disposed && context ? approvalView.actions["approval.deny"](context) : undefined,
+    "approval.scroll": (context?: UIActionContext) =>
+      !disposed && context ? approvalView.actions["approval.scroll"](context) : undefined,
     "command-approval.approve": (context?: UIActionContext) =>
       !disposed && context
         ? commandApprovalView.actions["command-approval.approve"](context)
@@ -2102,6 +2141,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         setApproval(
           pendingApproval,
           "User decision required · model output cannot authorize this file change",
+          true,
         );
       } else if (approval && !approvalTarget) {
         requestApprovalOwnerResync();
