@@ -227,7 +227,7 @@ function pinSelection(selection: BedrockConverseSelection): PinnedSelection {
   if (model === "." || model === ".." || !/^[A-Za-z0-9][A-Za-z0-9._:/+-]*$/u.test(model)) {
     throw new TypeError("model must be a single safe Bedrock model identifier");
   }
-  if ([accountId, region, model].some((value) => value.includes(apiKey))) {
+  if ([accountId, region, model].some((value) => reflectsSelectedCredential(value, apiKey))) {
     throw new TypeError("provider identity must not contain the API key");
   }
   return Object.freeze({ accountId, apiKey, region, model });
@@ -365,6 +365,7 @@ function resultBase(
     readonly text: string;
     readonly toolCalls?: readonly BedrockConverseToolCall[];
     readonly message?: ControlObject | null;
+    readonly events?: readonly BedrockConverseRawEvent[];
   },
 ): ResultBase {
   const stop = state.messageStop;
@@ -384,12 +385,65 @@ function resultBase(
     additionalModelResponseFields: state.secretObserved ? null : additional,
     usage,
     metadata: metadata ?? null,
-    events: Object.freeze(state.secretObserved ? [] : [...state.events]),
+    events: Object.freeze(state.secretObserved ? [] : [...(values.events ?? state.events)]),
   };
 }
 
 function asString(value: ControlValue | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function failureEvents(state: StreamState): readonly BedrockConverseRawEvent[] {
+  const inputs = new Map<number, string>();
+  const malformed = new Set<BedrockConverseRawEvent>();
+  for (const event of state.events) {
+    if (event.type !== "contentBlockDelta") continue;
+    const delta = event.payload["delta"];
+    if (!isObject(delta)) {
+      malformed.add(event);
+      continue;
+    }
+    if (!Object.hasOwn(delta, "toolUse")) continue;
+    const toolUse = delta["toolUse"];
+    if (!isObject(toolUse) || typeof toolUse["input"] !== "string") {
+      malformed.add(event);
+      continue;
+    }
+    let index: number;
+    try {
+      index = boundedIndex(event.payload["contentBlockIndex"]);
+    } catch {
+      malformed.add(event);
+      continue;
+    }
+    inputs.set(index, (inputs.get(index) ?? "") + toolUse["input"]);
+  }
+  const unsafe = new Set<number>();
+  for (const [index, input] of inputs) {
+    // Incomplete JSON cannot establish that encoded credential fragments are safe.
+    try {
+      if (
+        payloadReflectsCredential(
+          parseJsonObject(input, "malformed-tool-input-json"),
+          state.selection.apiKey,
+        )
+      ) {
+        unsafe.add(index);
+      }
+    } catch {
+      unsafe.add(index);
+    }
+  }
+  return state.events.filter((event) => {
+    if (malformed.has(event)) return false;
+    const delta = event.payload["delta"];
+    return !(
+      event.type === "contentBlockDelta" &&
+      isObject(delta) &&
+      Object.hasOwn(delta, "toolUse") &&
+      unsafe.has(event.payload["contentBlockIndex"] as number)
+    );
+  });
 }
 
 function failure(
@@ -398,7 +452,7 @@ function failure(
   error: BedrockConverseError,
 ): BedrockConverseResult {
   const result = {
-    ...resultBase(state, { text: partialText(state) }),
+    ...resultBase(state, { text: partialText(state), events: failureEvents(state) }),
     status,
     error,
   };
@@ -446,7 +500,6 @@ function success(state: StreamState): BedrockConverseResult {
         return failure(state, "unknown", { kind: "protocol", reason: "tool-input-missing" });
       }
       if (payloadReflectsCredential(input, state.selection.apiKey)) {
-        state.secretObserved = true;
         return failure(state, "unknown", {
           kind: "protocol",
           reason: "credential-reflected-in-response",
