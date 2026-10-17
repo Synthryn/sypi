@@ -7,7 +7,10 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
-import type { PrivateRuntimeCommandApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
@@ -47,7 +50,19 @@ const approval: PrivateRuntimeCommandApproval = {
   },
 };
 
-function fixture(withDecision = false) {
+const fileApproval: PrivateRuntimeApproval = {
+  approvalId: "pending-file",
+  approvalBinding: "file-binding",
+  grantId: "workspace-files",
+  execution,
+  path: "notes.txt",
+  resourcePath: "/workspace/notes.txt",
+  expectedRevision: `sha256:${"a".repeat(64)}`,
+  replacementDigest: `sha256:${"b".repeat(64)}`,
+  replacement: "Retained proposed file change",
+};
+
+function fixture(withDecision: boolean | "file" = false) {
   const frame = new TextEncoder().encode(
     `${JSON.stringify({
       kind: "snapshot",
@@ -130,7 +145,8 @@ function fixture(withDecision = false) {
         decisions.push(args);
       },
     },
-    ...(withDecision
+    ...(withDecision === "file" ? { initialApproval: fileApproval } : {}),
+    ...(withDecision === true
       ? {
           initialCommandState: {
             settings: {
@@ -229,7 +245,6 @@ void test(
       await current.focusEditor();
       const escape = await renderer.user.keyboard({ key: "Escape" });
       assert.ok(escape.ok);
-      if (escape.ok) assert.equal(escape.value.command?.commandId, "workspace.stop");
       await renderer.user.idle();
       assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
       assert.match(renderer.screen.captureText(), /Stop pending/u);
@@ -252,9 +267,60 @@ void test(
       assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
       assert.equal(current.stops.length, 1);
       assert.deepEqual(current.decisions, []);
-      workspace.updateSnapshot(current.snapshot, current.frame, undefined, undefined);
+      const nextExecution = {
+        ...execution,
+        runId: "run-after-stop",
+        generation: "generation-after-stop",
+        configRevision: "revision-after-stop",
+      };
+      const reconciledFrame = new TextEncoder().encode(
+        `${JSON.stringify({
+          kind: "snapshot",
+          version: { major: 1, minor: 0 },
+          identity,
+          cursor: "4",
+          state: {
+            submissions: [
+              {
+                submissionId: target.submissionId,
+                disposition: "started",
+                execution,
+                terminal: "cancelled",
+              },
+              {
+                submissionId: "ready-after-stop",
+                disposition: "started",
+                execution: nextExecution,
+                terminal: null,
+              },
+            ],
+            completedStreams: [execution],
+            waitingApprovals: [],
+            runtime: "active",
+          },
+          recent: [],
+        })}\n`,
+      );
+      const reconciled = replayEventProjection(reconciledFrame, []);
+      assert.equal(reconciled.status, "applied");
+      if (reconciled.status !== "applied") throw new Error("invalid reconciled Escape fixture");
+      assert.deepEqual(reconciled.projection.identity, identity);
+      workspace.updateSnapshot(
+        { ...current.snapshot, projection: reconciled.projection },
+        reconciledFrame,
+        undefined,
+        undefined,
+      );
       await renderer.user.idle();
+      assert.deepEqual(current.sent, []);
+      assert.match(renderer.screen.captureText(), /Retained completed result/u);
       await current.focusEditor();
+      const nextInputId = renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId;
+      const nextInput = renderer.output.scene.nodes.find((node) => node.id === nextInputId);
+      assert.equal(nextInput?.props.kind, "input");
+      if (nextInput?.props.kind === "input") {
+        assert.equal(nextInput.props.value, "continue after checking results");
+      }
       assert.ok((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok);
       await renderer.user.idle();
       assert.equal(current.sent.length, 1);
@@ -266,9 +332,21 @@ void test(
         assert.equal(submitted.method, "client.session.submit");
         const params = submitted.params;
         assert.ok(params && !Array.isArray(params));
-        assert.deepEqual((params as Record<string, unknown>)["payload"], {
-          text: "continue after checking results",
-        });
+        const submittedExecution = (params as Record<string, unknown>)["execution"];
+        assert.ok(
+          submittedExecution &&
+            typeof submittedExecution === "object" &&
+            !Array.isArray(submittedExecution),
+        );
+        assert.deepEqual({ ...submittedExecution }, nextExecution);
+        const payload = (params as Record<string, unknown>)["payload"];
+        assert.ok(payload && typeof payload === "object" && !Array.isArray(payload));
+        assert.deepEqual(
+          { ...payload },
+          {
+            text: "continue after checking results",
+          },
+        );
       }
     } finally {
       current.dispose();
@@ -284,12 +362,14 @@ void test(
     const { workspace, renderer } = current;
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
+      await current.click("Session");
+      await current.focusEditor();
+      assert.ok((await renderer.user.text("review before continuing")).ok);
       await current.click("Profiles");
       await current.click("Delete profile");
       assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
       const escape = await renderer.user.keyboard({ key: "Escape" });
       assert.ok(escape.ok);
-      if (escape.ok) assert.equal(escape.value.command?.commandId, "profile.delete.dismiss");
       await renderer.user.idle();
       assert.equal(renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
       assert.deepEqual(current.stops, []);
@@ -297,19 +377,44 @@ void test(
       assert.deepEqual(current.sent, []);
       await current.click("Commands");
       assert.match(renderer.screen.captureText(), /call-command/u);
-      await renderer.user.keyboard({ key: "Escape" });
+      const modeButton = renderer.screen.getByRole("button", { name: "Select Auto-approve mode" });
+      assert.ok(modeButton.nodeId);
+      for (
+        let tabs = 0;
+        tabs < 16 && renderer.screen.queryFocused() !== modeButton.nodeId;
+        tabs++
+      ) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        await renderer.user.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), modeButton.nodeId);
+      const approvalEscape = await renderer.user.keyboard({ key: "Escape" });
+      assert.ok(approvalEscape.ok);
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /call-command/u);
-      assert.deepEqual(current.stops, []);
-      assert.deepEqual(current.decisions, []);
-      await current.click("Stop");
       assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
       assert.deepEqual(current.decisions, []);
       assert.match(renderer.screen.captureText(), /Stop pending/u);
+      const stopButton = renderer.screen.getByRole("button", { name: "Stop" });
+      assert.equal(stopButton.node?.state.disabled, true);
+      await renderer.user.clickTarget(stopButton);
+      await renderer.user.idle();
+      assert.equal(current.stops.length, 1);
+      current.terminal("unrelated-work");
+      await renderer.user.idle();
+      assert.match(renderer.screen.captureText(), /Stop pending/u);
       assert.match(renderer.screen.captureText(), /call-command/u);
+      assert.deepEqual(current.decisions, []);
+      current.terminal(target.submissionId);
+      await renderer.user.idle();
+      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /call-command/u);
+      assert.deepEqual(current.decisions, []);
       workspace.disconnect();
       await current.click("Session");
       await current.focusEditor();
+      assert.match(renderer.screen.captureText(), /review before continuing/u);
+      assert.match(renderer.screen.captureText(), /Retained completed result/u);
       await renderer.user.keyboard({ key: "Escape" });
       await renderer.user.idle();
       assert.equal(current.stops.length, 1);
@@ -317,6 +422,87 @@ void test(
       workspace.source.dispose();
       await workspace.actions["workspace.stop"]?.();
       assert.equal(current.stops.length, 1);
+    } finally {
+      current.dispose();
+    }
+  },
+);
+
+void test(
+  "toolbar Escape stops the captured task from the enabled Stop button",
+  { timeout: 15_000 },
+  async () => {
+    const current = fixture();
+    const { renderer } = current;
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      await current.focusEditor();
+      assert.ok((await renderer.user.text("retain toolbar draft")).ok);
+      const stop = renderer.screen.getByRole("button", { name: "Stop" });
+      assert.ok(stop.nodeId);
+      assert.equal(stop.node?.state.disabled, false);
+      for (let tabs = 0; tabs < 16 && renderer.screen.queryFocused() !== stop.nodeId; tabs++) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        await renderer.user.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), stop.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+      await renderer.user.idle();
+      assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
+      assert.deepEqual(current.decisions, []);
+      assert.deepEqual(current.sent, []);
+      assert.match(renderer.screen.captureText(), /Stop pending/u);
+      assert.match(renderer.screen.captureText(), /retain toolbar draft/u);
+      assert.match(renderer.screen.captureText(), /Retained completed result/u);
+      await renderer.user.keyboard({ key: "Escape" });
+      await renderer.user.idle();
+      assert.equal(current.stops.length, 1);
+    } finally {
+      current.dispose();
+    }
+  },
+);
+
+void test(
+  "file approval Escape preserves the decision until the matching task terminal",
+  { timeout: 15_000 },
+  async () => {
+    const current = fixture("file");
+    const { renderer, workspace } = current;
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      await current.click("Session");
+      await current.focusEditor();
+      assert.ok((await renderer.user.text("retain file approval draft")).ok);
+      await current.click("Approvals");
+      const details = renderer.screen.getByRole("region", { name: "approval details" });
+      assert.ok(details.nodeId);
+      for (let tabs = 0; tabs < 16 && renderer.screen.queryFocused() !== details.nodeId; tabs++) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        await renderer.user.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), details.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+      await renderer.user.idle();
+      assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
+      assert.deepEqual(current.decisions, []);
+      assert.deepEqual(current.sent, []);
+      assert.match(renderer.screen.captureText(), /Stop pending/u);
+      assert.deepEqual(workspace.getPendingApproval(), fileApproval);
+      current.terminal("unrelated-work");
+      await renderer.user.idle();
+      assert.deepEqual(workspace.getPendingApproval(), fileApproval);
+      assert.match(renderer.screen.captureText(), /Stop pending/u);
+      assert.deepEqual(current.decisions, []);
+      current.terminal(target.submissionId);
+      await renderer.user.idle();
+      assert.equal(workspace.getPendingApproval(), null);
+      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.deepEqual(current.decisions, []);
+      assert.deepEqual(current.sent, []);
+      await current.click("Session");
+      assert.match(renderer.screen.captureText(), /retain file approval draft/u);
+      assert.match(renderer.screen.captureText(), /Retained completed result/u);
     } finally {
       current.dispose();
     }

@@ -1068,6 +1068,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !options.approvalPeer ||
         (stopRequest !== undefined &&
           (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
+      const stopBinding = createActionBinding({
+        commandId: "workspace.stop",
+        title: "Stop current task",
+        disabled: stopDisabled,
+        keyboardRoutes: [{ keys: ["Escape"] }],
+        pointerRoutes: [],
+      });
       const commandViewSelected =
         view === "approval" && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
@@ -1102,33 +1109,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : {}),
           };
-          const renderView = (renderContext: typeof childContext) =>
-            view === "session" ? (
-              <Stack
-                className="col grow overflow-clip"
-                direction="column"
-                bindings={[
-                  createActionBinding({
-                    commandId: "workspace.stop",
-                    title: "Stop current task",
-                    disabled: stopDisabled,
-                    keyboardRoutes: [{ keys: ["Escape"] }],
-                    pointerRoutes: [],
-                  }),
-                ]}
-              >
-                {shell.source.render(shell.source.getSnapshot(), renderContext)}
+          const renderView = (renderContext: typeof childContext) => {
+            if (view === "profiles")
+              return editor.source.render(editor.source.getSnapshot(), renderContext);
+            return (
+              <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
+                {view === "session"
+                  ? shell.source.render(shell.source.getSnapshot(), renderContext)
+                  : commandViewSelected
+                    ? commandApprovalView.source.render(
+                        commandApprovalView.source.getSnapshot(),
+                        renderContext,
+                      )
+                    : approvalView.source.render(approvalView.source.getSnapshot(), renderContext)}
               </Stack>
-            ) : view === "profiles" ? (
-              editor.source.render(editor.source.getSnapshot(), renderContext)
-            ) : commandViewSelected ? (
-              commandApprovalView.source.render(
-                commandApprovalView.source.getSnapshot(),
-                renderContext,
-              )
-            ) : (
-              approvalView.source.render(approvalView.source.getSnapshot(), renderContext)
             );
+          };
           if (view !== "session" || !visibleUsage) return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
@@ -1248,6 +1244,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               )}
               direction="row"
               gap={toolbarGap}
+              bindings={view === "profiles" ? [] : [stopBinding]}
             >
               <Button
                 label="Session"
