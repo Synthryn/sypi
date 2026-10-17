@@ -1,0 +1,458 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { FULL_PALETTE } from "../presentation/full.tsx";
+import { createClientWorkspace } from "./client-app.tsx";
+import {
+  encodeRpcNotification,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import {
+  createRuntimeClientShell,
+  type RuntimeClientSnapshot,
+  type RuntimeClientAdmissionUncertain,
+} from "../shell/shell.tsx";
+
+const execution = {
+  profileId: "profile-work",
+  runId: "run-work",
+  generation: "generation-1",
+  configRevision: "revision-1",
+};
+
+function capture(historyId = "history-1", generation = "generation-1", streamed = "First answer") {
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: { runtimeId: "runtime-1", historyId, sessionId: "session-1" },
+      cursor: "0",
+      state: {
+        submissions: [
+          {
+            submissionId: "original",
+            disposition: "started",
+            execution: { ...execution, generation },
+            terminal: null,
+          },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const result = replayEventProjection(frame, []);
+  if (result.status !== "applied") throw new Error("invalid composer host fixture");
+  const snapshot: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: execution.profileId, label: "Work" },
+    projection: result.projection,
+    transcript: [{ id: "answer", kind: "assistant", status: "running", content: streamed }],
+  };
+  return { snapshot, frame };
+}
+
+function deferred() {
+  let resolve!: (value: void | RuntimeClientAdmissionUncertain) => void;
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<void | RuntimeClientAdmissionUncertain>((accept, decline) => {
+    resolve = accept;
+    reject = decline;
+  });
+  return { promise, resolve, reject };
+}
+
+function request(frame: Uint8Array) {
+  const envelope = parseRpcEnvelope(frame);
+  assert.equal(envelope.kind, "request");
+  if (envelope.kind !== "request") throw new Error("expected submission request");
+  assert.equal(envelope.method, "client.session.submit");
+  const params = envelope.params as {
+    sequenceId: string;
+    execution: typeof execution;
+    payload: { text: string };
+  };
+  assert.match(
+    params.sequenceId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+  );
+  return params;
+}
+
+function fixture() {
+  const sent: Uint8Array[] = [];
+  const pending: ReturnType<typeof deferred>[] = [];
+  const shell = createRuntimeClientShell(capture().snapshot, (frame) => {
+    sent.push(frame.slice());
+    const response = deferred();
+    pending.push(response);
+    return response.promise;
+  });
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 100, rows: 40 },
+    actions: shell.actions,
+  });
+  return {
+    shell,
+    renderer,
+    sent,
+    pending,
+    async idle() {
+      await Promise.resolve();
+      await renderer.user.idle();
+    },
+    async focus() {
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      await renderer.user.idle();
+    },
+    dispose() {
+      assert.equal(renderer.dispose().ok, true);
+      shell.dispose();
+    },
+  };
+}
+
+void test("shell composer preserves streamed resized selection and submits exact captured bytes once", async () => {
+  const current = fixture();
+  try {
+    await current.idle();
+    await current.focus();
+    const text = "Notes 資料 👩🏽‍💻\nsecond line\nthird line";
+    assert.equal((await current.renderer.user.paste(text)).ok, true);
+    await current.idle();
+    assert.deepEqual(current.sent, []);
+    const editor = current.renderer.screen.getByRole("textbox", { name: "Message input" });
+    const placement = current.renderer.native.applied.geometry?.placements.find(
+      (candidate) => candidate.node === editor.nodeId,
+    );
+    assert.ok(placement, "composer must have applied native geometry");
+    assert.equal(
+      placement.contentRect.height,
+      3,
+      "three-line host draft grows to its three-row bound",
+    );
+    current.shell.draft.setSelection(2, 7);
+    const before = current.shell.draft.snapshot;
+    current.shell.updateSnapshot(capture("history-1", "generation-1", "Streamed answer").snapshot);
+    assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
+    await current.idle();
+    const after = current.shell.draft.snapshot;
+    assert.deepEqual(
+      [after.value, after.cursor, after.selectionStart, after.selectionEnd],
+      [before.value, before.cursor, before.selectionStart, before.selectionEnd],
+    );
+    assert.match(current.renderer.screen.captureText(), /Streamed answer/u);
+    assert.equal((await current.renderer.user.keyboard({ key: "Enter" })).ok, true);
+    current.shell.submit();
+    assert.equal(current.sent.length, 1);
+    const firstFrame = current.sent[0];
+    assert.ok(firstFrame);
+    const first = request(firstFrame);
+    assert.deepEqual({ ...first.execution }, execution);
+    assert.equal(first.payload.text, text);
+    assert.equal(current.shell.draft.snapshot.value, text);
+    await current.idle();
+    assert.match(current.renderer.screen.captureText(), /Sending message/u);
+    current.shell.draft.setValue("New draft while admission is pending");
+    const firstPending = current.pending[0];
+    assert.ok(firstPending);
+    firstPending.resolve();
+    await current.idle();
+    assert.equal(current.shell.draft.snapshot.value, "New draft while admission is pending");
+    assert.doesNotMatch(current.renderer.screen.captureText(), /Sending message/u);
+    assert.equal(
+      (
+        await current.renderer.user.clickTarget(
+          current.renderer.screen.getByRole("button", { name: "send" }),
+        )
+      ).ok,
+      true,
+    );
+    assert.equal(current.sent.length, 2);
+    const secondFrame = current.sent[1];
+    const secondPending = current.pending[1];
+    assert.ok(secondFrame);
+    assert.ok(secondPending);
+    assert.notEqual(request(secondFrame).sequenceId, first.sequenceId);
+    secondPending.resolve();
+    await current.idle();
+    assert.equal(current.shell.draft.snapshot.value, "");
+  } finally {
+    current.dispose();
+  }
+});
+
+void test("shell composer retains failed unknown and stale admissions without replay or draft clearing", async () => {
+  const current = fixture();
+  try {
+    await current.idle();
+    current.shell.draft.setValue("retry only after known refusal");
+    current.shell.submit();
+    const failedPending = current.pending[0];
+    assert.ok(failedPending);
+    failedPending.reject(new Error("known send failure"));
+    await current.idle();
+    assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
+    assert.match(current.renderer.screen.captureText(), /Send failed/u);
+    current.shell.submit();
+    assert.equal(current.sent.length, 2, "known failure permits a new explicit attempt");
+    current.shell.updateSnapshot(capture("history-2").snapshot);
+    const stalePending = current.pending[1];
+    assert.ok(stalePending);
+    stalePending.resolve();
+    await current.idle();
+    assert.equal(
+      current.shell.draft.snapshot.value,
+      "retry only after known refusal",
+      "changed history fences an otherwise identical execution",
+    );
+    current.shell.submit();
+    assert.equal(current.sent.length, 3);
+    const thirdFrame = current.sent[2];
+    const uncertainPending = current.pending[2];
+    assert.ok(thirdFrame);
+    assert.ok(uncertainPending);
+    const third = request(thirdFrame);
+    uncertainPending.resolve({
+      status: "reconciliation-required",
+      sequenceId: third.sequenceId,
+    });
+    await current.idle();
+    assert.match(current.renderer.screen.captureText(), /Admission uncertain/u);
+    current.shell.updateSnapshot(capture("history-2", "generation-2").snapshot);
+    current.shell.submit();
+    current.shell.actions["message.submit"]();
+    await current.idle();
+    assert.equal(
+      current.sent.length,
+      3,
+      "unknown admission is not replayed or rebound to the new generation",
+    );
+    assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
+    assert.deepEqual({ ...request(thirdFrame).execution }, execution);
+  } finally {
+    current.dispose();
+  }
+});
+
+void test("workspace composer actions cannot submit or expand behind profile and approval views", async () => {
+  const initial = capture();
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        execution.profileId,
+        {
+          status: "available" as const,
+          definition: { id: execution.profileId, displayName: "Work", revision: "1", sections: {} },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const sent: Uint8Array[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.snapshot,
+    initialSnapshotFrame: initial.frame,
+    profilePeer: createProfileEditorPeer(catalog, "composer-workspace"),
+    sendFrame: async (frame) => {
+      sent.push(frame.slice());
+    },
+    requestResync: (reason) => assert.fail(reason),
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 120, rows: 40 },
+    actions: workspace.actions,
+  });
+  try {
+    await renderer.user.idle();
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("textbox", { name: "Message input" }),
+        )
+      ).ok,
+      true,
+    );
+    const text = "Large draft 資料\n".repeat(150);
+    assert.equal((await renderer.user.paste(text)).ok, true);
+    await renderer.user.idle();
+    assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
+    const submit = workspace.actions["message.submit"];
+    const expand = workspace.actions["message.expand"];
+    const collapse = workspace.actions["message.collapse"];
+    assert.ok(submit);
+    assert.ok(expand);
+    assert.ok(collapse);
+    for (const command of ["workspace.profiles", "workspace.approvals"]) {
+      const showView = workspace.actions[command];
+      assert.ok(showView);
+      await showView();
+      await renderer.user.idle();
+      const before = renderer.screen.captureText();
+      await submit();
+      await expand();
+      await collapse();
+      await renderer.user.idle();
+      assert.equal(renderer.screen.captureText(), before);
+      assert.deepEqual(sent, []);
+    }
+    const showSession = workspace.actions["workspace.session"];
+    assert.ok(showSession);
+    await showSession();
+    await renderer.user.idle();
+    assert.ok(
+      renderer.screen.getByRole("button", { name: "Expand message draft" }),
+      "hidden expand/collapse did not mutate the draft view",
+    );
+    const currentExpand = workspace.actions["message.expand"];
+    assert.ok(currentExpand);
+    await currentExpand();
+    await renderer.user.idle();
+    assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
+    assert.deepEqual(sent, []);
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.equal(sent.length, 1);
+    const sentFrame = sent[0];
+    assert.ok(sentFrame);
+    assert.equal(request(sentFrame).payload.text, text);
+    const liveSubmit = workspace.actions["message.submit"];
+    const liveExpand = workspace.actions["message.expand"];
+    assert.ok(liveSubmit);
+    assert.ok(liveExpand);
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.approval.pending", {
+        approvalId: "approval-1",
+        approvalBinding: "binding-1",
+        execution,
+        principal: { kind: "model", provider: "responses", model: "fixture-model" },
+        grantId: "grant-1",
+        path: "notes.txt",
+        resourcePath: "/workspace/notes.txt",
+        operation: "replace",
+        expectedRevision: "revision-1",
+        replacementDigest: "digest-1",
+        replacement: "after",
+      }),
+    );
+    await renderer.user.idle();
+    assert.ok(workspace.getPendingApproval());
+    await liveSubmit();
+    await liveExpand();
+    await renderer.user.idle();
+    assert.equal(sent.length, 1, "pending file decision cannot trigger another admission");
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});
+
+void test("shell Send paints selected high-contrast action colors in expanded and collapsed drafts", async () => {
+  const initial = capture();
+  const sent: Uint8Array[] = [];
+  let palette = {
+    ...FULL_PALETTE,
+    coral: "truecolor:123456",
+    actionForeground: "truecolor:123456",
+    contrast: "high" as const,
+  };
+  const shell = createRuntimeClientShell(
+    initial.snapshot,
+    async (frame) => {
+      sent.push(frame.slice());
+    },
+    false,
+    () => palette,
+  );
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 100, rows: 40 },
+    actions: shell.actions,
+  });
+  function assertSendPaint(background: string, foreground: string): void {
+    const bounds = renderer.screen.getByRole("button", { name: "send" }).node?.bounds;
+    assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+    const spans = renderer.frame.spans.filter(
+      (span) =>
+        span.row >= bounds.row &&
+        span.row < bounds.row + bounds.height &&
+        span.startColumn < bounds.column + bounds.width &&
+        span.startColumn + span.width > bounds.column &&
+        span.text.trim().length > 0,
+    );
+    assert.ok(spans.length > 0);
+    assert.match(spans.map(({ text }) => text).join(""), /send/u);
+    for (const span of spans) {
+      const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
+      assert.ok(style);
+      assert.equal(style.background, background);
+      assert.equal(style.foreground, foreground);
+    }
+  }
+  try {
+    await renderer.user.idle();
+    assertSendPaint("truecolor:123456", "truecolor:ffffff");
+    const text = "Selected profile draft 資料\n".repeat(100);
+    shell.draft.setValue(text);
+    await renderer.user.idle();
+    assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
+    assertSendPaint("truecolor:123456", "truecolor:ffffff");
+    palette = { ...palette, coral: "truecolor:ffffff" };
+    shell.updateSnapshot(initial.snapshot);
+    await renderer.user.idle();
+    assertSendPaint("truecolor:ffffff", "truecolor:000000");
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Expand message draft" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assertSendPaint("truecolor:ffffff", "truecolor:000000");
+    assert.deepEqual(sent, []);
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.equal(sent.length, 1);
+    const sentFrame = sent[0];
+    assert.ok(sentFrame);
+    assert.equal(request(sentFrame).payload.text, text);
+    assert.equal(shell.draft.snapshot.value, "");
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    shell.dispose();
+  }
+});

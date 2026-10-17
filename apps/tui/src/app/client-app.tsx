@@ -1362,9 +1362,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
     "workspace.stop": requestStop,
-    "message.submit": () => {
-      if (!disposed) shell.submit();
-    },
     "profile.close.request": () => {
       if (!disposed) editor.requestClose();
     },

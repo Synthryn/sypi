@@ -4,7 +4,6 @@ import { createAppSource, createControllerSource } from "sytui";
 import { randomUUID } from "node:crypto";
 import {
   AppShell,
-  Composer,
   Panel,
   Stack,
   StatusBar,
@@ -16,6 +15,7 @@ import {
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+import { createMultilineComposer } from "../composer/composer.tsx";
 import { createTranscriptNavigation } from "../transcript/navigation.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
@@ -79,9 +79,42 @@ export function createRuntimeClientShell(
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
+  let sending = false;
+  let disposed = false;
   let pendingAdmission:
     | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
     | undefined;
+  const composer = createMultilineComposer({
+    controller: draft,
+    height: 3,
+    submit: () => submit(),
+    getState: () => {
+      const selectedPalette = getPalette();
+      const palette = selectedPalette ?? FULL_PALETTE;
+      const execution = activeExecution(snapshot.projection);
+      return {
+        disabled:
+          sending ||
+          pendingAdmission !== undefined ||
+          snapshot.connection !== "connected" ||
+          execution === null ||
+          snapshot.profile.id !== execution.profileId,
+        status: sendError ? "error" : "idle",
+        ...(fullBranding || selectedPalette !== undefined
+          ? {
+              submitColors: {
+                background: palette.coral,
+                foreground: appearanceTextColor(
+                  palette.actionForeground,
+                  palette.coral,
+                  palette.contrast,
+                ),
+              },
+            }
+          : {}),
+      };
+    },
+  });
 
   const appSource = createAppSource({
     initialState: null,
@@ -129,11 +162,6 @@ export function createRuntimeClientShell(
       const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
-      const canSubmit =
-        pendingAdmission === undefined &&
-        current.connection === "connected" &&
-        execution !== null &&
-        current.profile.id === execution.profileId;
       const pending = current.projection.waitingApprovals;
       const firstPending = pending[0];
       const infoPanelClass = sidebarVisible
@@ -144,15 +172,17 @@ export function createRuntimeClientShell(
       const composerMessage =
         pendingAdmission !== undefined
           ? "Admission uncertain · reconcile"
-          : current.connection === "disconnected"
-            ? "Disconnected · draft kept"
-            : execution === null
-              ? "No active run"
-              : current.profile.id !== execution.profileId
-                ? "Select the active run profile to send"
-                : sendError
-                  ? "Send failed · draft kept"
-                  : undefined;
+          : sending
+            ? "Sending message"
+            : current.connection === "disconnected"
+              ? "Disconnected · draft kept"
+              : execution === null
+                ? "No active run"
+                : current.profile.id !== execution.profileId
+                  ? "Select the active run profile to send"
+                  : sendError
+                    ? "Send failed · draft kept"
+                    : undefined;
       const displayedComposerMessage =
         composerMessage === undefined
           ? undefined
@@ -365,61 +395,13 @@ export function createRuntimeClientShell(
               className={cx("col", "gap-1", "py-1", "bg-surface", "border-border")}
               label="message composer"
             >
-              <Composer
-                {...(applyPalette
-                  ? {
-                      style: { paint: { background: palette.surface } },
-                      partStyles: {
-                        actions: {
-                          style: {
-                            paint: {
-                              background: palette.surface,
-                              foreground: appearanceTextColor(
-                                palette.mist,
-                                palette.surface,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        },
-                        submit: {
-                          style: {
-                            paint: {
-                              background: palette.coral,
-                              foreground: appearanceTextColor(
-                                palette.actionForeground,
-                                palette.coral,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        },
-                        status: {
-                          style: {
-                            paint: {
-                              foreground: appearanceTextColor(
-                                palette.coral,
-                                palette.surface,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        },
-                      },
-                    }
-                  : {})}
-                columns={contentColumns}
-                controller={draft}
-                disabled={!canSubmit}
-                label="Message"
-                placeholder="Message this run"
-                status={sendError || pendingAdmission ? "error" : "idle"}
-                {...(displayedComposerMessage === undefined
-                  ? {}
-                  : { statusMessage: displayedComposerMessage })}
-                submitCommandId="message.submit"
-                submitLabel="send"
-              />
+              {composer.source.render(composer.source.getSnapshot(), context)}
+              {displayedComposerMessage === undefined ? null : (
+                <Text
+                  {...textProps(palette.coral, undefined, "muted")}
+                  text={displayedComposerMessage}
+                />
+              )}
             </Panel>
           </Stack>
         </AppShell>
@@ -428,9 +410,10 @@ export function createRuntimeClientShell(
   });
   const source = createControllerSource({ controllers: { draft }, source: appSource });
   const unsubscribeTranscript = transcript.source.subscribe(() => source.invalidate());
+  const unsubscribeComposer = composer.source.subscribe(() => source.invalidate());
 
   const submit = (): void => {
-    if (pendingAdmission !== undefined) return;
+    if (disposed || sending || pendingAdmission !== undefined) return;
     const captured = snapshot;
     const execution = activeExecution(captured.projection);
     const text = draft.snapshot.value;
@@ -457,9 +440,24 @@ export function createRuntimeClientShell(
       },
     });
     sendError = false;
+    sending = true;
+    composer.update();
     source.invalidate();
-    void sendFrame(frame).then(
+    let response: ReturnType<RuntimeClientPeer>;
+    try {
+      response = sendFrame(frame);
+    } catch {
+      sending = false;
+      sendError = true;
+      composer.update();
+      source.invalidate();
+      return;
+    }
+    void response.then(
       (acknowledgment) => {
+        if (disposed) return null;
+        sending = false;
+        composer.update();
         if (acknowledgment !== undefined) {
           if (
             acknowledgment.status === "reconciliation-required" &&
@@ -472,7 +470,7 @@ export function createRuntimeClientShell(
             });
             sendError = false;
           } else {
-            sendError = true;
+            sendError = contextRevision === contextAtSubmit;
           }
           source.invalidate();
           return null;
@@ -488,10 +486,14 @@ export function createRuntimeClientShell(
         ) {
           draft.setValue("");
         }
+        source.invalidate();
         return null;
       },
       () => {
-        sendError = true;
+        if (disposed) return null;
+        sending = false;
+        sendError = contextRevision === contextAtSubmit;
+        composer.update();
         source.invalidate();
         return null;
       },
@@ -502,11 +504,15 @@ export function createRuntimeClientShell(
     draft,
     source,
     get actions() {
-      return transcript.actions;
+      return { ...transcript.actions, ...composer.actions };
     },
     submit,
     updateSnapshot(next: RuntimeClientSnapshot): void {
+      if (disposed) return;
       if (
+        snapshot.projection.identity.runtimeId !== next.projection.identity.runtimeId ||
+        snapshot.projection.identity.historyId !== next.projection.identity.historyId ||
+        snapshot.projection.identity.sessionId !== next.projection.identity.sessionId ||
         snapshot.connection !== next.connection ||
         snapshot.profile.id !== next.profile.id ||
         !sameExecution(activeExecution(snapshot.projection), activeExecution(next.projection))
@@ -516,9 +522,14 @@ export function createRuntimeClientShell(
       snapshot = next;
       transcript.updateSnapshot(next);
       sendError = false;
+      composer.update();
       source.invalidate();
     },
     dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      unsubscribeComposer();
+      composer.dispose();
       unsubscribeTranscript();
       transcript.dispose();
       source.dispose();
