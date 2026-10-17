@@ -131,7 +131,8 @@ it.each(providers)(
       const address = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
       expect(address).not.toContain(selected.apiKey);
       expect(address).not.toContain(JSON.stringify(selected.apiKey).slice(1, -1));
-      const body = String(init?.body);
+      const body = init?.body;
+      if (typeof body !== "string") throw new TypeError("request body must be a string");
       expect(body).not.toContain(selected.apiKey);
       expect(body).not.toContain(JSON.stringify(selected.apiKey).slice(1, -1));
       expect(body).not.toContain(
