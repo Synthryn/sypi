@@ -3,7 +3,6 @@
 import { createAppSource, createControllerSource } from "sytui";
 import { randomUUID } from "node:crypto";
 import {
-  AgentStream,
   AppShell,
   Composer,
   Panel,
@@ -17,6 +16,7 @@ import {
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+import { createTranscriptNavigation } from "../transcript/navigation.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
   appearanceTextColor,
@@ -75,6 +75,7 @@ export function createRuntimeClientShell(
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let snapshot = initial;
+  const transcript = createTranscriptNavigation(initial);
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
@@ -126,7 +127,6 @@ export function createRuntimeClientShell(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
-      const compact = columns < 40 || spacing === "compact";
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
       const canSubmit =
@@ -358,19 +358,7 @@ export function createRuntimeClientShell(
               )}
               label="conversation"
             >
-              <AgentStream
-                columns={contentColumns}
-                entries={current.transcript}
-                {...(compact
-                  ? {
-                      maxMaterialized: 1,
-                      offset: Math.max(0, current.transcript.length - 1),
-                      followTail: false,
-                    }
-                  : {})}
-                label="runtime transcript"
-                emptyLabel="No runtime messages yet"
-              />
+              {transcript.view(contentColumns, Math.max(0, rows - (sidebarVisible ? 10 : 20)))}
             </Panel>
             <Panel
               {...fullSurfaceStyle(palette.surface)}
@@ -439,6 +427,7 @@ export function createRuntimeClientShell(
     },
   });
   const source = createControllerSource({ controllers: { draft }, source: appSource });
+  const unsubscribeTranscript = transcript.source.subscribe(() => source.invalidate());
 
   const submit = (): void => {
     if (pendingAdmission !== undefined) return;
@@ -512,6 +501,9 @@ export function createRuntimeClientShell(
   return {
     draft,
     source,
+    get actions() {
+      return transcript.actions;
+    },
     submit,
     updateSnapshot(next: RuntimeClientSnapshot): void {
       if (
@@ -522,10 +514,13 @@ export function createRuntimeClientShell(
         contextRevision++;
       }
       snapshot = next;
+      transcript.updateSnapshot(next);
       sendError = false;
       source.invalidate();
     },
     dispose(): void {
+      unsubscribeTranscript();
+      transcript.dispose();
       source.dispose();
       draft.dispose();
     },

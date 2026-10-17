@@ -1520,7 +1520,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       disposed ? undefined : editor.selectAppearanceColorRole(role);
   }
 
-  const unsubscribeShell = shell.source.subscribe(invalidate);
+  let transcriptCommands: string[] = [];
+  function refreshTranscriptActions(): void {
+    for (const commandId of transcriptCommands) Reflect.deleteProperty(actions, commandId);
+    const current = shell.actions;
+    transcriptCommands = Object.keys(current);
+    for (const [commandId, action] of Object.entries(current)) {
+      actions[commandId] = () => {
+        if (!disposed && view === "session" && !approval && !commandApproval) action();
+      };
+    }
+  }
+  refreshTranscriptActions();
+  const unsubscribeShell = shell.source.subscribe(() => {
+    refreshTranscriptActions();
+    invalidate();
+  });
   createEditor();
 
   return {

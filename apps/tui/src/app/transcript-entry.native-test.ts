@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
+import { createClientWorkspace } from "./client-app.tsx";
+
+const execution = {
+  profileId: "profile-work",
+  runId: "run-work",
+  generation: "generation-work",
+  configRevision: "revision-work",
+};
+
+function capture(profileId = "profile-work", historyId = "history-1", count = 10) {
+  const identity = { runtimeId: "runtime-1", historyId, sessionId: "session-1" };
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity,
+      cursor: "0",
+      state: {
+        submissions: [
+          { submissionId: "submission-work", disposition: "started", execution, terminal: null },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const result = replayEventProjection(frame, []);
+  assert.equal(result.status, "applied");
+  if (result.status !== "applied") throw new Error("invalid transcript workspace fixture");
+  const snapshot: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: profileId, label: profileId === "profile-work" ? "Work" : "Personal" },
+    projection: result.projection,
+    transcript: Array.from(
+      { length: count },
+      (_, index): RuntimeTranscriptEntry => ({
+        id: `entry-${index}`,
+        kind: "assistant",
+        status: "running",
+        content: `message-${index}`,
+      }),
+    ),
+  };
+  return { snapshot, frame };
+}
+
+function fixture() {
+  const initial = capture();
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(
+      ["profile-work", "profile-personal"].map((id) => [
+        id,
+        {
+          status: "available" as const,
+          definition: { id, displayName: id, revision: "1", sections: {} },
+        },
+      ]),
+    ),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const sent: Uint8Array[] = [];
+  const stops: unknown[][] = [];
+  const decisions: unknown[][] = [];
+  const resyncs: string[] = [];
+  const stop = {
+    identity: initial.snapshot.projection.identity,
+    submissionId: "submission-work",
+    execution,
+    status: "active" as const,
+  };
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.snapshot,
+    initialSnapshotFrame: initial.frame,
+    initialStopTarget: stop,
+    profilePeer: createProfileEditorPeer(catalog, "transcript-workspace"),
+    sendFrame: async (frame) => {
+      sent.push(frame.slice());
+    },
+    requestResync: (reason) => {
+      resyncs.push(reason);
+    },
+    approvalPeer: {
+      stopSession: async (...args) => {
+        stops.push(args);
+      },
+      decideApproval: async (...args) => {
+        decisions.push(args);
+      },
+    },
+  });
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 120, rows: 40 },
+      actions: workspace.actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+  if (!renderer.native.acknowledgement.accepted) {
+    renderer.dispose();
+    workspace.source.dispose();
+    assert.fail("native transcript workspace render was not accepted");
+  }
+  return {
+    workspace,
+    renderer,
+    sent,
+    stops,
+    decisions,
+    resyncs,
+    text: () => renderer.screen.captureText(),
+    async idle() {
+      await renderer.user.idle();
+    },
+    async click(name: string) {
+      const target = renderer.screen.getByRole("button", { name });
+      const bounds = target.node?.bounds;
+      assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+      assert.ok(bounds.row >= 0 && bounds.row + bounds.height <= renderer.frame.rows);
+      const receipt = await renderer.user.clickTarget(target);
+      assert.ok(receipt.ok);
+      assert.equal(receipt.value.route, "pointer");
+      assert.equal(receipt.value.pointer?.activated, true);
+      await renderer.user.idle();
+    },
+    async update(next: ReturnType<typeof capture>) {
+      workspace.updateSnapshot(next.snapshot, next.frame, undefined, stop);
+      await renderer.user.idle();
+    },
+    dispose() {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        workspace.source.dispose();
+      }
+    },
+  };
+}
+
+void test("workspace transcript keeps a paused reader through stream updates and explicit Live", async () => {
+  const current = fixture();
+  try {
+    assert.match(current.text(), /Live 8–10\/10/u);
+    const input = current.renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.ok((await current.renderer.user.clickTarget(input)).ok);
+    assert.ok((await current.renderer.user.text("keep my draft")).ok);
+    await current.click("Earlier entries");
+    assert.match(current.text(), /Reading 7–9\/10/u);
+    const keyboard = await current.renderer.user.keyboard({ key: "Enter" });
+    assert.ok(keyboard.ok);
+    assert.match(keyboard.value.command?.commandId ?? "", /^transcript\.earlier\./u);
+    await current.idle();
+    assert.match(current.text(), /Reading 6–8\/10/u);
+    const appended = capture("profile-work", "history-1", 12);
+    await current.update({
+      ...appended,
+      snapshot: {
+        ...appended.snapshot,
+        transcript: appended.snapshot.transcript.map((entry) =>
+          entry.id === "entry-5" ? { ...entry, content: "streamed anchor" } : entry,
+        ),
+      },
+    });
+    assert.match(current.text(), /Reading 6–8\/12/u);
+    assert.match(current.text(), /streamed anchor/u);
+    assert.doesNotMatch(current.text(), /message-11/u);
+    assert.match(current.text(), /keep my draft/u);
+    assert.equal(current.sent.length, 0);
+    await current.click("Follow live tail");
+    assert.match(current.text(), /Live 10–12\/12/u);
+    assert.match(current.text(), /message-11/u);
+    await current.click("Stop");
+    assert.equal(current.stops.length, 1);
+    assert.equal(current.sent.length, 0);
+    assert.equal(current.decisions.length, 0);
+    assert.deepEqual(current.resyncs, []);
+  } finally {
+    current.dispose();
+  }
+});
+
+void test("workspace refreshes transcript actions and refuses stale profile history and reconnect controls", async () => {
+  const current = fixture();
+  try {
+    for (const replacement of [
+      capture("profile-personal"),
+      capture("profile-personal", "history-2"),
+    ]) {
+      await current.click("Earlier entries");
+      const stale = Object.entries(current.workspace.actions).filter(([id]) =>
+        id.startsWith("transcript."),
+      );
+      await current.update(replacement);
+      const before = current.text();
+      for (const [id, action] of stale) {
+        assert.equal(current.workspace.actions[id], undefined);
+        await action();
+      }
+      await current.idle();
+      assert.equal(current.text(), before);
+      await current.click("Earlier entries");
+      assert.match(current.text(), /Reading/u);
+      await current.click("Follow live tail");
+      assert.match(current.text(), /Live/u);
+    }
+    await current.click("Earlier entries");
+    const stale = Object.entries(current.workspace.actions).filter(([id]) =>
+      id.startsWith("transcript."),
+    );
+    current.workspace.session.setConnection("disconnected");
+    current.workspace.session.setConnection("connected");
+    await current.idle();
+    const before = current.text();
+    for (const [id, action] of stale) {
+      assert.equal(current.workspace.actions[id], undefined);
+      await action();
+    }
+    await current.idle();
+    assert.equal(current.text(), before);
+    assert.match(before, /Reading/u);
+    await current.click("Follow live tail");
+    assert.match(current.text(), /Live/u);
+    assert.equal(current.sent.length, 0);
+    assert.deepEqual(current.resyncs, []);
+  } finally {
+    current.dispose();
+  }
+});
+
+void test("workspace transcript navigation cannot displace a pending file decision", async () => {
+  const current = fixture();
+  try {
+    const input = current.renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.ok((await current.renderer.user.clickTarget(input)).ok);
+    assert.ok((await current.renderer.user.text("draft during decision")).ok);
+    await current.click("Earlier entries");
+    const actions = Object.entries(current.workspace.actions).filter(([id]) =>
+      id.startsWith("transcript."),
+    );
+    current.workspace.receiveNotification(
+      encodeRpcNotification("runtime.approval.pending", {
+        approvalId: "approval-1",
+        approvalBinding: "binding-1",
+        execution,
+        principal: { kind: "model", provider: "responses", model: "fixture-model" },
+        grantId: "grant-1",
+        path: "notes.txt",
+        resourcePath: "/workspace/notes.txt",
+        operation: "replace",
+        expectedRevision: "revision-1",
+        replacementDigest: "digest-1",
+        replacement: "after",
+      }),
+    );
+    await current.idle();
+    assert.ok(current.workspace.getPendingApproval());
+    const before = current.text();
+    for (const [, action] of actions) await action();
+    await current.idle();
+    assert.equal(current.text(), before);
+    assert.equal(current.sent.length, 0);
+    assert.equal(current.decisions.length, 0);
+    assert.equal(current.stops.length, 0);
+    await current.click("Deny this file replacement");
+    assert.equal(current.decisions.length, 1);
+    assert.equal(current.decisions[0]?.[1], "deny");
+    await current.click("Session");
+    assert.match(current.text(), /draft during decision/u);
+    assert.match(current.text(), /Reading/u);
+    await current.click("Follow live tail");
+    assert.match(current.text(), /Live/u);
+    assert.equal(current.sent.length, 0);
+  } finally {
+    current.dispose();
+  }
+});
