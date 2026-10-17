@@ -334,6 +334,58 @@ void test("client workspace preserves drafts across runtime and profile navigati
       name: "New profile name",
     }).node?.bounds;
 
+    currentAction = "open Search while profile draft is unsaved";
+    const searchButton = renderer.screen.getByRole("button", { name: "Search" });
+    assert.equal((await renderer.user.clickTarget(searchButton)).ok, true);
+    await renderer.user.idle();
+    currentAction = "edit Search query";
+    const searchQuery = renderer.screen.getByRole("textbox", { name: "Scoped search" });
+    assert.equal((await renderer.user.clickTarget(searchQuery)).ok, true);
+    assert.equal((await renderer.user.text("profile-draft")).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Scoped search" }).node?.value,
+      "profile-draft",
+    );
+    assert.equal((await renderer.user.keyboard({ key: "Backspace" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Scoped search" }).node?.value,
+      "profile-draf",
+    );
+
+    currentAction = "close Search with Escape";
+    assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
+
+    currentAction = "close Search with pointer control";
+    const reopenSearch = renderer.screen.getByRole("button", { name: "Search" });
+    assert.equal((await renderer.user.clickTarget(reopenSearch)).ok, true);
+    await renderer.user.idle();
+    const closeSearch = renderer.screen.getByRole("button", { name: "Close search" });
+    assert.equal((await renderer.user.clickTarget(closeSearch)).ok, true);
+    await renderer.user.idle();
+    assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
+    assert.match(renderer.screen.captureText(), /Persona draft/u);
+    assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
+    assert.equal(sentFrames.length, 0);
+
+    currentAction = "edit the profile textbox after Search closes";
+    const restoredProfileName = renderer.screen.getByRole("textbox", {
+      name: "New profile name",
+    });
+    assert.equal((await renderer.user.clickTarget(restoredProfileName)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
+    assert.equal((await renderer.user.text(" after Search")).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      "Persona draft after Search",
+    );
+    assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
+    assert.equal(sentFrames.length, 0);
+
     currentAction = "project new runtime execution while Profiles is active";
     assert.deepEqual(
       workspace.session.receiveEventFrames([
@@ -378,6 +430,10 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(sentFrames.length, 0);
     assert.equal(resyncs.length, 0);
     assert.match(renderer.screen.captureText(), /Persona draft/u);
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      "Persona draft after Search",
+    );
     assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
 
     assert.equal(
@@ -398,9 +454,17 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.match(currentSession, /keep this message/u);
     assert.equal(sentFrames.length, 0);
 
-    currentAction = "submit retained composer under current execution identity";
+    currentAction = "edit retained composer and submit under current identity";
     const restoredComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
     assert.equal((await renderer.user.clickTarget(restoredComposer)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
+    assert.equal((await renderer.user.text(" after Search")).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+      "keep this message after Search",
+    );
+    assert.equal(sentFrames.length, 0);
     assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
     assert.equal(sentFrames.length, 1);
     const sent = sentFrames[0];
@@ -421,7 +485,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
       },
       secondExecution,
     );
-    assert.equal(payload["text"], "keep this message");
+    assert.equal(payload["text"], "keep this message after Search");
     await renderer.user.idle();
     assert.equal(sentFrames.length, 1);
 
@@ -433,6 +497,10 @@ void test("client workspace preserves drafts across runtime and profile navigati
     );
     await renderer.user.idle();
     assert.match(renderer.screen.captureText(), /Persona draft/u);
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      "Persona draft after Search",
+    );
     assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
 
     currentAction = "request profile close and cancel";

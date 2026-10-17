@@ -795,18 +795,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  let globalSearchInputAction: ((input?: UIActionContext) => void | Promise<void>) | undefined;
   function refreshGlobalSearchActions(): void {
-    if (!globalSearchInputAction || actions["input.focus"] !== globalSearchInputAction) {
-      const previous = actions["input.focus"];
-      globalSearchInputAction = (input) => {
-        if (input && globalSearch?.handlesInputAction(input))
-          return globalSearch.actions["input.focus"]?.(input);
-        if (previous) return previous(input);
-        throw new Error("No input action owner for this target");
-      };
-      actions["input.focus"] = globalSearchInputAction;
-    }
     for (const commandId of globalSearchCommands) Reflect.deleteProperty(actions, commandId);
     globalSearchCommands = Object.keys(globalSearch?.actions ?? {}).filter(
       (id) => id !== "input.focus" && id !== "global-search.open",
