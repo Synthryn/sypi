@@ -184,14 +184,16 @@ function startNativeToolCollection() {
   nodeModule.default.register = () => {
     throw new Error("asynchronous startup loaders are unsupported by the named native-tool route");
   };
-  const originalDlopen = process.dlopen;
+  const originalDlopenDescriptor = Reflect.getOwnPropertyDescriptor(process, "dlopen");
+  const originalDlopen = originalDlopenDescriptor?.value;
+  if (typeof originalDlopen !== "function") throw new Error("native tool loader unavailable");
   process.dlopen = function (module, filename, flags) {
     const identity = recordFile(filename);
     if (nativeTools.get(identity.id) !== identity.sha256)
       throw new Error(`unexpected native tool input: ${identity.id}`);
     let result;
     try {
-      result = originalDlopen.call(this, module, filename, flags);
+      result = Reflect.apply(originalDlopen, this, [module, filename, flags]);
     } catch (error) {
       appendStartup({
         kind: "bootstrap-event",
