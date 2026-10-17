@@ -1,3 +1,4 @@
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -11,6 +12,7 @@ import { type ControlObject, type ControlValue } from "../../../protocol/src/ses
 import {
   captureChatCompletionsOptions,
   requestChatCompletions,
+  safeFailureUsage,
   validateChatCompletionsOptionsForModel,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsOptions,
@@ -833,8 +835,27 @@ async function requestRound(input: {
       opaque: assistantProjection(response),
     });
     if (preflight !== "ready") {
+      const reflects = (value: string) =>
+        input.selection.apiKey !== "" && reflectsSelectedCredential(value, input.selection.apiKey);
+      const projection =
+        preflight === "capacity-exceeded"
+          ? response
+          : {
+              provider: response.provider,
+              accountId: reflects(response.accountId) ? "" : response.accountId,
+              model: reflects(response.model) ? "" : response.model,
+              text: reflects(response.text) ? "" : response.text,
+              ...(response.reasoningContent === null ? { reasoningContent: null } : {}),
+              ...(typeof response.reasoningContent === "string" &&
+              !reflects(response.reasoningContent)
+                ? { reasoningContent: response.reasoningContent }
+                : {}),
+              toolCalls: Object.freeze([]),
+              usage: safeFailureUsage(response.usage, input.selection.apiKey),
+              events: Object.freeze([]),
+            };
       response = Object.freeze({
-        ...response,
+        ...projection,
         status: "incomplete" as const,
         error: {
           kind: "provider-incomplete" as const,

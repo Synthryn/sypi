@@ -423,7 +423,10 @@ function failure(
   }) as ChatCompletionsResult;
 }
 
-function safeFailureUsage(usage: ControlObject | null, credential: string): ControlObject | null {
+export function safeFailureUsage(
+  usage: ControlObject | null,
+  credential: string,
+): ControlObject | null {
   if (
     usage === null ||
     (credential !== "" && reflectsSelectedCredential(JSON.stringify(usage), credential))
@@ -632,6 +635,16 @@ function appendToolDelta(state: StreamState, raw: ControlValue, indexesInDelta: 
   }
 }
 
+function reflectsCompletedCredential(value: unknown, credential: string): boolean {
+  if (credential === "") return false;
+  if (typeof value === "string") return reflectsSelectedCredential(value, credential);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, child]) =>
+      reflectsSelectedCredential(key, credential) || reflectsCompletedCredential(child, credential),
+  );
+}
+
 function finalizedCalls(state: StreamState): readonly ChatCompletionsToolCall[] {
   const indexes = [...state.calls.keys()].toSorted((left, right) => left - right);
   if (indexes.some((index, position) => index !== position)) protocolError("tool-call-index-gap");
@@ -653,6 +666,8 @@ function finalizedCalls(state: StreamState): readonly ChatCompletionsToolCall[] 
         protocolError("malformed-tool-arguments");
       }
       if (!isObject(parsed)) protocolError("tool-arguments-not-object");
+      if (reflectsCompletedCredential(parsed, state.selection.apiKey))
+        protocolError("credential-reflected-in-response");
       ids.add(callId);
       return Object.freeze({ itemId: callId, callId, name, arguments: args });
     }),
@@ -693,6 +708,8 @@ function finish(state: StreamState): ChatCompletionsResult {
     });
   }
   const result = base(state.selection, state, calls);
+  if (reflectsCompletedCredential(result, state.selection.apiKey))
+    protocolError("credential-reflected-in-response");
   if (!state.projectProgress(result.text, true)) protocolError("credential-reflected-in-response");
   return Object.freeze({ ...result, status: "completed" });
 }
@@ -874,14 +891,14 @@ function processEvent(
     if (typeof reason !== "string") protocolError("malformed-finish-reason");
     state.finishReason = reason;
   }
+  if (reflectsCompletedCredential(event, state.selection.apiKey))
+    protocolError("credential-reflected-in-response");
   return undefined;
 }
 
 function processCompletionJson(state: StreamState, raw: string): ChatCompletionsResult {
-  if (state.selection.apiKey !== "" && reflectsSelectedCredential(raw, state.selection.apiKey)) {
-    protocolError("credential-reflected-in-response");
-  }
-
+  const reflectedRaw =
+    state.selection.apiKey !== "" && reflectsSelectedCredential(raw, state.selection.apiKey);
   let payload: ControlObject;
   try {
     const decoded: unknown = JSON.parse(raw);
@@ -900,12 +917,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   }
   const normalizedJson = JSON.stringify(payload);
   if (normalizedJson === undefined) protocolError("malformed-completion-json");
-  if (
-    state.selection.apiKey !== "" &&
-    reflectsSelectedCredential(normalizedJson, state.selection.apiKey)
-  ) {
-    protocolError("credential-reflected-in-response");
-  }
   state.events.push(
     freezeTree({
       type: "completion-json",
@@ -1044,6 +1055,10 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     state.textBytes = bytes(content);
     if (state.textBytes > MAX_TEXT_BYTES) protocolError("text-limit-exceeded");
     state.textParts.push(content);
+  }
+  // Preserve validated safe companions without publishing progress or assembling tools.
+  if (reflectedRaw || reflectsCompletedCredential(payload, state.selection.apiKey)) {
+    protocolError("credential-reflected-in-response");
   }
   const toolCalls = message["tool_calls"];
   if (state.options.service === "novita" && toolCalls !== undefined) {
