@@ -27,6 +27,7 @@ import {
   completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
   completeConversationSubmission,
+  preflightAssistantMessage,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
@@ -449,7 +450,32 @@ async function executeFileLoop(
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (input.signal?.aborted) {
-      if (round.status === "response") responses.push(round.response);
+      const response = round.response;
+      if (response?.text) {
+        try {
+          // Retain visible text without unfinished native calls or a completion claim.
+          const assistantMessage = {
+            journal,
+            admitted,
+            requestId,
+            provider: "bedrock-converse" as const,
+            accountBindingId: selection.accountId,
+            apiKey: selection.apiKey,
+            model: selection.model,
+            bedrockRegion: selection.region,
+            bedrockMaxOutputTokens: input.maxOutputTokens,
+            text: response.text,
+            opaque: [{ text: response.text }],
+          };
+          const preflight = preflightAssistantMessage(assistantMessage);
+          if (preflight === "credential-reflected") return refuseContext();
+          if (preflight === "ready") await appendAssistantMessage(assistantMessage);
+        } catch (error) {
+          if (error instanceof ProviderRequestContextError) return refuseContext();
+          throw error;
+        }
+      }
+      if (response) responses.push(response);
       return result("reconciliation-required", {
         reason: "provider-outcome",
         responses: Object.freeze(responses),

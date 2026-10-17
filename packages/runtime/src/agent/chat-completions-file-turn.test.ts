@@ -14,7 +14,8 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type OpenJournal } from "../storage/journal.ts";
+import type { ConversationRecord } from "../storage/conversation.ts";
+import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import type { CommandToolExecutor, CommandToolResult } from "./file-turn-core.ts";
 import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
@@ -4505,6 +4506,306 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
     expect(unavailable).toMatchObject({ status: "context-unavailable" });
     expect(requestCount).toBe(3);
     expect(readFileSync(file, "utf8")).toBe(before);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("stopped Chat Completions text remains canonical without settling unknown effects", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    let persistedAssistantRecord: ConversationRecord | undefined;
+    const monitoredJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          if (persistedRecord.kind === "assistant-message")
+            persistedAssistantRecord = persistedRecord;
+          return persistedRecord;
+        },
+      },
+    };
+    journal = monitoredJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: monitoredJournal,
+    });
+    const admitted = await admit(runtime, "stopped-text", "session-stopped-chat");
+
+    const stoppedSelection = {
+      accountId: "stopped-chat-completions-account",
+      apiKey: "stopped-chat-completions-key",
+      model: "deepseek-chat",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection: stoppedSelection,
+      journal: monitoredJournal,
+      maxModelRequests: 2,
+      service: "deepseek" as const,
+      thinking: { enabled: true, effort: "high" as const },
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === "Stopped Chat Completions text.") stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        const chunks = [
+          chatChunk(
+            {
+              index: 0,
+              delta: { role: "assistant", reasoning_content: "private reasoning" },
+              finish_reason: null,
+            },
+            "stopped-chat",
+          ),
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "unfinished-call",
+                    type: "function",
+                    function: { name: "read", arguments: '{"path":"' },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+            "stopped-chat",
+          ),
+          chatChunk(
+            { index: 0, delta: { content: "Stopped Chat Completions text." }, finish_reason: null },
+            "stopped-chat",
+          ),
+        ];
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stop.signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+                once: true,
+              });
+              controller.enqueue(new TextEncoder().encode(chunks.map(sse).join("")));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    };
+    const turnPromise = runAdmittedChatCompletionsFileLoop(input);
+    expect(runAdmittedChatCompletionsFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      responses: [{ status: "unknown", text: "Stopped Chat Completions text." }],
+    });
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_chat_completions_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_chat_completions_file_loop_round_1__",
+    );
+    if (!firstCut)
+      throw new Error("Chat Completions request did not capture its canonical history");
+    expect(await openedJournal.conversation.readLatestAssistantText(conversationScope)).toBe(
+      "Stopped Chat Completions text.",
+    );
+    await expect(
+      openedJournal.conversation.captureRequestCut({
+        ...conversationScope,
+        providerId: firstCut.providerId,
+        accountBindingId: stoppedSelection.accountId,
+        requestId: "__sypi_chat_completions_file_loop_round_2__",
+      }),
+    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    expect(persistedAssistantRecord).toMatchObject({
+      ...conversationScope,
+      kind: "assistant-message",
+      content: { text: "Stopped Chat Completions text." },
+      provider: {
+        providerId: firstCut.providerId,
+        accountBindingId: stoppedSelection.accountId,
+        opaque: { role: "assistant", content: "Stopped Chat Completions text." },
+      },
+    });
+    expect(persistedAssistantRecord?.provider?.opaque).toEqual({
+      role: "assistant",
+      content: "Stopped Chat Completions text.",
+    });
+    await expect(
+      openedJournal.conversation.readLatestAssistantText({
+        ...conversationScope,
+        profileId: "other-profile",
+      }),
+    ).rejects.toThrow("conversation submission is already bound to another profile");
+    expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
+    expect(requests).toBe(1);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("oversized stopped Chat Completions text preserves unknown reconciliation without a canonical record", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
+  const largeText = "x".repeat(600_000);
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    let persistedAssistantRecord: ConversationRecord | undefined;
+    const monitoredJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          if (persistedRecord.kind === "assistant-message")
+            persistedAssistantRecord = persistedRecord;
+          return persistedRecord;
+        },
+      },
+    };
+    journal = monitoredJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: monitoredJournal,
+    });
+    const admitted = await admit(runtime, "stopped-text", "session-stopped-chat");
+
+    const stoppedSelection = {
+      accountId: "stopped-chat-completions-account",
+      apiKey: "stopped-chat-completions-key",
+      model: "deepseek-chat",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection: stoppedSelection,
+      journal: monitoredJournal,
+      maxModelRequests: 2,
+      service: "deepseek" as const,
+      thinking: { enabled: true, effort: "high" as const },
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === largeText) stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        const chunks = [
+          chatChunk(
+            { index: 0, delta: { role: "assistant", content: largeText }, finish_reason: null },
+            "stopped-chat",
+          ),
+        ];
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stop.signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+                once: true,
+              });
+              controller.enqueue(new TextEncoder().encode(chunks.map(sse).join("")));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    };
+    const turnPromise = runAdmittedChatCompletionsFileLoop(input);
+    expect(runAdmittedChatCompletionsFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn.status).toBe("reconciliation-required");
+    if (turn.status !== "reconciliation-required")
+      throw new Error("stopped large text did not require reconciliation");
+    expect(turn.reason).toBe("provider-outcome");
+    expect(turn.toolResults).toEqual([]);
+    expect(turn.responses[0]?.status).toBe("unknown");
+    expect(turn.responses[0]?.text.length).toBe(largeText.length);
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_chat_completions_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_chat_completions_file_loop_round_1__",
+    );
+    if (!firstCut)
+      throw new Error("Chat Completions request did not capture its canonical history");
+    expect(
+      await openedJournal.conversation.readLatestAssistantText(conversationScope),
+    ).toBeUndefined();
+    await expect(
+      openedJournal.conversation.captureRequestCut({
+        ...conversationScope,
+        providerId: firstCut.providerId,
+        accountBindingId: stoppedSelection.accountId,
+        requestId: "__sypi_chat_completions_file_loop_round_2__",
+      }),
+    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    expect(persistedAssistantRecord).toBeUndefined();
+    await expect(
+      openedJournal.conversation.readLatestAssistantText({
+        ...conversationScope,
+        profileId: "other-profile",
+      }),
+    ).rejects.toThrow("conversation submission is already bound to another profile");
+    expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
+    expect(requests).toBe(1);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

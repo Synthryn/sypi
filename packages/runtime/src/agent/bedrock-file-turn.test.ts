@@ -11,7 +11,8 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type Journal } from "../storage/journal.ts";
+import type { ConversationRecord } from "../storage/conversation.ts";
+import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { runAdmittedBedrockConverseFileLoop } from "./bedrock-file-turn.ts";
 
@@ -350,6 +351,298 @@ it("bedrock file loop preserves native history and current authority", async () 
       expect(requests).toHaveLength(2);
     }
     expect(readFileSync(privateFile, "utf8")).toBe("must remain private\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("stopped Bedrock text remains canonical without settling unknown effects", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    let persistedAssistantRecord: ConversationRecord | undefined;
+    const monitoredJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          if (persistedRecord.kind === "assistant-message")
+            persistedAssistantRecord = persistedRecord;
+          return persistedRecord;
+        },
+      },
+    };
+    journal = monitoredJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: monitoredJournal,
+    });
+    const submitted = await admissionHandler(runtime)(encodeSubmit("stopped-text"));
+    expect(result(submitted.response)["status"]).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("Bedrock stop test did not retain its admission");
+
+    const selection = {
+      accountId: "stopped-bedrock-account",
+      apiKey: "stopped-bedrock-key",
+      model: "amazon.nova-lite-v1:0",
+      region: "us-east-1",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection,
+      journal: monitoredJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === "Stopped Bedrock text.") stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        const frames = [
+          eventFrame("messageStart", { role: "assistant" }),
+          eventFrame("contentBlockStart", {
+            contentBlockIndex: 0,
+            start: {
+              reasoningContent: {
+                reasoningText: { text: "private reasoning", signature: "private signature" },
+              },
+            },
+          }),
+          eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+          eventFrame("contentBlockStart", {
+            contentBlockIndex: 1,
+            start: { toolUse: { toolUseId: "unfinished-call", name: "read" } },
+          }),
+          eventFrame("contentBlockDelta", {
+            contentBlockIndex: 1,
+            delta: { toolUse: { input: '{"path":"' } },
+          }),
+          eventFrame("contentBlockDelta", {
+            contentBlockIndex: 2,
+            delta: { text: "Stopped Bedrock text." },
+          }),
+        ];
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stop.signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+                once: true,
+              });
+              controller.enqueue(joinFrames(frames));
+            },
+          }),
+          { headers: { "content-type": "application/vnd.amazon.eventstream" } },
+        );
+      },
+    };
+    const turnPromise = runAdmittedBedrockConverseFileLoop(input);
+    expect(runAdmittedBedrockConverseFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [],
+      responses: [{ status: "unknown", text: "Stopped Bedrock text." }],
+    });
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_bedrock_converse_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_bedrock_converse_file_loop_round_1__",
+    );
+    if (!firstCut) throw new Error("Bedrock request did not capture its canonical history");
+    expect(await openedJournal.conversation.readLatestAssistantText(conversationScope)).toBe(
+      "Stopped Bedrock text.",
+    );
+    await expect(
+      openedJournal.conversation.captureRequestCut({
+        ...conversationScope,
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        requestId: "__sypi_bedrock_converse_file_loop_round_2__",
+      }),
+    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    expect(persistedAssistantRecord).toMatchObject({
+      ...conversationScope,
+      kind: "assistant-message",
+      content: { text: "Stopped Bedrock text." },
+      provider: {
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        opaque: [{ text: "Stopped Bedrock text." }],
+      },
+    });
+    expect(persistedAssistantRecord?.provider?.opaque).toEqual([{ text: "Stopped Bedrock text." }]);
+    await expect(
+      openedJournal.conversation.readLatestAssistantText({
+        ...conversationScope,
+        profileId: "other-profile",
+      }),
+    ).rejects.toThrow("conversation submission is already bound to another profile");
+    expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
+    expect(requests).toBe(1);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("oversized stopped Bedrock text preserves unknown reconciliation without a canonical record", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
+  const largeText = "x".repeat(600_000);
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    let persistedAssistantRecord: ConversationRecord | undefined;
+    const monitoredJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          if (persistedRecord.kind === "assistant-message")
+            persistedAssistantRecord = persistedRecord;
+          return persistedRecord;
+        },
+      },
+    };
+    journal = monitoredJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: monitoredJournal,
+    });
+    const submitted = await admissionHandler(runtime)(encodeSubmit("stopped-text"));
+    expect(result(submitted.response)["status"]).toBe("admitted");
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("Bedrock stop test did not retain its admission");
+
+    const selection = {
+      accountId: "stopped-bedrock-account",
+      apiKey: "stopped-bedrock-key",
+      model: "amazon.nova-lite-v1:0",
+      region: "us-east-1",
+    };
+    const stop = new AbortController();
+    let requests = 0;
+    const input = {
+      admitted,
+      selection,
+      journal: monitoredJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      signal: stop.signal,
+      onProgress: (text: string) => {
+        if (text === largeText) stop.abort();
+      },
+      fetcher: async (): Promise<Response> => {
+        requests++;
+        const frames = [
+          eventFrame("messageStart", { role: "assistant" }),
+          eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: largeText } }),
+        ];
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stop.signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+                once: true,
+              });
+              controller.enqueue(joinFrames(frames));
+            },
+          }),
+          { headers: { "content-type": "application/vnd.amazon.eventstream" } },
+        );
+      },
+    };
+    const turnPromise = runAdmittedBedrockConverseFileLoop(input);
+    expect(runAdmittedBedrockConverseFileLoop(input)).toBe(turnPromise);
+    const turn = await turnPromise;
+    expect(turn.status).toBe("reconciliation-required");
+    if (turn.status !== "reconciliation-required")
+      throw new Error("stopped large text did not require reconciliation");
+    expect(turn.reason).toBe("provider-outcome");
+    expect(turn.toolResults).toEqual([]);
+    expect(turn.responses[0]?.status).toBe("unknown");
+    expect(turn.responses[0]?.text.length).toBe(largeText.length);
+    expect(requests).toBe(1);
+
+    const submissionScope = admitted.admission.scope;
+    const receipt = await openedJournal.readSubmission(submissionScope);
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({
+      effectId: "__sypi_bedrock_converse_file_loop_round_1__",
+      outcome: null,
+      recovery: "outcome-unknown",
+    });
+    const conversationScope = {
+      ...submissionScope,
+      profileId: admitted.admission.profileId,
+    };
+    const firstCut = await openedJournal.conversation.readRequestCut(
+      conversationScope,
+      "__sypi_bedrock_converse_file_loop_round_1__",
+    );
+    if (!firstCut) throw new Error("Bedrock request did not capture its canonical history");
+    expect(
+      await openedJournal.conversation.readLatestAssistantText(conversationScope),
+    ).toBeUndefined();
+    await expect(
+      openedJournal.conversation.captureRequestCut({
+        ...conversationScope,
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        requestId: "__sypi_bedrock_converse_file_loop_round_2__",
+      }),
+    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    expect(persistedAssistantRecord).toBeUndefined();
+    await expect(
+      openedJournal.conversation.readLatestAssistantText({
+        ...conversationScope,
+        profileId: "other-profile",
+      }),
+    ).rejects.toThrow("conversation submission is already bound to another profile");
+    expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
+    expect(requests).toBe(1);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

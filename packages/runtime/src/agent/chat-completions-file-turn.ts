@@ -581,7 +581,32 @@ async function executeTurn(
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (input.signal?.aborted) {
-      if (round.status === "response") responses.push(round.response);
+      const response = round.response;
+      if (response?.text) {
+        try {
+          // Retain visible text without unfinished native calls or a completion claim.
+          const assistantMessage = {
+            journal,
+            admitted,
+            requestId,
+            provider: "chat-completions" as const,
+            service: options.service,
+            model: selection.model,
+            chatCompletionsOptions: options,
+            accountBindingId: selection.accountId,
+            apiKey: selection.apiKey,
+            text: response.text,
+            opaque: { role: "assistant", content: response.text },
+          };
+          const preflight = preflightAssistantMessage(assistantMessage);
+          if (preflight === "credential-reflected") return refuseContext();
+          if (preflight === "ready") await appendAssistantMessage(assistantMessage);
+        } catch (error) {
+          if (error instanceof ProviderRequestContextError) return refuseContext();
+          throw error;
+        }
+      }
+      if (response) responses.push(response);
       return result("reconciliation-required", {
         reason: "provider-outcome",
         responses: Object.freeze(responses),
