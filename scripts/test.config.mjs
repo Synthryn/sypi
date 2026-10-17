@@ -4,6 +4,7 @@ import * as nodeModule from "node:module";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { types } from "node:util";
+import { isMainThread, threadId } from "node:worker_threads";
 
 const REPOSITORY_ROOT = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
 const { isBuiltin, syncBuiltinESMExports } = nodeModule;
@@ -37,6 +38,19 @@ function startNativeToolCollection() {
       item.sha256,
     ]),
   );
+  process.on("worker", (child) => {
+    const childThreadId = child.threadId;
+    const identity = {
+      worker,
+      pid: process.pid,
+      parentThreadId: threadId,
+      threadId: childThreadId,
+    };
+    appendStartup({ kind: "bootstrap-event", event: "thread-created", ...identity });
+    child.once("exit", (code) => {
+      appendStartup({ kind: "bootstrap-event", event: "thread-exit", ...identity, code });
+    });
+  });
   const observed = new Map();
   const executedSources = new Map();
   function recordFile(path, source, format) {
@@ -100,7 +114,15 @@ function startNativeToolCollection() {
     if (!prior || source !== undefined) {
       observed.set(id, sha256);
       if (observed.size > 5000) throw new Error("native-tool startup exceeded 5000 inputs");
-      appendStartup({ id, sha256, kind: "file", startupWorker: worker, ...sourceBinding });
+      appendStartup({
+        id,
+        sha256,
+        kind: "file",
+        startupWorker: worker,
+        startupPid: process.pid,
+        startupThreadId: threadId,
+        ...sourceBinding,
+      });
     }
     return { id, sha256 };
   }
@@ -171,7 +193,14 @@ function startNativeToolCollection() {
     try {
       result = originalDlopen.call(this, module, filename, flags);
     } catch (error) {
-      appendStartup({ kind: "bootstrap-event", event: "native-load-failed", worker, ...identity });
+      appendStartup({
+        kind: "bootstrap-event",
+        event: "native-load-failed",
+        worker,
+        pid: process.pid,
+        threadId,
+        ...identity,
+      });
       throw error;
     }
     if (createHash("sha256").update(readFileSync(identity.id)).digest("hex") !== identity.sha256)
@@ -182,21 +211,29 @@ function startNativeToolCollection() {
       shared.some((path) => path.endsWith(".node") && !nativeTools.has(realpathSync(path)))
     )
       throw new Error("native tool load census missing or unexpected");
-    appendStartup({ kind: "bootstrap-event", event: "native-loaded", worker, ...identity });
+    appendStartup({
+      kind: "bootstrap-event",
+      event: "native-loaded",
+      worker,
+      pid: process.pid,
+      threadId,
+      ...identity,
+    });
     return result;
   };
   syncBuiltinESMExports();
   appendStartup({
     kind: "bootstrap-event",
-    event: "handshake",
+    event: isMainThread ? "handshake" : "thread-start",
     worker,
     pid: process.pid,
+    threadId,
     node: process.version,
     modules: process.versions.modules,
     napi: process.versions.napi,
   });
   globalThis[STARTUP_KEY] = true;
-  if (worker !== "main") {
+  if (isMainThread && worker !== "main") {
     if (typeof process.send !== "function")
       throw new Error("native-tool worker handshake IPC missing");
     process.send({ sypiNativeToolHandshake: worker, pid: process.pid });

@@ -289,13 +289,16 @@ function readPreparedInputs(path, nativeTools = false) {
   });
 }
 
-function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
+const threadKey = (event) => `${event.pid}:${event.threadId}`;
+
+function readInputReceipt(path, baseline, deadlineAt, nativeTools = [], retirement) {
   if (!existsSync(path) || statSync(path).size === 0)
     fail("runner produced no import/setup receipt");
   if (statSync(path).size > MAX_INPUT_RECEIPT_BYTES)
     fail(`import/setup receipt exceeded ${MAX_INPUT_RECEIPT_BYTES} bytes`);
   const inputs = new Map();
   const bootstrap = [];
+  const startupContexts = [];
   for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
     const item = JSON.parse(line);
     if (item.kind === "bootstrap-event" && nativeTools.length > 0) {
@@ -305,6 +308,7 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
     if (typeof item.id !== "string" || !/^[a-f0-9]{64}$/u.test(item.sha256)) {
       fail("runner produced an invalid import/setup identity");
     }
+    if (item.startupWorker !== undefined) startupContexts.push(item);
     const prior = inputs.get(item.id);
     if (prior && prior.sha256 !== item.sha256) fail(`input changed during collection: ${item.id}`);
     if (item.loadedSourceSha256 !== undefined) {
@@ -391,6 +395,17 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
   if (nativeTools.length > 0) {
     const expected = new Set(["main"]);
     const handshakes = new Map();
+    const threadCreated = new Map();
+    const threadStarted = new Map();
+    const threadExited = new Map();
+    function validRuntime(event) {
+      if (
+        event.node !== process.version ||
+        event.modules !== process.versions.modules ||
+        event.napi !== process.versions.napi
+      )
+        fail("native-tool worker runtime identity differs");
+    }
     for (const event of bootstrap) {
       if (typeof event.worker !== "string" || !/^(?:main|worker-[1-9]\d*)$/u.test(event.worker))
         fail("invalid native-tool worker identity");
@@ -401,13 +416,35 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
       } else if (event.event === "handshake") {
         if (!Number.isSafeInteger(event.pid) || event.pid <= 0 || handshakes.has(event.worker))
           fail("invalid or duplicate native-tool preload handshake");
-        if (
-          event.node !== process.version ||
-          event.modules !== process.versions.modules ||
-          event.napi !== process.versions.napi
-        )
-          fail("native-tool worker runtime identity differs");
+        if (event.threadId !== 0) fail("invalid native-tool process-main identity");
+        validRuntime(event);
         handshakes.set(event.worker, event);
+      } else if (["thread-created", "thread-start", "thread-exit"].includes(event.event)) {
+        if (
+          !Number.isSafeInteger(event.pid) ||
+          event.pid <= 0 ||
+          !Number.isSafeInteger(event.threadId) ||
+          event.threadId <= 0
+        )
+          fail("invalid native-tool thread identity");
+        const records =
+          event.event === "thread-created"
+            ? threadCreated
+            : event.event === "thread-start"
+              ? threadStarted
+              : threadExited;
+        const key = threadKey(event);
+        if (records.has(key)) fail("duplicate native-tool thread identity");
+        if (event.event === "thread-start") validRuntime(event);
+        else if (
+          !Number.isSafeInteger(event.parentThreadId) ||
+          event.parentThreadId < 0 ||
+          event.parentThreadId === event.threadId
+        )
+          fail("invalid native-tool thread parent identity");
+        if (event.event === "thread-exit" && !Number.isInteger(event.code))
+          fail("invalid native-tool thread exit");
+        records.set(key, event);
       } else if (event.event === "native-loaded") {
         if (!nativeTools.some((native) => native.id === event.id && native.sha256 === event.sha256))
           fail("unexpected native-tool load identity");
@@ -421,6 +458,62 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
       [...expected].some((worker) => !handshakes.has(worker))
     )
       fail("native-tool preload or worker handshake is missing");
+    const processPids = new Set([...handshakes.values()].map((event) => event.pid));
+    if (
+      processPids.size !== handshakes.size ||
+      handshakes.get("main").pid !== retirement?.runnerPid
+    )
+      fail("invalid native-tool process ownership");
+    function admittedContext(worker, pid, id) {
+      return (
+        handshakes.get(worker)?.pid === pid &&
+        (id === 0 || threadStarted.get(`${pid}:${id}`)?.worker === worker)
+      );
+    }
+    for (const [key, created] of threadCreated) {
+      const started = threadStarted.get(key);
+      const exited = threadExited.get(key);
+      if (
+        !started ||
+        started.worker !== created.worker ||
+        !admittedContext(created.worker, created.pid, 0)
+      )
+        fail("native-tool thread early collection is missing or foreign");
+      if (
+        exited &&
+        (exited.worker !== created.worker || exited.parentThreadId !== created.parentThreadId)
+      )
+        fail("native-tool thread exit ownership differs");
+      if (!exited && retirement?.processGroupEmpty !== true)
+        fail("native-tool thread retirement is unverified");
+      // Start and creation appends race; validate the complete ancestry, not line order.
+      const ancestors = new Set([key]);
+      let parentId = created.parentThreadId;
+      while (parentId !== 0) {
+        const parentKey = `${created.pid}:${parentId}`;
+        const parent = threadCreated.get(parentKey);
+        if (
+          !parent ||
+          parent.worker !== created.worker ||
+          !threadStarted.has(parentKey) ||
+          ancestors.has(parentKey)
+        )
+          fail("native-tool thread parent is unwitnessed or cyclic");
+        ancestors.add(parentKey);
+        parentId = parent.parentThreadId;
+      }
+    }
+    for (const key of [...threadStarted.keys(), ...threadExited.keys()]) {
+      if (!threadCreated.has(key)) fail("unwitnessed native-tool thread identity");
+    }
+    for (const item of startupContexts) {
+      if (!admittedContext(item.startupWorker, item.startupPid, item.startupThreadId))
+        fail("unwitnessed native-tool startup context");
+    }
+    for (const event of bootstrap.filter((item) => item.event === "native-loaded")) {
+      if (!admittedContext(event.worker, event.pid, event.threadId))
+        fail("unwitnessed native-tool native load context");
+    }
     if (
       !bootstrap.some(
         (event) =>
@@ -433,7 +526,30 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = []) {
   const digest = createHash("sha256")
     .update(JSON.stringify(nativeTools.length > 0 ? { receipt, bootstrap } : receipt))
     .digest("hex");
-  return { receipt, digest, ...(nativeTools.length > 0 ? { bootstrap } : {}) };
+  return {
+    receipt,
+    digest,
+    ...(nativeTools.length > 0
+      ? {
+          bootstrap,
+          threadRetirement: bootstrap
+            .filter((event) => event.event === "thread-start")
+            .map((event) => ({
+              worker: event.worker,
+              pid: event.pid,
+              threadId: event.threadId,
+              basis: bootstrap.some(
+                (exit) =>
+                  exit.event === "thread-exit" &&
+                  exit.pid === event.pid &&
+                  exit.threadId === event.threadId,
+              )
+                ? "observed-worker-exit"
+                : "containing-process-retired/process-group-empty;detached-escape-not-certified",
+            })),
+        }
+      : {}),
+  };
 }
 
 function compareFingerprints(before) {
@@ -710,6 +826,7 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
     };
   }
   return {
+    pid: child.pid,
     code: closeResult?.code ?? (timedOut ? null : 1),
     signal: closeResult?.signal ?? directExit?.signal,
     directExit,
@@ -958,7 +1075,16 @@ async function main() {
     } catch (error) {
       validationError = error;
     }
-    const inputReceipt = readInputReceipt(inputReceiptFile, before, deadlineAt, nativeTools);
+    const inputReceipt = readInputReceipt(inputReceiptFile, before, deadlineAt, nativeTools, {
+      runnerPid: child.pid,
+      processGroupEmpty: Boolean(
+        child.directExit &&
+        child.cleanup.verified &&
+        !child.unsupportedEscape &&
+        !child.unexpectedDescendants &&
+        child.stdioClosed,
+      ),
+    });
     const changed = compareFingerprints(before);
     if (changed.length > 0)
       fail(`validated inputs changed during execution: ${changed.join(", ")}`);
@@ -976,7 +1102,7 @@ async function main() {
     );
     if (inputReceipt.bootstrap)
       console.log(
-        `selected-test: native-tool-startup scope=observed-node-loads-and-default-fork-handshakes;not-os-sandbox sha256=${inputReceipt.digest} events=${JSON.stringify(inputReceipt.bootstrap)}`,
+        `selected-test: native-tool-startup scope=observed-node-loads-forks-and-threads;not-os-sandbox sha256=${inputReceipt.digest} events=${JSON.stringify(inputReceipt.bootstrap)} threadRetirement=${JSON.stringify(inputReceipt.threadRetirement)}`,
       );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });

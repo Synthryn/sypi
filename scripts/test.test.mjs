@@ -118,6 +118,208 @@ function nativeToolArgs() {
   ];
 }
 
+function writeThreadCase(root, source, { noPreload = false, after = "" } = {}) {
+  const file = "packages/protocol/src/thread-control.test.ts";
+  const workerPath = join(root, "packages/protocol/src/thread-control.mjs");
+  const marker = join(root, "thread-result.marker");
+  writeFileSync(workerPath, source);
+  writeFileSync(
+    join(root, file),
+    testSource(
+      `it("file-backed thread control", async () => {
+      const messages = [];
+      const worker = new Worker(new URL(${JSON.stringify(pathToFileURL(workerPath).href)}), {
+        workerData: { value: 41 }, ${noPreload ? "execArgv: []," : ""}
+      });
+      await new Promise((resolve, reject) => {
+        worker.on("message", (message) => {
+          messages.push(message);
+          if (messages.length === 1) worker.postMessage({ increment: 1 });
+        });
+        worker.once("error", reject);
+        worker.once("exit", (code) => { if (code !== 0) reject(Error("thread exit " + code)); else resolve(); });
+      });
+      assert.deepEqual(messages, [{ ready: 41 }, { result: 42 }]);
+      writeFileSync(${JSON.stringify(marker)}, "42");
+      ${after}
+    });`,
+      'import assert from "node:assert/strict"; import { Worker } from "node:worker_threads"; import { appendFileSync } from "node:fs";',
+    ),
+  );
+  return { file, workerPath, marker };
+}
+
+const THREAD_MESSAGES = `import { parentPort, workerData } from "node:worker_threads";
+parentPort.postMessage({ ready: workerData.value });
+parentPort.once("message", (message) => {
+  parentPort.postMessage({ result: workerData.value + message.increment });
+  parentPort.close();
+});\n`;
+
+function runThreadCase(root, file) {
+  return runHelper(["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()], {
+    helper: join(root, "scripts/test.mjs"),
+    cwd: root,
+    timeoutMs: 25000,
+  });
+}
+
+void test("named native-tool route records ordinary worker threads without changing application messages", async () => {
+  const root = await s00Fixture();
+  try {
+    const { file, marker } = writeThreadCase(root, THREAD_MESSAGES, {
+      // The creation event and early preload can append in either order.
+      after: `const receipt = process.env.SYPI_SELECTED_INPUTS;
+        writeFileSync(receipt, readFileSync(receipt, "utf8").trimEnd().split("\\n").reverse().join("\\n") + "\\n");`,
+    });
+    const result = await runThreadCase(root, file);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.equal(readFileSync(marker, "utf8"), "42");
+    const line = result.stdout
+      .split("\n")
+      .find((value) => value.includes("selected-test: native-tool-startup "));
+    assert.ok(line, "thread startup receipt missing");
+    const events = JSON.parse(line.split(" events=")[1].split(" threadRetirement=")[0]);
+    const started = events.filter((event) => event.event === "thread-start");
+    assert.ok(started.length > 0);
+    for (const start of started) {
+      assert.ok(
+        events.some(
+          (event) =>
+            event.event === "thread-created" &&
+            event.pid === start.pid &&
+            event.worker === start.worker &&
+            event.threadId === start.threadId,
+        ),
+      );
+      assert.ok(
+        events.some(
+          (event) =>
+            event.event === "thread-exit" &&
+            event.pid === start.pid &&
+            event.threadId === start.threadId &&
+            event.code === 0,
+        ),
+      );
+    }
+    assert.match(line, /observed-worker-exit/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route refuses threads missing early collection", async () => {
+  const root = await s00Fixture();
+  try {
+    const { file, marker } = writeThreadCase(root, THREAD_MESSAGES, { noPreload: true });
+    const result = await runThreadCase(root, file);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stdout + result.stderr, /native-tool thread early collection is missing/u);
+    // Refusal is post-execution qualification, not prevention of application effects.
+    assert.equal(readFileSync(marker, "utf8"), "42");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route rejects duplicate and unwitnessed thread identities", async () => {
+  for (const boundary of ["duplicate", "unwitnessed", "foreign", "parent"]) {
+    const root = await s00Fixture();
+    try {
+      const after = `const path = process.env.SYPI_SELECTED_INPUTS;
+        const lines = readFileSync(path, "utf8").trimEnd().split("\\n").map((line) => JSON.parse(line));
+        const start = lines.find((event) => event.event === "thread-start");
+        assert.ok(start);
+        const boundary = ${JSON.stringify(boundary)};
+        if (boundary === "duplicate") appendFileSync(path, JSON.stringify(start) + "\\n");
+        else if (boundary === "unwitnessed") appendFileSync(path, JSON.stringify({ ...start, threadId: start.threadId + 10000 }) + "\\n");
+        else {
+          const created = lines.find((event) => event.event === "thread-created" && event.pid === start.pid && event.threadId === start.threadId);
+          assert.ok(created);
+          if (boundary === "foreign") created.worker = "main";
+          else created.parentThreadId = start.threadId + 10000;
+          writeFileSync(path, lines.map((event) => JSON.stringify(event)).join("\\n") + "\\n");
+        }`;
+      const { file, marker } = writeThreadCase(root, THREAD_MESSAGES, { after });
+      const result = await runThreadCase(root, file);
+      assert.notEqual(result.code, 0);
+      const expectedRefusal = {
+        duplicate: "duplicate native-tool thread identity",
+        unwitnessed: "unwitnessed native-tool thread identity",
+        foreign: "native-tool thread early collection is missing or foreign",
+        parent: "native-tool thread exit ownership differs",
+      }[boundary];
+      assert.ok(
+        (result.stdout + result.stderr)
+          .split("\n")
+          .some((line) => line === `selected-test: ${expectedRefusal}`),
+        `${boundary}: ${result.stdout}${result.stderr}`,
+      );
+      assert.equal(readFileSync(marker, "utf8"), "42");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+void test("named native-tool route refuses undeclared native inputs inside threads", async () => {
+  const root = await s00Fixture();
+  try {
+    const addon = join(root, "packages/protocol/src/thread-unexpected.node");
+    const effect = join(root, "native-thread-effect.marker");
+    writeFileSync(addon, "must not reach the native loader");
+    const permittedFixture = writeThreadCase(root, THREAD_MESSAGES);
+    const permitted = await runThreadCase(root, permittedFixture.file);
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    assert.equal(readFileSync(permittedFixture.marker, "utf8"), "42");
+    rmSync(permittedFixture.marker);
+    const source = `import { writeFileSync } from "node:fs";
+      process.dlopen({ exports: {} }, ${JSON.stringify(addon)});
+      writeFileSync(${JSON.stringify(effect)}, "ran");\n`;
+    const { file, marker } = writeThreadCase(root, source);
+    const result = await runThreadCase(root, file);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stdout + result.stderr, /unexpected native tool input/u);
+    assert.equal(existsSync(effect), false);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+void test("named native-tool route binds thread loader output to frozen source", async () => {
+  const root = await s00Fixture();
+  try {
+    const loaded = join(root, "packages/protocol/src/thread-loaded.cjs");
+    const effect = join(root, "thread-loader-effect.marker");
+    const disk = 'module.exports = { value: "disk" };\n';
+    writeFileSync(loaded, disk);
+    const source = (substitute) => `import { createRequire, registerHooks } from "node:module";
+      import { pathToFileURL } from "node:url"; import { writeFileSync } from "node:fs";
+      const target = pathToFileURL(${JSON.stringify(loaded)}).href;
+      ${substitute ? `registerHooks({ load(url, context, nextLoad) { const result = nextLoad(url, context); return url === target ? { ...result, source: 'module.exports = { value: "substituted" };\\n' } : result; } });` : ""}
+      const value = createRequire(import.meta.url)(${JSON.stringify(loaded)}).value;
+      if (value !== "disk") throw Error("thread source changed");
+      writeFileSync(${JSON.stringify(effect)}, value);
+      ${THREAD_MESSAGES}`;
+    let fixture = writeThreadCase(root, source(false));
+    const permitted = await runThreadCase(root, fixture.file);
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    assert.equal(readFileSync(effect, "utf8"), "disk");
+    rmSync(effect);
+    rmSync(fixture.marker);
+    fixture = writeThreadCase(root, source(true));
+    const refused = await runThreadCase(root, fixture.file);
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stdout + refused.stderr, /unexplained startup loader output/u);
+    assert.equal(readFileSync(loaded, "utf8"), disk);
+    assert.equal(existsSync(effect), false);
+    assert.equal(existsSync(fixture.marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 void test("named native-tool route admits frozen startup and rejects missing or changed native identities", async () => {
   const root = await s00Fixture();
   const file = "packages/protocol/src/native-tool-control.test.ts";
