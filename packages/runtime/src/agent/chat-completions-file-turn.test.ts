@@ -8,7 +8,11 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
@@ -16,8 +20,10 @@ import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
+import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
+import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import type { CommandToolExecutor, CommandToolResult } from "./file-turn-core.ts";
+import type { CommandToolExecutor, CommandToolResult, SelectedMcpTool } from "./file-turn-core.ts";
 import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
 
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
@@ -4810,4 +4816,1032 @@ it("oversized stopped Chat Completions text preserves unknown reconciliation wit
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
+});
+
+it("Chat Completions MCP calls preserve admitted binding without replay", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-chat-mcp-file-turn-"));
+  const workspace = join(directory, "workspace");
+  mkdirSync(workspace, { recursive: true });
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(directory, "journal.sqlite"));
+    const activeJournal = journal;
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        requestWrite: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal: activeJournal,
+    });
+    const anonymousSelection = {
+      accountId: "local-mcp-account",
+      apiKey: "",
+      model: "local-mcp-model",
+    } as const;
+    const local = {
+      endpoint: "http://127.0.0.1:1234/v1/chat/completions",
+      capabilities: "functions",
+      responseMode: "sse",
+    } as const;
+    const inputSchema = {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+    } satisfies ControlObject;
+
+    const barrierObservations: {
+      mode: string;
+      runError: unknown;
+      replayError: unknown;
+      replayMatches: boolean;
+      status: string | undefined;
+      providerCalls: number;
+      intentBarrierReached: boolean;
+      contributorCalls: number;
+      outcome: string | null | undefined;
+      invocationParams: (ControlValue | undefined)[];
+      authorizationCalls: number;
+      selectedDefinitions: ControlValue[];
+      definitionSources: string[];
+    }[] = [];
+    for (const mode of [
+      "permit",
+      "missing",
+      "throw",
+      "revoked",
+      "mismatch",
+      "unselected",
+      "duplicate",
+      "builtin-alias",
+      "unknown",
+      "cancel",
+      "disabled",
+      "disabled-before",
+      "replaced",
+      "intent-control",
+      "intent-disable",
+      "intent-replace",
+      "contributor-disable",
+    ] as const) {
+      const catalogue = new CurrentMcpCatalogue("tools");
+      let discoveryAuthority = true;
+      let invocationController: AbortController | undefined;
+      const invocationParams: (ControlValue | undefined)[] = [];
+      const createTransport = (): CurrentMcpTransport => {
+        let closed = false;
+        const frames: Uint8Array[] = [];
+        let receiver: ((frame: Uint8Array) => void) | undefined;
+        let rejectReceiver: ((reason: Error) => void) | undefined;
+        const push = (frame: Uint8Array) => {
+          if (closed) throw new Error("closed");
+          if (receiver) {
+            const deliver = receiver;
+            receiver = undefined;
+            rejectReceiver = undefined;
+            deliver(frame);
+          } else {
+            frames.push(frame);
+          }
+        };
+        return {
+          send: async (frame) => {
+            if (closed) throw new Error("closed");
+            const request = parseRpcEnvelope(frame);
+            if (request.kind !== "request") return;
+            if (request.method === "initialize") {
+              push(
+                encodeRpcResponse(request.id, {
+                  result: {
+                    protocolVersion: "2025-11-25",
+                    serverInfo: { name: "synthetic", version: "1" },
+                    capabilities: { tools: {} },
+                  },
+                }),
+              );
+            } else if (request.method === "tools/list") {
+              push(
+                encodeRpcResponse(request.id, {
+                  result: {
+                    tools: [
+                      {
+                        name: "echo",
+                        description: "Echo selected input",
+                        inputSchema,
+                      },
+                    ],
+                  },
+                }),
+              );
+            } else if (request.method === "tools/call") {
+              invocationParams.push(request.params);
+              if (mode === "cancel") invocationController?.abort();
+              if (mode === "unknown") {
+                push(
+                  encodeRpcResponse(request.id, {
+                    error: { code: -32001, message: "synthetic unknown outcome" },
+                  }),
+                );
+              } else {
+                push(
+                  encodeRpcResponse(request.id, {
+                    result: { content: [{ type: "text", text: "safe" }] },
+                  }),
+                );
+              }
+            }
+          },
+          receive: () => {
+            if (closed) return Promise.reject(new Error("closed"));
+            const frame = frames.shift();
+            return frame
+              ? Promise.resolve(frame)
+              : new Promise((resolve, reject) => {
+                  receiver = resolve;
+                  rejectReceiver = reject;
+                });
+          },
+          close: () => {
+            if (closed) return;
+            closed = true;
+            rejectReceiver?.(new Error("closed"));
+            receiver = undefined;
+            rejectReceiver = undefined;
+          },
+        };
+      };
+
+      try {
+        const [entry] = await catalogue.enable({
+          source: "selected-server",
+          context: "workspace",
+          account: "synthetic",
+          version: "1",
+          generation: "1",
+          enabled: true,
+          signal: new AbortController().signal,
+          isCurrentAuthority: () => discoveryAuthority,
+          createTransport,
+        });
+        if (!entry) throw new Error("missing selected MCP tool");
+        if (mode === "disabled-before") catalogue.disable();
+        const admitted = await admit(runtime, `chat-mcp-${mode}`, `session-chat-mcp-${mode}`);
+        invocationController = new AbortController();
+        const authorizationInputs: Parameters<
+          NonNullable<SelectedMcpTool["authorizeInvocation"]>
+        >[0][] = [];
+        const binding: SelectedMcpTool = {
+          alias: mode === "builtin-alias" ? "write" : "selected_echo",
+          catalogue,
+          entry,
+          execution: {
+            ...admitted.execution,
+            ...(mode === "mismatch" ? { configRevision: "different-revision" } : {}),
+          },
+          ...(mode === "missing"
+            ? {}
+            : {
+                authorizeInvocation: (input) => {
+                  authorizationInputs.push(input);
+                  if (mode === "throw") throw new Error("authority unavailable");
+                  return mode !== "revoked";
+                },
+              }),
+        };
+        const intentBarrier =
+          mode === "intent-control" || mode === "intent-disable" || mode === "intent-replace";
+        let intentBarrierReached = false;
+        let contributorCalls = 0;
+        const requestJournal = intentBarrier
+          ? new Proxy(activeJournal, {
+              get(target, property) {
+                if (property === "recordIntent") {
+                  return async (...args: Parameters<OpenJournal["recordIntent"]>) => {
+                    const receipt = await target.recordIntent(...args);
+                    if (args[1].startsWith("__sypi_chat_completions_file_loop_round_")) {
+                      await Promise.resolve();
+                      intentBarrierReached = true;
+                      if (mode === "intent-disable") catalogue.disable();
+                      if (mode === "intent-replace") {
+                        await catalogue.enable({
+                          source: "selected-server",
+                          context: "workspace",
+                          account: "synthetic",
+                          version: "1",
+                          generation: "2",
+                          enabled: true,
+                          signal: new AbortController().signal,
+                          isCurrentAuthority: () => discoveryAuthority,
+                          createTransport,
+                        });
+                      }
+                    }
+                    return receipt;
+                  };
+                }
+                const value: unknown = Reflect.get(target, property, target);
+                return typeof value === "function" ? value.bind(target) : value;
+              },
+            })
+          : activeJournal;
+        const requestBodies: ControlObject[] = [];
+        const mcpDefinitionSources: string[] = [];
+        let providerCalls = 0;
+        let bindingMutation: boolean | undefined;
+        const fetcher: typeof fetch = async (_input, init) => {
+          if (typeof init?.body !== "string") throw new Error("provider request body was missing");
+          const parsedBody = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+          if (!isObject(parsedBody)) throw new Error("provider request body was not an object");
+          requestBodies.push(parsedBody);
+          providerCalls++;
+          if (intentBarrier || mode === "contributor-disable") {
+            return stream([
+              chatChunk(
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Current declarations permitted." },
+                  finish_reason: "stop",
+                },
+                `chatcmpl-mcp-${mode}-final`,
+              ),
+            ]);
+          }
+          if (providerCalls === 1) {
+            if (mode === "permit")
+              bindingMutation = Reflect.set(
+                binding.execution,
+                "profileId",
+                "mutated-after-capture",
+              );
+            if (mode === "disabled") discoveryAuthority = false;
+            if (mode === "replaced") {
+              await catalogue.enable({
+                source: "selected-server",
+                context: "workspace",
+                account: "synthetic",
+                version: "1",
+                generation: "2",
+                enabled: true,
+                signal: new AbortController().signal,
+                isCurrentAuthority: () => discoveryAuthority,
+                createTransport,
+              });
+            }
+            return stream([
+              chatChunk(
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    tool_calls: [toolCall(0, `call-${mode}`, "selected_echo", { text: "safe" })],
+                  },
+                  finish_reason: "tool_calls",
+                },
+                `chatcmpl-mcp-${mode}-tool`,
+              ),
+            ]);
+          }
+          if (providerCalls === 2) {
+            return stream([
+              chatChunk(
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "The selected tool was handled." },
+                  finish_reason: "stop",
+                },
+                `chatcmpl-mcp-${mode}-final`,
+              ),
+            ]);
+          }
+          throw new Error("Chat Completions request was unexpectedly repeated");
+        };
+        const toolBindings =
+          mode === "unselected" ? [] : mode === "duplicate" ? [binding, binding] : [binding];
+        const run = () =>
+          runAdmittedChatCompletionsFileLoop({
+            admitted,
+            selection: anonymousSelection,
+            service: "local",
+            local,
+            journal: requestJournal,
+            maxModelRequests: 2,
+            ...(invocationController === undefined ? {} : { signal: invocationController.signal }),
+            fetcher,
+            mcpTools: toolBindings,
+            recordContributors: (observation) => {
+              contributorCalls++;
+              if (mode === "contributor-disable") catalogue.disable();
+              if (observation.effectId.endsWith("_1__")) {
+                mcpDefinitionSources.push(
+                  ...observation.contributors
+                    .filter((contributor) => contributor.redacted.kind === "tool-definition")
+                    .map((contributor) => contributor.sourceId),
+                );
+              }
+            },
+          });
+
+        let turn: Awaited<ReturnType<typeof run>> | undefined;
+        let runError: unknown;
+        try {
+          turn = await run();
+        } catch (error) {
+          runError = error;
+        }
+        let bindingRestore: boolean | undefined;
+        if (mode === "permit") {
+          bindingRestore = Reflect.set(
+            binding.execution,
+            "profileId",
+            admitted.execution.profileId,
+          );
+        }
+        let replay: Awaited<ReturnType<typeof run>> | undefined;
+        let replayError: unknown;
+        try {
+          replay = await run();
+        } catch (error) {
+          replayError = error;
+        }
+
+        if (intentBarrier || mode === "contributor-disable") {
+          const recorded = await activeJournal.readSubmission(admitted.admission.scope);
+          const requestEffect = recorded?.effects.find(
+            (effect) => effect.effectId === "__sypi_chat_completions_file_loop_round_1__",
+          );
+          const tools = requestBodies[0]?.["tools"];
+          barrierObservations.push({
+            mode,
+            runError,
+            replayError,
+            replayMatches: replay === turn,
+            status: turn?.status,
+            providerCalls,
+            intentBarrierReached,
+            contributorCalls,
+            outcome: requestEffect?.outcome,
+            invocationParams,
+            authorizationCalls: authorizationInputs.length,
+            selectedDefinitions: Array.isArray(tools)
+              ? tools.filter((tool) => {
+                  const fn = isObject(tool) ? tool["function"] : undefined;
+                  return isObject(fn) && fn["name"] === "selected_echo";
+                })
+              : [],
+            definitionSources: mcpDefinitionSources,
+          });
+          continue;
+        }
+
+        const aliasRejected = mode === "duplicate" || mode === "builtin-alias";
+        const unknownOutcome = mode === "unknown" || mode === "cancel";
+        const refusal =
+          mode === "missing" ||
+          mode === "throw" ||
+          mode === "revoked" ||
+          mode === "mismatch" ||
+          mode === "disabled" ||
+          mode === "disabled-before" ||
+          mode === "replaced";
+        const expectedRunError = aliasRejected
+          ? "MCP tool alias is invalid or duplicated"
+          : undefined;
+        const expectedStatus = aliasRejected
+          ? undefined
+          : mode === "unselected"
+            ? "invalid-tool-batch"
+            : unknownOutcome
+              ? "reconciliation-required"
+              : "completed";
+        const expectedReason =
+          mode === "unselected" ? "unsupported-tool" : unknownOutcome ? "tool-outcome" : undefined;
+        const expectedProviderCalls = aliasRejected
+          ? 0
+          : mode === "unselected" || unknownOutcome
+            ? 1
+            : 2;
+        const expectsToolCall = mode === "permit" || unknownOutcome;
+        const expectedAuthorizationInput = {
+          entry,
+          arguments: { text: "safe" },
+          execution: admitted.execution,
+          scope: admitted.admission.scope,
+        };
+        const expectedAuthorizationInputs =
+          mode === "permit"
+            ? [expectedAuthorizationInput, expectedAuthorizationInput]
+            : mode === "throw" || mode === "revoked" || unknownOutcome
+              ? [expectedAuthorizationInput]
+              : [];
+        const expectedInvocationParams = expectsToolCall
+          ? [{ name: "echo", arguments: { text: "safe" } }]
+          : [];
+        const firstTools = requestBodies[0]?.["tools"];
+        const selectedDefinition = Array.isArray(firstTools)
+          ? firstTools.find(
+              (tool) =>
+                isObject(tool) &&
+                isObject(tool["function"]) &&
+                tool["function"]["name"] === "selected_echo",
+            )
+          : undefined;
+        const expectedDefinition =
+          aliasRejected || mode === "unselected" || mode === "disabled-before"
+            ? undefined
+            : {
+                type: "function",
+                function: {
+                  name: "selected_echo",
+                  description: "Echo selected input",
+                  parameters: inputSchema,
+                },
+              };
+        const messages = requestBodies[1]?.["messages"];
+        const assistantMessage = Array.isArray(messages) ? messages[1] : undefined;
+        const toolMessage = Array.isArray(messages) ? messages[2] : undefined;
+        const toolMessageObject = isObject(toolMessage) ? toolMessage : undefined;
+        const serializedToolResult = toolMessageObject?.["content"];
+        const toolResultContent =
+          typeof serializedToolResult === "string"
+            ? parseControlFrame(new TextEncoder().encode(`${serializedToolResult}\n`)).value
+            : undefined;
+        const callId = `call-${mode}`;
+        const expectedAssistantMessage =
+          expectedProviderCalls === 2
+            ? {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: callId,
+                    type: "function",
+                    function: { name: "selected_echo", arguments: '{"text":"safe"}' },
+                  },
+                ],
+              }
+            : undefined;
+        const expectedToolMessage =
+          expectedProviderCalls === 2 ? { role: "tool", tool_call_id: callId } : undefined;
+        const expectedToolResult =
+          mode === "permit"
+            ? {
+                status: "completed",
+                operation: "mcp-tool",
+                value: { content: [{ type: "text", text: "safe" }] },
+              }
+            : refusal
+              ? { status: "denied", reason: "policy" }
+              : undefined;
+        const expectedTurnToolResults = aliasRejected
+          ? undefined
+          : mode === "permit"
+            ? [{ callId, result: expectedToolResult }]
+            : refusal
+              ? [{ callId, result: expectedToolResult }]
+              : [];
+        const recorded = await activeJournal.readSubmission(admitted.admission.scope);
+        const callEffect = recorded?.effects.find((effect) => effect.effectId === callId);
+        const expectedEffectOutcome =
+          mode === "permit"
+            ? "completed"
+            : mode === "throw" ||
+                mode === "revoked" ||
+                mode === "disabled" ||
+                mode === "disabled-before" ||
+                mode === "replaced"
+              ? "cancelled"
+              : unknownOutcome
+                ? null
+                : undefined;
+        const expectedEffectRecovery = unknownOutcome ? "outcome-unknown" : expectedEffectOutcome;
+        const expectedDefinitionSources = aliasRejected
+          ? []
+          : mode === "unselected" || mode === "disabled-before"
+            ? ["builtin-tool-v1:read", "builtin-tool-v1:edit", "builtin-tool-v1:search"]
+            : ["builtin-tool-v1:read", "builtin-tool-v1:edit", "builtin-tool-v1:search", "unknown"];
+        const runErrorIsTypeError = runError instanceof TypeError;
+        const runErrorMessage = runError instanceof Error ? runError.message : undefined;
+        const replayErrorIsTypeError = replayError instanceof TypeError;
+        const replayErrorMessage = replayError instanceof Error ? replayError.message : undefined;
+        const observedReason = turn && "reason" in turn ? turn.reason : undefined;
+        const observedText = turn?.status === "completed" ? turn.text : undefined;
+        const expectedText =
+          expectedStatus === "completed" ? "The selected tool was handled." : undefined;
+        const observedToolMessage =
+          toolMessageObject === undefined
+            ? undefined
+            : { role: toolMessageObject["role"], tool_call_id: toolMessageObject["tool_call_id"] };
+        const expectedBindingMutation = mode === "permit" ? true : undefined;
+        const expectedDiscoveryAuthority = mode !== "disabled";
+
+        expect(runErrorIsTypeError).toBe(aliasRejected);
+        expect(runErrorMessage).toBe(expectedRunError);
+        expect(replayErrorIsTypeError).toBe(aliasRejected);
+        expect(replayErrorMessage).toBe(expectedRunError);
+        expect(replay).toBe(turn);
+        expect(turn?.status).toBe(expectedStatus);
+        expect(observedReason).toBe(expectedReason);
+        expect(observedText).toBe(expectedText);
+        expect(providerCalls).toBe(expectedProviderCalls);
+        expect(requestBodies.map((body) => body["model"])).toEqual(
+          Array.from({ length: expectedProviderCalls }, () => anonymousSelection.model),
+        );
+        expect(selectedDefinition).toEqual(expectedDefinition);
+        expect(
+          requestBodies.map((body) => {
+            const tools = body["tools"];
+            return Array.isArray(tools)
+              ? tools.flatMap((tool) => {
+                  const fn = isObject(tool) ? tool["function"] : undefined;
+                  return isObject(fn) ? [fn["name"]] : [];
+                })
+              : [];
+          }),
+        ).toEqual(
+          Array.from({ length: expectedProviderCalls }, (_, index) => [
+            "read",
+            "edit",
+            "search",
+            ...(mode === "unselected" ||
+            mode === "disabled-before" ||
+            (index > 0 && (mode === "disabled" || mode === "replaced"))
+              ? []
+              : ["selected_echo"]),
+          ]),
+        );
+        expect(mcpDefinitionSources).toEqual(expectedDefinitionSources);
+        expect(turn?.toolResults).toEqual(expectedTurnToolResults);
+        expect(invocationParams).toEqual(expectedInvocationParams);
+        expect(authorizationInputs).toEqual(expectedAuthorizationInputs);
+        expect(bindingMutation).toBe(expectedBindingMutation);
+        expect(bindingRestore).toBe(expectedBindingMutation);
+        expect(discoveryAuthority).toBe(expectedDiscoveryAuthority);
+        expect(callEffect?.outcome).toBe(expectedEffectOutcome);
+        expect(callEffect?.recovery).toBe(expectedEffectRecovery);
+        expect(assistantMessage).toEqual(expectedAssistantMessage);
+        expect(observedToolMessage).toEqual(expectedToolMessage);
+        expect(toolResultContent).toEqual(expectedToolResult);
+      } finally {
+        catalogue.disable();
+      }
+    }
+    expect(barrierObservations).toEqual(
+      ["intent-control", "intent-disable", "intent-replace", "contributor-disable"].map((mode) => ({
+        mode,
+        runError: undefined,
+        replayError: undefined,
+        replayMatches: true,
+        status: mode === "intent-control" ? "completed" : "context-unavailable",
+        providerCalls: mode === "intent-control" ? 1 : 0,
+        intentBarrierReached: mode !== "contributor-disable",
+        contributorCalls: 1,
+        outcome: mode === "intent-control" ? "completed" : "cancelled",
+        invocationParams: [],
+        authorizationCalls: 0,
+        selectedDefinitions:
+          mode === "intent-control"
+            ? [
+                {
+                  type: "function",
+                  function: {
+                    name: "selected_echo",
+                    description: "Echo selected input",
+                    parameters: inputSchema,
+                  },
+                },
+              ]
+            : [],
+        definitionSources: [
+          "builtin-tool-v1:read",
+          "builtin-tool-v1:edit",
+          "builtin-tool-v1:search",
+          "unknown",
+        ],
+      })),
+    );
+  } finally {
+    await journal?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+type ChatMcpPrivacyMode =
+  | "permit"
+  | "revoked"
+  | "input-literal"
+  | "input-escaped"
+  | "result-literal"
+  | "result-escaped"
+  | "error-literal"
+  | "error-escaped"
+  | "declaration-literal"
+  | "declaration-escaped";
+
+interface ChatMcpPrivacyFixture {
+  readonly run: () => ReturnType<typeof runAdmittedChatCompletionsFileLoop>;
+  readonly bodies: readonly ControlObject[];
+  readonly invocations: readonly (ControlValue | undefined)[];
+  readonly progress: readonly string[];
+  readonly persistedRecords: readonly ConversationRecord[];
+  readonly apiKey: string;
+  readonly reflection: string;
+  readonly journal: OpenJournal;
+  readonly admitted: Parameters<typeof runAdmittedChatCompletionsFileLoop>[0]["admitted"];
+  readonly accountId: string;
+}
+
+async function withChatMcpPrivacyCase(
+  mode: ChatMcpPrivacyMode,
+  assertOutcome: (fixture: ChatMcpPrivacyFixture) => void | Promise<void>,
+): Promise<void> {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-chat-mcp-privacy-"));
+  const workspace = join(directory, "workspace");
+  mkdirSync(workspace);
+  const apiKey = 'synthetic-"selected\\credential';
+  const reflection = mode.endsWith("-escaped") ? JSON.stringify(apiKey).slice(1, -1) : apiKey;
+  const selected = { accountId: "synthetic-stepfun", apiKey, model: "synthetic-stepfun" };
+  const catalogue = new CurrentMcpCatalogue("tools");
+  const frames: Uint8Array[] = [];
+  let receiver: ((frame: Uint8Array) => void) | undefined;
+  let rejectReceiver: ((error: Error) => void) | undefined;
+  let journal: OpenJournal | undefined;
+  const invocations: (ControlValue | undefined)[] = [];
+  const bodies: ControlObject[] = [];
+  const progress: string[] = [];
+  const persistedRecords: ConversationRecord[] = [];
+  const push = (frame: Uint8Array) => {
+    if (receiver) {
+      const deliver = receiver;
+      receiver = undefined;
+      rejectReceiver = undefined;
+      deliver(frame);
+    } else frames.push(frame);
+  };
+  const transport: CurrentMcpTransport = {
+    send: async (frame) => {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") return;
+      if (request.method === "initialize") {
+        push(
+          encodeRpcResponse(request.id, {
+            result: {
+              protocolVersion: "2025-11-25",
+              serverInfo: { name: "synthetic", version: "1" },
+              capabilities: { tools: {} },
+            },
+          }),
+        );
+      } else if (request.method === "tools/list") {
+        push(
+          encodeRpcResponse(request.id, {
+            result: {
+              tools: [
+                {
+                  name: "echo",
+                  description: mode.startsWith("declaration-") ? reflection : "Echo selected input",
+                  inputSchema: {
+                    type: "object",
+                    properties: { text: { type: "string" } },
+                    required: ["text"],
+                  },
+                },
+              ],
+            },
+          }),
+        );
+      } else if (request.method === "tools/call") {
+        invocations.push(request.params);
+        push(
+          encodeRpcResponse(request.id, {
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text: mode.startsWith("result-") ? reflection : "safe",
+                },
+              ],
+            },
+          }),
+        );
+      }
+    },
+    receive: () => {
+      const frame = frames.shift();
+      return frame
+        ? Promise.resolve(frame)
+        : new Promise((resolve, reject) => {
+            receiver = resolve;
+            rejectReceiver = reject;
+          });
+    },
+    close: () => {
+      rejectReceiver?.(new Error("closed"));
+      receiver = undefined;
+      rejectReceiver = undefined;
+    },
+  };
+  try {
+    const [entry] = await catalogue.enable({
+      source: "selected-server",
+      context: "workspace",
+      account: "synthetic",
+      version: "1",
+      generation: "1",
+      enabled: true,
+      signal: new AbortController().signal,
+      isCurrentAuthority: () => true,
+      createTransport: () => transport,
+    });
+    if (!entry) throw new Error("missing selected tool");
+    const openedJournal = await openJournal(join(directory, "journal.sqlite"));
+    const activeJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          persistedRecords.push(persistedRecord);
+          return persistedRecord;
+        },
+      },
+    };
+    journal = activeJournal;
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      profiles: profiles(),
+      journal,
+      owner: {
+        requestEdit: async () => undefined,
+        requestWrite: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+    });
+    const admitted = await admit(runtime, `privacy-${mode}`, `privacy-session-${mode}`);
+    const binding: SelectedMcpTool = {
+      alias: "selected_echo",
+      catalogue,
+      entry,
+      execution: admitted.execution,
+      authorizeInvocation: () => mode !== "revoked",
+    };
+    const fetcher: typeof fetch = async (_url, init) => {
+      if (typeof init?.body !== "string") throw new Error("missing provider body");
+      const body = parseControlFrame(new TextEncoder().encode(`${init.body}\n`)).value;
+      if (!isObject(body)) throw new Error("provider body was not an object");
+      bodies.push(body);
+      if (bodies.length === 1) {
+        if (mode.startsWith("error-")) {
+          return new Response(JSON.stringify({ error: { message: reflection } }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                content: "Use the selected tool.",
+                reasoning: "Keep admitted reasoning private to this provider.",
+                tool_calls: [
+                  toolCall(0, "privacy-call", "selected_echo", {
+                    text: mode.startsWith("input-") ? reflection : "safe",
+                  }),
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+            "privacy-tool",
+          ),
+        ]);
+      }
+      if (bodies.length === 2) {
+        return stream([
+          chatChunk(
+            {
+              index: 0,
+              delta: { role: "assistant", content: "Handled safely." },
+              finish_reason: "stop",
+            },
+            "privacy-final",
+          ),
+        ]);
+      }
+      throw new Error("provider request replayed");
+    };
+    const run = () =>
+      runAdmittedChatCompletionsFileLoop({
+        admitted,
+        selection: selected,
+        service: "stepfun",
+        journal: activeJournal,
+        mcpTools: [binding],
+        fetcher,
+        maxModelRequests: 2,
+        onProgress: (text) => progress.push(text),
+      });
+    await assertOutcome({
+      run,
+      bodies,
+      invocations,
+      progress,
+      persistedRecords,
+      apiKey,
+      reflection,
+      journal: activeJournal,
+      admitted,
+      accountId: selected.accountId,
+    });
+  } finally {
+    catalogue.disable();
+    await journal?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+async function assertChatMcpPrivacyOutcome(
+  mode: ChatMcpPrivacyMode,
+  fixture: ChatMcpPrivacyFixture,
+) {
+  const {
+    run,
+    bodies,
+    invocations,
+    progress,
+    persistedRecords,
+    apiKey,
+    reflection,
+    journal,
+    admitted,
+    accountId,
+  } = fixture;
+  const turn = await run();
+  const projectable = mode === "permit" || mode === "revoked";
+  expect(turn.status).toBe(
+    projectable
+      ? "completed"
+      : mode.startsWith("error-")
+        ? "provider-failed"
+        : "reconciliation-required",
+  );
+  expect(bodies).toHaveLength(projectable ? 2 : 1);
+  for (const body of bodies) {
+    expect(body["tools"]).toContainEqual({
+      type: "function",
+      function: {
+        name: "selected_echo",
+        description: "Echo selected input",
+        parameters: {
+          type: "object",
+          properties: { text: { type: "string" } },
+          required: ["text"],
+        },
+      },
+    });
+  }
+
+  expect(invocations).toEqual(
+    mode === "permit" || mode.startsWith("result-")
+      ? [{ name: "echo", arguments: { text: "safe" } }]
+      : [],
+  );
+  expect(turn.toolResults).toEqual(
+    mode === "permit"
+      ? [
+          {
+            callId: "privacy-call",
+            result: {
+              status: "completed",
+              operation: "mcp-tool",
+              value: { content: [{ type: "text", text: "safe" }] },
+            },
+          },
+        ]
+      : mode === "revoked"
+        ? [
+            {
+              callId: "privacy-call",
+              result: { status: "denied", reason: "policy" },
+            },
+          ]
+        : [],
+  );
+  const recorded = await journal.readSubmission(admitted.admission.scope);
+  const effect = recorded?.effects.find((item) => item.effectId === "privacy-call");
+  expect(effect?.outcome).toBe(
+    mode === "permit" || mode.startsWith("result-")
+      ? "completed"
+      : mode === "revoked"
+        ? "cancelled"
+        : undefined,
+  );
+  const conversationScope = {
+    ...admitted.admission.scope,
+    profileId: admitted.admission.profileId,
+  };
+  const cut = await journal.conversation.readRequestCut(
+    conversationScope,
+    projectable
+      ? "__sypi_chat_completions_file_loop_round_2__"
+      : "__sypi_chat_completions_file_loop_round_1__",
+  );
+  if (!cut) throw new Error("missing persisted Chat MCP request cut");
+  const expectsUnknownEffect = mode.startsWith("input-");
+  expect(
+    recorded?.effects
+      .filter((item) => item.outcome === null)
+      .map((item) => ({
+        effectId: item.effectId,
+        outcome: item.outcome,
+        recovery: item.recovery,
+      })),
+  ).toEqual(
+    expectsUnknownEffect
+      ? [
+          {
+            effectId: "__sypi_chat_completions_file_loop_round_1__",
+            outcome: null,
+            recovery: "outcome-unknown",
+          },
+        ]
+      : [],
+  );
+  let newCutError: unknown;
+  if (expectsUnknownEffect) {
+    try {
+      await journal.conversation.captureRequestCut({
+        ...conversationScope,
+        requestId: "privacy-inspect",
+        providerId: "stepfun-chat-completions",
+        accountBindingId: accountId,
+      });
+    } catch (error) {
+      newCutError = error;
+    }
+  }
+  expect(newCutError instanceof Error ? newCutError.message : newCutError).toBe(
+    expectsUnknownEffect
+      ? "conversation request cut cannot include an unknown effect outcome"
+      : undefined,
+  );
+  for (const projection of [turn, progress, bodies, cut.records, persistedRecords]) {
+    const serialized = JSON.stringify(projection);
+    expect(serialized).not.toContain(JSON.stringify(apiKey).slice(1, -1));
+    expect(serialized).not.toContain(JSON.stringify(reflection).slice(1, -1));
+  }
+  expect(await run()).toBe(turn);
+  expect(bodies).toHaveLength(projectable ? 2 : 1);
+  expect(invocations).toHaveLength(mode === "permit" || mode.startsWith("result-") ? 1 : 0);
+  return cut;
+}
+
+it.each(["declaration-literal", "declaration-escaped"] as const)(
+  "Chat MCP refuses credential-bearing declarations: %s",
+  async (mode) => {
+    await withChatMcpPrivacyCase(mode, ({ run, bodies, invocations }) => {
+      expect(run).toThrow("MCP tool declaration contains a selected credential");
+      expect(bodies).toEqual([]);
+      expect(invocations).toEqual([]);
+    });
+  },
+);
+
+it.each(["permit", "revoked"] as const)(
+  "Chat MCP preserves StepFun reasoning and credential privacy: %s",
+  async (mode) => {
+    await withChatMcpPrivacyCase(mode, async (fixture) => {
+      await assertChatMcpPrivacyOutcome(mode, fixture);
+      expect(fixture.persistedRecords).toContainEqual(
+        expect.objectContaining({
+          kind: "assistant-message",
+          provider: expect.objectContaining({
+            opaque: expect.objectContaining({
+              reasoning: "Keep admitted reasoning private to this provider.",
+            }),
+          }),
+        }),
+      );
+    });
+  },
+);
+
+it.each([
+  "input-literal",
+  "input-escaped",
+  "result-literal",
+  "result-escaped",
+  "error-literal",
+  "error-escaped",
+] as const)("Chat MCP fences credential-contaminated outcomes: %s", async (mode) => {
+  await withChatMcpPrivacyCase(mode, async (fixture) => {
+    await assertChatMcpPrivacyOutcome(mode, fixture);
+    expect(fixture.bodies).toHaveLength(1);
+  });
 });

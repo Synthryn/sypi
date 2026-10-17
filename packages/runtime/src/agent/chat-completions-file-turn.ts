@@ -39,11 +39,15 @@ import {
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
+  assertFileTurnIdentitySecretFree,
+  captureSelectedMcpTools,
+  filterCurrentMcpTools,
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
+  type SelectedMcpTool,
   type FileTurnToolResult,
 } from "./file-turn-core.ts";
 
@@ -318,7 +322,7 @@ function suspendedResult(): AdmittedChatCompletionsFileTurnResult {
   });
 }
 
-/** Runs one admitted Chat Completions loop through the shared file/command authority. */
+/** Runs one admitted Chat Completions loop through shared file, command, and MCP authority. */
 export function runAdmittedChatCompletionsFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ChatCompletionsSelection;
@@ -342,6 +346,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
+  readonly mcpTools?: readonly SelectedMcpTool[];
 }): Promise<AdmittedChatCompletionsFileTurnResult> {
   if (!Number.isSafeInteger(input.maxModelRequests) || input.maxModelRequests < 1) {
     throw new TypeError("maximum model requests must be a positive safe integer");
@@ -351,6 +356,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  assertFileTurnIdentitySecretFree(selection);
   const options = captureChatCompletionsOptions(
     {
       ...(input.service === undefined ? {} : { service: input.service }),
@@ -377,7 +383,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
   );
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = input.commandExecutor !== undefined;
-  const toolDefinitions =
+  const builtinToolDefinitions =
     options.service === "novita" ||
     (options.service === "local" && options.local.capabilities === "none")
       ? undefined
@@ -387,6 +393,15 @@ export function runAdmittedChatCompletionsFileLoop(input: {
           allowCommand,
           input.admitted.skillResources !== undefined,
         );
+  const mcpTools = captureSelectedMcpTools(
+    input.mcpTools,
+    TOOL_DEFINITIONS.flatMap((tool) => {
+      if (!isObject(tool)) return [];
+      const fn = tool["function"];
+      return isObject(fn) && typeof fn["name"] === "string" ? [fn["name"]] : [];
+    }),
+    [selection.apiKey],
+  );
   return runSharedFileTurn({
     admitted: input.admitted,
     journal: input.journal,
@@ -450,9 +465,20 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       descriptions.command,
       allowWrite,
       input.commandExecutor,
+      ...mcpTools.flatMap((tool) => [
+        tool.alias,
+        tool.entry,
+        tool.catalogue,
+        tool.authorizeInvocation,
+        tool.execution.profileId,
+        tool.execution.runId,
+        tool.execution.generation,
+        tool.execution.configRevision,
+      ]),
       input.maxModelRequests,
     ],
-    execute: (scope) => executeTurn(input, selection, options, scope, toolDefinitions, allowWrite),
+    execute: (scope) =>
+      executeTurn(input, selection, options, scope, builtinToolDefinitions, allowWrite, mcpTools),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
@@ -482,8 +508,9 @@ async function executeTurn(
   selection: ChatCompletionsSelection,
   options: CapturedChatCompletionsOptions,
   scope: JournalScope,
-  toolDefinitions: readonly ControlValue[] | undefined,
+  builtinToolDefinitions: readonly ControlValue[] | undefined,
   allowWrite: boolean,
+  mcpTools: readonly SelectedMcpTool[],
 ): Promise<AdmittedChatCompletionsFileTurnResult> {
   const { admitted, journal } = input;
   const responses: ChatCompletionsResult[] = [];
@@ -521,6 +548,7 @@ async function executeTurn(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
+    let advertisedMcpTools: readonly SelectedMcpTool[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -533,6 +561,24 @@ async function executeTurn(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
+      advertisedMcpTools =
+        builtinToolDefinitions === undefined ? [] : filterCurrentMcpTools(mcpTools);
+      const toolDefinitions =
+        builtinToolDefinitions === undefined
+          ? undefined
+          : freezeFileTurnValue([
+              ...builtinToolDefinitions,
+              ...advertisedMcpTools.map((tool) => ({
+                type: "function",
+                function: {
+                  name: tool.alias,
+                  ...(typeof tool.entry.descriptor["description"] === "string"
+                    ? { description: tool.entry.descriptor["description"] }
+                    : {}),
+                  parameters: tool.entry.descriptor["inputSchema"],
+                },
+              })),
+            ]);
       body = freezeFileTurnValue({
         ...context.fields,
         ...(toolDefinitions === undefined ? {} : { tools: toolDefinitions }),
@@ -572,6 +618,7 @@ async function executeTurn(
       requestId,
       intent,
       contributors,
+      advertisedMcpTools,
       selection,
       options,
       body,
@@ -675,6 +722,7 @@ async function executeTurn(
       allowWrite,
       input.commandExecutor !== undefined,
       input.admitted.skillResources !== undefined,
+      mcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
@@ -692,6 +740,7 @@ async function executeTurn(
       input.signal,
       input.commandExecutor,
       requestId,
+      journal,
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
@@ -777,6 +826,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
+  readonly advertisedMcpTools: readonly SelectedMcpTool[];
   readonly selection: ChatCompletionsSelection;
   readonly options: CapturedChatCompletionsOptions;
   readonly body: ControlObject;
@@ -828,7 +878,10 @@ async function requestRound(input: {
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
-    if (!hasCurrentSkillAuthority(input.admitted)) {
+    if (
+      !hasCurrentSkillAuthority(input.admitted) ||
+      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+    ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
         if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };
