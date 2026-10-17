@@ -313,7 +313,7 @@ export function createRuntimeClientShell(
                 },
               }
             : {})}
-          className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "bg-canvas")}
+          className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "h-full", "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi runtime client"

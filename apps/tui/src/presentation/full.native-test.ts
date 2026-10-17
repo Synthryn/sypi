@@ -80,6 +80,52 @@ function captureFrameRow(renderer: ReturnType<typeof testRender>, row: number) {
     });
 }
 
+function isWordGrapheme(text: string | undefined) {
+  return text !== undefined && /[a-z0-9_]/iu.test(text);
+}
+
+function assertNativeVisibleWordOnRow(
+  renderer: ReturnType<typeof testRender>,
+  word: string,
+  row: number,
+) {
+  const graphemes = Array.from(word);
+  const spans = renderer.frame.spans
+    .filter((span) => span.row === row)
+    .toSorted((left, right) => left.startColumn - right.startColumn);
+  const visible = spans.some((first, index) => {
+    const end = index + graphemes.length;
+    const candidates = spans.slice(index, end);
+    const paintedWord =
+      candidates.length === graphemes.length &&
+      first.startColumn >= 0 &&
+      first.startColumn + graphemes.length <= renderer.frame.columns &&
+      candidates.every(
+        (span, offset) =>
+          span.text === graphemes[offset] &&
+          span.width === 1 &&
+          span.startColumn === first.startColumn + offset,
+      );
+    if (!paintedWord) return false;
+
+    const before = spans[index - 1];
+    const after = spans[end];
+    return (
+      !(
+        before &&
+        before.startColumn + before.width === first.startColumn &&
+        isWordGrapheme(before.text)
+      ) &&
+      !(
+        after &&
+        after.startColumn === first.startColumn + graphemes.length &&
+        isWordGrapheme(after.text)
+      )
+    );
+  });
+  assert.ok(visible, `${word} is not painted as a whole word on native row ${row}`);
+}
+
 function captureBrandRow(renderer: ReturnType<typeof testRender>, columns: number) {
   const header = captureFrameRow(renderer, 0);
   assert.ok(
@@ -176,6 +222,10 @@ void test(
             assert.equal(renderer.native.acknowledgement.accepted, true);
             assert.equal(renderer.native.applied.columns, 100);
             assert.equal(renderer.native.applied.rows, 32);
+            assert.equal(renderer.frame.columns, 100);
+            assert.equal(renderer.frame.rows, 32);
+            assertNativeVisibleWordOnRow(renderer, "runtime", renderer.frame.rows - 2);
+            assertNativeVisibleWordOnRow(renderer, "connected", renderer.frame.rows - 2);
             let text = renderer.screen.captureText();
             assert.match(text, /<> Synthryn Workspace/u);
             assert.match(text, /▸Session/u);
