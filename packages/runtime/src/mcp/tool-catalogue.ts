@@ -81,9 +81,12 @@ interface Deferred<T> {
 interface PendingRequest {
   readonly id: RpcId;
   readonly result: Deferred<CatalogueResponse>;
+  readonly toolCall?: boolean;
+  acceptedToolResult?: ControlObject;
 }
 
 interface DiscoveryBudget {
+  readonly method: string;
   readonly deadline: number;
   frames: number;
   bytes: number;
@@ -105,6 +108,7 @@ interface ActiveCatalogue {
   refresh?: Promise<readonly CurrentMcpCatalogueEntry[]>;
   refreshRevision?: number;
   discovery?: DiscoveryBudget;
+  invocation?: DiscoveryBudget;
 }
 
 const CATALOGUE_FAMILIES = {
@@ -474,13 +478,25 @@ function catalogueEntry(
 ): CurrentMcpCatalogueEntry {
   switch (identity.family) {
     case "tools":
-      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+      return Object.freeze({
+        descriptor,
+        provenance: Object.freeze({ ...provenance, ...identity }),
+      });
     case "resources":
-      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+      return Object.freeze({
+        descriptor,
+        provenance: Object.freeze({ ...provenance, ...identity }),
+      });
     case "resourceTemplates":
-      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+      return Object.freeze({
+        descriptor,
+        provenance: Object.freeze({ ...provenance, ...identity }),
+      });
     case "prompts":
-      return { descriptor, provenance: Object.freeze({ ...provenance, ...identity }) };
+      return Object.freeze({
+        descriptor,
+        provenance: Object.freeze({ ...provenance, ...identity }),
+      });
   }
 }
 
@@ -519,6 +535,72 @@ function managedTransport(transport: CurrentMcpTransport): {
   };
 }
 
+function validToolContent(value: ControlValue): boolean {
+  const content = object(value);
+  if (!content || (Object.hasOwn(content, "_meta") && !object(content["_meta"]))) return false;
+  if (Object.hasOwn(content, "annotations")) {
+    const annotations = object(content["annotations"]);
+    if (
+      !annotations ||
+      !optionalString(annotations, "lastModified") ||
+      (Object.hasOwn(annotations, "audience") &&
+        (!Array.isArray(annotations["audience"]) ||
+          annotations["audience"].some((role) => role !== "user" && role !== "assistant"))) ||
+      (Object.hasOwn(annotations, "priority") &&
+        (typeof annotations["priority"] !== "number" ||
+          annotations["priority"] < 0 ||
+          annotations["priority"] > 1))
+    )
+      return false;
+  }
+  switch (content["type"]) {
+    case "text":
+      return typeof content["text"] === "string";
+    case "image":
+    case "audio":
+      return typeof content["data"] === "string" && typeof content["mimeType"] === "string";
+    case "resource_link":
+      return (
+        validResourceUri(content["uri"]) &&
+        typeof content["name"] === "string" &&
+        optionalString(content, "title") &&
+        optionalString(content, "description") &&
+        optionalString(content, "mimeType") &&
+        (!Object.hasOwn(content, "icons") || validIcons(content["icons"])) &&
+        (!Object.hasOwn(content, "size") ||
+          (typeof content["size"] === "number" &&
+            Number.isSafeInteger(content["size"]) &&
+            content["size"] >= 0))
+      );
+    case "resource": {
+      const resource = object(content["resource"]);
+      return (
+        resource !== undefined &&
+        validResourceUri(resource["uri"]) &&
+        optionalString(resource, "mimeType") &&
+        (typeof resource["text"] === "string" || typeof resource["blob"] === "string") &&
+        (!Object.hasOwn(resource, "_meta") || object(resource["_meta"]) !== undefined)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+export function toolCallResult(value: ControlValue): ControlObject | undefined {
+  const result = object(value);
+  if (
+    !result ||
+    !Array.isArray(result["content"]) ||
+    !result["content"].every(validToolContent) ||
+    (Object.hasOwn(result, "structuredContent") && !object(result["structuredContent"])) ||
+    (Object.hasOwn(result, "isError") && typeof result["isError"] !== "boolean") ||
+    (Object.hasOwn(result, "_meta") && !object(result["_meta"]))
+  )
+    return undefined;
+  return result;
+}
+
 function validTimeout(value: number | undefined): number {
   const timeout = value ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT_MS) {
@@ -527,7 +609,7 @@ function validTimeout(value: number | undefined): number {
   return timeout;
 }
 
-/** Owns one selected source connection and exposes metadata only. */
+/** Owns one selected source connection and its metadata and invocation exchanges. */
 export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily> {
   readonly #family: F;
   readonly #onChange: (entries: readonly CurrentMcpCatalogueEntry<F>[] | undefined) => void;
@@ -554,6 +636,85 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     return active && this.#isCurrent(active)
       ? (active.entries as readonly CurrentMcpCatalogueEntry<F>[] | undefined)
       : undefined;
+  }
+
+  async invokeTool(input: {
+    readonly entry: CurrentMcpCatalogueEntry<"tools">;
+    readonly arguments: ControlObject;
+    readonly authorizeInvocation?: () => boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<
+    | { readonly status: "denied" }
+    | { readonly status: "completed"; readonly value: ControlObject }
+    | { readonly status: "unknown" }
+  > {
+    const active = this.#active;
+    const current = () =>
+      this.#family === "tools" &&
+      active !== undefined &&
+      this.#isCurrent(active) &&
+      active.entries?.includes(input.entry) === true &&
+      !input.signal?.aborted;
+    if (
+      !active ||
+      !current() ||
+      active.pending ||
+      active.refresh ||
+      active.invocation ||
+      !active.transport
+    )
+      return { status: "denied" };
+    const id = randomUUID();
+    const frame = encodeRpcRequest("tools/call", id, {
+      name: input.entry.provenance.name,
+      arguments: input.arguments,
+    });
+    const result = deferred<CatalogueResponse>();
+    const pending: PendingRequest = { id, result, toolCall: true };
+    const budget: DiscoveryBudget = {
+      method: "tools/call",
+      deadline: performance.now() + active.timeoutMs,
+      frames: 0,
+      bytes: 0,
+    };
+    void result.promise.catch(() => {});
+    const abort = () => {
+      this.#stop(active, new Error("MCP invocation cancelled"));
+    };
+    input.signal?.addEventListener("abort", abort, { once: true });
+    try {
+      let authorized = false;
+      try {
+        authorized = input.authorizeInvocation?.() === true;
+      } catch {
+        /* Deny unavailable authority. */
+      }
+      if (
+        !authorized ||
+        !current() ||
+        active.pending ||
+        active.refresh ||
+        active.invocation ||
+        !active.transport
+      )
+        return { status: "denied" };
+      this.#countDiscoveryFrame(budget, frame);
+      active.invocation = budget;
+      active.pending = pending;
+      // No asynchronous boundary separates live authorization from the effect send.
+      const send = active.transport.send(frame);
+      await this.#withTimeout(active, Promise.all([send, result.promise]), "tools/call");
+    } catch {
+      this.#stop(active, new Error("MCP invocation outcome is unknown"));
+    } finally {
+      input.signal?.removeEventListener("abort", abort);
+      if (active.pending === pending) delete active.pending;
+      if (active.invocation === budget) delete active.invocation;
+    }
+    // Completion knowledge survives later revocation, cancellation, and send failure.
+    return pending.acceptedToolResult
+      ? { status: "completed", value: pending.acceptedToolResult }
+      : { status: "unknown" };
   }
 
   async enable(scope: CurrentMcpCatalogueScope): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {
@@ -670,6 +831,9 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         ),
       );
     }
+    if (active.invocation) {
+      return Promise.reject(new Error("MCP catalogue already has an invocation exchange"));
+    }
     if (active.refresh) {
       if (active.refreshRevision === active.revision) return active.refresh;
       return active.refresh.catch(() => undefined).then(() => this.#refresh(active));
@@ -677,6 +841,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
 
     const revision = active.revision;
     const discovery: DiscoveryBudget = {
+      method: CATALOGUE_FAMILIES[this.#family].method,
       deadline: performance.now() + active.timeoutMs,
       frames: 0,
       bytes: 0,
@@ -821,19 +986,19 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
   }
 
   async #readLoop(active: ActiveCatalogue): Promise<void> {
+    let receivedFrames = 0;
     try {
       while (this.#isCurrent(active)) {
         if (!active.transport) return;
         const frame = await active.transport.receive();
         if (!this.#isCurrent(active)) return;
-        const discovery = active.discovery;
-        if (discovery) {
-          this.#countDiscoveryFrame(discovery, frame);
-          if (discovery.frames % DISCOVERY_YIELD_INTERVAL === 0) {
-            await yieldToEventLoop();
-            if (!this.#isCurrent(active)) return;
-            this.#checkDiscovery(discovery);
-          }
+        const discovery = active.discovery ?? active.invocation;
+        if (discovery) this.#countDiscoveryFrame(discovery, frame);
+        // Idle peer traffic must also yield while a completion is being journaled.
+        if (++receivedFrames % DISCOVERY_YIELD_INTERVAL === 0) {
+          await yieldToEventLoop();
+          if (!this.#isCurrent(active)) return;
+          if (discovery) this.#checkDiscovery(discovery);
         }
         const message = parseRpcEnvelope(frame);
         if (message.kind === "response") {
@@ -841,6 +1006,11 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           if (!pending) continue;
           if (message.id !== pending.id || typeof message.id !== typeof pending.id) {
             throw new TypeError("JSON-RPC response ID mismatch");
+          }
+          if (pending.toolCall && !("error" in message)) {
+            const value = toolCallResult(message.result);
+            if (discovery) this.#checkDiscovery(discovery);
+            if (value) pending.acceptedToolResult = value;
           }
           delete active.pending;
           pending.result.resolve(message);
@@ -885,11 +1055,15 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     }
   }
 
-  async #withTimeout<T>(active: ActiveCatalogue, work: Promise<T>): Promise<T> {
+  async #withTimeout<T>(
+    active: ActiveCatalogue,
+    work: Promise<T>,
+    method: string = CATALOGUE_FAMILIES[this.#family].method,
+  ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        const error = new Error(`MCP ${CATALOGUE_FAMILIES[this.#family].method} timed out`);
+        const error = new Error(`MCP ${method} timed out`);
         this.#fail(active, error);
         reject(error);
       }, active.timeoutMs);
@@ -903,22 +1077,21 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
 
   #checkDiscovery(discovery: DiscoveryBudget): void {
     if (performance.now() >= discovery.deadline) {
-      throw new Error(`MCP ${CATALOGUE_FAMILIES[this.#family].method} timed out`);
+      throw new Error(`MCP ${discovery.method} timed out`);
     }
   }
 
   #countDiscoveryFrame(discovery: DiscoveryBudget, frame: Uint8Array): void {
     this.#checkDiscovery(discovery);
-    const contract = CATALOGUE_FAMILIES[this.#family];
     if (++discovery.frames > MAX_DISCOVERY_FRAMES) {
-      throw new RangeError(`MCP ${contract.method} exceeded its frame limit`);
+      throw new RangeError(`MCP ${discovery.method} exceeded its frame limit`);
     }
     if (frame.byteLength > MAX_CONTROL_FRAME_BYTES) {
-      throw new RangeError(`MCP ${contract.method} frame exceeded its byte limit`);
+      throw new RangeError(`MCP ${discovery.method} frame exceeded its byte limit`);
     }
     discovery.bytes += frame.byteLength;
     if (discovery.bytes > MAX_CATALOGUE_BYTES) {
-      throw new RangeError(`MCP ${contract.label} catalogue exceeded its byte limit`);
+      throw new RangeError(`MCP ${discovery.method} exchange exceeded its byte limit`);
     }
   }
 

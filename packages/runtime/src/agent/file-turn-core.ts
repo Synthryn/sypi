@@ -1,3 +1,5 @@
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
 import {
   parseControlFrame,
   type ControlObject,
@@ -21,9 +23,97 @@ import type { OwnedCommandCleanup } from "../commands/process-runner.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
+export function assertFileTurnIdentitySecretFree(selection: {
+  readonly apiKey: string;
+  readonly accountId: string;
+  readonly model: string;
+  readonly region?: string;
+}): void {
+  if (
+    selection.apiKey !== "" &&
+    [selection.accountId, selection.model, selection.region].some((value) =>
+      reflectsSelectedCredential(value, selection.apiKey),
+    )
+  ) {
+    throw new TypeError("provider identity must not contain credential bytes");
+  }
+}
+
+export interface SelectedMcpTool {
+  readonly alias: string;
+  readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool">;
+  readonly entry: CurrentMcpCatalogueEntry<"tools">;
+  readonly execution: AdmittedSubmission["execution"];
+  readonly authorizeInvocation?: (input: {
+    readonly entry: CurrentMcpCatalogueEntry<"tools">;
+    readonly arguments: ControlObject;
+    readonly execution: AdmittedSubmission["execution"];
+    readonly scope: JournalScope;
+  }) => boolean;
+}
+
+const selectedMcpCredentials = new WeakMap<SelectedMcpTool, readonly string[]>();
+
+function mcpValueReflectsCredential(value: ControlValue, credential: string): boolean {
+  if (credential === "") return false;
+  const serialized = JSON.stringify(value);
+  if (reflectsSelectedCredential(serialized, credential)) return true;
+  if (serialized === undefined) return false;
+  const containsCredential = (current: ControlValue): boolean => {
+    if (typeof current === "string") return reflectsSelectedCredential(current, credential);
+    if (Array.isArray(current)) return current.some(containsCredential);
+    if (current !== null && typeof current === "object") {
+      return Object.entries(current).some(
+        ([key, child]) =>
+          reflectsSelectedCredential(key, credential) ||
+          (child !== undefined && containsCredential(child)),
+      );
+    }
+    return false;
+  };
+  return containsCredential(JSON.parse(serialized) as ControlValue);
+}
+
+export function captureSelectedMcpTools(
+  input: readonly SelectedMcpTool[] | undefined,
+  reservedNames: readonly string[],
+  knownCredentials: readonly string[],
+): readonly SelectedMcpTool[] {
+  const names = new Set(reservedNames);
+  const credentials = Object.freeze([...knownCredentials]);
+  const tools = (input ?? []).map((tool) =>
+    Object.freeze({
+      ...tool,
+      execution: Object.freeze({ ...tool.execution }),
+    }),
+  );
+  for (const tool of tools) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/u.test(tool.alias) || names.has(tool.alias))
+      throw new TypeError("MCP tool alias is invalid or duplicated");
+    names.add(tool.alias);
+    freezeFileTurnValue(tool.entry.descriptor);
+    const declaration = { alias: tool.alias, descriptor: tool.entry.descriptor };
+    if (credentials.some((credential) => mcpValueReflectsCredential(declaration, credential)))
+      throw new TypeError("MCP tool declaration contains a selected credential");
+    selectedMcpCredentials.set(tool, credentials);
+  }
+  return Object.freeze(tools);
+}
+
+export function filterCurrentMcpTools(
+  tools: readonly SelectedMcpTool[],
+): readonly SelectedMcpTool[] {
+  return tools.filter((tool) => tool.catalogue.entries?.includes(tool.entry));
+}
+
+export type McpToolResult =
+  | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
+  | { readonly status: "denied"; readonly reason: "policy" }
+  | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
+
 export interface FileTurnToolResult {
   readonly callId: string;
-  readonly result: ManagedFileToolResult | CommandToolResult;
+  readonly result: ManagedFileToolResult | CommandToolResult | McpToolResult;
 }
 
 export interface CommandToolCall {
@@ -175,6 +265,12 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
 
 export type FileToolCall =
   | {
+      readonly kind: "mcp-tool";
+      readonly callId: string;
+      readonly binding: SelectedMcpTool;
+      readonly arguments: ControlObject;
+    }
+  | {
       readonly kind: "skill-resource";
       readonly callId: string;
       readonly skillId: string;
@@ -295,6 +391,7 @@ export function prepareFileToolBatch(
   allowWrite = false,
   allowCommand = false,
   allowSkillResources = false,
+  mcpTools: readonly SelectedMcpTool[] = [],
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -324,6 +421,19 @@ export function prepareFileToolBatch(
 
     const value = argumentsObject(call.arguments);
     if (!value) return { status: "invalid", reason: "malformed-call" };
+    const selected = mcpTools.filter((tool) => tool.alias === call.name);
+    if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
+    if (selected[0]) {
+      parsed.push(
+        Object.freeze({
+          kind: "mcp-tool",
+          callId: call.callId,
+          binding: selected[0],
+          arguments: freezeFileTurnValue(value),
+        }),
+      );
+      continue;
+    }
     if (call.name === "command") {
       if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
       if (!hasExactKeys(value, ["executable", "argv", "cwd", "why"])) {
@@ -547,13 +657,97 @@ export async function executeFileToolBatch(
   signal?: AbortSignal,
   commandExecutor?: CommandToolExecutor,
   requestId?: string,
+  journal?: Journal,
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
   for (const call of calls) {
     if (signal?.aborted) return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-    let toolResult: ManagedFileToolResult | CommandToolResult;
+    let toolResult: ManagedFileToolResult | CommandToolResult | McpToolResult;
     try {
-      if (call.kind === "command") {
+      if (call.kind === "mcp-tool") {
+        const binding = call.binding;
+        const execution = admitted.execution;
+        const authorizeInvocation = binding.authorizeInvocation;
+        if (
+          !journal ||
+          !authorizeInvocation ||
+          binding.execution.profileId !== execution.profileId ||
+          binding.execution.runId !== execution.runId ||
+          binding.execution.generation !== execution.generation ||
+          binding.execution.configRevision !== execution.configRevision
+        ) {
+          toolResult = { status: "denied", reason: "policy" };
+        } else {
+          const scope = admitted.admission.scope;
+          const operation = argumentsObject(
+            JSON.stringify({
+              source: binding.entry.provenance.source,
+              context: binding.entry.provenance.context,
+              account: binding.entry.provenance.account,
+              kind: "mcp-tool",
+              alias: binding.alias,
+              descriptor: binding.entry.descriptor,
+              version: binding.entry.provenance.version,
+              generation: binding.entry.provenance.generation,
+              execution: { ...execution },
+              arguments: call.arguments,
+            }),
+          );
+          if (
+            !operation ||
+            !["source", "context", "account"].every((key) => Object.hasOwn(operation, key))
+          )
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const receipt = await journal.recordIntent(scope, call.callId, operation);
+          if (!receipt.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const invocation = await binding.catalogue.invokeTool({
+            entry: binding.entry,
+            arguments: call.arguments,
+            ...(signal ? { signal } : {}),
+            authorizeInvocation: () =>
+              authorizeInvocation({
+                entry: binding.entry,
+                arguments: call.arguments,
+                execution,
+                scope,
+              }),
+          });
+          if (invocation.status === "unknown")
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const settled = await journal.recordResult(
+            scope,
+            call.callId,
+            invocation.status === "completed" ? "completed" : "cancelled",
+          );
+          if (!settled.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          if (invocation.status === "completed") {
+            const authorization: unknown = authorizeInvocation({
+              entry: binding.entry,
+              arguments: call.arguments,
+              execution,
+              scope,
+            });
+            const projectable =
+              authorization === true &&
+              binding.catalogue.entries?.includes(binding.entry) === true &&
+              !signal?.aborted;
+            if (
+              !projectable ||
+              (selectedMcpCredentials.get(binding) ?? []).some((credential) =>
+                mcpValueReflectsCredential(invocation.value, credential),
+              )
+            ) {
+              return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+            }
+          }
+          toolResult =
+            invocation.status === "completed"
+              ? { status: "completed", operation: "mcp-tool", value: invocation.value }
+              : { status: "denied", reason: "policy" };
+        }
+      } else if (call.kind === "command") {
         if (!commandExecutor || !requestId) {
           toolResult = { status: "denied", reason: "policy" };
         } else {
