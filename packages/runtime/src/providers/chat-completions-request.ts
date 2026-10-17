@@ -28,7 +28,8 @@ export type ChatCompletionsService =
   | "venice"
   | "coreweave"
   | "novita"
-  | "moonshot";
+  | "moonshot"
+  | "gmi-cloud";
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type MoonshotReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
@@ -124,6 +125,7 @@ export type CapturedChatCompletionsOptions =
         readonly responseMode: "json" | "sse";
       };
     }
+  | { readonly service: "gmi-cloud" }
   | { readonly service: "openai" }
   | {
       readonly service: "openrouter";
@@ -303,6 +305,7 @@ export function captureChatCompletionsOptions(
   if (
     service !== "local" &&
     service !== "openai" &&
+    service !== "gmi-cloud" &&
     service !== "siliconflow-cn" &&
     service !== "mistral" &&
     service !== "nvidia" &&
@@ -612,6 +615,7 @@ export function captureChatCompletionsOptions(
   }
   if (
     service === "openai" ||
+    service === "gmi-cloud" ||
     service === "siliconflow-cn" ||
     service === "together" ||
     service === "mistral" ||
@@ -624,15 +628,17 @@ export function captureChatCompletionsOptions(
       options.fireworks !== undefined
     ) {
       throw new TypeError(
-        service === "siliconflow-cn"
-          ? "SiliconFlow CN reasoning controls are unsupported"
-          : service === "together"
-            ? "Together reasoning controls are unsupported"
-            : service === "mistral"
-              ? "Mistral reasoning controls are unsupported"
-              : service === "nvidia"
-                ? "NVIDIA hosted reasoning controls are unsupported"
-                : "service-specific reasoning options require their matching service",
+        service === "gmi-cloud"
+          ? "GMI Cloud reasoning controls are unsupported"
+          : service === "siliconflow-cn"
+            ? "SiliconFlow CN reasoning controls are unsupported"
+            : service === "together"
+              ? "Together reasoning controls are unsupported"
+              : service === "mistral"
+                ? "Mistral reasoning controls are unsupported"
+                : service === "nvidia"
+                  ? "NVIDIA hosted reasoning controls are unsupported"
+                  : "service-specific reasoning options require their matching service",
       );
     }
     return Object.freeze({ service });
@@ -1235,7 +1241,8 @@ export function serializeChatCompletionsRequestBody(
     options.service === "groq" ? groqRequestSettings(selectedModel, options.groq) : undefined;
   const providerTools =
     Array.isArray(tools) &&
-    (options.service === "siliconflow-cn" ||
+    (options.service === "gmi-cloud" ||
+      options.service === "siliconflow-cn" ||
       options.service === "openrouter" ||
       options.service === "deepseek" ||
       options.service === "deepinfra" ||
@@ -1253,6 +1260,7 @@ export function serializeChatCompletionsRequestBody(
     ...fields,
     ...(providerTools === undefined ? {} : { tools: providerTools }),
     model: selectedModel,
+    ...(options.service === "gmi-cloud" ? { context_length_exceeded_behavior: "error" } : {}),
     stream:
       options.service === "moonshot"
         ? options.moonshot.responseMode === "sse"
