@@ -385,8 +385,12 @@ function resultBase(
 ): ResultBase {
   return {
     provider: "anthropic-messages",
-    accountId: state.selection.accountId,
-    model: state.selection.model,
+    accountId: reflectsSelectedCredential(state.selection.accountId, state.selection.apiKey)
+      ? ""
+      : state.selection.accountId,
+    model: reflectsSelectedCredential(state.selection.model, state.selection.apiKey)
+      ? ""
+      : state.selection.model,
     text: textValue,
     toolCalls: Object.freeze([...toolCalls]),
     message: messageValue(state),
@@ -403,8 +407,66 @@ function failure(
   status: "unknown" | "rejected" | "failed" | "cancelled",
   error: MessagesError,
 ): MessagesResult {
-  return Object.freeze({
-    ...resultBase(state, partialText(state)),
+  const apiKey = state.selection.apiKey;
+  const safeBlocks: ControlObject[] = [];
+  for (const block of [...state.blocks.values()].toSorted(
+    (left, right) => left.index - right.index,
+  )) {
+    if (payloadReflectsCredential(block.native, apiKey)) continue;
+    if (block.type === "tool_use" && !block.stopped) continue;
+    const native = { ...block.native };
+    const field =
+      block.type === "text" ? "text" : block.type === "thinking" ? "thinking" : undefined;
+    if (field !== undefined) {
+      let safe = "";
+      createSafeProgress(apiKey, (value) => {
+        safe = value;
+      })(asText(native[field]) ?? "", block.type === "thinking" && block.stopped);
+      if (block.type === "thinking" && safe !== native[field]) continue;
+      native[field] = safe;
+    } else if (!block.stopped) {
+      continue;
+    }
+    safeBlocks.push(native);
+  }
+  const usage: Record<string, ControlValue> = Object.create(null) as Record<string, ControlValue>;
+  for (const field of [
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+  ]) {
+    const count = state.usage?.[field];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0)
+      usage[field] = count;
+  }
+  const initial = state.messageStart;
+  const message =
+    initial === undefined
+      ? null
+      : { ...initial, ...state.messageDelta, content: safeBlocks, usage };
+  const joinedText = safeBlocks
+    .filter((block) => block["type"] === "text")
+    .map((block) => asText(block["text"]) ?? "")
+    .join("");
+  let safeText = "";
+  createSafeProgress(apiKey, (value) => {
+    safeText = value;
+  })(joinedText);
+  return freezeTree({
+    provider: "anthropic-messages",
+    accountId: reflectsSelectedCredential(state.selection.accountId, state.selection.apiKey)
+      ? ""
+      : state.selection.accountId,
+    model: reflectsSelectedCredential(state.selection.model, state.selection.apiKey)
+      ? ""
+      : state.selection.model,
+    text: safeText,
+    toolCalls: [],
+    message: message !== null && payloadReflectsCredential(message, apiKey) ? null : message,
+    usage: state.usage === undefined ? null : usage,
+    // Raw content events can reconstruct unfinished or refused assembled values.
+    events: state.events.filter((event) => !event.type.startsWith("content_block_")),
     status,
     error,
   }) as MessagesResult;
@@ -451,7 +513,7 @@ function setUsage(state: StreamState, usage: ControlValue | undefined): void {
   >;
 }
 
-function finalizeToolInput(block: MutableBlock): ControlObject {
+function finalizeToolInput(block: MutableBlock, apiKey: string): ControlObject {
   const initial = block.native["input"];
   if (!isObject(initial)) protocolError("malformed-tool-use-input");
   if (!block.partialJsonSeen) return initial;
@@ -466,6 +528,7 @@ function finalizeToolInput(block: MutableBlock): ControlObject {
     protocolError("malformed-tool-input-json");
   }
   if (!isObject(parsed)) protocolError("tool-input-not-object");
+  if (payloadReflectsCredential(parsed, apiKey)) protocolError("credential-reflected-in-response");
   block.native["input"] = parsed;
   return parsed;
 }
@@ -654,7 +717,7 @@ function processEvent(
     const index = boundedIndex(payload["index"]);
     const block = state.blocks.get(index);
     if (!block || block.stopped) protocolError("content-block-stop-mismatch");
-    if (block.type === "tool_use") finalizeToolInput(block);
+    if (block.type === "tool_use") finalizeToolInput(block, state.selection.apiKey);
     block.stopped = true;
   } else if (type === "message_delta") {
     if ([...state.blocks.values()].some((block) => !block.stopped)) {
@@ -689,9 +752,20 @@ function processEvent(
       protocolError("credential-reflected-in-response");
     }
     const result = resultBase(state, finalText, calls);
+    if (payloadReflectsCredential(result.message, state.selection.apiKey)) {
+      protocolError("credential-reflected-in-response");
+    }
     return Object.freeze({ ...result, status: "completed" });
   }
   if (type === "content_block_start" || type === "content_block_delta") {
+    const block = state.blocks.get(boundedIndex(payload["index"]));
+    if (
+      block &&
+      (payloadReflectsCredential(block.native, state.selection.apiKey) ||
+        reflectsSelectedCredential(block.partialJson, state.selection.apiKey))
+    ) {
+      protocolError("credential-reflected-in-response");
+    }
     if (!state.projectProgress(partialText(state))) {
       protocolError("credential-reflected-in-response");
     }
