@@ -2840,6 +2840,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         submissionId: firstId,
         execution: firstTarget["execution"],
         status: "stopped",
+        text: progress,
       });
       expect(object(object(firstTerminalNotice.params)["snapshot"])).not.toHaveProperty(
         "activeStop",
@@ -2856,7 +2857,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       ).toContainEqual(
         expect.objectContaining({
           status: "failed",
-          content: "Operation outcome unknown. No automatic replay was attempted.",
+          content: progress,
         }),
       );
 

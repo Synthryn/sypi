@@ -2297,6 +2297,109 @@ it("foreground file loops queue captured profiles per session", async () => {
       );
     }
 
+    const crossBindingResults: { status: string; fetches: number }[] = [];
+    for (const stoppedText of ["received before Stop", "", "received with native call"] as const) {
+      const hasNativeCall = stoppedText === "received with native call";
+      const canContinue = stoppedText.length > 0 && !hasNativeCall;
+      const stoppedSession = `session-stopped-${stoppedText.length}`;
+      const stoppedAdmission = await admit(
+        submitFor(stoppedSession, "client-stopped"),
+        `stopped-${stoppedText.length}`,
+        "start a stoppable reply",
+      );
+      const controller = new AbortController();
+      const selection = {
+        accountId: "account-stopped",
+        apiKey: "key-stopped",
+        model: "model-stopped",
+      };
+      let stoppedFetches = 0;
+      const stoppedInput = {
+        admitted: stoppedAdmission,
+        selection,
+        journal: observedJournal,
+        maxModelRequests: 3,
+        signal: controller.signal,
+        fetcher: (async () => {
+          stoppedFetches++;
+          controller.abort();
+          return syntheticResponse("known-stopped", [
+            messageItem("stopped-message", stoppedText),
+            ...(hasNativeCall
+              ? [
+                  functionCall(
+                    "pending-native",
+                    "pending-read",
+                    "read",
+                    '{"path":"allowed/notes.txt"}',
+                  ),
+                ]
+              : []),
+          ]);
+        }) as typeof fetch,
+      };
+      const stoppedPromise = runAdmittedResponsesFileLoop(stoppedInput);
+      const stoppedResult = await stoppedPromise;
+      expect(stoppedResult).toMatchObject({
+        status: "reconciliation-required",
+        reason: "provider-outcome",
+      });
+      expect(
+        (await observedJournal.readSubmission(stoppedAdmission.admission.scope))?.effects,
+      ).toMatchObject([{ outcome: "completed" }]);
+      expect(runAdmittedResponsesFileLoop(stoppedInput)).toBe(stoppedPromise);
+      const nextAdmission = await admit(
+        submitFor(stoppedSession, "client-stopped"),
+        `after-stopped-${stoppedText.length}`,
+        "continue from the received reply",
+      );
+      let nextFetches = 0;
+      const nextResult = await runAdmittedResponsesFileLoop({
+        admitted: nextAdmission,
+        selection,
+        journal: observedJournal,
+        maxModelRequests: 3,
+        fetcher: async (_url, init) => {
+          nextFetches++;
+          expect(requestBody(init)["input"]).toEqual([
+            { role: "user", content: "start a stoppable reply" },
+            { role: "assistant", content: stoppedText },
+            { role: "user", content: "continue from the received reply" },
+          ]);
+          return syntheticResponse("continued", [
+            messageItem("continued-message", "continued safely"),
+          ]);
+        },
+      });
+      expect(nextResult).toMatchObject(
+        canContinue
+          ? { status: "completed", text: "continued safely" }
+          : { status: "reconciliation-required", reason: "session-suspended" },
+      );
+      expect(nextFetches).toBe(canContinue ? 1 : 0);
+      expect(stoppedFetches).toBe(1);
+      if (canContinue) {
+        const otherOwner = await admit(
+          submitFor(stoppedSession, "client-other-owner"),
+          "stopped-other-binding",
+          "do not reinterpret the stopped projection",
+        );
+        let otherFetches = 0;
+        const otherResult = await runAdmittedResponsesFileLoop({
+          admitted: otherOwner,
+          selection: { ...selection, accountId: "other-account" },
+          journal: observedJournal,
+          maxModelRequests: 3,
+          fetcher: async () => {
+            otherFetches++;
+            return syntheticResponse("wrong-owner", [messageItem("wrong-owner", "wrong")]);
+          },
+        });
+        crossBindingResults.push({ status: otherResult.status, fetches: otherFetches });
+      }
+    }
+    expect(crossBindingResults).toEqual([{ status: "context-unavailable", fetches: 0 }]);
+
     const unknownAdmission = await admit(
       submitFor("session-unknown", "client-unknown"),
       "queue-unknown",

@@ -3211,6 +3211,7 @@ export async function startPrivateRuntimeApplication(
               activeStop: activeStopSnapshot() ?? null,
             });
             let outcome: ClientTurnDisplayResult | undefined;
+            let capturedText: string | undefined;
             const peerOptions = {
               recordContributors: (observation: ContributorObservation) => {
                 contributorReceipts?.record(observation);
@@ -3225,14 +3226,16 @@ export async function startPrivateRuntimeApplication(
                 outcome = result;
                 return true;
               },
-              publishProgress: (progress: ClientTurnProgress) =>
-                notify(sendFrame, "runtime.session.progress", {
+              publishProgress: (progress: ClientTurnProgress) => {
+                capturedText = progress.text;
+                return notify(sendFrame, "runtime.session.progress", {
                   identity: progress.identity,
                   submissionId: progress.submissionId,
                   profileId: progress.profileId,
                   execution: progress.actualExecution,
                   text: progress.text,
-                }),
+                });
+              },
               publishUsage: (usage: ClientTurnUsage) =>
                 notify(sendFrame, "runtime.session.usage", {
                   identity: usage.identity,
@@ -3274,15 +3277,9 @@ export async function startPrivateRuntimeApplication(
             const status = stopped
               ? "reconciliation-required"
               : (result?.status ?? "reconciliation-required");
-            const text = result?.status === "completed" ? result.text : undefined;
-            const saved = await storeView(
-              current,
-              admitted,
-              status,
-              status === "completed" ? text : undefined,
-              journal,
-              views,
-            );
+            const text =
+              result?.status === "completed" ? result.text : stopped ? capturedText : undefined;
+            const saved = await storeView(current, admitted, status, text, journal, views);
             if (!saved) {
               finishTurn(
                 current,
@@ -3300,7 +3297,7 @@ export async function startPrivateRuntimeApplication(
               admitted,
               actualExecution,
               stopped ? "cancelled" : status === "completed" ? "completed" : "failed",
-              status === "completed" ? text : undefined,
+              text,
               sendFrame,
               connectionId,
             );

@@ -410,6 +410,7 @@ function runFileTurn(
     admitted.skillResources !== undefined,
     service,
   );
+  let stoppedConversationClosed = false;
   return runSharedFileTurn({
     admitted,
     journal,
@@ -451,9 +452,13 @@ function runFileTurn(
         signal,
         input.recordUsage,
         input.recordContributors,
+        () => {
+          stoppedConversationClosed = true;
+        },
       ),
     shouldSuspend: (turn) =>
-      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+      !stoppedConversationClosed &&
+      (turn.status === "continuation-required" || turn.status === "reconciliation-required"),
     suspendedResult,
     conflictResult: ({ sameProvider, previous }) => {
       const prior = sameProvider ? (previous as AdmittedResponsesFileTurnResult) : undefined;
@@ -481,6 +486,7 @@ async function executeTurn(
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
+  closeStoppedConversation: () => void,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider =
@@ -586,7 +592,46 @@ async function executeTurn(
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
-      if (round.status === "response") responses.push(round.response);
+      const stoppedResponse = round.response;
+      if (stoppedResponse?.text) {
+        try {
+          // Preserve received text, never unfinished native tool calls or a completion claim.
+          await appendAssistantMessage({
+            journal,
+            admitted,
+            requestId,
+            provider: nativeProvider,
+            ...(responsesService === undefined ? {} : { responsesService }),
+            ...(selection.azureResourceHost === undefined
+              ? {}
+              : { azureResourceHost: selection.azureResourceHost }),
+            ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
+            model: selection.model,
+            accountBindingId: selection.accountId,
+            apiKey: selection.apiKey,
+            text: stoppedResponse.text,
+            opaque: [{ role: "assistant", content: stoppedResponse.text }],
+          });
+          // A known first text-only response has no native-call continuation to reconcile.
+          if (
+            roundNumber === 1 &&
+            round.status === "response" &&
+            stoppedResponse.status === "completed" &&
+            stoppedResponse.toolCalls.length === 0
+          ) {
+            try {
+              await completeConversationSubmission(journal, admitted);
+              closeStoppedConversation();
+            } catch {
+              // Persistence failure or an unresolved effect keeps this session suspended.
+            }
+          }
+        } catch (error) {
+          if (error instanceof ProviderRequestContextError) return refuseContext();
+          throw error;
+        }
+      }
+      if (round.response) responses.push(round.response);
       return result("reconciliation-required", {
         reason: "provider-outcome",
         responses: Object.freeze(responses),
