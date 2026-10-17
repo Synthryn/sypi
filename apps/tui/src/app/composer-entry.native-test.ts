@@ -456,3 +456,121 @@ void test("shell Send paints selected high-contrast action colors in expanded an
     shell.dispose();
   }
 });
+
+function admitted(submissionId: string, historyId = "history-1", profileId = execution.profileId) {
+  const base = capture(historyId);
+  const event = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "event",
+      version: { major: 1, minor: 0 },
+      identity: base.snapshot.projection.identity,
+      cursor: "1",
+      event: {
+        kind: "submission.accepted",
+        submissionId,
+        disposition: "started",
+        execution: {
+          ...execution,
+          profileId,
+          runId: "admitted-run",
+          generation: "admitted-generation",
+        },
+      },
+    })}\n`,
+  );
+  const result = replayEventProjection(base.frame, [event]);
+  if (result.status !== "applied") throw new Error("invalid admission fixture");
+  return { ...base.snapshot, projection: result.projection };
+}
+
+void test("trusted matching admission clears the sent draft before a deferred turn response without clearing the next draft", async () => {
+  const current = fixture();
+  try {
+    await current.idle();
+    current.shell.draft.setValue("original prompt");
+    current.shell.submit();
+    const sent = current.sent[0];
+    const response = current.pending[0];
+    assert.ok(sent);
+    assert.ok(response);
+    request(sent);
+    current.shell.updateSnapshot(admitted("foreign-submission"));
+    await current.idle();
+    assert.equal(current.shell.draft.snapshot.value, "original prompt");
+    // The prior foreign active execution changed selection; use a fresh request owner for the permitted control.
+  } finally {
+    current.dispose();
+  }
+  const accepted = fixture();
+  try {
+    await accepted.idle();
+    accepted.shell.draft.setValue("original prompt");
+    accepted.shell.submit();
+    const frame = accepted.sent[0];
+    const response = accepted.pending[0];
+    assert.ok(frame);
+    assert.ok(response);
+    const submitted = request(frame);
+    accepted.shell.updateSnapshot(admitted(submitted.sequenceId));
+    await accepted.idle();
+    assert.equal(accepted.shell.draft.snapshot.value, "");
+    assert.doesNotMatch(accepted.renderer.screen.captureText(), /Sending message/u);
+    await accepted.focus();
+    assert.equal((await accepted.renderer.user.text("next independent draft")).ok, true);
+    await accepted.idle();
+    accepted.shell.submit();
+    assert.equal(accepted.sent.length, 1, "unsettled turn request is not duplicated");
+    response.resolve();
+    await accepted.idle();
+    assert.equal(accepted.shell.draft.snapshot.value, "next independent draft");
+    assert.deepEqual({ ...submitted.execution }, execution);
+    assert.equal(submitted.payload.text, "original prompt");
+  } finally {
+    accepted.dispose();
+  }
+});
+
+void test("draft content edits away and back survive admission and RPC settlement while untouched drafts clear", async () => {
+  for (const viaProjection of [true, false]) {
+    for (const edited of [true, false]) {
+      const current = fixture();
+      try {
+        await current.idle();
+        current.shell.draft.setValue("same bytes");
+        current.shell.submit();
+        const frame = current.sent[0];
+        const response = current.pending[0];
+        assert.ok(frame);
+        assert.ok(response);
+        if (edited) {
+          current.shell.draft.setValue("different draft");
+          current.shell.draft.setValue("same bytes");
+        } else {
+          current.shell.draft.setSelection(1, 3);
+          assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
+        }
+        if (viaProjection) current.shell.updateSnapshot(admitted(request(frame).sequenceId));
+        else response.resolve();
+        await current.idle();
+        assert.equal(
+          current.shell.draft.snapshot.value,
+          edited ? "same bytes" : "",
+          `${viaProjection ? "projection" : "RPC"} settlement must respect content-edit identity`,
+        );
+        if (viaProjection) {
+          current.shell.draft.setValue("same bytes");
+          response.resolve();
+          await current.idle();
+          assert.equal(
+            current.shell.draft.snapshot.value,
+            "same bytes",
+            "late RPC must not clear a new draft with identical bytes",
+          );
+        }
+        assert.equal(current.sent.length, 1);
+      } finally {
+        current.dispose();
+      }
+    }
+  }
+});

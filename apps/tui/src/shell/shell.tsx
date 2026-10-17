@@ -74,6 +74,14 @@ export function createRuntimeClientShell(
   getPalette: () => PresentationPalette | undefined = () => undefined,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
+  let draftContentRevision = 0;
+  let lastDraftValue = draft.snapshot.value;
+  const unsubscribeDraftEdits = draft.subscribe((next) => {
+    if (next.value !== lastDraftValue) {
+      lastDraftValue = next.value;
+      draftContentRevision++;
+    }
+  });
   let snapshot = initial;
   const transcript = createTranscriptNavigation(initial);
   let contextRevision = 0;
@@ -81,6 +89,8 @@ export function createRuntimeClientShell(
   let sendError = false;
   let sending = false;
   let disposed = false;
+  let admissionObserved = false;
+  let observeAdmission: ((next: RuntimeClientSnapshot) => void) | undefined;
   let pendingAdmission:
     | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
     | undefined;
@@ -172,7 +182,7 @@ export function createRuntimeClientShell(
       const composerMessage =
         pendingAdmission !== undefined
           ? "Admission uncertain · reconcile"
-          : sending
+          : sending && !admissionObserved
             ? "Sending message"
             : current.connection === "disconnected"
               ? "Disconnected · draft kept"
@@ -429,6 +439,7 @@ export function createRuntimeClientShell(
     const requestId = `sypi-${++sequence}`;
     const submissionId = randomUUID();
     const contextAtSubmit = contextRevision;
+    const draftRevisionAtSubmit = draftContentRevision;
     const frame = encodeRpcRequest("client.session.submit", requestId, {
       sequenceId: submissionId,
       payload: { text },
@@ -439,6 +450,34 @@ export function createRuntimeClientShell(
         configRevision: execution.configRevision,
       },
     });
+    admissionObserved = false;
+    observeAdmission = (next) => {
+      if (
+        admissionObserved ||
+        contextRevision !== contextAtSubmit ||
+        next.connection !== "connected" ||
+        next.profile.id !== captured.profile.id ||
+        next.projection.identity.runtimeId !== captured.projection.identity.runtimeId ||
+        next.projection.identity.historyId !== captured.projection.identity.historyId ||
+        next.projection.identity.sessionId !== captured.projection.identity.sessionId
+      )
+        return;
+      const accepted = next.projection.submissions.find(
+        (submission) =>
+          submission.submissionId === submissionId &&
+          submission.disposition === "started" &&
+          submission.execution !== null &&
+          submission.execution.profileId === execution.profileId,
+      );
+      if (!accepted) return;
+      // Admission allocates its own execution; the trusted history and submission key bind it to this request.
+      admissionObserved = true;
+      if (pendingAdmission?.sequenceId === submissionId) pendingAdmission = undefined;
+      if (draftContentRevision === draftRevisionAtSubmit && draft.snapshot.value === text) {
+        draft.setValue("");
+      }
+      sendError = false;
+    };
     sendError = false;
     sending = true;
     composer.update();
@@ -458,6 +497,11 @@ export function createRuntimeClientShell(
         if (disposed) return null;
         sending = false;
         composer.update();
+        if (admissionObserved) {
+          sendError = false;
+          source.invalidate();
+          return null;
+        }
         if (acknowledgment !== undefined) {
           if (
             acknowledgment.status === "reconciliation-required" &&
@@ -482,6 +526,7 @@ export function createRuntimeClientShell(
           snapshot.connection === "connected" &&
           snapshot.profile.id === execution.profileId &&
           sameExecution(latestExecution, execution) &&
+          draftContentRevision === draftRevisionAtSubmit &&
           draft.snapshot.value === text
         ) {
           draft.setValue("");
@@ -492,7 +537,7 @@ export function createRuntimeClientShell(
       () => {
         if (disposed) return null;
         sending = false;
-        sendError = contextRevision === contextAtSubmit;
+        sendError = !admissionObserved && contextRevision === contextAtSubmit;
         composer.update();
         source.invalidate();
         return null;
@@ -509,6 +554,7 @@ export function createRuntimeClientShell(
     submit,
     updateSnapshot(next: RuntimeClientSnapshot): void {
       if (disposed) return;
+      observeAdmission?.(next);
       if (
         snapshot.projection.identity.runtimeId !== next.projection.identity.runtimeId ||
         snapshot.projection.identity.historyId !== next.projection.identity.historyId ||
@@ -528,6 +574,7 @@ export function createRuntimeClientShell(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      unsubscribeDraftEdits();
       unsubscribeComposer();
       composer.dispose();
       unsubscribeTranscript();
