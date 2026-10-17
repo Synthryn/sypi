@@ -1,7 +1,9 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
+import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
 import { Button, Stack, Text, createActionBinding, cx } from "sytui/ui";
+import { collectSceneNodeIds } from "@sytui/jsx";
+import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -84,6 +86,17 @@ export interface ClientWorkspaceOptions {
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasDialog(element: UIElement): boolean {
+  const semantics = element.props["semantics"];
+  return (
+    (semantics !== null &&
+      typeof semantics === "object" &&
+      "role" in semantics &&
+      semantics["role"] === "dialog") ||
+    element.children.some(hasDialog)
+  );
 }
 
 interface StopTarget {
@@ -627,6 +640,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editorClosed = false;
   let unsubscribeEditor: (() => void) | undefined;
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
+  let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;
+  let unsubscribeGlobalSearch: (() => void) | undefined;
+  let globalSearchGeneration = 0;
+  let globalSearchCommands: string[] = [];
+  let globalSearchInvokerNodes: ReadonlySet<string> = new Set();
+  let selectingSearchProfile = false;
+  let profileDialogOpen = false;
+  const globalSearchInvokerId = "workspace.global-search.invoker";
   const approvalView = createFileApprovalView(
     { approval, status: approvalStatus, pendingDecision: approvalPending },
     {
@@ -652,8 +673,142 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   );
   const unsubscribeCommandApproval = commandApprovalView.source.subscribe(invalidate);
 
+  function globalSearchContext(): GlobalSearchContext {
+    const identity = runtimeSnapshot.projection.identity;
+    return {
+      connectionId: JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]),
+      profileId: runtimeSnapshot.profile.id,
+      uiGeneration: JSON.stringify([
+        globalSearchGeneration,
+        view,
+        editorClosed,
+        profileDialogOpen,
+        approval?.approvalId,
+        commandApproval?.approvalId,
+        commandResult?.callId,
+      ]),
+      connected:
+        !disposed &&
+        transportAvailable &&
+        runtimeSnapshot.connection === "connected" &&
+        !approval &&
+        !commandApproval &&
+        !commandResult &&
+        !profileDialogOpen,
+    };
+  }
+
+  function sameSearchContext(captured: GlobalSearchContext): boolean {
+    const live = globalSearchContext();
+    return (
+      live.connected &&
+      captured.connectionId === live.connectionId &&
+      captured.profileId === live.profileId &&
+      captured.uiGeneration === live.uiGeneration
+    );
+  }
+
+  function closeGlobalSearch(): void {
+    globalSearchGeneration++;
+    globalSearch?.close();
+  }
+
+  function searchNavigationCommands() {
+    return (
+      [
+        ["workspace.session", "Session", view !== "session"],
+        ["workspace.profiles", "Profiles", view !== "profiles"],
+        ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
+        ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
+      ] as const
+    ).flatMap(([id, label, available]) => {
+      const navigate = actions[id];
+      return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
+    });
+  }
+
+  function showGlobalSearch(input?: UIActionContext): void {
+    if (
+      !input ||
+      input.commandId !== "workspace.global-search" ||
+      !globalSearchInvokerNodes.has(input.nodeId) ||
+      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+      !globalSearchContext().connected ||
+      selectingSearchProfile
+    )
+      return;
+    if (editorClosed) createEditor();
+    if (!globalSearch) {
+      globalSearch = createGlobalSearch({
+        invokerId: globalSearchInvokerId,
+        peer: {
+          listProfiles: () =>
+            options.profilePeer.selectProfile ? (options.profilePeer.listProfiles?.() ?? []) : [],
+        },
+        getContext: globalSearchContext,
+        getNavigationCommands: searchNavigationCommands,
+        getCapturedEntries: () => runtimeSnapshot.transcript,
+        onSelectCapturedEntry: (entry, captured) => {
+          if (!sameSearchContext(captured) || !runtimeSnapshot.transcript.includes(entry)) return;
+          if (shell.revealCapturedEntry(entry)) showSession();
+        },
+        onSelectProfile: async (profileId, captured) => {
+          if (!sameSearchContext(captured)) return;
+          const instance = editor;
+          selectingSearchProfile = true;
+          try {
+            await instance.selectProfile(profileId);
+          } finally {
+            selectingSearchProfile = false;
+            invalidate();
+          }
+        },
+      });
+      unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
+    }
+    globalSearch.open();
+    invalidate();
+  }
+
+  let globalSearchInputAction: ((input?: UIActionContext) => void | Promise<void>) | undefined;
+  function refreshGlobalSearchActions(): void {
+    if (!globalSearchInputAction || actions["input.focus"] !== globalSearchInputAction) {
+      const previous = actions["input.focus"];
+      globalSearchInputAction = (input) => {
+        if (input && globalSearch?.handlesInputAction(input))
+          return globalSearch.actions["input.focus"]?.(input);
+        if (previous) return previous(input);
+        throw new Error("No input action owner for this target");
+      };
+      actions["input.focus"] = globalSearchInputAction;
+    }
+    for (const commandId of globalSearchCommands) Reflect.deleteProperty(actions, commandId);
+    globalSearchCommands = Object.keys(globalSearch?.actions ?? {}).filter(
+      (id) => id !== "input.focus" && id !== "global-search.open",
+    );
+    const instance = globalSearch;
+    const captured = globalSearchContext();
+    for (const commandId of globalSearchCommands) {
+      const childAction = instance?.actions[commandId];
+      const action = (input?: UIActionContext) => {
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          actions[commandId] !== action ||
+          instance !== globalSearch ||
+          !sameSearchContext(captured)
+        )
+          return;
+        return childAction?.(input);
+      };
+      actions[commandId] = action;
+    }
+  }
+
   function invalidate(): void {
     if (disposed) return;
+    globalSearch?.updateContext();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
   }
@@ -691,7 +846,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       currentPalette,
     );
     editorCreated = true;
-    unsubscribeEditor = editor.source.subscribe(invalidate);
+    unsubscribeEditor = editor.source.subscribe(() => {
+      closeGlobalSearch();
+      invalidate();
+    });
     refreshProfileActions();
   }
 
@@ -963,6 +1121,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const peer = options.approvalPeer;
     if (
       disposed ||
+      globalSearch?.isOpen() ||
       !transportAvailable ||
       !target ||
       target.status !== "active" ||
@@ -1062,6 +1221,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                     ? "Stop unavailable"
                     : "";
       const stopDisabled =
+        globalSearch?.isOpen() ||
         !activeStop ||
         activeStop.status !== "active" ||
         runtimeSnapshot.connection !== "connected" ||
@@ -1110,8 +1270,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : {}),
           };
           const renderView = (renderContext: typeof childContext) => {
-            if (view === "profiles")
-              return editor.source.render(editor.source.getSnapshot(), renderContext);
+            if (view === "profiles") {
+              const rendered = editor.source.render(editor.source.getSnapshot(), renderContext);
+              profileDialogOpen = hasDialog(rendered);
+              return rendered;
+            }
+            profileDialogOpen = false;
             return (
               <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
                 {view === "session"
@@ -1247,6 +1411,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               bindings={view === "profiles" ? [] : [stopBinding]}
             >
               <Button
+                id={globalSearchInvokerId}
+                label="Search"
+                commandId="workspace.global-search"
+                disabled={!globalSearchContext().connected || selectingSearchProfile}
+                {...buttonProps(false)}
+              >
+                Search
+              </Button>
+              <Button
                 label="Session"
                 commandId="workspace.session"
                 disabled={view === "session"}
@@ -1349,7 +1522,27 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           );
         },
       };
-      return presentation(frame);
+      const renderedWorkspace = presentation(frame);
+      const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
+      globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
+      globalSearch?.updateContext();
+      const renderedSearch = globalSearch?.source.render(
+        globalSearch.source.getSnapshot(),
+        context,
+      );
+      refreshGlobalSearchActions();
+      const entryContext = globalSearchContext();
+      const searchEntry = (input?: UIActionContext) => {
+        if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
+          showGlobalSearch(input);
+      };
+      actions["workspace.global-search"] = searchEntry;
+      return (
+        <>
+          {renderedWorkspace}
+          {renderedSearch ?? null}
+        </>
+      );
     },
   });
 
@@ -1360,6 +1553,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      unsubscribeGlobalSearch?.();
+      globalSearch?.dispose();
       transientUsage = undefined;
       unsubscribeShell();
       stopEditor();
@@ -1374,12 +1569,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function showSession(): void {
     if (disposed) return;
+    closeGlobalSearch();
     view = "session";
     invalidate();
   }
 
   function showProfiles(): void {
     if (disposed) return;
+    closeGlobalSearch();
     if (editorClosed) createEditor();
     view = "profiles";
     invalidate();
@@ -1387,6 +1584,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function showApprovals(): void {
     if (disposed) return;
+    closeGlobalSearch();
     commandApprovalViewSelected = false;
     view = "approval";
     invalidate();
@@ -1394,6 +1592,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function showCommands(): void {
     if (disposed) return;
+    closeGlobalSearch();
     commandApprovalViewSelected = true;
     view = "approval";
     refreshCommandApprovalView();
@@ -1402,6 +1601,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function disconnect(): void {
     if (disposed || !transportAvailable) return;
+    closeGlobalSearch();
     transportAvailable = false;
     session.setConnection("disconnected");
     if (approval) {
@@ -1420,6 +1620,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   Object.assign(actions, {
+    "workspace.global-search": showGlobalSearch,
     "workspace.session": showSession,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
