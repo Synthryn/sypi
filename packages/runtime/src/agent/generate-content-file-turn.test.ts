@@ -15,6 +15,7 @@ import type {
 } from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 
@@ -645,7 +646,20 @@ it("stopped Generate Content text remains canonical without settling unknown eff
     const workspace = join(temporary, "workspace");
     mkdirSync(workspace);
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
-    journal = openedJournal;
+    let persistedAssistantRecord: ConversationRecord | undefined;
+    const monitoredJournal: OpenJournal = {
+      ...openedJournal,
+      conversation: {
+        ...openedJournal.conversation,
+        appendRecord: async (input) => {
+          const persistedRecord = await openedJournal.conversation.appendRecord(input);
+          if (persistedRecord.kind === "assistant-message")
+            persistedAssistantRecord = persistedRecord;
+          return persistedRecord;
+        },
+      },
+    };
+    journal = monitoredJournal;
     const owner: ManagedFileOwnerPort = {
       requestEdit: async () => undefined,
       requestWrite: async () => undefined,
@@ -657,7 +671,7 @@ it("stopped Generate Content text remains canonical without settling unknown eff
       policy: { grants: [] },
       owner,
       profiles: profiles(),
-      journal: openedJournal,
+      journal: monitoredJournal,
     });
     const submitted = await createClientSubmitHandler({
       runtime,
@@ -681,7 +695,7 @@ it("stopped Generate Content text remains canonical without settling unknown eff
     const input = {
       admitted,
       selection,
-      journal: openedJournal,
+      journal: monitoredJournal,
       maxModelRequests: 2,
       maxOutputTokens: 32,
       signal: stop.signal,
@@ -721,17 +735,19 @@ it("stopped Generate Content text remains canonical without settling unknown eff
       "__sypi_generate_content_file_loop_round_1__",
     );
     if (!firstCut) throw new Error("GenerateContent request did not capture its canonical history");
-    const retainedCut = await openedJournal.conversation.captureRequestCut({
-      ...conversationScope,
-      providerId: firstCut.providerId,
-      accountBindingId: selection.accountId,
-      requestId: "__sypi_generate_content_file_loop_round_2__",
-    });
-    expect(retainedCut.records.map((entry) => entry.kind)).toEqual([
-      "user-message",
-      "assistant-message",
-    ]);
-    expect(retainedCut.records[1]).toMatchObject({
+    expect(await openedJournal.conversation.readLatestAssistantText(conversationScope)).toBe(
+      "Stopped Generate Content text.",
+    );
+    await expect(
+      openedJournal.conversation.captureRequestCut({
+        ...conversationScope,
+        providerId: firstCut.providerId,
+        accountBindingId: selection.accountId,
+        requestId: "__sypi_generate_content_file_loop_round_2__",
+      }),
+    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    expect(persistedAssistantRecord).toMatchObject({
+      kind: "assistant-message",
       profileId: admitted.admission.profileId,
       content: { text: "Stopped Generate Content text." },
       provider: {
@@ -742,6 +758,10 @@ it("stopped Generate Content text remains canonical without settling unknown eff
           parts: [{ text: "Stopped Generate Content text." }],
         },
       },
+    });
+    expect(persistedAssistantRecord?.provider?.opaque).toEqual({
+      role: "model",
+      parts: [{ text: "Stopped Generate Content text." }],
     });
   } finally {
     await journal?.close();
