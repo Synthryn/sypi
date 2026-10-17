@@ -623,10 +623,30 @@ function contextUnavailable(): ProviderRequestContextError {
 }
 
 function checkCredential(value: ControlValue, apiKey: string): void {
-  if (apiKey !== "" && reflectsSelectedCredential(JSON.stringify(value), apiKey)) {
-    throw new ProviderRequestContextError(
-      "Saved request context contains the selected provider credential and was not sent. Review the saved conversation or start a new session.",
-    );
+  if (apiKey === "") return;
+
+  const message =
+    "Saved request context contains the selected provider credential and was not sent. Review the saved conversation or start a new session.";
+  const serialized = JSON.stringify(value);
+  if (reflectsSelectedCredential(serialized, apiKey)) {
+    throw new ProviderRequestContextError(message);
+  }
+  if (serialized === undefined) return;
+
+  const containsCredential = (current: ControlValue): boolean => {
+    if (typeof current === "string") return reflectsSelectedCredential(current, apiKey);
+    if (Array.isArray(current)) return current.some(containsCredential);
+    if (current !== null && typeof current === "object") {
+      return Object.entries(current).some(
+        ([key, child]) =>
+          child !== undefined &&
+          (reflectsSelectedCredential(key, apiKey) || containsCredential(child)),
+      );
+    }
+    return false;
+  };
+  if (containsCredential(JSON.parse(serialized) as ControlValue)) {
+    throw new ProviderRequestContextError(message);
   }
 }
 
@@ -1425,18 +1445,49 @@ function assistantMessageRecord(input: AssistantMessageInput): ConversationRecor
   };
 }
 
+function checkedAssistantOpaque(input: AssistantMessageInput): ControlValue {
+  const original = input.opaque;
+  let nonFinite = false;
+  const capture = () =>
+    JSON.stringify(original, (_key, item: unknown) => {
+      if (typeof item === "number" && !Number.isFinite(item)) nonFinite = true;
+      return item;
+    });
+  let serialized: string | undefined;
+  if (input.apiKey === "") {
+    try {
+      serialized = capture();
+    } catch {
+      throw new TypeError("opaque provider history must be JSON-compatible");
+    }
+  } else {
+    serialized = capture();
+  }
+  if (serialized === undefined) {
+    if (original === undefined) return original;
+    throw new TypeError("opaque provider history must be JSON-compatible");
+  }
+  const opaque = JSON.parse(serialized) as ControlValue;
+  checkCredential(opaque, input.apiKey);
+  // Preserve credential-first refusal without losing non-finite values to JSON normalization.
+  if (nonFinite) throw new TypeError("opaque provider history must be JSON-compatible");
+  return opaque;
+}
+
 /** Validates the exact assistant projection before a provider request is receipted as complete. */
 export function preflightAssistantMessage(
   input: AssistantMessageInput,
 ): "ready" | "capacity-exceeded" | "credential-reflected" {
+  const snapshot = { ...input };
+  let opaque: ControlValue;
   try {
-    checkCredential(input.opaque, input.apiKey);
+    opaque = checkedAssistantOpaque(snapshot);
   } catch (error) {
     if (error instanceof ProviderRequestContextError) return "credential-reflected";
     throw error;
   }
   try {
-    prepareConversationWrite(assistantMessageRecord(input));
+    prepareConversationWrite(assistantMessageRecord({ ...snapshot, opaque }));
   } catch (error) {
     if (
       error instanceof RangeError ||
@@ -1452,8 +1503,9 @@ export function preflightAssistantMessage(
 export async function appendAssistantMessage(
   input: AssistantMessageInput & { readonly journal: OpenJournal },
 ): Promise<void> {
-  checkCredential(input.opaque, input.apiKey);
-  await input.journal.conversation.appendRecord(assistantMessageRecord(input));
+  const snapshot = { ...input };
+  const opaque = checkedAssistantOpaque(snapshot);
+  await snapshot.journal.conversation.appendRecord(assistantMessageRecord({ ...snapshot, opaque }));
 }
 
 export async function appendToolResults(input: {
