@@ -24,6 +24,15 @@ The `local` endpoint must be an explicit HTTP URL with a literal `127.x.x.x` or 
 
 Response, event, frame, and tool payload/count limits vary by adapter and response mode. These parser safeguards are not model context-window or output-quota guarantees.
 
+Chat Completions non-completed responses omit raw events and tool calls, including
+malformed or rejected fragments. Independently safe partial text, reasoning,
+and coherent non-negative safe-integer reported token counts remain available;
+this includes validated cached, cache-write, and reasoning token details.
+Unvalidated usage and response metadata graphs are omitted. Partial usage is not a
+final billing total. Selected-credential reflection returns an unknown protocol
+outcome and omits contaminated fields, without retrying or executing tools. This
+is not a general secret detector or a sandbox guarantee.
+
 Each provider binding is identified by its exact
 `credentialReference`/`modelReference` pair. Those references and the label may
 be projected to the authenticated user client; the provider's account data,
