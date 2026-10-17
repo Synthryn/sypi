@@ -32,6 +32,10 @@ import {
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import {
+  assertFileTurnIdentitySecretFree,
+  captureSelectedMcpTools,
+  filterCurrentMcpTools,
+  type SelectedMcpTool,
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
@@ -233,6 +237,33 @@ function toolDefinitionsWithDescriptions(
   return registerBuiltinToolDefinitions("bedrock-converse", definitions);
 }
 
+function buildToolDefinitions(
+  builtinDefinitions: readonly ControlValue[],
+  mcpTools: readonly SelectedMcpTool[],
+): readonly ControlValue[] {
+  return freezeFileTurnValue([
+    ...builtinDefinitions,
+    ...mcpTools.map((tool) => {
+      const schema = tool.entry.descriptor["inputSchema"];
+      const description = tool.entry.descriptor["description"];
+      if (
+        !isObject(schema) ||
+        schema["type"] !== "object" ||
+        (description !== undefined && (typeof description !== "string" || description.length === 0))
+      ) {
+        throw new TypeError("MCP tool declaration is unsupported by Bedrock Converse");
+      }
+      return {
+        toolSpec: {
+          name: tool.alias,
+          ...(description === undefined ? {} : { description }),
+          inputSchema: { json: schema },
+        },
+      };
+    }),
+  ]);
+}
+
 function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -274,6 +305,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
+  readonly mcpTools?: readonly SelectedMcpTool[];
 }): Promise<AdmittedBedrockConverseFileTurnResult> {
   if (!Number.isSafeInteger(input.maxModelRequests) || input.maxModelRequests < 1) {
     throw new TypeError("maximum model requests must be a positive safe integer");
@@ -290,15 +322,22 @@ export function runAdmittedBedrockConverseFileLoop(input: {
     region: input.selection.region,
     model: input.selection.model,
   });
+  assertFileTurnIdentitySecretFree(selection);
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = admitted.tools.write !== undefined;
   const commandExecutor = input.commandExecutor;
-  const toolDefinitions = toolDefinitionsWithDescriptions(
+  const builtinDefinitions = toolDefinitionsWithDescriptions(
     descriptions,
     allowWrite,
     commandExecutor !== undefined,
     admitted.skillResources !== undefined,
   );
+  const mcpTools = captureSelectedMcpTools(
+    input.mcpTools,
+    ["read_skill_resource", "read", "edit", "write", "search", "command"],
+    [selection.apiKey],
+  );
+  buildToolDefinitions(builtinDefinitions, mcpTools);
 
   return runSharedFileTurn({
     admitted,
@@ -318,10 +357,20 @@ export function runAdmittedBedrockConverseFileLoop(input: {
       descriptions.command,
       allowWrite,
       commandExecutor,
+      ...mcpTools.flatMap((tool) => [
+        tool.alias,
+        tool.entry,
+        tool.catalogue,
+        tool.authorizeInvocation,
+        tool.execution.profileId,
+        tool.execution.runId,
+        tool.execution.generation,
+        tool.execution.configRevision,
+      ]),
       input.maxModelRequests,
       input.maxOutputTokens,
     ],
-    execute: (scope) => executeFileLoop(input, scope, selection, toolDefinitions),
+    execute: (scope) => executeFileLoop(input, scope, selection, builtinDefinitions, mcpTools),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
@@ -352,7 +401,8 @@ async function executeFileLoop(
   },
   scope: JournalScope,
   selection: BedrockConverseSelection,
-  toolDefinitions: readonly ControlValue[],
+  builtinDefinitions: readonly ControlValue[],
+  mcpTools: readonly SelectedMcpTool[],
 ): Promise<AdmittedBedrockConverseFileTurnResult> {
   const { admitted, journal } = input;
   const responses: BedrockConverseResult[] = [];
@@ -391,6 +441,7 @@ async function executeFileLoop(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
+    let advertisedMcpTools: readonly SelectedMcpTool[];
     try {
       const context = await captureProviderRequestContext({
         journal,
@@ -403,6 +454,8 @@ async function executeFileLoop(
         bedrockRegion: selection.region,
         bedrockMaxOutputTokens: input.maxOutputTokens,
       });
+      advertisedMcpTools = filterCurrentMcpTools(mcpTools);
+      const toolDefinitions = buildToolDefinitions(builtinDefinitions, advertisedMcpTools);
       body = freezeFileTurnValue({
         ...context.fields,
         inferenceConfig: { maxTokens: input.maxOutputTokens },
@@ -442,6 +495,7 @@ async function executeFileLoop(
       requestId,
       intent,
       contributors,
+      advertisedMcpTools,
       selection,
       body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
@@ -561,6 +615,7 @@ async function executeFileLoop(
       admitted.tools.write !== undefined,
       input.commandExecutor !== undefined,
       input.admitted.skillResources !== undefined,
+      mcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);
@@ -578,6 +633,7 @@ async function executeFileLoop(
       input.signal,
       input.commandExecutor,
       requestId,
+      journal,
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
@@ -643,6 +699,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
+  readonly advertisedMcpTools: readonly SelectedMcpTool[];
   readonly selection: BedrockConverseSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -681,7 +738,10 @@ async function requestRound(input: {
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
-    if (!hasCurrentSkillAuthority(input.admitted)) {
+    if (
+      !hasCurrentSkillAuthority(input.admitted) ||
+      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+    ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");
         if (!receipt.created) return { status: "reconcile", reason: "provider-outcome" };

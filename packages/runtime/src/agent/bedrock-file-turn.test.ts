@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { expect, it } from "vitest";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
@@ -14,7 +18,11 @@ import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { runAdmittedBedrockConverseFileLoop } from "./bedrock-file-turn.ts";
+import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
+import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
+import type { ContributorObservation } from "../usage/contributors.ts";
+import type { SelectedMcpTool } from "./file-turn-core.ts";
+import { LOOP_REQUEST_PREFIX, runAdmittedBedrockConverseFileLoop } from "./bedrock-file-turn.ts";
 
 const identity = { runtimeId: "runtime-bedrock", historyId: "history-bedrock" };
 const execution: ExecutionIdentity = {
@@ -646,5 +654,583 @@ it("oversized stopped Bedrock text preserves unknown reconciliation without a ca
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("Bedrock Converse MCP calls preserve admitted binding without replay", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-bedrock-mcp-"));
+  mkdirSync(join(directory, "workspace"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  const catalogue = new CurrentMcpCatalogue("tools");
+  let effects = 0;
+  const invocationParameters: unknown[] = [];
+  let discoveryAuthority = true;
+  let unknownAfterSend = false;
+  let invocationController: AbortController | undefined;
+  let cancelAfterSend = false;
+  const createTransport = (): CurrentMcpTransport => {
+    const frames: Uint8Array[] = [];
+    let receiver: ((frame: Uint8Array) => void) | undefined;
+    let rejectReceiver: ((reason: Error) => void) | undefined;
+    let closed = false;
+    const push = (frame: Uint8Array) => {
+      if (closed) return;
+      if (receiver) {
+        const deliver = receiver;
+        receiver = undefined;
+        rejectReceiver = undefined;
+        deliver(frame);
+      } else frames.push(frame);
+    };
+    return {
+      send: async (frame) => {
+        if (closed) throw new Error("closed");
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") return;
+        if (call.method === "initialize")
+          push(
+            encodeRpcResponse(call.id, {
+              result: {
+                protocolVersion: "2025-11-25",
+                serverInfo: { name: "synthetic", version: "1" },
+                capabilities: { tools: {} },
+              },
+            }),
+          );
+        if (call.method === "tools/list")
+          push(
+            encodeRpcResponse(call.id, {
+              result: {
+                tools: [
+                  {
+                    name: "echo",
+                    description: "Echo approved input",
+                    inputSchema: {
+                      type: "object",
+                      properties: { text: { type: "string" } },
+                      required: ["text"],
+                    },
+                  },
+                ],
+              },
+            }),
+          );
+        if (call.method === "tools/call") {
+          effects++;
+          invocationParameters.push(call.params);
+          if (unknownAfterSend) throw new Error("synthetic uncertain effect");
+          if (cancelAfterSend) {
+            invocationController?.abort();
+            return;
+          }
+          push(
+            encodeRpcResponse(call.id, { result: { content: [{ type: "text", text: "safe" }] } }),
+          );
+        }
+      },
+      receive: () => {
+        if (closed) return Promise.reject(new Error("closed"));
+        const frame = frames.shift();
+        return frame
+          ? Promise.resolve(frame)
+          : new Promise((resolve, reject) => {
+              receiver = resolve;
+              rejectReceiver = reject;
+            });
+      },
+      close: () => {
+        closed = true;
+        rejectReceiver?.(new Error("closed"));
+        receiver = undefined;
+        rejectReceiver = undefined;
+      },
+    };
+  };
+
+  try {
+    const [entry] = await catalogue.enable({
+      source: "selected-server",
+      context: "workspace",
+      account: "synthetic",
+      version: "1",
+      generation: "1",
+      enabled: true,
+      signal: new AbortController().signal,
+      isCurrentAuthority: () => discoveryAuthority,
+      createTransport,
+    });
+    if (!entry) throw new Error("missing selected MCP entry");
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: join(directory, "workspace"),
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    let expectedEffects = 0;
+    for (const mode of [
+      "permit",
+      "missing",
+      "throw",
+      "revoked",
+      "profile",
+      "run",
+      "generation",
+      "revision",
+      "entry",
+      "unselected",
+      "duplicate-alias",
+      "read",
+      "edit",
+      "write",
+      "search",
+      "command",
+      "read_skill_resource",
+      "credential-description",
+      "credential-schema",
+      "credential-alias",
+      "unsupported-schema",
+      "duplicate-call",
+      "prior",
+      "cancel-before",
+      "disabled-before",
+      "disabled-between",
+      "replaced-between",
+      "disabled-at-intent",
+      "disabled-at-contributors",
+      "unknown",
+      "cancel",
+      "disabled",
+    ] as const) {
+      discoveryAuthority = true;
+      if (mode === "cancel" || mode === "disabled" || !catalogue.entries?.length) {
+        // Unknown/cancelled effects retire the transport; discovery must be explicitly renewed.
+        await catalogue.enable({
+          source: "selected-server",
+          context: "workspace",
+          account: "synthetic",
+          version: "1",
+          generation: mode,
+          enabled: true,
+          signal: new AbortController().signal,
+          isCurrentAuthority: () => discoveryAuthority,
+          createTransport,
+        });
+      }
+      const selectedEntry = catalogue.entries?.[0] ?? entry;
+      const submitted = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: `session-mcp-${mode}` },
+          clientId: "client-bedrock",
+          execution,
+        },
+      })(encodeSubmit(`mcp-${mode}`));
+      const admitted = submitted.admitted;
+      if (!admitted) throw new Error("missing MCP admission");
+      const altered =
+        mode.startsWith("credential-") || mode === "unsupported-schema" || mode === "entry"
+          ? {
+              ...selectedEntry,
+              descriptor: {
+                ...selectedEntry.descriptor,
+                ...(mode === "credential-description" ? { description: apiKey } : {}),
+                ...(mode === "credential-schema"
+                  ? { inputSchema: { type: "object", description: apiKey } }
+                  : {}),
+                ...(mode === "unsupported-schema" ? { inputSchema: { type: "array" } } : {}),
+              },
+            }
+          : selectedEntry;
+      const reserved = ["read", "edit", "write", "search", "command", "read_skill_resource"];
+      const invocationAuthorizations: Parameters<
+        NonNullable<SelectedMcpTool["authorizeInvocation"]>
+      >[0][] = [];
+      const observations: ContributorObservation[] = [];
+      const binding: SelectedMcpTool = {
+        alias:
+          mode === "credential-alias" ? apiKey : reserved.includes(mode) ? mode : "selected_echo",
+        catalogue,
+        entry: altered,
+        execution: {
+          ...admitted.execution,
+          ...(mode === "profile" ? { profileId: "other" } : {}),
+          ...(mode === "run" ? { runId: "other" } : {}),
+          ...(mode === "generation" ? { generation: "other" } : {}),
+          ...(mode === "revision" ? { configRevision: "other" } : {}),
+        },
+        ...(mode === "missing"
+          ? {}
+          : {
+              authorizeInvocation: (input) => {
+                invocationAuthorizations.push(input);
+                if (mode === "throw") throw new Error("unavailable");
+                return mode !== "revoked";
+              },
+            }),
+      };
+      invocationController = new AbortController();
+      if (mode === "cancel-before") invocationController.abort();
+      cancelAfterSend = mode === "cancel";
+      unknownAfterSend = mode === "unknown";
+      if (mode === "disabled") discoveryAuthority = false;
+      if (mode === "disabled-before") catalogue.disable();
+      const requests: CapturedRequest[] = [];
+      let intentBarrierCalls = 0;
+      let contributorBarrierCalls = 0;
+      let replacementCalls = 0;
+      const requestJournal =
+        mode === "disabled-at-intent"
+          ? {
+              ...journal,
+              recordIntent: async (...args: Parameters<typeof journal.recordIntent>) => {
+                const receipt = await journal.recordIntent(...args);
+                intentBarrierCalls++;
+                catalogue.disable();
+                return receipt;
+              },
+            }
+          : journal;
+      const invoke = () =>
+        runAdmittedBedrockConverseFileLoop({
+          admitted,
+          journal: requestJournal,
+          recordContributors: (observation) => {
+            observations.push(observation);
+            if (mode === "disabled-at-contributors") {
+              contributorBarrierCalls++;
+              catalogue.disable();
+            }
+          },
+          selection: {
+            accountId: "synthetic",
+            apiKey,
+            region: "us-east-1",
+            model: "amazon.nova-lite-v1:0",
+          },
+          maxModelRequests: 2,
+          maxOutputTokens: 128,
+          ...(invocationController ? { signal: invocationController.signal } : {}),
+          mcpTools:
+            mode === "unselected"
+              ? []
+              : mode === "duplicate-alias"
+                ? [binding, binding]
+                : [binding],
+          fetcher: (async (url, init) => {
+            if (typeof init?.body !== "string")
+              throw new Error("Bedrock request body was not serialized");
+            const body = object(JSON.parse(init.body));
+            const headers = new Headers(init?.headers);
+            requests.push({
+              url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
+              headers,
+              body,
+            });
+            if (
+              requests.length === 1 &&
+              (mode === "disabled-between" || mode === "replaced-between")
+            ) {
+              if (mode === "disabled-between") catalogue.disable();
+              else {
+                await catalogue.enable({
+                  source: "selected-server",
+                  context: "workspace",
+                  account: "synthetic",
+                  version: "1",
+                  generation: "replacement",
+                  enabled: true,
+                  signal: new AbortController().signal,
+                  isCurrentAuthority: () => discoveryAuthority,
+                  createTransport,
+                });
+              }
+              replacementCalls += mode === "replaced-between" ? 1 : 0;
+              return response(toolCall("read-call", "read", { path: "missing.txt", range: null }));
+            }
+            if (requests.length === 1 && mode === "prior")
+              await journal.recordIntent(admitted.admission.scope, "mcp-call", { kind: "prior" });
+            if (requests.length === 1 || mode === "duplicate-call")
+              return response(toolCall("mcp-call", "selected_echo", { text: "safe" }));
+            return response([
+              eventFrame("messageStart", { role: "assistant" }),
+              eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "done" } }),
+              eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+              eventFrame("messageStop", { stopReason: "end_turn" }),
+            ]);
+          }) as typeof fetch,
+        });
+      const declarationRefusal =
+        mode.startsWith("credential-") ||
+        mode === "duplicate-alias" ||
+        reserved.includes(mode) ||
+        mode === "unsupported-schema";
+      const expectedError = mode.startsWith("credential-")
+        ? "MCP tool declaration contains a selected credential"
+        : mode === "unsupported-schema"
+          ? "MCP tool declaration is unsupported by Bedrock Converse"
+          : declarationRefusal
+            ? "MCP tool alias is invalid or duplicated"
+            : undefined;
+      let rejection: unknown;
+      let turn: Awaited<ReturnType<typeof invoke>> | undefined;
+      let cached: Awaited<ReturnType<typeof invoke>> | undefined;
+      let requestCountBeforeCached = 0;
+      let authorizationCountBeforeCached = 0;
+      let permitEvidence: unknown;
+      let deniedStatus: string | undefined;
+      let uncertainEvidence: unknown;
+      if (declarationRefusal) {
+        try {
+          await invoke();
+        } catch (error) {
+          rejection = error;
+        }
+      } else {
+        turn = await invoke();
+        if (
+          mode === "permit" ||
+          mode === "duplicate-call" ||
+          mode === "cancel" ||
+          mode === "unknown"
+        )
+          expectedEffects++;
+        if (mode === "permit") {
+          const definitions = observations[0]?.contributors.filter(
+            (item) => item.redacted.kind === "tool-definition",
+          );
+          const tools = object(requests[0]?.body["toolConfig"])["tools"];
+          const messages = requests[1]?.body["messages"];
+          if (!Array.isArray(messages)) throw new Error("missing native history");
+          const blocks = object(messages[2])["content"];
+          if (!Array.isArray(blocks)) throw new Error("missing native tool result");
+          const native = object(object(blocks[0])["toolResult"]);
+          const content = native["content"];
+          if (!Array.isArray(content)) throw new Error("missing tool result text");
+          const text = object(content[0])["text"];
+          if (typeof text !== "string") throw new Error("missing native tool result text string");
+          const recorded = await journal.readSubmission(admitted.admission.scope);
+          permitEvidence = {
+            authorizationCount: invocationAuthorizations.length,
+            mcpSource: definitions?.at(-1)?.sourceId,
+            builtinReadSource: definitions?.some(
+              (item) => item.sourceId === "builtin-tool-v1:read",
+            ),
+            definition: Array.isArray(tools) ? tools.at(-1) : undefined,
+            assistant: messages[1],
+            resultRole: object(messages[2])["role"],
+            resultId: native["toolUseId"],
+            result: JSON.parse(text),
+            outcome: recorded?.effects.find((effect) => effect.effectId === "mcp-call")?.outcome,
+          };
+        } else if (
+          ![
+            "unselected",
+            "duplicate-call",
+            "prior",
+            "cancel-before",
+            "cancel",
+            "unknown",
+            "disabled-between",
+            "replaced-between",
+            "disabled-at-intent",
+            "disabled-at-contributors",
+          ].includes(mode)
+        ) {
+          deniedStatus = turn.toolResults[0]?.result.status;
+        }
+        if (mode === "unknown" || mode === "cancel") {
+          const recorded = await journal.readSubmission(admitted.admission.scope);
+          uncertainEvidence = {
+            recovery: recorded?.effects.find((effect) => effect.effectId === "mcp-call")?.recovery,
+            requests: requests.length,
+          };
+        }
+        requestCountBeforeCached = requests.length;
+        authorizationCountBeforeCached = invocationAuthorizations.length;
+        cached = await invoke();
+      }
+      const expectedAuthorization = {
+        entry: selectedEntry,
+        execution: admitted.execution,
+        scope: admitted.admission.scope,
+        arguments: { text: "safe" },
+      };
+      expect(rejection instanceof Error ? rejection.message : rejection).toBe(expectedError);
+      expect(turn?.status).toBe(
+        declarationRefusal
+          ? undefined
+          : mode === "disabled-at-intent" || mode === "disabled-at-contributors"
+            ? "context-unavailable"
+            : mode === "unselected" || mode === "duplicate-call"
+              ? "invalid-tool-batch"
+              : mode === "prior" ||
+                  mode === "cancel-before" ||
+                  mode === "cancel" ||
+                  mode === "unknown"
+                ? "reconciliation-required"
+                : "completed",
+      );
+      expect(invocationAuthorizations).toEqual(
+        invocationAuthorizations.map(() => expectedAuthorization),
+      );
+      expect(invocationAuthorizations.map((input) => input.entry === selectedEntry)).toEqual(
+        invocationAuthorizations.map(() => true),
+      );
+      expect(permitEvidence).toEqual(
+        mode === "permit"
+          ? {
+              authorizationCount: 2,
+              mcpSource: "unknown",
+              builtinReadSource: true,
+              definition: {
+                toolSpec: {
+                  name: "selected_echo",
+                  description: entry.descriptor["description"],
+                  inputSchema: { json: entry.descriptor["inputSchema"] },
+                },
+              },
+              assistant: {
+                role: "assistant",
+                content: [
+                  {
+                    toolUse: {
+                      toolUseId: "mcp-call",
+                      name: "selected_echo",
+                      input: { text: "safe" },
+                    },
+                  },
+                ],
+              },
+              resultRole: "user",
+              resultId: "mcp-call",
+              result: {
+                status: "completed",
+                operation: "mcp-tool",
+                value: { content: [{ type: "text", text: "safe" }] },
+              },
+              outcome: "completed",
+            }
+          : undefined,
+      );
+      expect(deniedStatus).toBe(
+        !declarationRefusal &&
+          ![
+            "permit",
+            "unselected",
+            "duplicate-call",
+            "prior",
+            "cancel-before",
+            "cancel",
+            "unknown",
+            "disabled-between",
+            "replaced-between",
+            "disabled-at-intent",
+            "disabled-at-contributors",
+          ].includes(mode)
+          ? "denied"
+          : undefined,
+      );
+      expect(uncertainEvidence).toEqual(
+        mode === "unknown" || mode === "cancel"
+          ? { recovery: "outcome-unknown", requests: 1 }
+          : undefined,
+      );
+      let discoveryEvidence: unknown;
+      let replacementEvidence: unknown;
+      let barrierEvidence: unknown;
+      const discoveryMode =
+        mode === "disabled-before" ||
+        mode === "disabled" ||
+        mode === "disabled-between" ||
+        mode === "replaced-between";
+      const barrierMode = mode === "disabled-at-intent" || mode === "disabled-at-contributors";
+      if (discoveryMode) {
+        const advertised = requests.map(({ body }) => {
+          const tools = object(body["toolConfig"])["tools"];
+          if (!Array.isArray(tools)) throw new Error("missing native tool declarations");
+          return tools.map((tool) => object(object(tool)["toolSpec"])["name"]);
+        });
+        discoveryEvidence = {
+          selected: advertised.map((names) => names.includes("selected_echo")),
+          builtinRead: advertised.every((names) => names.includes("read")),
+        };
+      }
+      if (mode === "replaced-between") {
+        replacementEvidence = {
+          callbackCalls: replacementCalls,
+          replaced: catalogue.entries?.[0] !== selectedEntry,
+          generation: catalogue.entries?.[0]?.provenance.generation,
+        };
+      }
+      if (barrierMode) {
+        const recorded = await journal.readSubmission(admitted.admission.scope);
+        barrierEvidence = {
+          intentBarrierCalls,
+          contributorBarrierCalls,
+          contributorCalls: observations.length,
+          requests: requests.length,
+          authorizations: invocationAuthorizations.length,
+          outcome: recorded?.effects.find(
+            (effect) => effect.effectId === `${LOOP_REQUEST_PREFIX}1__`,
+          )?.outcome,
+          toolDefinitions: observations[0]?.contributors.some(
+            (item) => item.redacted.kind === "tool-definition",
+          ),
+        };
+      }
+      expect(discoveryEvidence).toEqual(
+        discoveryMode
+          ? {
+              selected:
+                mode === "disabled-between" || mode === "replaced-between"
+                  ? [true, false]
+                  : [false, false],
+              builtinRead: true,
+            }
+          : undefined,
+      );
+      expect(replacementEvidence).toEqual(
+        mode === "replaced-between"
+          ? {
+              callbackCalls: 1,
+              replaced: true,
+              generation: "replacement",
+            }
+          : undefined,
+      );
+      expect(barrierEvidence).toEqual(
+        barrierMode
+          ? {
+              intentBarrierCalls: mode === "disabled-at-intent" ? 1 : 0,
+              contributorBarrierCalls: mode === "disabled-at-contributors" ? 1 : 0,
+              contributorCalls: 1,
+              requests: 0,
+              authorizations: 0,
+              outcome: "cancelled",
+              toolDefinitions: true,
+            }
+          : undefined,
+      );
+      expect(JSON.stringify(turn) ?? "").not.toContain(apiKey);
+      expect(requests.map(({ headers }) => headers.get("authorization"))).toEqual(
+        requests.map(() => `Bearer ${apiKey}`),
+      );
+      expect(cached).toBe(turn);
+      expect(requests).toHaveLength(requestCountBeforeCached);
+      expect(invocationAuthorizations).toHaveLength(authorizationCountBeforeCached);
+      expect(invocationParameters).toEqual(
+        invocationParameters.map(() => ({ name: "echo", arguments: { text: "safe" } })),
+      );
+      expect(effects).toBe(expectedEffects);
+    }
+  } finally {
+    catalogue.disable();
+    await journal.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });
