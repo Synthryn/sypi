@@ -4,6 +4,7 @@ import { testRender } from "@sytui/testing";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
+import { parseRecordedMessageSearchPage } from "../../../../packages/runtime/src/sessions/recorded-message-search.ts";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "./library.tsx";
 
 const identity = (id: string) => ({
@@ -29,6 +30,162 @@ const replyPreview = (
   text,
   truncated: false,
   ...overrides,
+});
+
+void test("Library message search returns to its retained recorded selection", async () => {
+  for (const columns of [80, 40]) {
+    const stored = identity("older");
+    let catalogs = 0;
+    const searches: string[] = [];
+    const reads: unknown[] = [];
+    const library = createRecordedSessionLibrary(
+      { connectionId: "connection", profileId: "current", generation: 1, connected: true },
+      {
+        async pageRecordedSessions() {
+          catalogs++;
+          return page("selected");
+        },
+        async searchRecordedMessages(query) {
+          searches.push(query);
+          const parsed = parseRecordedMessageSearchPage(
+            JSON.parse(
+              JSON.stringify({
+                scope: { runtimeId: stored.runtimeId, historyId: stored.historyId },
+                query,
+                cursor: "search-cut",
+                nextCursor: null,
+                hits: [
+                  {
+                    identity: stored,
+                    submissionId: "saved-7",
+                    profileId: "profile-7",
+                    admissionSequence: "7",
+                    messageSequence: "8",
+                    kind: "assistant-message",
+                    excerpt: "needle in older admission",
+                    excerptTruncated: false,
+                  },
+                ],
+              }),
+            ),
+          );
+          assert.ok(parsed);
+          return parsed;
+        },
+        async pageRecordedMessages(requestIdentity, selection) {
+          reads.push({ identity: requestIdentity, selection });
+          return {
+            identity: stored,
+            status: "available",
+            submissionId: "saved-7",
+            profileId: "profile-7",
+            admissionSequence: "7",
+            cursor: "text-cut",
+            nextCursor: null,
+            messages: [
+              {
+                kind: "assistant-message",
+                sequence: "8",
+                offset: 0,
+                text: "EXACT OLDER needle",
+                final: true,
+              },
+            ],
+          };
+        },
+      },
+      () => {},
+    );
+    const renderer = testRender(library.source, {
+      viewport: { columns, rows: 24 },
+      actions: library.actions,
+    });
+    async function idle() {
+      await renderer.user.idle();
+      await library.source.whenIdle();
+    }
+    async function click(role: "button" | "textbox" | "listitem", name: string) {
+      const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
+      assert.ok(receipt.ok);
+      assert.equal(receipt.value.pointer?.activated, true);
+      await idle();
+    }
+    try {
+      await click("button", "Refresh");
+      await click("textbox", "Filter identities on this page");
+      assert.ok((await renderer.user.fill("selected")).ok);
+      await idle();
+      await click("listitem", "recorded-runtime / recorded-history / selected");
+      await click("button", "Search saved messages");
+      assert.deepEqual(searches, []);
+      await click("textbox", "Saved text query");
+      assert.ok((await renderer.user.fill("needle")).ok);
+      await idle();
+      assert.deepEqual(searches, []);
+      await click("button", "Search");
+      await click("listitem", "older · assistant-message · 8");
+      assert.match(renderer.screen.captureText(), /Admission: 7/u);
+      await click("button", "Read selected");
+      assert.deepEqual(reads, []);
+      await click("button", "Load");
+      assert.deepEqual(reads, [{ identity: stored, selection: { submissionId: "saved-7" } }]);
+      assert.match(renderer.screen.captureText(), /EXACT OLDER needle/u);
+      assert.ok(renderer.native.applied.nativeFrame);
+      await click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Saved text query" }).node?.value,
+        "needle",
+      );
+      await click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node
+          ?.value,
+        "selected",
+      );
+      assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }));
+      assert.equal(catalogs, 1);
+      assert.deepEqual(searches, ["needle"]);
+    } finally {
+      renderer.dispose();
+      library.dispose();
+    }
+  }
+  const unsupported = createRecordedSessionLibrary(
+    { connectionId: "connection", profileId: "current", generation: 1, connected: true },
+    {},
+    () => {},
+  );
+  const renderer = testRender(unsupported.source, {
+    viewport: { columns: 40, rows: 24 },
+    actions: unsupported.actions,
+  });
+  try {
+    assert.ok(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Search saved messages" }),
+        )
+      ).ok,
+    );
+    await renderer.user.idle();
+    assert.ok(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("textbox", { name: "Saved text query" }),
+        )
+      ).ok,
+    );
+    assert.ok((await renderer.user.fill("needle")).ok);
+    await renderer.user.idle();
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Search" }))).ok,
+    );
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /unsupported/u);
+  } finally {
+    renderer.dispose();
+    unsupported.dispose();
+  }
 });
 
 void test("Library chooses an older admission and returns without refetching metadata", async () => {
