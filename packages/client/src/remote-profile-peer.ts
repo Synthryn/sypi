@@ -1,4 +1,8 @@
 import {
+  parseRecordedReplyPreview,
+  type RecordedReplyPreview,
+} from "../../runtime/src/sessions/recorded-reply.ts";
+import {
   parseContributorReadback,
   type ContributorReadback,
 } from "../../runtime/src/usage/contributors.ts";
@@ -148,6 +152,7 @@ interface CachedProfileView {
 export interface RemoteProfilePeer {
   getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
+  previewRecordedReply?(identity: EventHistoryIdentity): Promise<RecordedReplyPreview>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getSessionOriginalRange?(
     submissionId: string,
@@ -1299,6 +1304,8 @@ export function createRemoteProfilePeer(
     );
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
+    if (method === "client.session.recorded.preview" && envelope.id !== requestId)
+      throw new Error("private runtime returned a mismatched recorded reply response");
     if (
       (method.startsWith("client.skills.settings.") ||
         method.startsWith("client.profile.skills.")) &&
@@ -1521,6 +1528,31 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid admission metadata");
       return value;
+    },
+    async previewRecordedReply(identity): Promise<RecordedReplyPreview> {
+      if (
+        !identity ||
+        !stopIdentifier(identity.runtimeId) ||
+        !stopIdentifier(identity.historyId) ||
+        !stopIdentifier(identity.sessionId)
+      )
+        throw new TypeError("invalid recorded session identity");
+      const requested = { ...identity };
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.preview", { sessionId: requested.sessionId });
+      } catch {
+        throw new Error("recorded reply preview unavailable");
+      }
+      const preview = parseRecordedReplyPreview(value);
+      if (
+        !preview ||
+        preview.identity.runtimeId !== requested.runtimeId ||
+        preview.identity.historyId !== requested.historyId ||
+        preview.identity.sessionId !== requested.sessionId
+      )
+        throw new Error("private runtime returned invalid recorded reply preview");
+      return preview;
     },
     async pageRecordedSessions(cursor): Promise<RemoteRecordedSessionPage> {
       const value = resultObject(

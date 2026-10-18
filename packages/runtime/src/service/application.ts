@@ -1,4 +1,8 @@
 import { createOriginalStore } from "../artifacts/originals.ts";
+import {
+  parseRecordedReplyPreview,
+  type RecordedReplyPreview,
+} from "../sessions/recorded-reply.ts";
 import { readReportedModels } from "../providers/model-catalogue.ts";
 import {
   openContributorReceiptStore,
@@ -1788,6 +1792,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.get",
       "client.session.usage.requests.list",
       "client.session.recorded.page",
+      "client.session.recorded.preview",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
       "client.approval.decide",
@@ -2964,6 +2969,79 @@ export async function startPrivateRuntimeApplication(
             submissionId: params["submissionId"],
             ...metadata,
           });
+        }
+        case "client.session.recorded.preview": {
+          const params = objectParams(call.params, ["sessionId"]);
+          if (!params || !identifier(params["sessionId"]))
+            return rpcError(call, -32602, "invalid parameters");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          const identity = { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] };
+          let preview: RecordedReplyPreview = {
+            identity,
+            status: "unavailable",
+            submissionId: null,
+            profileId: null,
+            admissionSequence: null,
+            text: null,
+            truncated: false,
+          };
+          try {
+            // Discovery returns the bounded newest set in ascending admission order.
+            const latest = (await journal.discoverSubmissions(identity, CLIENT_ID)).submissions.at(
+              -1,
+            );
+            if (latest) {
+              const scope = {
+                identity,
+                clientId: CLIENT_ID,
+                submissionId: latest.scope.submissionId,
+              };
+              const admission = await journal.readSubmission(scope);
+              if (
+                admission &&
+                admission.admissionSequence === latest.admissionSequence &&
+                admission.scope.clientId === CLIENT_ID &&
+                admission.scope.submissionId === scope.submissionId &&
+                admission.scope.identity.runtimeId === identity.runtimeId &&
+                admission.scope.identity.historyId === identity.historyId &&
+                admission.scope.identity.sessionId === identity.sessionId
+              ) {
+                preview = {
+                  ...preview,
+                  submissionId: scope.submissionId,
+                  admissionSequence: admission.admissionSequence,
+                };
+                const view = views.readSessionView(identity, CLIENT_ID, scope.submissionId);
+                if (view && view.sequence === admission.admissionSequence) {
+                  preview = { ...preview, profileId: view.profileId };
+                  const canonical = await journal.conversation.readLatestAssistantText({
+                    ...scope,
+                    profileId: view.profileId,
+                  });
+                  if (canonical) {
+                    let text = "";
+                    let bytes = 0;
+                    for (const character of canonical) {
+                      const size = new TextEncoder().encode(character).length;
+                      if (bytes + size > 4096) break;
+                      text += character;
+                      bytes += size;
+                    }
+                    const available = parseRecordedReplyPreview({
+                      ...preview,
+                      status: "available",
+                      text,
+                      truncated: text.length < canonical.length,
+                    });
+                    if (available) preview = available;
+                  }
+                }
+              }
+            }
+          } catch {
+            // Missing or invalid retained evidence is not permission to replay or use older text.
+          }
+          return response(call, { ...preview, identity: { ...preview.identity } });
         }
         case "client.session.recorded.page": {
           const params = objectParamsWithOptional(call.params, [], ["cursor"]);

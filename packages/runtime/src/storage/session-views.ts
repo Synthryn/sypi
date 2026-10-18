@@ -328,6 +328,31 @@ export class SessionViewStore {
     }
   }
 
+  readSessionView(
+    identity: EventHistoryIdentity,
+    clientId: string,
+    submissionId: string,
+  ): SavedSessionView | undefined {
+    if (
+      ![identity.runtimeId, identity.historyId, identity.sessionId, clientId, submissionId].every(
+        identifier,
+      )
+    )
+      throw new TypeError("session view identity is invalid");
+    const path = viewPath(this.#directory, identity, clientId, submissionId);
+    const raw = readPrivateJson(path, SESSION_VIEW_LIMIT);
+    if (raw === undefined) return undefined;
+    const view = validateSavedView(raw, path);
+    if (
+      viewPath(this.#directory, view.identity, view.clientId, view.submissionId) !== path ||
+      sessionKey(view.identity) !== sessionKey(identity) ||
+      view.clientId !== clientId ||
+      view.submissionId !== submissionId
+    )
+      throw new TypeError("saved session view identity does not match its name");
+    return view;
+  }
+
   loadSessionView(identity: EventHistoryIdentity): readonly SavedSessionView[] {
     if (
       !identifier(identity.runtimeId) ||
