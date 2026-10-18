@@ -4,6 +4,7 @@ import {
   parseRecordedMessagePage,
   type RecordedMessagePage,
 } from "../sessions/recorded-messages.ts";
+import { parseRecordedMessageSearchPage } from "../sessions/recorded-message-search.ts";
 import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
@@ -22,6 +23,7 @@ import {
 } from "../storage/usage-receipts.ts";
 import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
 import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
+import { isConversationSearchQuery } from "../storage/conversation-search.ts";
 import {
   INITIAL_REQUEST_ID,
   CONTINUATION_REQUEST_ID,
@@ -1800,6 +1802,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.recorded.page",
       "client.session.recorded.preview",
       "client.session.recorded.messages.page",
+      "client.session.recorded.messages.search",
       "client.session.recorded.admissions.page",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
@@ -3099,6 +3102,53 @@ export async function startPrivateRuntimeApplication(
           } catch {
             // Retained evidence cannot authorize replay or a fallback to another admission.
             return response(call, unavailable);
+          }
+        }
+        case "client.session.recorded.messages.search": {
+          const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);
+          const query = params?.["query"];
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            !isConversationSearchQuery(query) ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const selectedCursor = typeof cursor === "string" ? cursor : undefined;
+          const selected = session;
+          const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
+          const scope = { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID };
+          try {
+            const page = await journal.searchConversationMessages(scope, query, selectedCursor);
+            if (
+              page.scope.runtimeId !== scope.runtimeId ||
+              page.scope.historyId !== scope.historyId ||
+              page.scope.clientId !== scope.clientId ||
+              page.query !== query ||
+              (selectedCursor !== undefined && page.cursor !== selectedCursor)
+            )
+              return rpcError(call, -32004, "recorded message search unavailable");
+            const parsed = parseRecordedMessageSearchPage({
+              scope: { runtimeId, historyId: HISTORY_ID },
+              query: page.query,
+              hits: page.hits.map((hit) => ({
+                identity: { runtimeId, historyId: HISTORY_ID, sessionId: hit.sessionId },
+                submissionId: hit.submissionId,
+                profileId: hit.profileId,
+                admissionSequence: hit.admissionSequence,
+                messageSequence: hit.messageSequence,
+                kind: hit.kind,
+                excerpt: hit.excerpt,
+                excerptTruncated: hit.excerptTruncated,
+              })),
+              cursor: page.cursor,
+              nextCursor: page.nextCursor ?? null,
+            });
+            if (!parsed) return rpcError(call, -32004, "recorded message search unavailable");
+            return response(call, parsed);
+          } catch {
+            return rpcError(call, -32004, "recorded message search unavailable");
           }
         }
         case "client.session.recorded.preview": {

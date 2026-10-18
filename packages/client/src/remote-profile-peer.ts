@@ -7,6 +7,11 @@ import {
   type RecordedMessagePage,
 } from "../../runtime/src/sessions/recorded-messages.ts";
 import {
+  parseRecordedMessageSearchPage,
+  type RecordedMessageSearchPage,
+} from "../../runtime/src/sessions/recorded-message-search.ts";
+import { isConversationSearchQuery } from "../../runtime/src/storage/conversation-search.ts";
+import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../../runtime/src/sessions/recorded-reply.ts";
@@ -171,6 +176,7 @@ export interface RemoteProfilePeer {
     identity: EventHistoryIdentity,
     selection?: { readonly submissionId: string; readonly cursor?: string },
   ): Promise<RecordedMessagePage>;
+  searchRecordedMessages?(query: string, cursor?: string): Promise<RecordedMessageSearchPage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getSessionOriginalRange?(
     submissionId: string,
@@ -1329,6 +1335,7 @@ export function createRemoteProfilePeer(
     if (
       (method === "client.session.recorded.preview" ||
         method === "client.session.recorded.messages.page" ||
+        method === "client.session.recorded.messages.search" ||
         method === "client.session.recorded.admissions.page" ||
         method === "client.session.usage.requests.page") &&
       envelope.id !== requestId
@@ -1634,6 +1641,29 @@ export function createRemoteProfilePeer(
             (cursor !== undefined && page.cursor !== cursor)))
       )
         throw new Error("private runtime returned invalid recorded messages");
+      return page;
+    },
+    async searchRecordedMessages(query, cursor): Promise<RecordedMessageSearchPage> {
+      if (
+        !isConversationSearchQuery(query) ||
+        (cursor !== undefined &&
+          (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+      )
+        throw new TypeError("invalid recorded message search selection");
+      const requested = { query, ...(cursor === undefined ? {} : { cursor }) };
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.messages.search", requested);
+      } catch {
+        throw new Error("recorded message search unavailable");
+      }
+      const page = parseRecordedMessageSearchPage(value);
+      if (
+        !page ||
+        page.query !== requested.query ||
+        (cursor !== undefined && page.cursor !== cursor)
+      )
+        throw new Error("private runtime returned invalid recorded message search");
       return page;
     },
     async previewRecordedReply(identity): Promise<RecordedReplyPreview> {
