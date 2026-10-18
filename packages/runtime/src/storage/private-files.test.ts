@@ -1,0 +1,90 @@
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { openPrivateSubdirectory, readPrivateJson, readPrivateUtf8 } from "./private-files.ts";
+
+function createPrivateDirectory(): { root: string; path: string } {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-files-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  return {
+    root,
+    path: openPrivateSubdirectory(stateDirectory, workspaceDirectory, "memory"),
+  };
+}
+
+it("SyPi private UTF8 preserves raw bytes and legacy JSON acceptance", () => {
+  const { root, path } = createPrivateDirectory();
+  try {
+    const file = join(path, "memory.json");
+    const raw = Buffer.from(' { "z": 1, "a": "é" }', "utf8");
+    writeFileSync(file, raw, { mode: 0o600 });
+
+    expect(readPrivateUtf8(file, raw.length)).toBe(raw.toString("utf8"));
+    expect(readPrivateJson(file, raw.length)).toEqual({ z: 1, a: "é" });
+    expect(readFileSync(file)).toEqual(raw);
+    expect(readPrivateUtf8(join(path, "missing.json"), 64)).toBeUndefined();
+    expect(readPrivateJson(join(path, "missing.json"), 64)).toBeUndefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("SyPi private UTF8 refuses invalid unsafe and oversized files", () => {
+  const { root, path } = createPrivateDirectory();
+  try {
+    const invalid = join(path, "invalid.json");
+    const invalidBytes = Buffer.from([0xff]);
+    writeFileSync(invalid, invalidBytes, { mode: 0o600 });
+    expect(() => readPrivateUtf8(invalid, 1)).toThrow("private state is not valid UTF-8");
+    expect(readFileSync(invalid)).toEqual(invalidBytes);
+
+    const oversized = join(path, "oversized.json");
+    const oversizedBytes = Buffer.from("ab");
+    writeFileSync(oversized, oversizedBytes, { mode: 0o600 });
+    expect(() => readPrivateUtf8(oversized, 1)).toThrow(RangeError);
+    expect(readFileSync(oversized)).toEqual(oversizedBytes);
+
+    const target = join(path, "target.json");
+    const link = join(path, "link.json");
+    const linkedBytes = Buffer.from("{}");
+    writeFileSync(target, linkedBytes, { mode: 0o600 });
+    symlinkSync(target, link);
+    expect(() => readPrivateUtf8(link, 2)).toThrow(Error);
+    expect(readFileSync(target)).toEqual(linkedBytes);
+    expect(readFileSync(link)).toEqual(linkedBytes);
+
+    const hardlinkTarget = join(path, "hardlink-target.json");
+    const hardlink = join(path, "hardlink.json");
+    const hardlinkBytes = Buffer.from('{"linked":true}');
+    writeFileSync(hardlinkTarget, hardlinkBytes, { mode: 0o600 });
+    linkSync(hardlinkTarget, hardlink);
+    expect(() => readPrivateUtf8(hardlink, hardlinkBytes.length)).toThrow(TypeError);
+    expect(readFileSync(hardlinkTarget)).toEqual(hardlinkBytes);
+    expect(readFileSync(hardlink)).toEqual(hardlinkBytes);
+
+    const wrongMode = join(path, "wrong-mode.json");
+    const wrongModeBytes = Buffer.from('{"private":true}');
+    writeFileSync(wrongMode, wrongModeBytes, { mode: 0o600 });
+    chmodSync(wrongMode, 0o644);
+    expect(() => readPrivateUtf8(wrongMode, wrongModeBytes.length)).toThrow(
+      "private state file must be owner-owned regular mode 0600",
+    );
+    expect(readFileSync(wrongMode)).toEqual(wrongModeBytes);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

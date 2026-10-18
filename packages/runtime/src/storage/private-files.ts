@@ -128,12 +128,18 @@ function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
   }
 }
 
-export function readPrivateJson(path: string, maxBytes: number): unknown {
+export function readPrivateUtf8(path: string, maxBytes: number): string | undefined {
   const bytes = readPrivateBytes(path, maxBytes);
   if (bytes === undefined) return undefined;
   const text = bytes.toString("utf8");
   if (!Buffer.from(text, "utf8").equals(bytes))
     throw new TypeError("private state is not valid UTF-8");
+  return text;
+}
+
+export function readPrivateJson(path: string, maxBytes: number): unknown {
+  const text = readPrivateUtf8(path, maxBytes);
+  if (text === undefined) return undefined;
   return JSON.parse(text) as unknown;
 }
 
