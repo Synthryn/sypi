@@ -5,6 +5,7 @@ import { Button, Stack, Text, createActionBinding, cx } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
+import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -64,7 +65,8 @@ import {
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
-  readonly profilePeer: ProfileEditorPeer & Pick<RemoteProfilePeer, "pageRecordedSessions">;
+  readonly profilePeer: ProfileEditorPeer &
+    Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions">;
   readonly requestResync: (reason: string) => void;
   readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
@@ -675,6 +677,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let recordedLibrary: ReturnType<typeof createRecordedSessionLibrary> | undefined;
   let unsubscribeRecordedLibrary: (() => void) | undefined;
   let recordedLibraryGeneration = 0;
+  let admissionPreview:
+    | {
+        readonly instance: ReturnType<typeof createAdmissionPreview>;
+        readonly identityKey: string;
+        readonly profileId: string;
+        readonly generation: number;
+      }
+    | undefined;
+  let unsubscribeAdmissionPreview: (() => void) | undefined;
+  let admissionPreviewGeneration = 0;
+  const admissionPreviewActions = new Map<string, (input?: UIActionContext) => void>();
   const recordedLibraryActions = new Map<
     string,
     (input?: UIActionContext) => void | Promise<void>
@@ -713,6 +726,160 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       generation: recordedLibraryGeneration,
       connected: !disposed && transportAvailable && runtimeSnapshot.connection === "connected",
     };
+  }
+
+  function admissionPreviewContext() {
+    const identity = runtimeSnapshot.projection.identity;
+    return {
+      identityKey: JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]),
+      profileId: runtimeSnapshot.profile.id,
+      connected: !disposed && transportAvailable && runtimeSnapshot.connection === "connected",
+    };
+  }
+
+  function currentAdmissionPreviewTarget(): StopTarget | undefined {
+    const target = activeStop;
+    const context = admissionPreviewContext();
+    const identity = runtimeSnapshot.projection.identity;
+    if (
+      !context.connected ||
+      !target ||
+      target.status !== "active" ||
+      target.execution.profileId !== context.profileId ||
+      target.identity.runtimeId !== identity.runtimeId ||
+      target.identity.historyId !== identity.historyId ||
+      target.identity.sessionId !== identity.sessionId
+    )
+      return undefined;
+    const submission = runtimeSnapshot.projection.submissions.find(
+      ({ submissionId }) => submissionId === target.submissionId,
+    );
+    if (
+      !submission ||
+      submission.terminal !== null ||
+      submission.execution === null ||
+      !sameExecution(submission.execution, target.execution)
+    )
+      return undefined;
+    return {
+      identity: { ...target.identity },
+      submissionId: target.submissionId,
+      execution: { ...target.execution },
+    };
+  }
+
+  function admissionPreviewVisible(): boolean {
+    const context = admissionPreviewContext();
+    return (
+      admissionPreview !== undefined &&
+      admissionPreview.generation === admissionPreviewGeneration &&
+      admissionPreview.identityKey === context.identityKey &&
+      admissionPreview.profileId === context.profileId &&
+      context.connected &&
+      !recordedLibrary &&
+      !globalSearch?.isOpen() &&
+      view === "session" &&
+      !disposed
+    );
+  }
+
+  function closeAdmissionPreview(): void {
+    const current = admissionPreview;
+    if (!current) return;
+    admissionPreviewGeneration++;
+    unsubscribeAdmissionPreview?.();
+    unsubscribeAdmissionPreview = undefined;
+    admissionPreview = undefined;
+    current.instance.dispose();
+    refreshAdmissionPreviewActions();
+  }
+
+  function refreshAdmissionPreviewActions(): void {
+    for (const [commandId, action] of admissionPreviewActions) {
+      if (actions[commandId] === action) Reflect.deleteProperty(actions, commandId);
+    }
+    admissionPreviewActions.clear();
+    const current = admissionPreview;
+    if (!current || !admissionPreviewVisible()) return;
+    const captured = admissionPreviewContext();
+    const bindings = [
+      {
+        commandId: "session.admission.preview",
+        nodeId: current.instance.previewNodeId,
+        run: () => {
+          void current.instance.preview();
+        },
+      },
+      {
+        commandId: "session.admission.preview.close",
+        nodeId: current.instance.closeNodeId,
+        run: () => {
+          closeAdmissionPreview();
+          invalidate();
+        },
+      },
+    ] as const;
+    for (const { commandId, nodeId, run } of bindings) {
+      const action = (input?: UIActionContext) => {
+        const live = admissionPreviewContext();
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          input.nodeId !== nodeId ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          actions[commandId] !== action ||
+          admissionPreview !== current ||
+          !admissionPreviewVisible() ||
+          current.generation !== admissionPreviewGeneration ||
+          captured.identityKey !== live.identityKey ||
+          captured.profileId !== live.profileId ||
+          captured.connected !== live.connected
+        )
+          return;
+        run();
+      };
+      admissionPreviewActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+  }
+
+  function reconcileAdmissionPreview(): void {
+    if (!admissionPreview) return;
+    const context = admissionPreviewContext();
+    if (
+      view !== "session" ||
+      !context.connected ||
+      admissionPreview.identityKey !== context.identityKey ||
+      admissionPreview.profileId !== context.profileId
+    )
+      closeAdmissionPreview();
+  }
+
+  function showAdmissionPreview(): void {
+    if (disposed) return;
+    const target = currentAdmissionPreviewTarget();
+    if (!target) return;
+    closeGlobalSearch();
+    closeRecordedLibrary();
+    closeAdmissionPreview();
+    view = "session";
+    const context = admissionPreviewContext();
+    const selection: AdmissionPreviewSelection = {
+      profileId: target.execution.profileId,
+      sessionId: target.identity.sessionId,
+      generation: target.execution.generation,
+      connection: "connected",
+      submissionId: target.submissionId,
+    };
+    const instance = createAdmissionPreview(selection, options.profilePeer);
+    admissionPreview = {
+      instance,
+      identityKey: context.identityKey,
+      profileId: context.profileId,
+      generation: ++admissionPreviewGeneration,
+    };
+    unsubscribeAdmissionPreview = instance.source.subscribe(invalidate);
+    invalidate();
   }
 
   function closeRecordedLibrary(): void {
@@ -764,6 +931,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showRecordedLibrary(): void {
     if (disposed) return;
     closeGlobalSearch();
+    closeAdmissionPreview();
     closeRecordedLibrary();
     view = "session";
     recordedLibrary = createRecordedSessionLibrary(
@@ -784,6 +952,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         globalSearchGeneration,
         view,
         recordedLibraryGeneration,
+        admissionPreviewGeneration,
         editorClosed,
         profileDialogOpen,
         approval?.approvalId,
@@ -819,7 +988,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function searchNavigationCommands() {
     return (
       [
-        ["workspace.session", "Session", view !== "session" || !!recordedLibrary],
+        [
+          "workspace.session",
+          "Session",
+          view !== "session" || !!recordedLibrary || !!admissionPreview,
+        ],
+        [
+          "workspace.admission-preview",
+          "Current admission metadata",
+          currentAdmissionPreviewTarget() !== undefined,
+        ],
         ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
         ["workspace.profiles", "Profiles", view !== "profiles"],
         ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
@@ -945,10 +1123,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function invalidate(): void {
     if (disposed) return;
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
+    reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
     refreshSkillsActions();
     refreshRecordedLibraryActions();
+    refreshAdmissionPreviewActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
   }
@@ -1391,6 +1571,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const commandViewSelected =
         view === "approval" && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
+      const sessionViewSelected = view === "session" && !recordedLibrary && !admissionPreview;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
       const currentDestination = options.nextDestinationForProfile
         ? cachedDestination === undefined
@@ -1432,12 +1613,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             return (
               <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
                 {view === "session"
-                  ? recordedLibrary
-                    ? recordedLibrary.source.render(
-                        recordedLibrary.source.getSnapshot(),
+                  ? admissionPreview
+                    ? admissionPreview.instance.source.render(
+                        admissionPreview.instance.source.getSnapshot(),
                         renderContext,
                       )
-                    : shell.source.render(shell.source.getSnapshot(), renderContext)
+                    : recordedLibrary
+                      ? recordedLibrary.source.render(
+                          recordedLibrary.source.getSnapshot(),
+                          renderContext,
+                        )
+                      : shell.source.render(shell.source.getSnapshot(), renderContext)
                   : commandViewSelected
                     ? commandApprovalView.source.render(
                         commandApprovalView.source.getSnapshot(),
@@ -1447,7 +1633,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               </Stack>
             );
           };
-          if (view !== "session" || recordedLibrary || !visibleUsage)
+          if (view !== "session" || recordedLibrary || admissionPreview || !visibleUsage)
             return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
@@ -1591,12 +1777,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   <Button
                     label="Session"
                     commandId="workspace.session"
-                    disabled={view === "session" && !recordedLibrary}
-                    {...buttonProps(view === "session" && !recordedLibrary)}
+                    disabled={sessionViewSelected}
+                    {...buttonProps(sessionViewSelected)}
                   >
-                    {showSelectionMarker && view === "session" && !recordedLibrary
-                      ? selection
-                      : null}
+                    {showSelectionMarker && sessionViewSelected ? selection : null}
                     Session
                   </Button>
                   <Button
@@ -1717,6 +1901,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (!globalSearch?.isOpen()) refreshTranscriptActions();
       refreshSkillsActions();
       refreshRecordedLibraryActions();
+      refreshAdmissionPreviewActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
@@ -1740,6 +1925,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (disposed) return;
       disposed = true;
       closeRecordedLibrary();
+      closeAdmissionPreview();
       unsubscribeGlobalSearch?.();
       globalSearch?.dispose();
       transientUsage = undefined;
@@ -1758,6 +1944,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (disposed) return;
     closeGlobalSearch();
     closeRecordedLibrary();
+    closeAdmissionPreview();
     view = "session";
     invalidate();
   }
@@ -1790,6 +1977,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function disconnect(): void {
     if (disposed || !transportAvailable) return;
     closeGlobalSearch();
+    closeAdmissionPreview();
     transportAvailable = false;
     session.setConnection("disconnected");
     if (approval) {
@@ -1810,6 +1998,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   Object.assign(actions, {
     "workspace.global-search": showGlobalSearch,
     "workspace.session": showSession,
+    "workspace.admission-preview": showAdmissionPreview,
     "workspace.recorded-identities": showRecordedLibrary,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
