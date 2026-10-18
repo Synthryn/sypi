@@ -188,15 +188,44 @@ void test("user browses reported model identifiers without changing admitted des
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByText("reported-one"), null);
     assert.ok(renderer.screen.queryByText("reported-two"));
+    const retainedOrigins = [
+      "models.use",
+      "models.refresh",
+      "models.close",
+      "models.binding.0",
+    ].map((commandId) => {
+      const target = renderer.output.interaction.commandTargets.find(
+        (item) => item.semanticCommandId === commandId,
+      );
+      assert.ok(target);
+      return { commandId, nodeId: String(target.nodeId) };
+    });
     // Context changes before dispatch must not send the previously highlighted account.
     const beforeSwitch = calls.length;
     live = { ...live, profileId: "profile-before-dispatch", generation: 2 };
+    assert.deepEqual(
+      browser.getActionOrigins(),
+      [],
+      "context changes expire exposed origins before the next render",
+    );
     await browser.inspect();
     assert.equal(calls.length, beforeSwitch);
     await browser.refreshBindings();
     await renderer.user.idle();
     await invokeAction("models.binding.0");
     await renderer.user.idle();
+    for (const retained of retainedOrigins) {
+      assert.equal(
+        browser
+          .getActionOrigins()
+          .some(
+            (origin) =>
+              origin.commandId === retained.commandId && origin.nodeId === retained.nodeId,
+          ),
+        false,
+        "a replacement context must not register the previous context's controls",
+      );
+    }
     const beforeKeyboardUse = calls.length;
     for (let step = 0; step < 12; step++) {
       const target = renderer.screen.getByRole("button", { name: "Use destination in draft" });

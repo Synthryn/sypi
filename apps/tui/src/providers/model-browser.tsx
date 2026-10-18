@@ -62,6 +62,20 @@ function sameModelBrowserContext(a: ModelBrowserContext, b: ModelBrowserContext)
   );
 }
 
+function allocateControlIds() {
+  return {
+    list: allocateNodeId(),
+    dialog: allocateNodeId(),
+    close: allocateNodeId(),
+    refresh: allocateNodeId(),
+    recover: allocateNodeId(),
+    inspect: allocateNodeId(),
+    use: allocateNodeId(),
+    previous: allocateNodeId(),
+    next: allocateNodeId(),
+  };
+}
+
 /** Private client view: configured destinations are selectable; reported IDs are not. */
 export function createModelBrowser(
   peer: Pick<
@@ -88,17 +102,7 @@ export function createModelBrowser(
   let status = "Refresh configured destinations to begin";
   const search = new TextInputController({ maxLength: 128 });
   const searchRef = createInputRef(search);
-  const listId = allocateNodeId();
-  const controlIds = {
-    dialog: allocateNodeId(),
-    close: allocateNodeId(),
-    refresh: allocateNodeId(),
-    recover: allocateNodeId(),
-    inspect: allocateNodeId(),
-    use: allocateNodeId(),
-    previous: allocateNodeId(),
-    next: allocateNodeId(),
-  };
+  let controlIds = allocateControlIds();
   let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = Object.freeze([]);
   const selection = new ListController({
     items: [],
@@ -122,6 +126,9 @@ export function createModelBrowser(
     const next = getContext();
     if (sameModelBrowserContext(identity, next)) return;
     identity = { ...next };
+    // Retained input must not acquire the replacement context's authority.
+    controlIds = allocateControlIds();
+    actionOrigins = Object.freeze([]);
     revision++;
     bindings = [];
     updateRows();
@@ -296,6 +303,8 @@ export function createModelBrowser(
     reconcile();
     if (!closed || !identity.open || !identity.connected) return;
     closed = false;
+    controlIds = allocateControlIds();
+    actionOrigins = Object.freeze([]);
     revision++;
     busy = false;
     bindings = [];
@@ -436,7 +445,7 @@ export function createModelBrowser(
               disabled={!enabled}
             />
             <List
-              id={listId}
+              id={controlIds.list}
               controller={selection}
               label="Configured destinations"
               items={items}
@@ -515,7 +524,10 @@ export function createModelBrowser(
     inspect,
     recoverDraft,
     canPublishDraft,
-    getActionOrigins: () => actionOrigins,
+    getActionOrigins: () => {
+      reconcile();
+      return actionOrigins;
+    },
     close,
     reopen,
     dispose() {

@@ -118,6 +118,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
   let heldMethod: string | undefined;
   let releaseHeld: (() => void) | undefined;
   let loseMutation = false;
+  let expectedSelectionProfile = "work";
   function view(profileId: string) {
     base.openDraft(profileId);
     return {
@@ -154,7 +155,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
           modelIds: ["reported-one", "reported-two"],
         };
       } else if (request.method === "client.profile.authReferences.select") {
-        const profileId = "work";
+        const profileId = expectedSelectionProfile;
         assert.deepEqual(params, {
           profileId,
           credentialReference: "account-b",
@@ -344,6 +345,9 @@ function fixture(mode: "full" | "minimal", configured = true) {
     searchCommands,
     retain,
     origin,
+    expectSelectionProfile(profileId: string) {
+      expectedSelectionProfile = profileId;
+    },
     hold(method: string) {
       heldMethod = method;
     },
@@ -571,6 +575,11 @@ void test("workspace model browser fences stale context and holds uncertain draf
     try {
       await changed.idle();
       await changed.open();
+      await changed.click("button", "Refresh configured destinations");
+      await changed.click("listitem", destinationB);
+      const retainedInputs = ["models.use", "models.refresh", "models.close"].map((commandId) =>
+        changed.origin(commandId),
+      );
       const staleRefresh = changed.retain("models.refresh");
       changed.hold("client.profile.providerBindings.list");
       await changed.click("button", "Refresh configured destinations");
@@ -584,12 +593,68 @@ void test("workspace model browser fences stale context and holds uncertain draf
         );
         changed.workspace.updateSnapshot(next.snapshot, next.frame, undefined, next.stop);
       }
+      const immediateActions = retainedInputs.map((input) => {
+        const action = changed.workspace.actions[input.commandId];
+        assert.ok(action);
+        return { action, input };
+      });
+      for (const { action, input } of immediateActions) void action(input);
+      assert.equal(
+        changed.rpc.length,
+        count,
+        "pre-render origins must not send in the new context",
+      );
+      assert.equal(
+        changed.catalog.resolve("model-host", transition === "profile" ? "personal" : "work")
+          .sections.authReferences.values["modelReference"],
+        "model-a",
+      );
       changed.release();
       await changed.idle();
+      assert.ok(changed.renderer.screen.queryByRole("button", { name: "Close" }));
       await staleRefresh();
       await changed.idle();
       assert.equal(changed.rpc.length, count, "stale context must not send or automatically retry");
       assert.equal(changed.renderer.screen.queryByRole("listitem", { name: destinationB }), null);
+      if (transition !== "disconnect") {
+        const profileId = transition === "profile" ? "personal" : "work";
+        changed.expectSelectionProfile(profileId);
+        await changed.enter("button", "Refresh configured destinations");
+        await changed.click("listitem", destinationB);
+        const beforeRetained = changed.rpc.length;
+        for (const input of retainedInputs) {
+          const currentAction = changed.workspace.actions[input.commandId];
+          assert.ok(currentAction);
+          await currentAction(input);
+          await changed.idle();
+        }
+        assert.equal(
+          changed.rpc.length,
+          beforeRetained,
+          "old origins cannot invoke current wrappers",
+        );
+        assert.equal(
+          changed.catalog.resolve("model-host", profileId).sections.authReferences.values[
+            "modelReference"
+          ],
+          "model-a",
+        );
+        assert.ok(changed.renderer.screen.queryByRole("button", { name: "Close" }));
+        if (transition === "session") await changed.click("button", "Use destination in draft");
+        else await changed.enter("button", "Use destination in draft");
+        assert.deepEqual(changed.rpc.slice(beforeRetained), [
+          {
+            method: "client.profile.authReferences.select",
+            params: { profileId, credentialReference: "account-b", modelReference: "model-b" },
+          },
+        ]);
+        assert.equal(
+          changed.catalog.resolve("model-host", profileId).sections.authReferences.values[
+            "modelReference"
+          ],
+          "model-b",
+        );
+      }
       await changed.click("button", "Close");
       assert.deepEqual(changed.publications, []);
       assert.deepEqual(changed.sends, []);
