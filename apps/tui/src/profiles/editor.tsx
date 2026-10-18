@@ -1,6 +1,12 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
+import {
+  createAppSource,
+  createControllerSource,
+  type UIActionContext,
+  type UIElement,
+} from "sytui";
+import { collectSceneNodeIds } from "@sytui/jsx";
 import {
   AppShell,
   Button,
@@ -51,6 +57,7 @@ import {
   type OptionalAppearanceSettings,
 } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import type {
+  RemoteProfilePeer,
   RemoteProfilePeerWithProviderBindings,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -61,6 +68,9 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 import { NAMED_APPEARANCE_PRESETS, type NamedAppearancePresetName } from "../presentation/full.tsx";
+import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
+import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
+import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -74,6 +84,11 @@ export interface ProfileAppearancePreview {
 }
 
 export interface ProfileEditorPeer {
+  openWorkspace?: RemoteProfilePeer["openWorkspace"];
+  listReportedModels?: RemoteProfilePeerWithProviderBindings["listReportedModels"];
+  getMcpSettings?: RemoteProfilePeer["getMcpSettings"];
+  setMcpSettings?: RemoteProfilePeer["setMcpSettings"];
+  clearMcpSettings?: RemoteProfilePeer["clearMcpSettings"];
   openDraft(profileId: string): void;
   loadDraft?(profileId: string): Promise<ResolvedProfile>;
   resolveDraft(profileId: string): ResolvedProfile;
@@ -387,7 +402,38 @@ export function createProfileEditor(
   onProfilesChanged?: (snapshot?: RemoteWorkspaceSnapshot) => void,
   isConnected: () => boolean = () => true,
   getPalette?: () => PresentationPalette | undefined,
+  modelDraftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
+  renderTaskControls?: (columns: number) => UIElement,
+  getSettingsOwner?: () => string,
 ) {
+  type SettingsDialog = "models" | "mcp";
+  let settingsDialog: SettingsDialog | undefined;
+  let settingsGeneration = 0;
+  let settingsOpening = false;
+  let settingsRevision = -1;
+  let settingsProfileId = "";
+  let settingsSessionId = "";
+  let settingsOwner: string | undefined;
+  let models: ReturnType<typeof createModelBrowser> | undefined;
+  let mcp: ReturnType<typeof createMcpSettingsEditor> | undefined;
+  let unsubscribeModels: (() => void) | undefined;
+  let unsubscribeMcp: (() => void) | undefined;
+  let settingsColumns = 80;
+  let settingsEditableProfile = initial.id;
+  let settingsEditableRevision = 0;
+  let settingsControlIds = {
+    models: allocateNodeId(),
+    mcp: allocateNodeId(),
+    back: allocateNodeId(),
+  };
+  let settingsOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
+  const profileControlIds = new Map<string, string>();
+  const profilePromptIds = new Map<string, string>();
+  let profileOriginScope: string | undefined;
+  let profilePromptScope: string | undefined;
+  let profileOriginsAvailability: string | undefined;
+  let profilePromptGeneration = 0;
+  let profileOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
   let status = "Temporary preview · Save to publish";
@@ -449,6 +495,7 @@ export function createProfileEditor(
     suppressSkillsUpdate = false;
   }
   const unsubscribeSkills = skillsSelection.subscribe?.(() => {
+    if (editorMutationBlocked()) return;
     const value = skillsSelection.snapshot.value;
     if (
       suppressSkillsUpdate ||
@@ -554,6 +601,7 @@ export function createProfileEditor(
   }
 
   function updateInstructionsFromInput(): void {
+    if (editorMutationBlocked()) return;
     const text = instructionsText.snapshot.value;
     if (suppressInstructionsUpdate || text === lastInstructionsText) return;
     lastInstructionsText = text;
@@ -645,6 +693,7 @@ export function createProfileEditor(
   }
 
   function updateDraftNameFromInput(): void {
+    if (editorMutationBlocked()) return;
     const displayName = draftName.snapshot.value;
     if (suppressDraftNameUpdate || displayName === lastDraftName) return;
     lastDraftName = displayName;
@@ -728,9 +777,13 @@ export function createProfileEditor(
       const theme = themeValue(resolved);
       const optionalAppearance = optionalAppearanceSettings(resolved);
       const palette = getPalette?.();
-      const canWrite = isConnected();
+      const canWrite = isConnected() && !editorMutationBlocked();
       const displayStatus = displayAppearanceText(
-        canWrite ? status : "Disconnected · profile controls unavailable",
+        !isConnected()
+          ? "Disconnected · profile controls unavailable"
+          : !canPublishSettingsDraft()
+            ? "Destination outcome unresolved · Models: Read back draft before Save"
+            : status,
         palette?.textDisplay,
       );
       const provenance = resolved?.sections.appearance.provenance["/theme"];
@@ -1106,6 +1159,7 @@ export function createProfileEditor(
               },
             }
           : {};
+      const closeButtonProps = compactButtonProps("Close");
       const compactInputStyle = compact
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
@@ -1219,14 +1273,16 @@ export function createProfileEditor(
                   : {})}
               />
               <Button
-                id="profile-editor-close"
+                id={profileActionId("profile.close.request")}
                 label="Close editor"
                 commandId="profile.close.request"
                 disabled={!canWrite || saving || profileState === "pending"}
                 className="bg-surface"
+                {...closeButtonProps}
                 {...(palette
                   ? {
                       style: {
+                        ...closeButtonProps.style,
                         paint: {
                           background: palette.surface,
                           foreground: appearanceTextColor(
@@ -1240,6 +1296,24 @@ export function createProfileEditor(
                   : {})}
               >
                 Close
+              </Button>
+              <Button
+                id={settingsControlIds.models}
+                label="Models"
+                commandId="profile.settings.models"
+                disabled={!canFocusSettings("models")}
+                {...compactButtonProps("Models")}
+              >
+                Models
+              </Button>
+              <Button
+                id={settingsControlIds.mcp}
+                label="MCP preferences"
+                commandId="profile.settings.mcp"
+                disabled={!canFocusSettings("mcp")}
+                {...compactButtonProps("MCP preferences")}
+              >
+                MCP preferences
               </Button>
             </Stack>
           }
@@ -1291,6 +1365,7 @@ export function createProfileEditor(
           >
             {peer.listProfiles ? (
               <Select
+                id={profileActionId("profile.select")}
                 label="Saved profiles"
                 items={peer.listProfiles().map((profile) => {
                   const commandId = peer.profileCommandId?.(profile.id);
@@ -1353,6 +1428,7 @@ export function createProfileEditor(
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
+                id={profileActionId("profile.discard")}
                 commandId="profile.discard"
                 disabled={
                   !canWrite || resolved === null || resolved.profileId !== identity.id || saving
@@ -1364,15 +1440,18 @@ export function createProfileEditor(
               </Button>
               <Button
                 label="Save"
+                id={profileActionId("profile.save")}
                 commandId="profile.save"
-                disabled={!canEdit || saving || providerBindingSelectionError}
+                disabled={
+                  !canEdit || saving || providerBindingSelectionError || !canPublishSettingsDraft()
+                }
                 className="bg-accent fg-text"
                 {...compactButtonProps("Save", true)}
               >
                 Save
               </Button>
               <Button
-                id="profile-editor-delete"
+                id={profileActionId("profile.delete.request")}
                 label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
                 commandId="profile.delete.request"
                 disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
@@ -1394,6 +1473,7 @@ export function createProfileEditor(
                 <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                   <Button
                     label="Create profile"
+                    id={profileActionId("profile.create")}
                     commandId="profile.create"
                     disabled={!canWrite || saving || profileState === "pending"}
                     className="bg-raised"
@@ -1403,8 +1483,14 @@ export function createProfileEditor(
                   </Button>
                   <Button
                     label="Save as copy"
+                    id={profileActionId("profile.copy")}
                     commandId="profile.copy"
-                    disabled={!canUseCurrent || saving || providerBindingSelectionError}
+                    disabled={
+                      !canUseCurrent ||
+                      saving ||
+                      providerBindingSelectionError ||
+                      !canPublishSettingsDraft()
+                    }
                     className="bg-raised"
                     {...compactButtonProps("Save as copy")}
                   >
@@ -1420,6 +1506,7 @@ export function createProfileEditor(
                   <Button
                     label={compactAuthReferenceToggleLabel}
                     commandId="profile.authReferences.detail.toggle"
+                    id={profileActionId("profile.authReferences.detail.toggle")}
                     disabled={
                       saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                     }
@@ -1433,6 +1520,7 @@ export function createProfileEditor(
                   <Button
                     label="Show plugin configuration controls"
                     commandId="profile.pluginConfiguration.section"
+                    id={profileActionId("profile.pluginConfiguration.section")}
                     disabled={
                       saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                     }
@@ -1446,6 +1534,7 @@ export function createProfileEditor(
                   <Button
                     label={compactSectionButtonLabel}
                     commandId="profile.section.toggle"
+                    id={profileActionId("profile.section.toggle")}
                     disabled={
                       saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                     }
@@ -1467,6 +1556,7 @@ export function createProfileEditor(
                     : "Edit optional appearance"
                 }
                 commandId="profile.appearance.optional.toggle"
+                id={profileActionId("profile.appearance.optional.toggle")}
                 disabled={saving || closePromptOpen || deletePromptOpen}
                 className="bg-raised"
                 {...compactButtonProps(
@@ -1480,6 +1570,7 @@ export function createProfileEditor(
               <Button
                 label="Show instructions controls"
                 commandId="profile.instructions.section"
+                id={profileActionId("profile.instructions.section")}
                 disabled={
                   saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                 }
@@ -1498,6 +1589,7 @@ export function createProfileEditor(
                 <Button
                   label="Show instructions controls"
                   commandId="profile.instructions.section"
+                  id={profileActionId("profile.instructions.section")}
                   disabled={
                     saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                   }
@@ -1529,12 +1621,14 @@ export function createProfileEditor(
                       checked={theme === "dark"}
                       disabled={!canEdit || saving}
                       commandId="profile.theme.toggle"
+                      id={profileActionId("profile.theme.toggle")}
                       {...compactInputProps}
                     />
                     <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                       <Button
                         label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
                         commandId="profile.theme.revert"
+                        id={profileActionId("profile.theme.revert")}
                         disabled={!canRevertTheme}
                         className="bg-raised"
                         {...compactButtonProps(
@@ -1546,6 +1640,7 @@ export function createProfileEditor(
                       <Button
                         label={appearanceFreezeLabel}
                         commandId="profile.appearance.freeze"
+                        id={profileActionId("profile.appearance.freeze")}
                         disabled={!canFreezeAppearance}
                         className="bg-raised"
                         {...compactButtonProps(appearanceFreezeText)}
@@ -1555,6 +1650,7 @@ export function createProfileEditor(
                       <Button
                         label={appearanceDetachLabel}
                         commandId="profile.appearance.detach"
+                        id={profileActionId("profile.appearance.detach")}
                         disabled={!canDetachAppearance}
                         className="bg-raised"
                         {...compactButtonProps(appearanceDetachText)}
@@ -1583,6 +1679,7 @@ export function createProfileEditor(
                             : "Source choice unsupported"
                         }
                         commandId="profile.appearance.follow"
+                        id={profileActionId("profile.appearance.follow")}
                         disabled={!canChooseAppearanceSource}
                         className="bg-raised"
                         style={{ layout: { width: { kind: "cells", value: 8 } } }}
@@ -1600,6 +1697,7 @@ export function createProfileEditor(
                         <Button
                           label={`Preview ${name} palette`}
                           commandId={`profile.appearance.preset.${name.toLowerCase()}`}
+                          id={profileActionId(`profile.appearance.preset.${name.toLowerCase()}`)}
                           disabled={!canUpdateAppearanceSettings}
                           className="bg-raised"
                           {...compactButtonProps(name)}
@@ -1613,6 +1711,7 @@ export function createProfileEditor(
                         <Button
                           label="Optional appearance colors"
                           commandId="profile.appearance.optional.colors"
+                          id={profileActionId("profile.appearance.optional.colors")}
                           disabled={saving || closePromptOpen || deletePromptOpen}
                           className="bg-raised"
                           {...compactButtonProps("Colors", optionalAppearanceTab === "colors")}
@@ -1622,6 +1721,7 @@ export function createProfileEditor(
                         <Button
                           label="Optional appearance modes"
                           commandId="profile.appearance.optional.modes"
+                          id={profileActionId("profile.appearance.optional.modes")}
                           disabled={saving || closePromptOpen || deletePromptOpen}
                           className="bg-raised"
                           {...compactButtonProps("Modes", optionalAppearanceTab === "modes")}
@@ -1642,6 +1742,7 @@ export function createProfileEditor(
                         />
                         <Select
                           label="Appearance color role"
+                          id={profileActionId("profile.appearance.color-role")}
                           items={APPEARANCE_COLOR_ROLES.map((role) => ({
                             id: role,
                             label: role,
@@ -1675,6 +1776,7 @@ export function createProfileEditor(
                           <Button
                             label="Preview appearance color"
                             commandId="profile.appearance.color.preview"
+                            id={profileActionId("profile.appearance.color.preview")}
                             disabled={!canUpdateAppearanceSettings || !colorIsValid}
                             className="bg-raised"
                             {...compactButtonProps("Preview color", true)}
@@ -1684,6 +1786,7 @@ export function createProfileEditor(
                           <Button
                             label="Reset appearance color override"
                             commandId="profile.appearance.color.reset"
+                            id={profileActionId("profile.appearance.color.reset")}
                             disabled={
                               !canUpdateAppearanceSettings ||
                               !hasLocalAppearanceOverride(identity, resolved, selectedColorPath)
@@ -1718,11 +1821,13 @@ export function createProfileEditor(
                             checked={contrast === "high"}
                             disabled={!canUpdateAppearanceSettings}
                             commandId="profile.appearance.contrast.toggle"
+                            id={profileActionId("profile.appearance.contrast.toggle")}
                             {...compactInputProps}
                           />
                           <Button
                             label="Reset contrast override"
                             commandId="profile.appearance.contrast.reset"
+                            id={profileActionId("profile.appearance.contrast.reset")}
                             disabled={
                               !canUpdateAppearanceSettings ||
                               !hasLocalAppearanceOverride(identity, resolved, "/contrast")
@@ -1748,11 +1853,13 @@ export function createProfileEditor(
                             checked={spacing === "compact"}
                             disabled={!canUpdateAppearanceSettings}
                             commandId="profile.appearance.spacing.toggle"
+                            id={profileActionId("profile.appearance.spacing.toggle")}
                             {...compactInputProps}
                           />
                           <Button
                             label="Reset spacing override"
                             commandId="profile.appearance.spacing.reset"
+                            id={profileActionId("profile.appearance.spacing.reset")}
                             disabled={
                               !canUpdateAppearanceSettings ||
                               !hasLocalAppearanceOverride(identity, resolved, "/spacing")
@@ -1778,11 +1885,13 @@ export function createProfileEditor(
                             checked={textDisplay === "ascii"}
                             disabled={!canUpdateAppearanceSettings}
                             commandId="profile.appearance.text-display.toggle"
+                            id={profileActionId("profile.appearance.text-display.toggle")}
                             {...compactInputProps}
                           />
                           <Button
                             label="Reset text display override"
                             commandId="profile.appearance.text-display.reset"
+                            id={profileActionId("profile.appearance.text-display.reset")}
                             disabled={
                               !canUpdateAppearanceSettings ||
                               !hasLocalAppearanceOverride(identity, resolved, "/textDisplay")
@@ -1868,6 +1977,7 @@ export function createProfileEditor(
                   <>
                     <List
                       label="Configured provider choices"
+                      id={profileActionId("profile.authReferences.binding.choose")}
                       items={providerBindingChoices.map(({ id, label }) => ({
                         id,
                         label,
@@ -1901,6 +2011,7 @@ export function createProfileEditor(
                     <Button
                       label="Use configured provider"
                       commandId="profile.authReferences.binding.use"
+                      id={profileActionId("profile.authReferences.binding.use")}
                       disabled={!canUseSelectedProviderBinding}
                       className="bg-raised"
                     >
@@ -1919,6 +2030,7 @@ export function createProfileEditor(
                   <Button
                     label={authReferencesFreezeLabel}
                     commandId="profile.authReferences.freeze"
+                    id={profileActionId("profile.authReferences.freeze")}
                     disabled={!canFreezeAuthReferences}
                     className="bg-raised"
                     {...compactButtonProps(authReferencesFreezeText)}
@@ -1928,6 +2040,7 @@ export function createProfileEditor(
                   <Button
                     label={authReferencesDetachLabel}
                     commandId="profile.authReferences.detach"
+                    id={profileActionId("profile.authReferences.detach")}
                     disabled={!canDetachAuthReferences}
                     className="bg-raised"
                     {...compactButtonProps(authReferencesDetachText)}
@@ -1956,6 +2069,7 @@ export function createProfileEditor(
                         : "Auth source choice unsupported"
                     }
                     commandId="profile.authReferences.follow"
+                    id={profileActionId("profile.authReferences.follow")}
                     disabled={!canChooseAuthReferencesSource}
                     className="bg-raised"
                     style={{ layout: { width: { kind: "cells", value: 8 } } }}
@@ -1989,6 +2103,7 @@ export function createProfileEditor(
                   <Button
                     label={pluginConfigurationFreezeLabel}
                     commandId="profile.pluginConfiguration.freeze"
+                    id={profileActionId("profile.pluginConfiguration.freeze")}
                     disabled={!canFreezePluginConfiguration}
                     className="bg-raised"
                     {...compactButtonProps(pluginConfigurationFreezeText)}
@@ -1998,6 +2113,7 @@ export function createProfileEditor(
                   <Button
                     label={pluginConfigurationDetachLabel}
                     commandId="profile.pluginConfiguration.detach"
+                    id={profileActionId("profile.pluginConfiguration.detach")}
                     disabled={!canDetachPluginConfiguration}
                     className="bg-raised"
                     {...compactButtonProps(pluginConfigurationDetachText)}
@@ -2030,6 +2146,7 @@ export function createProfileEditor(
                         : "Plugin configuration source choice unsupported"
                     }
                     commandId="profile.pluginConfiguration.follow"
+                    id={profileActionId("profile.pluginConfiguration.follow")}
                     disabled={!canChoosePluginConfigurationSource}
                     className="bg-raised"
                     style={{ layout: { width: { kind: "cells", value: 8 } } }}
@@ -2092,6 +2209,7 @@ export function createProfileEditor(
                   <Button
                     label="Follow Skills source"
                     commandId="profile.skills.follow"
+                    id={profileActionId("profile.skills.follow")}
                     disabled={!canWrite || saving || !peer.setSkillsFollowSource}
                   >
                     Follow
@@ -2099,6 +2217,7 @@ export function createProfileEditor(
                   <Button
                     label="Freeze followed Skills"
                     commandId="profile.skills.freeze"
+                    id={profileActionId("profile.skills.freeze")}
                     disabled={
                       !canWrite ||
                       saving ||
@@ -2112,6 +2231,7 @@ export function createProfileEditor(
                   <Button
                     label="Detach Skills source"
                     commandId="profile.skills.detach"
+                    id={profileActionId("profile.skills.detach")}
                     disabled={!canWrite || saving || !peer.detachSkillsSource}
                   >
                     Detach
@@ -2119,6 +2239,7 @@ export function createProfileEditor(
                   <Button
                     label="Clear local Skills selection"
                     commandId="profile.skills.clear"
+                    id={profileActionId("profile.skills.clear")}
                     disabled={!canWrite || saving || !peer.clearSkillsSelection}
                   >
                     Inherit
@@ -2165,6 +2286,7 @@ export function createProfileEditor(
                   <Button
                     label={instructionsFreezeLabel}
                     commandId="profile.instructions.freeze"
+                    id={profileActionId("profile.instructions.freeze")}
                     disabled={!canFreezeInstructions}
                     className="bg-raised"
                     {...compactButtonProps(instructionsFreezeText)}
@@ -2174,6 +2296,7 @@ export function createProfileEditor(
                   <Button
                     label={instructionsDetachLabel}
                     commandId="profile.instructions.detach"
+                    id={profileActionId("profile.instructions.detach")}
                     disabled={!canDetachInstructions}
                     className="bg-raised"
                     {...compactButtonProps(instructionsDetachText)}
@@ -2198,6 +2321,7 @@ export function createProfileEditor(
                   <Button
                     label="Follow instructions source"
                     commandId="profile.instructions.follow"
+                    id={profileActionId("profile.instructions.follow")}
                     disabled={!canChooseInstructionsSource}
                     className="bg-raised"
                     style={{ layout: { width: { kind: "cells", value: 8 } } }}
@@ -2209,13 +2333,16 @@ export function createProfileEditor(
             ) : null}
           </Panel>
           <ConfirmDialog
+            id={profilePromptId("profile.close.dismiss")}
+            confirmId={profilePromptId("profile.close.save")}
+            cancelId={profilePromptId("profile.close.cancel")}
             columns={columns}
             label="Unsaved profile changes"
             title="Save changes before closing?"
             message="Your profile draft has unsaved changes."
             description={displayAppearanceText(closeStatus, palette?.textDisplay)}
             open={closePromptOpen && canWrite}
-            invokerId="profile-editor-close"
+            invokerId={profileActionId("profile.close.request")}
             confirmLabel="Save and close"
             cancelLabel="Cancel"
             confirmCommandId="profile.close.save"
@@ -2223,10 +2350,12 @@ export function createProfileEditor(
             closeCommandId="profile.close.dismiss"
             defaultAction="cancel"
             loading={saving}
+            confirmDisabled={!canPublishSettingsDraft()}
           >
             <Button
               label="Discard changes"
               commandId="profile.close.discard"
+              id={profilePromptId("profile.close.discard")}
               disabled={!canWrite || saving}
               className="bg-raised"
             >
@@ -2234,13 +2363,16 @@ export function createProfileEditor(
             </Button>
           </ConfirmDialog>
           <ConfirmDialog
+            id={profilePromptId("profile.delete.dismiss")}
+            confirmId={profilePromptId("profile.delete.confirm")}
+            cancelId={profilePromptId("profile.delete.cancel")}
             columns={columns}
             label="Delete profile"
             title={`Delete ${identity.id}?`}
             message="Future uses defaults."
             description="Admitted settings stay unchanged."
             open={deletePromptOpen && canWrite}
-            invokerId="profile-editor-delete"
+            invokerId={profileActionId("profile.delete.request")}
             severity="destructive"
             confirmLabel="Confirm delete"
             cancelLabel="Keep profile"
@@ -2441,6 +2573,7 @@ export function createProfileEditor(
     },
     successStatus: string,
   ): Promise<void> {
+    if (editorMutationBlocked()) return;
     if (
       disposed ||
       closed ||
@@ -2482,6 +2615,7 @@ export function createProfileEditor(
   }
 
   async function updateAppearancePreset(name: NamedAppearancePresetName): Promise<void> {
+    if (editorMutationBlocked()) return;
     if (
       disposed ||
       closed ||
@@ -2559,6 +2693,8 @@ export function createProfileEditor(
       | Promise<ProfileDraftCopyResult>,
   ): Promise<void> {
     if (saving || disposed || closed || !isConnected()) return Promise.resolve();
+    if (editorMutationBlocked()) return;
+    if (operation === "copy" && !canPublishSettingsDraft()) return;
     saving = true;
     status = operation === "create" ? "Creating profile" : "Saving as copy";
     refresh();
@@ -2582,6 +2718,10 @@ export function createProfileEditor(
       }
       if (draftNameUpdateFailed) {
         fail("Profile name update failed · draft kept");
+        return;
+      }
+      if (operation === "copy" && !canPublishSettingsDraft()) {
+        fail("Destination outcome unresolved · read back draft in Models before copying");
         return;
       }
       const result = await request();
@@ -2645,7 +2785,485 @@ export function createProfileEditor(
     source: appSource,
   });
 
+  function canPublishSettingsDraft(): boolean {
+    reconcileSettings();
+    return (
+      !modelDraftState.unknownDrafts.has(identity.id) &&
+      !modelDraftState.pendingDrafts.has(identity.id)
+    );
+  }
+
+  function reconcileProfileOrigins(): void {
+    const scope = JSON.stringify([
+      getSettingsOwner?.(),
+      identity.id,
+      selectionRevision,
+      isConnected(),
+      disposed,
+      closed,
+    ]);
+    if (scope !== profileOriginScope) {
+      profileOriginScope = scope;
+      profileControlIds.clear();
+      profilePromptIds.clear();
+      profileOrigins = [];
+    }
+    const promptScope = JSON.stringify([
+      profilePromptGeneration,
+      closePromptOpen,
+      deletePromptOpen,
+      deletePromptProfileId,
+      deletePromptRevision,
+    ]);
+    if (promptScope !== profilePromptScope) {
+      profilePromptScope = promptScope;
+      profilePromptIds.clear();
+      profileOrigins = [];
+    }
+    const availability = JSON.stringify([
+      saving,
+      settingsOpening,
+      settingsDialog,
+      closePromptOpen,
+      deletePromptOpen,
+      profilesOpen,
+      appearanceColorRoleOpen,
+      optionalAppearanceOpen,
+      optionalAppearanceTab,
+      compactSection,
+      skillsVisible,
+      profileState,
+      resolved !== null,
+    ]);
+    if (availability !== profileOriginsAvailability) {
+      profileOriginsAvailability = availability;
+      profileOrigins = [];
+    }
+  }
+
+  function profileActionId(commandId: string): string {
+    reconcileProfileOrigins();
+    let id = profileControlIds.get(commandId);
+    if (id === undefined) {
+      id = allocateNodeId();
+      profileControlIds.set(commandId, id);
+    }
+    return id;
+  }
+
+  function profilePromptId(commandId: string): string {
+    reconcileProfileOrigins();
+    let id = profilePromptIds.get(commandId);
+    if (id === undefined) {
+      id = allocateNodeId();
+      profilePromptIds.set(commandId, id);
+    }
+    return id;
+  }
+
+  function canFocusSettings(dialog: SettingsDialog): boolean {
+    reconcileSettings();
+    const supported =
+      typeof peer.openWorkspace === "function" &&
+      (dialog === "models"
+        ? typeof peer.listProviderBindings === "function" &&
+          typeof peer.selectProviderBinding === "function" &&
+          typeof peer.loadDraft === "function"
+        : typeof peer.getMcpSettings === "function" &&
+          typeof peer.setMcpSettings === "function" &&
+          typeof peer.clearMcpSettings === "function");
+    return (
+      supported &&
+      !disposed &&
+      !closed &&
+      !saving &&
+      !closePromptOpen &&
+      !deletePromptOpen &&
+      !profilesOpen &&
+      !appearanceColorRoleOpen &&
+      isConnected() &&
+      profileState === "available"
+    );
+  }
+
+  function canOpenSettings(dialog: SettingsDialog): boolean {
+    return canFocusSettings(dialog) && !settingsOpening && !settingsDialog;
+  }
+
+  function settingsContext(dialog: SettingsDialog) {
+    reconcileSettings();
+    return {
+      profileId: settingsProfileId,
+      sessionId: settingsSessionId,
+      generation: settingsGeneration,
+      open:
+        !disposed &&
+        !closed &&
+        !saving &&
+        settingsDialog === dialog &&
+        settingsRevision === selectionRevision &&
+        settingsProfileId === identity.id,
+      connected: isConnected(),
+    };
+  }
+
+  function editorMutationBlocked(): boolean {
+    reconcileSettings();
+    return settingsOpening || settingsDialog !== undefined;
+  }
+
+  function retireMcp(): void {
+    unsubscribeMcp?.();
+    unsubscribeMcp = undefined;
+    mcp?.dispose();
+    mcp = undefined;
+  }
+
+  function retireModels(): void {
+    unsubscribeModels?.();
+    unsubscribeModels = undefined;
+    models?.dispose();
+    models = undefined;
+  }
+
+  function closeSettings(): void {
+    settingsDialog = undefined;
+    settingsGeneration++;
+    settingsOpening = false;
+    retireModels();
+    retireMcp();
+    try {
+      resolved = peer.resolveDraft(identity.id);
+    } catch {
+      resolved = null;
+    }
+    refresh();
+  }
+
+  function reconcileSettings(): void {
+    // The host key tracks runtime/history/session/execution and connection, not the editable profile.
+    const owner = getSettingsOwner?.() ?? JSON.stringify([selectionRevision, isConnected()]);
+    if (
+      (settingsOwner !== undefined && settingsOwner !== owner) ||
+      settingsEditableProfile !== identity.id ||
+      settingsEditableRevision !== selectionRevision
+    ) {
+      settingsDialog = undefined;
+      settingsGeneration++;
+      settingsOpening = false;
+      retireModels();
+      retireMcp();
+      settingsControlIds = {
+        models: allocateNodeId(),
+        mcp: allocateNodeId(),
+        back: allocateNodeId(),
+      };
+      settingsOrigins = [];
+    }
+    settingsOwner = owner;
+    settingsEditableProfile = identity.id;
+    settingsEditableRevision = selectionRevision;
+    if (
+      settingsDialog &&
+      (!isConnected() ||
+        settingsRevision !== selectionRevision ||
+        settingsProfileId !== identity.id ||
+        disposed ||
+        closed)
+    ) {
+      settingsDialog = undefined;
+      settingsGeneration++;
+      retireModels();
+      retireMcp();
+    }
+  }
+
+  function settingsTaskControls(columns: number): UIElement {
+    return (
+      <Stack direction="column" gap={0}>
+        <Button
+          id={settingsControlIds.back}
+          label="Back to settings"
+          commandId="profile.settings.back"
+          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+        >
+          Back to settings
+        </Button>
+        {renderTaskControls?.(columns) ?? null}
+      </Stack>
+    );
+  }
+
+  async function openSettings(dialog: SettingsDialog): Promise<void> {
+    if (!canOpenSettings(dialog)) return;
+    const openWorkspace = peer.openWorkspace?.bind(peer);
+    const listProviderBindings = peer.listProviderBindings?.bind(peer);
+    const selectProviderBinding = peer.selectProviderBinding?.bind(peer);
+    const loadDraft = peer.loadDraft?.bind(peer);
+    const getMcpSettings = peer.getMcpSettings?.bind(peer);
+    const setMcpSettings = peer.setMcpSettings?.bind(peer);
+    const clearMcpSettings = peer.clearMcpSettings?.bind(peer);
+    if (
+      !openWorkspace ||
+      (dialog === "models"
+        ? !listProviderBindings || !selectProviderBinding || !loadDraft
+        : !getMcpSettings || !setMcpSettings || !clearMcpSettings)
+    ) {
+      status = "Settings methods unavailable · profile draft kept";
+      refresh();
+      return;
+    }
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    const generation = ++settingsGeneration;
+    settingsControlIds.back = allocateNodeId();
+    settingsOpening = true;
+    refresh();
+    try {
+      const snapshot = await openWorkspace();
+      reconcileSettings();
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        !isConnected() ||
+        generation !== settingsGeneration ||
+        revision !== selectionRevision ||
+        identity.id !== profileId
+      )
+        return;
+      if (snapshot.runtime.connection !== "connected") {
+        status = "Settings context changed · reopen from the current profile";
+        return;
+      }
+      settingsProfileId = profileId;
+      settingsSessionId = JSON.stringify(snapshot.runtime.projection.identity);
+      settingsRevision = revision;
+      settingsDialog = dialog;
+      settingsControlIds = { ...settingsControlIds, back: allocateNodeId() };
+      if (dialog === "models") {
+        if (!listProviderBindings || !selectProviderBinding || !loadDraft) return;
+        if (!models) {
+          models = createModelBrowser(
+            {
+              listProviderBindings,
+              selectProviderBinding,
+              loadDraft,
+              ...(peer.listReportedModels
+                ? { listReportedModels: peer.listReportedModels.bind(peer) }
+                : {}),
+            },
+            () => settingsContext("models"),
+            closeSettings,
+            settingsControlIds.models,
+            {
+              ...modelDraftState,
+              onPendingSettled: () => {
+                modelDraftState.onPendingSettled?.();
+                if (!disposed) refresh();
+              },
+            },
+            () => settingsTaskControls(settingsColumns),
+          );
+          unsubscribeModels = models.source.subscribe(refresh);
+        } else models.reopen();
+      } else {
+        if (!getMcpSettings || !setMcpSettings || !clearMcpSettings) return;
+        // MCP's controls retain IDs for an instance; every new owner gets a fresh instance.
+        retireMcp();
+        mcp = createMcpSettingsEditor({
+          peer: {
+            getMcpSettings,
+            setMcpSettings,
+            clearMcpSettings,
+          },
+          getIdentity: () => settingsContext("mcp"),
+          onClose: closeSettings,
+          invokerId: settingsControlIds.mcp,
+          renderTaskControls: settingsTaskControls,
+        });
+        unsubscribeMcp = mcp.source.subscribe(refresh);
+      }
+    } catch {
+      if (!disposed && revision === selectionRevision && generation === settingsGeneration)
+        status = "Settings unavailable · profile draft kept";
+    } finally {
+      if (generation === settingsGeneration) settingsOpening = false;
+      if (!disposed) refresh();
+    }
+  }
+
+  function currentSettingsChild() {
+    return settingsDialog === "models" ? models : settingsDialog === "mcp" ? mcp : undefined;
+  }
+
+  const editorSource = createAppSource({
+    initialState: null,
+    render: (_state, context) => {
+      reconcileSettings();
+      reconcileProfileOrigins();
+      settingsColumns = context?.viewport.columns ?? 80;
+      const editorView = source.render(source.getSnapshot(), context);
+      const childView =
+        settingsDialog === "models" && models
+          ? models.source.render(models.source.getSnapshot(), context)
+          : settingsDialog === "mcp" && mcp
+            ? mcp.source.render(mcp.source.getSnapshot(), context)
+            : null;
+      const rendered = (
+        <>
+          {editorView}
+          {childView}
+        </>
+      );
+      const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
+      const producerOrigins: Readonly<{ commandId: string; nodeId: string }>[] = [];
+      function visit(node: UIElement, producer: boolean): void {
+        const bindings = node.props["bindings"];
+        if (node.props["id"] !== undefined && Array.isArray(bindings)) {
+          const authoredBindings: readonly unknown[] = bindings;
+          for (const binding of authoredBindings) {
+            if (
+              binding &&
+              typeof binding === "object" &&
+              "commandId" in binding &&
+              typeof binding.commandId === "string" &&
+              !("disabled" in binding && binding.disabled === true)
+            ) {
+              const commandId = binding.commandId;
+              const navigation = commandId.startsWith("profile.settings.");
+              const closePromptCommand = [
+                "profile.close.save",
+                "profile.close.cancel",
+                "profile.close.dismiss",
+                "profile.close.discard",
+              ].includes(commandId);
+              const deletePromptCommand = [
+                "profile.delete.confirm",
+                "profile.delete.cancel",
+                "profile.delete.dismiss",
+              ].includes(commandId);
+              const activeProducer =
+                producer &&
+                !disposed &&
+                !closed &&
+                isConnected() &&
+                commandId.startsWith("profile.") &&
+                !navigation &&
+                !settingsOpening &&
+                !settingsDialog &&
+                (!closePromptCommand || closePromptOpen) &&
+                (!deletePromptCommand || deletePromptOpen) &&
+                (!closePromptOpen || closePromptCommand) &&
+                (!deletePromptOpen || deletePromptCommand);
+              for (const nodeId of collectSceneNodeIds({ ...node, children: [] })) {
+                const origin = Object.freeze({ commandId, nodeId });
+                if (navigation) origins.push(origin);
+                else if (activeProducer) producerOrigins.push(origin);
+              }
+            }
+          }
+        }
+        for (const child of node.children) visit(child, producer);
+      }
+      visit(editorView, true);
+      if (childView) visit(childView, false);
+      settingsOrigins = Object.freeze(origins);
+      profileOrigins = Object.freeze(producerOrigins);
+      return rendered;
+    },
+  });
+  const unsubscribeEditorSource = source.subscribe(() => editorSource.invalidate());
+  type SettingsAction = (context?: UIActionContext) => void | Promise<void>;
+  const settingsActions: Record<string, SettingsAction> = {
+    "profile.settings.models": () => openSettings("models"),
+    "profile.settings.mcp": () => openSettings("mcp"),
+    "profile.settings.back": () => closeSettings(),
+    "profile.skills.follow": () => changeSkillsSource("follow"),
+    "profile.skills.freeze": () => changeSkillsSource("freeze"),
+    "profile.skills.detach": () => changeSkillsSource("detach"),
+    "profile.skills.clear": () => changeSkillsSource("clear"),
+  };
+  const actions = new Proxy(settingsActions, {
+    get(target, key: string | symbol) {
+      reconcileSettings();
+      if (typeof key === "string" && key.startsWith("profile.settings.")) {
+        const handler = target[key];
+        if (!handler) return undefined;
+        const capturedOwner = settingsOwner;
+        const capturedProfile = identity.id;
+        const capturedRevision = selectionRevision;
+        const capturedGeneration = settingsGeneration;
+        const origins = settingsOrigins;
+        return (input?: UIActionContext) => {
+          reconcileSettings();
+          if (
+            !input ||
+            input.commandId !== key ||
+            (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
+            capturedOwner !== settingsOwner ||
+            capturedProfile !== identity.id ||
+            capturedRevision !== selectionRevision ||
+            capturedGeneration !== settingsGeneration ||
+            disposed ||
+            closed ||
+            !isConnected()
+          )
+            return;
+          return handler(input);
+        };
+      }
+      if (typeof key !== "string" || key in target) return Reflect.get(target, key);
+      const child = currentSettingsChild();
+      const dialog = settingsDialog;
+      if (!child || !dialog) return undefined;
+      const handler: SettingsAction | undefined = child.actions[key];
+      if (!handler) return undefined;
+      const captured = settingsContext(dialog);
+      const origins = child.getActionOrigins();
+      return (input?: UIActionContext) => {
+        reconcileSettings();
+        const live = settingsContext(dialog);
+        if (
+          !input ||
+          input.commandId !== key ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
+          child !== currentSettingsChild() ||
+          !live.open ||
+          !live.connected ||
+          captured.generation !== live.generation ||
+          captured.profileId !== live.profileId ||
+          captured.sessionId !== live.sessionId ||
+          captured.connected !== live.connected
+        )
+          return;
+        // Pending preferences must not hold modal Close or the current-task Stop route.
+        void Promise.resolve(handler(input)).then(() => {
+          if (!disposed && (key === "models.use" || key === "models.recover")) {
+            try {
+              resolved = peer.resolveDraft(identity.id);
+            } catch {
+              resolved = null;
+            }
+            refresh();
+          }
+          return null;
+        });
+      };
+    },
+    ownKeys(target) {
+      reconcileSettings();
+      return [
+        ...new Set([...Object.keys(target), ...Object.keys(currentSettingsChild()?.actions ?? {})]),
+      ];
+    },
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  });
+
   async function changeSkillsSource(action: "follow" | "freeze" | "detach" | "clear") {
+    if (editorMutationBlocked()) return;
     if (
       disposed ||
       closed ||
@@ -2720,6 +3338,7 @@ export function createProfileEditor(
   async function changePluginConfigurationSource(
     action: "follow" | "freeze" | "detach",
   ): Promise<void> {
+    if (editorMutationBlocked()) return;
     if (
       disposed ||
       closed ||
@@ -2869,6 +3488,7 @@ export function createProfileEditor(
   }
 
   async function changeInstructionsSource(action: "follow" | "freeze" | "detach"): Promise<void> {
+    if (editorMutationBlocked()) return;
     if (
       disposed ||
       closed ||
@@ -3019,18 +3639,19 @@ export function createProfileEditor(
   }
 
   return {
-    source,
+    source: editorSource,
+    actions,
+    // Native hosts validate each supplied command/node/route against this live projection.
+    getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[] {
+      reconcileSettings();
+      reconcileProfileOrigins();
+      return profileOrigins;
+    },
     setSkillsVisible(visible: boolean, workspaceIdentity: string): void {
       if (visible === skillsVisible && workspaceIdentity === skillsWorkspaceIdentity) return;
       skillsVisible = visible;
       skillsWorkspaceIdentity = workspaceIdentity;
       skillsVisibilityGeneration++;
-    },
-    actions: {
-      "profile.skills.follow": () => changeSkillsSource("follow"),
-      "profile.skills.freeze": () => changeSkillsSource("freeze"),
-      "profile.skills.detach": () => changeSkillsSource("detach"),
-      "profile.skills.clear": () => changeSkillsSource("clear"),
     },
     appearancePreview(): ProfileAppearancePreview | undefined {
       if (
@@ -3047,6 +3668,7 @@ export function createProfileEditor(
       };
     },
     toggleOptionalAppearance(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
       optionalAppearanceOpen = !optionalAppearanceOpen;
       if (optionalAppearanceOpen) optionalAppearanceTab = "colors";
@@ -3054,22 +3676,26 @@ export function createProfileEditor(
       refresh();
     },
     setOptionalAppearanceTab(tab: "colors" | "modes"): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
       optionalAppearanceTab = tab;
       appearanceColorRoleOpen = false;
       refresh();
     },
     openAppearanceColorRoles(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
       appearanceColorRoleOpen = true;
       refresh();
     },
     closeAppearanceColorRoles(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving) return;
       appearanceColorRoleOpen = false;
       refresh();
     },
     selectAppearanceColorRole(role: AppearanceColorRole): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3085,6 +3711,7 @@ export function createProfileEditor(
       refresh();
     },
     selectProviderBindingChoice(context: UIActionContext): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3119,6 +3746,8 @@ export function createProfileEditor(
       refresh();
     },
     async useSelectedProviderBinding(): Promise<void> {
+      if (editorMutationBlocked()) return;
+      if (!canPublishSettingsDraft()) return;
       if (
         disposed ||
         closed ||
@@ -3184,6 +3813,7 @@ export function createProfileEditor(
       refresh();
     },
     async previewAppearanceColor(): Promise<void> {
+      if (editorMutationBlocked()) return;
       const color = appearanceColorInput.snapshot.value;
       if (!/^#[\da-f]{6}$/iu.test(color)) {
         status = "Invalid color · use exactly #rrggbb; preview unchanged";
@@ -3241,6 +3871,7 @@ export function createProfileEditor(
       );
     },
     toggleCompactSection(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3254,6 +3885,7 @@ export function createProfileEditor(
       refresh();
     },
     showPluginConfigurationControls(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3267,6 +3899,7 @@ export function createProfileEditor(
       refresh();
     },
     showInstructionsControls(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3280,6 +3913,7 @@ export function createProfileEditor(
       refresh();
     },
     toggleCompactAuthReferenceDetail(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3297,16 +3931,19 @@ export function createProfileEditor(
       refresh();
     },
     openProfileOptions(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || !peer.listProfiles) return;
       profilesOpen = true;
       refresh();
     },
     closeProfileOptions(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving) return;
       profilesOpen = false;
       refresh();
     },
     async selectProfile(profileId: string): Promise<void> {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || !isConnected()) return;
       if (profileId === identity.id) {
         if (profilesOpen) {
@@ -3355,6 +3992,15 @@ export function createProfileEditor(
       }
     },
     requestClose(): void {
+      if (settingsDialog || settingsOpening) {
+        closeSettings();
+        return;
+      }
+      if (!canPublishSettingsDraft()) {
+        status = "Destination outcome unresolved · read back draft in Models before closing";
+        refresh();
+        return;
+      }
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen || !isConnected())
         return;
       if (profileState === "pending") return;
@@ -3386,6 +4032,7 @@ export function createProfileEditor(
               draftName.snapshot.value !== (peer.getDraftName?.(profileId) ?? identity.label)
             ) {
               closeStatus = "";
+              profilePromptGeneration++;
               closePromptOpen = true;
               status = "Unsaved profile changes";
               refresh();
@@ -3411,6 +4058,8 @@ export function createProfileEditor(
         );
     },
     async saveAndClose(): Promise<void> {
+      if (editorMutationBlocked()) return;
+      if (!canPublishSettingsDraft()) return;
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
       if (providerBindingSelectionError) {
         closeStatus = "Provider selection outcome unknown · discard to recover";
@@ -3456,6 +4105,10 @@ export function createProfileEditor(
           );
           return;
         }
+        if (!canPublishSettingsDraft()) {
+          fail("Destination outcome unresolved · read back draft in Models before saving");
+          return;
+        }
         const result = await peer.saveDraft(profileId);
         if (!stillSelected()) return;
         if (result.status === "saved") {
@@ -3476,6 +4129,8 @@ export function createProfileEditor(
       }
     },
     discardAndClose(): void {
+      if (editorMutationBlocked()) return;
+      if (!canPublishSettingsDraft()) return;
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
       const profileId = identity.id;
       const revision = selectionRevision;
@@ -3535,6 +4190,7 @@ export function createProfileEditor(
         );
     },
     cancelClose(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || !closePromptOpen) return;
       closePromptOpen = false;
       closeStatus = "";
@@ -3542,6 +4198,7 @@ export function createProfileEditor(
       refresh();
     },
     requestDelete(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3559,11 +4216,13 @@ export function createProfileEditor(
       }
       deletePromptProfileId = identity.id;
       deletePromptRevision = selectionRevision;
+      profilePromptGeneration++;
       deletePromptOpen = true;
       status = "Delete confirmation required";
       refresh();
     },
     confirmDelete(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || !deletePromptOpen || !isConnected()) return;
       const profileId = deletePromptProfileId;
       const revision = deletePromptRevision;
@@ -3631,6 +4290,7 @@ export function createProfileEditor(
       })();
     },
     cancelDelete(): void {
+      if (editorMutationBlocked()) return;
       if (disposed || closed || saving || !deletePromptOpen) return;
       const profileId = deletePromptProfileId;
       const revision = deletePromptRevision;
@@ -3641,6 +4301,7 @@ export function createProfileEditor(
       refresh();
     },
     async toggleTheme(): Promise<void> {
+      if (editorMutationBlocked()) return;
       if (
         !isConnected() ||
         closed ||
@@ -3674,6 +4335,7 @@ export function createProfileEditor(
       refresh();
     },
     revertTheme(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3727,6 +4389,7 @@ export function createProfileEditor(
         );
     },
     freezeAppearance(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3798,6 +4461,7 @@ export function createProfileEditor(
         );
     },
     detachAppearance(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3867,6 +4531,7 @@ export function createProfileEditor(
         );
     },
     followAppearanceSource(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -3950,6 +4615,7 @@ export function createProfileEditor(
         );
     },
     freezeAuthReferences(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -4023,6 +4689,7 @@ export function createProfileEditor(
         );
     },
     detachAuthReferences(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -4095,6 +4762,7 @@ export function createProfileEditor(
         );
     },
     followAuthReferencesSource(): void {
+      if (editorMutationBlocked()) return;
       if (
         disposed ||
         closed ||
@@ -4184,6 +4852,8 @@ export function createProfileEditor(
     detachInstructions: () => changeInstructionsSource("detach"),
     followInstructionsSource: () => changeInstructionsSource("follow"),
     async discard(): Promise<void> {
+      if (editorMutationBlocked()) return;
+      if (!canPublishSettingsDraft()) return;
       if (
         closed ||
         !isConnected() ||
@@ -4240,6 +4910,8 @@ export function createProfileEditor(
       refresh();
     },
     async save(): Promise<void> {
+      if (editorMutationBlocked()) return;
+      if (!canPublishSettingsDraft()) return;
       if (
         closed ||
         !isConnected() ||
@@ -4267,6 +4939,11 @@ export function createProfileEditor(
             : draftNameInvalid
               ? "Profile name required · draft kept"
               : "Profile name update failed · draft kept";
+          refresh();
+          return;
+        }
+        if (!canPublishSettingsDraft()) {
+          saving = false;
           refresh();
           return;
         }
@@ -4303,6 +4980,8 @@ export function createProfileEditor(
       return createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
     },
     saveAsCopy(): Promise<void> {
+      if (editorMutationBlocked()) return Promise.resolve();
+      if (!canPublishSettingsDraft()) return Promise.resolve();
       if (
         closed ||
         disposed ||
@@ -4325,6 +5004,7 @@ export function createProfileEditor(
     },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed || closed) return;
+      closeSettings();
       skillsError = undefined;
       selectionRevision++;
       saving = false;
@@ -4348,6 +5028,12 @@ export function createProfileEditor(
     dispose(): void {
       disposed = true;
       selectionRevision++;
+      settingsGeneration++;
+      unsubscribeModels?.();
+      models?.dispose();
+      retireMcp();
+      unsubscribeEditorSource();
+      editorSource.dispose();
       source.dispose();
       providerBindingSelection.dispose();
       unsubscribeDraftName?.();

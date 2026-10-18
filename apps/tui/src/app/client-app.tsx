@@ -2,7 +2,7 @@
 
 import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
 import { Button, Dialog, RichText, Stack, Text, createActionBinding, cx } from "sytui/ui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
 import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
@@ -594,6 +594,21 @@ function destinationForProfile(
   return destination?.profileId === profileId ? destination : undefined;
 }
 
+function currentProfileInput(
+  instance: ReturnType<typeof createProfileEditor>,
+  commandId: string,
+  input?: UIActionContext,
+): boolean {
+  return (
+    !!input &&
+    input.commandId === commandId &&
+    (input.inputRoute === "keyboard" || input.inputRoute === "pointer") &&
+    instance
+      .getActionOrigins()
+      .some((origin) => origin.commandId === commandId && origin.nodeId === input.nodeId)
+  );
+}
+
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation =
@@ -741,6 +756,66 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     (input?: UIActionContext) => void | Promise<void>
   >();
   let profileDialogOpen = false;
+  let profileContentVisible = false;
+  let retainedWorkspaceNodeIds: ReadonlySet<string> = new Set();
+  let mainActionGeneration = 0;
+  let mainActionScope = "";
+  const profileActionBases = new Map<string, (context?: UIActionContext) => void | Promise<void>>();
+  function workspaceMainActionScope(): string {
+    return JSON.stringify([
+      runtimeSnapshot.profile.id,
+      runtimeSnapshot.projection.identity,
+      runtimeSnapshot.connection,
+      transportAvailable,
+      activeStop?.identity,
+      activeStop?.submissionId,
+      activeStop?.execution,
+    ]);
+  }
+  function profileOwnerScope(): string {
+    return JSON.stringify([
+      workspaceMainActionScope(),
+      view,
+      profileContentVisible,
+      editorLive,
+      editorClosed,
+      globalSearch?.isOpen() ?? false,
+      !!approval,
+      !!commandApproval,
+    ]);
+  }
+  function registerProfileAction(
+    id: string,
+    action: (context?: UIActionContext) => void | Promise<void>,
+  ): void {
+    profileActionBases.set(id, action);
+    const generation = mainActionGeneration;
+    const scope = profileOwnerScope();
+    const instance = editor;
+    const guarded = (input?: UIActionContext) => {
+      if (
+        disposed ||
+        generation !== mainActionGeneration ||
+        scope !== profileOwnerScope() ||
+        actions[id] !== guarded ||
+        instance !== editor ||
+        !profileHostVisible() ||
+        !input ||
+        !retainedWorkspaceNodeIds.has(input.nodeId) ||
+        !currentProfileInput(instance, id, input)
+      )
+        return;
+      return action(input);
+    };
+    actions[id] = guarded;
+  }
+  function updateProfileOwner(): void {
+    const scope = profileOwnerScope();
+    if (scope === mainActionScope) return;
+    mainActionScope = scope;
+    mainActionGeneration++;
+    for (const [id, action] of profileActionBases) registerProfileAction(id, action);
+  }
   const globalSearchInvokerId = "workspace.global-search.invoker";
   const approvalView = createFileApprovalView(
     { approval, status: approvalStatus, pendingDecision: approvalPending },
@@ -870,6 +945,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return (
       <Stack direction="row" gap={1}>
         <Button
+          id={currentStopControls().task}
           label="Stop current task"
           commandId="workspace.stop"
           disabled={currentTaskStopDisabled()}
@@ -1054,6 +1130,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         <Stack direction="column">
           <Text text="Escape closes this browser · Stop current task cancels admitted work" />
           <Button
+            id={currentStopControls().models}
             label="Stop current task"
             commandId="workspace.stop"
             disabled={currentTaskStopDisabled()}
@@ -1432,8 +1509,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  function skillsEditorVisible(): boolean {
+  function profileHostVisible(): boolean {
     return (
+      profileContentVisible &&
       !disposed &&
       editorCreated &&
       editorLive &&
@@ -1442,7 +1520,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       transportAvailable &&
       runtimeSnapshot.connection === "connected" &&
       !globalSearch?.isOpen() &&
-      !profileDialogOpen &&
       !approval &&
       !commandApproval
     );
@@ -1451,11 +1528,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function refreshSkillsActions(): void {
     if (!editorCreated) return;
     const instance = editor;
+    const mainGeneration = mainActionGeneration;
     const identity = JSON.stringify([
       runtimeSnapshot.profile.id,
       runtimeSnapshot.projection.identity,
     ]);
-    instance.setSkillsVisible(skillsEditorVisible(), identity);
+    instance.setSkillsVisible(profileHostVisible(), identity);
     for (const [commandId, childAction] of Object.entries(instance.actions)) {
       const action = (context?: UIActionContext) => {
         if (
@@ -1464,12 +1542,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
           actions[commandId] !== action ||
           instance !== editor ||
-          !skillsEditorVisible() ||
+          mainGeneration !== mainActionGeneration ||
+          !profileHostVisible() ||
+          !retainedWorkspaceNodeIds.has(context.nodeId) ||
+          (commandId.startsWith("profile.") &&
+            !commandId.startsWith("profile.settings.") &&
+            !currentProfileInput(instance, commandId, context)) ||
           identity !==
             JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
         )
           return;
-        return childAction();
+        // Pending child requests must not hold settings Close or current-task Stop.
+        void childAction(context);
       };
       actions[commandId] = action;
     }
@@ -1477,6 +1561,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function invalidate(): void {
     if (disposed) return;
+    updateProfileOwner();
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
     if ((view !== "session" || approval || commandApproval) && modelBrowser) closeModelBrowser();
     if ((view !== "session" || approval || commandApproval) && mcpSettingsOpen) closeMcpSettings();
@@ -1526,8 +1611,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         refreshProfileActions();
         if (snapshot) applyProfileSnapshot(snapshot);
       },
-      () => transportAvailable,
+      () => transportAvailable && runtimeSnapshot.connection === "connected",
       currentPalette,
+      modelDraftState,
+      renderMcpTaskControls,
+      () => JSON.stringify([profileOwnerScope(), mainActionGeneration]),
     );
     editorCreated = true;
     unsubscribeEditor = editor.source.subscribe(() => {
@@ -1752,8 +1840,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (!options.profilePeer.listProfiles || !options.profilePeer.profileCommandId) return;
     for (const profile of options.profilePeer.listProfiles()) {
       const commandId = options.profilePeer.profileCommandId(profile.id);
-      actions[commandId] = () =>
-        disposed || !transportAvailable ? undefined : editor.selectProfile(profile.id);
+      registerProfileAction(commandId, () =>
+        disposed || !transportAvailable ? undefined : editor.selectProfile(profile.id),
+      );
     }
   }
 
@@ -1839,6 +1928,47 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : activeStop && !options.approvalPeer
                 ? "Stop unavailable"
                 : "";
+  }
+
+  let stopControlsScope: string | undefined;
+  const toolbarStopControls = new Map<string, { button: string; keys: string }>();
+  const renderedToolbarStopControls = new Set<string>();
+  let stopControlsIds:
+    | {
+        task: string;
+        models: string;
+        contentKeys: string;
+      }
+    | undefined;
+  function currentStopControls() {
+    const scope = workspaceMainActionScope();
+    if (scope !== stopControlsScope || !stopControlsIds) {
+      stopControlsScope = scope;
+      toolbarStopControls.clear();
+      stopControlsIds = {
+        task: allocateNodeId(),
+        models: allocateNodeId(),
+        contentKeys: allocateNodeId(),
+      };
+    }
+    return stopControlsIds;
+  }
+  function currentStopInput(input: UIActionContext): boolean {
+    if (
+      input.commandId !== "workspace.stop" ||
+      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+      !retainedWorkspaceNodeIds.has(input.nodeId)
+    )
+      return false;
+    const ids = currentStopControls();
+    return (
+      renderedToolbarStopControls.has(input.nodeId) ||
+      input.nodeId === ids.contentKeys ||
+      [
+        Button({ id: ids.task, label: "Stop current task" }),
+        Button({ id: ids.models, label: "Stop current task" }),
+      ].some((button) => collectSceneNodeIds(button).has(input.nodeId))
+    );
   }
 
   function requestStop(): void {
@@ -1931,10 +2061,42 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
+      updateProfileOwner();
       const viewport = context?.viewport ?? { columns: 80, rows: 24 };
       const visibleUsage = currentTransientUsage(transientUsage, runtimeSnapshot, activeStop);
       const stopStatus = currentTaskStopStatus();
       const stopDisabled = currentTaskStopDisabled();
+      const stopTarget = activeStop;
+      const stopControls = currentStopControls();
+      renderedToolbarStopControls.clear();
+      const toolbarOccurrences = new Map<string, number>();
+      let collectingPresentation = true;
+      let contentSnapshot: UIElement | undefined;
+      const toolbarSnapshots = new Map<string, UIElement>();
+      const profileContentProps = new Set<UIElement["props"]>();
+      const profileContentIds = new Set<UIElement["props"]["id"]>();
+      function rememberProfileContent(element: UIElement): void {
+        profileContentProps.add(element.props);
+        if (element.props["id"] !== undefined) profileContentIds.add(element.props["id"]);
+        for (const child of element.children) rememberProfileContent(child);
+      }
+      function retainsProfileContent(element: UIElement): boolean {
+        // Canonical resolution can replace ancestors while preserving their public props.
+        return (
+          profileContentProps.has(element.props) ||
+          (element.props["id"] !== undefined && profileContentIds.has(element.props["id"])) ||
+          element.children.some(retainsProfileContent)
+        );
+      }
+      actions["workspace.stop"] = (input) => {
+        if (
+          stopTarget &&
+          activeStop &&
+          sameStopTarget(stopTarget, activeStop) &&
+          (input === undefined || currentStopInput(input))
+        )
+          requestStop();
+      };
       const stopBinding = createActionBinding({
         commandId: "workspace.stop",
         title: "Stop current task",
@@ -1966,6 +2128,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         viewport,
         ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
         renderContent: (childViewport) => {
+          if (!collectingPresentation || disposed) return contentSnapshot ?? <></>;
+          if (view === "profiles" && !profileContentVisible) {
+            profileContentVisible = true;
+            updateProfileOwner();
+          }
           const measuredScrollFor = context?.measuredScrollFor;
           const childContext = {
             viewport: childViewport,
@@ -1984,7 +2151,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           };
           const renderView = (renderContext: typeof childContext) => {
             if (view === "profiles") {
+              for (const [id, action] of profileActionBases) registerProfileAction(id, action);
+              editor.setSkillsVisible(
+                profileHostVisible(),
+                JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
+              );
               const rendered = editor.source.render(editor.source.getSnapshot(), renderContext);
+              rememberProfileContent(rendered);
               profileDialogOpen = hasDialog(rendered);
               const notice = destinationPublicationNotice(runtimeSnapshot.profile.id);
               return notice ? (
@@ -2007,7 +2180,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             }
             profileDialogOpen = false;
             return (
-              <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
+              <Stack
+                id={stopControls.contentKeys}
+                className="col grow overflow-clip"
+                direction="column"
+                bindings={[stopBinding]}
+              >
                 {view === "session"
                   ? mcpSettingsOpen
                     ? renderMcpSettings(renderContext)
@@ -2040,8 +2218,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             modelBrowser ||
             mcpSettingsOpen ||
             !visibleUsage
-          )
-            return renderView(childContext);
+          ) {
+            contentSnapshot = renderView(childContext);
+            return contentSnapshot;
+          }
 
           const usageLines = visibleUsage.calls.map((call) =>
             displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
@@ -2059,7 +2239,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             },
           };
           const palette = selectedPalette;
-          return (
+          const content = (
             <Stack className="col grow overflow-clip" direction="column">
               {usageLines.map((line) => (
                 <Text
@@ -2085,8 +2265,25 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               </Stack>
             </Stack>
           );
+          contentSnapshot = content;
+          return content;
         },
         renderToolbar: (mode: PresentationMode, region) => {
+          const surface = `${mode}:${region ?? "all"}`;
+          if (!collectingPresentation || disposed) return toolbarSnapshots.get(surface) ?? <></>;
+          const occurrence = toolbarOccurrences.get(surface) ?? 0;
+          toolbarOccurrences.set(surface, occurrence + 1);
+          const key = `${surface}:${occurrence}`;
+          let toolbarControls = toolbarStopControls.get(key);
+          if (!toolbarControls) {
+            toolbarControls = { button: allocateNodeId(), keys: allocateNodeId() };
+            toolbarStopControls.set(key, toolbarControls);
+          }
+          if (region !== "menu" && region !== "navigation") {
+            renderedToolbarStopControls.add(toolbarControls.keys);
+            const button = Button({ id: toolbarControls.button, label: "Stop" });
+            for (const id of collectSceneNodeIds(button)) renderedToolbarStopControls.add(id);
+          }
           const palette = selectedPalette ?? FULL_PALETTE;
           const applyPalette = mode === "full" || selectedPalette !== undefined;
           const minimalButtonLayout =
@@ -2145,8 +2342,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             palette.spacing === "compact" ? 0 : palette.spacing === "comfortable" ? 2 : 1;
           const toolbarGap =
             viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
-          return (
+          const toolbar = (
             <Stack
+              id={toolbarControls.keys}
               {...(applyPalette
                 ? {
                     style: {
@@ -2168,7 +2366,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               )}
               direction="row"
               gap={toolbarGap}
-              bindings={view === "profiles" || region === "menu" ? [] : [stopBinding]}
+              bindings={
+                view === "profiles" || region === "menu" || region === "navigation"
+                  ? []
+                  : [stopBinding]
+              }
             >
               {region !== "priority" ? (
                 <>
@@ -2201,7 +2403,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   </Button>
                 </>
               ) : null}
-              {region !== "menu" ? (
+              {region !== "menu" && region !== "navigation" ? (
                 <>
                   <Button
                     label="Approvals"
@@ -2224,6 +2426,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                     </Button>
                   ) : null}
                   <Button
+                    id={toolbarControls.button}
                     label="Stop"
                     commandId="workspace.stop"
                     disabled={stopDisabled}
@@ -2294,16 +2497,40 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               ) : null}
             </Stack>
           );
+          toolbarSnapshots.set(surface, toolbar);
+          return toolbar;
         },
       };
-      const renderedWorkspace = presentation(frame);
-      const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
-      globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
-      globalSearch?.updateContext();
-      const renderedSearch = globalSearch?.source.render(
-        globalSearch.source.getSnapshot(),
-        context,
-      );
+      let rendered: UIElement;
+      try {
+        const renderedWorkspace = presentation(frame);
+        const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
+        globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
+        globalSearch?.updateContext();
+        const renderedSearch = globalSearch?.source.render(
+          globalSearch.source.getSnapshot(),
+          context,
+        );
+        // Return this same resolved tree so downstream discovery cannot evaluate factories twice.
+        rendered = resolveViewportTree(
+          <>
+            {renderedWorkspace}
+            {renderedSearch ?? null}
+          </>,
+          { viewport },
+        );
+      } finally {
+        collectingPresentation = false;
+      }
+      retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
+      const profileContentRetained = retainsProfileContent(rendered);
+      if (profileContentVisible !== profileContentRetained) {
+        profileContentVisible = profileContentRetained;
+        updateProfileOwner();
+      }
+      for (const id of renderedToolbarStopControls) {
+        if (!retainedWorkspaceNodeIds.has(id)) renderedToolbarStopControls.delete(id);
+      }
       refreshGlobalSearchActions();
       if (!globalSearch?.isOpen()) refreshTranscriptActions();
       refreshSkillsActions();
@@ -2317,12 +2544,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           showGlobalSearch(input);
       };
       actions["workspace.global-search"] = searchEntry;
-      return (
-        <>
-          {renderedWorkspace}
-          {renderedSearch ?? null}
-        </>
-      );
+      return rendered;
     },
   });
 
@@ -2575,6 +2797,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   for (const role of APPEARANCE_COLOR_ROLES) {
     actions[`profile.appearance.color-role.${role}`] = () =>
       disposed ? undefined : editor.selectAppearanceColorRole(role);
+  }
+
+  for (const [id, action] of Object.entries(actions)) {
+    if (id.startsWith("profile.") && !profileActionBases.has(id)) registerProfileAction(id, action);
   }
 
   let transcriptCommands: string[] = [];
