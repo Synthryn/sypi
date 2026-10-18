@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ReviewerAccounting } from "../usage/reviewer.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 
 const REVIEW_TIMEOUT_MS = 10_000;
@@ -162,6 +163,7 @@ export interface CommandReviewRequest {
 }
 
 export interface ChatJudgeRequest extends CommandReviewRequest {
+  readonly accounting?: ReviewerAccounting;
   readonly systemPolicy: string;
   readonly responseFormat: "strict-json-object";
   readonly outputSchema: typeof COMMAND_REVIEW_OUTPUT_SCHEMA;
@@ -189,7 +191,8 @@ export function createSupportedChatJudgeBackend(input: {
   readonly fetcher?: typeof fetch;
 }): ChatJudgeBackend {
   const fetcher = input.fetcher ?? fetch;
-  return async (selection, request) => {
+  return async (selectionValue, request) => {
+    const selection = checkedSelection(selectionValue);
     if (request.signal.aborted) throw new CommandReviewFailure("aborted");
     const credential = await input.resolveCredential(selection);
     if (
@@ -212,6 +215,10 @@ export function createSupportedChatJudgeBackend(input: {
       apiKey: credential.apiKey,
       model: selection.modelReference,
     };
+    if (selected.model.includes(credential.apiKey)) {
+      throw new CommandReviewFailure("incomplete-context");
+    }
+    const attempt = await request.accounting?.begin(selection);
     if (selection.providerReference === "anthropic-messages") {
       const { requestMessages } = await import("../providers/messages.ts");
       const result = await requestMessages(
@@ -229,6 +236,7 @@ export function createSupportedChatJudgeBackend(input: {
         },
         fetcher,
       );
+      await attempt?.completed(result);
       if (result.status !== "completed") throw new CommandReviewFailure("transport");
       return result.text;
     }
@@ -254,6 +262,7 @@ export function createSupportedChatJudgeBackend(input: {
         },
         fetcher,
       );
+      await attempt?.completed(result);
       if (result.status !== "completed") throw new CommandReviewFailure("transport");
       return result.text;
     }
@@ -275,6 +284,7 @@ export function createSupportedChatJudgeBackend(input: {
         },
         fetcher,
       );
+      await attempt?.completed(result);
       if (result.status !== "completed") throw new CommandReviewFailure("transport");
       return result.candidates.map((candidate) => candidate.text).join("");
     }

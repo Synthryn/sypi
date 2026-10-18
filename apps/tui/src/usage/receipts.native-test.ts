@@ -4,6 +4,7 @@ import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import {
   parseUsageReadback,
+  reportedUsage,
   type UsageReadback,
 } from "../../../../packages/runtime/src/usage/reported.ts";
 import {
@@ -12,15 +13,6 @@ import {
   type ContributorReadback,
 } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { createSavedUsageView, type SavedUsageContext } from "./receipts.tsx";
-
-function deferred<T>() {
-  let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
-  const promise = new Promise<T>((complete) => {
-    resolve = complete;
-  });
-  assert.ok(resolve);
-  return { promise, resolve };
-}
 
 const initial: SavedUsageContext = {
   identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
@@ -31,6 +23,72 @@ const initial: SavedUsageContext = {
   connected: true,
   open: true,
 };
+
+void test(
+  "saved reviewer rows show captured model and unknown attribution without whole-system completeness",
+  { timeout: 15_000 },
+  async (t) => {
+    const receipt: UsageReadback = {
+      identity: initial.identity,
+      profileId: initial.profileId,
+      submissionId: initial.submissionId,
+      status: "unknown",
+      calls: [
+        {
+          effectId: "review-known",
+          resultSequence: "2",
+          outcome: "completed",
+          usageStatus: "available",
+          purpose: "command-review",
+          reviewer: {
+            providerReference: "openai-responses",
+            modelReference: "captured-review-model",
+          },
+          call: reportedUsage("responses", 1, { usage: { input_tokens: 17 } }),
+        },
+        {
+          effectId: "review-unknown",
+          resultSequence: null,
+          outcome: null,
+          usageStatus: "unknown",
+          purpose: "command-review",
+          reviewer: null,
+          call: reportedUsage("responses", 1, {}),
+        },
+      ],
+    };
+    const parsed = parseUsageReadback(receipt);
+    assert.ok(parsed);
+    const view = createSavedUsageView(initial, { getSessionUsage: async () => parsed }, () => {});
+    const renderer = testRender(view.source, {
+      viewport: { columns: 120, rows: 48 },
+      actions: view.actions,
+    });
+    t.after(() => {
+      renderer.dispose();
+      view.dispose();
+    });
+    await renderer.user.idle();
+    await activateButton(renderer, "Refresh", "keyboard");
+    const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    assert.match(capture(), /Auxiliary command reviewer; captured model: captured-review-model/u);
+    assert.match(capture(), /not whole-system spend/u);
+    assert.match(capture(), /native-request and auxiliary usage/u);
+    assert.match(capture(), /Provider-reported Input tokens: 17/u);
+    await activateButton(renderer, "Next call", "keyboard");
+    assert.match(capture(), /captured model: unknown/u);
+    assert.match(capture(), /outcome: unknown; receipt: unknown/u);
+  },
+);
+
+function deferred<T>() {
+  let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
+  assert.ok(resolve);
+  return { promise, resolve };
+}
 
 function paintedButton(renderer: ReturnType<typeof testRender>, name: string) {
   const target = renderer.screen.getByRole("button", { name });

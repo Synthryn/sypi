@@ -3218,6 +3218,7 @@ export async function startPrivateRuntimeApplication(
                     admitted,
                     journal,
                     approval: approvalSettingsForRequest,
+                    ...(usageReceipts === undefined ? {} : { usageReceipts }),
                     requestUserApproval: requestCommandApproval,
                   });
                   return Object.freeze({

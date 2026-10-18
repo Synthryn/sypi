@@ -124,6 +124,11 @@ export function createSavedUsageView(
       const paragraphs = current
         ? [
             `Inspect call ${page + 1} of ${receipt?.calls.length}: ${current.effectId}`,
+            ...(current.purpose === "command-review"
+              ? [
+                  `Auxiliary command reviewer; captured model: ${current.reviewer?.modelReference ?? "unknown"}; selected provider: ${current.reviewer?.providerReference ?? "unknown"}`,
+                ]
+              : []),
             `Provider: ${current.call.provider}; request ${current.call.request}; outcome: ${current.outcome ?? "unknown"}; receipt: ${current.usageStatus}; result sequence: ${current.resultSequence ?? "unknown"}`,
             ...Object.entries(labels)
               .filter(
@@ -158,7 +163,7 @@ export function createSavedUsageView(
           >
             {renderTaskControls?.(Math.max(1, columns - 4)) ?? null}
             <Text
-              text={`Provider-reported native-request usage · submission ${context.submissionId}`}
+              text={`Provider-reported native-request and auxiliary usage · not whole-system spend · ${context.submissionId}`}
               tone="accent"
             />
             <Stack direction="row" gap={1}>

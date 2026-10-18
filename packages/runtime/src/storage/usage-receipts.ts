@@ -8,6 +8,12 @@ import {
 } from "./private-files.ts";
 import type { JournalSubmission } from "./journal.ts";
 import {
+  REVIEWER_USAGE_PREFIX,
+  matchesReviewerAttempt,
+  reviewerProvider,
+  type ReviewerAttempt,
+} from "../usage/reviewer.ts";
+import {
   hasReportedCounts,
   parseReportedUsage,
   reportedUsage,
@@ -19,6 +25,13 @@ import {
 
 const RECEIPT_BYTES = 16 * 1024;
 export interface UsageReceiptStore {
+  recordReviewer?(attempt: ReviewerAttempt): void;
+  readReviewer?(
+    scope: UsageObservation["scope"],
+    effect: NonNullable<JournalSubmission>["effects"][number],
+  ):
+    | { readonly status: "present"; readonly attempt: ReviewerAttempt }
+    | { readonly status: "unknown" | "unavailable" };
   record(observation: UsageObservation): void;
   read(
     observation: UsageObservation,
@@ -125,6 +138,67 @@ export function openUsageReceiptStore(options: {
         .digest("hex") + ".json",
     );
   return Object.freeze({
+    recordReviewer(attempt: ReviewerAttempt): void {
+      if (!validReviewer({ ...attempt })) throw new TypeError("invalid reviewer usage metadata");
+      const path =
+        pathFor({ ...attempt, resultSequence: "0", call: reportedUsage(attempt.provider, 1, {}) }) +
+        ".reviewer.json";
+      withPrivateFileLock(path, () => {
+        const value = { kind: "reviewer-attempt", schemaVersion: 1, ...attempt };
+        const existing = readPrivateJson(path, RECEIPT_BYTES);
+        if (existing !== undefined) {
+          if (
+            !object(existing) ||
+            existing["kind"] !== "reviewer-attempt" ||
+            existing["schemaVersion"] !== 1 ||
+            Object.keys(existing).length !== 11 ||
+            !equalReviewerMetadata(existing, attempt)
+          ) {
+            // Persist the conflict so reopening cannot rehabilitate disputed attribution.
+            writePrivateJsonAtomic(
+              path + ".conflict.json",
+              { kind: "reviewer-attempt-conflict", schemaVersion: 1 },
+              RECEIPT_BYTES,
+            );
+            throw new Error("reviewer usage metadata conflict");
+          }
+          return;
+        }
+        writePrivateJsonAtomic(path, value, RECEIPT_BYTES);
+      });
+    },
+    readReviewer(
+      scope: UsageObservation["scope"],
+      effect: NonNullable<JournalSubmission>["effects"][number],
+    ) {
+      try {
+        const path =
+          pathFor({
+            scope,
+            effectId: effect.effectId,
+            resultSequence: "0",
+            call: reportedUsage("responses", 1, {}),
+          }) + ".reviewer.json";
+        if (readPrivateJson(path + ".conflict.json", RECEIPT_BYTES) !== undefined)
+          return { status: "unavailable" as const };
+        const value = readPrivateJson(path, RECEIPT_BYTES);
+        if (value === undefined) return { status: "unknown" as const };
+        if (
+          !object(value) ||
+          value["kind"] !== "reviewer-attempt" ||
+          value["schemaVersion"] !== 1 ||
+          Object.keys(value).length !== 11
+        )
+          return { status: "unavailable" as const };
+        const { kind: _kind, schemaVersion: _version, ...candidate } = value;
+        if (!validReviewer(candidate)) return { status: "unavailable" as const };
+        return matchesReviewerAttempt(candidate, scope, effect)
+          ? { status: "present" as const, attempt: candidate }
+          : { status: "unavailable" as const };
+      } catch {
+        return { status: "unavailable" as const };
+      }
+    },
     record(observation: UsageObservation): void {
       const call = parseReportedUsage(observation.call);
       if (!call || !validObservation(observation))
@@ -136,6 +210,12 @@ export function openUsageReceiptStore(options: {
           const previous = parseReceipt(existing, observation);
           if (!previous || !equalCalls(previous, call)) {
             conflicts.add(path);
+            if (observation.effectId.startsWith(REVIEWER_USAGE_PREFIX))
+              writePrivateJsonAtomic(
+                path + ".reviewer.json.conflict.json",
+                { kind: "reviewer-attempt-conflict", schemaVersion: 1 },
+                RECEIPT_BYTES,
+              );
             throw new Error("provider usage receipt conflict");
           }
           return;
@@ -185,11 +265,14 @@ export function readSubmissionUsage(input: {
   if (input.submission && !sameScope(input.submission.scope, input.scope))
     return { ...base, status: "unavailable", calls: [] };
   const effects = (input.submission?.effects ?? []).flatMap((effect) => {
-    const classification = input.classify(effect.effectId);
+    const classification = classifyReviewer(effect.effectId) ?? input.classify(effect.effectId);
     return classification ? [{ effect, classification }] : [];
   });
   if (effects.length > 256) return { ...base, status: "unavailable", calls: [] };
   const calls: UsageReadbackCall[] = effects.map(({ effect, classification }) => {
+    const reviewer = effect.effectId.startsWith(REVIEWER_USAGE_PREFIX)
+      ? (input.store?.readReviewer?.(input.scope, effect) ?? { status: "unavailable" as const })
+      : undefined;
     const unknown = reportedUsage(classification.provider, classification.request, {});
     const observation = {
       scope: input.scope,
@@ -198,9 +281,11 @@ export function readSubmissionUsage(input: {
       call: unknown,
     };
     const read =
-      effect.resultSequence === null
-        ? { status: "unknown" as const }
-        : (input.store?.read(observation) ?? { status: "unavailable" as const });
+      reviewer && reviewer.status !== "present"
+        ? { status: reviewer.status }
+        : effect.resultSequence === null
+          ? { status: "unknown" as const }
+          : (input.store?.read(observation) ?? { status: "unavailable" as const });
     const usageStatus =
       read.status === "present"
         ? hasReportedCounts(read.call)
@@ -213,6 +298,18 @@ export function readSubmissionUsage(input: {
       outcome: effect.outcome,
       usageStatus,
       call: read.status === "present" ? read.call : unknown,
+      ...(reviewer === undefined
+        ? {}
+        : {
+            purpose: "command-review" as const,
+            reviewer:
+              reviewer.status === "present"
+                ? {
+                    providerReference: reviewer.attempt.providerReference,
+                    modelReference: reviewer.attempt.modelReference,
+                  }
+                : null,
+          }),
     });
   });
   const status = calls.some((call) => call.usageStatus === "unavailable")
@@ -221,4 +318,68 @@ export function readSubmissionUsage(input: {
       ? "unknown"
       : "available";
   return Object.freeze({ ...base, status, calls: Object.freeze(calls) });
+}
+
+function classifyReviewer(
+  effectId: string,
+): { provider: UsageProvider; request: number } | undefined {
+  if (!effectId.startsWith(REVIEWER_USAGE_PREFIX)) return undefined;
+  for (const provider of ["messages", "responses", "generate-content"] as const) {
+    if (effectId.startsWith(`${REVIEWER_USAGE_PREFIX}${provider}_`))
+      return { provider, request: 1 };
+  }
+  return undefined;
+}
+function validReviewer(
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & ReviewerAttempt {
+  if (Object.keys(value).length !== 9 || !object(value["execution"]) || !object(value["scope"]))
+    return false;
+  const provider = reviewerProvider(String(value["providerReference"]));
+  if (provider === undefined || provider !== value["provider"]) return false;
+  const execution = value["execution"];
+  const scope = value["scope"];
+  return (
+    Object.keys(execution).length === 4 &&
+    [
+      execution["profileId"],
+      execution["runId"],
+      execution["generation"],
+      execution["configRevision"],
+    ].every(identifier) &&
+    [value["effectId"], value["callId"], value["providerReference"], value["modelReference"]].every(
+      identifier,
+    ) &&
+    typeof value["intentSequence"] === "string" &&
+    /^(?:0|[1-9]\d{0,127})$/u.test(value["intentSequence"]) &&
+    typeof value["operationDigest"] === "string" &&
+    /^[a-f0-9]{64}$/u.test(value["operationDigest"]) &&
+    typeof value["effectId"] === "string" &&
+    classifyReviewer(value["effectId"])?.provider === value["provider"] &&
+    object(scope["identity"]) &&
+    Object.keys(scope).length === 3 &&
+    Object.keys(scope["identity"]).length === 3 &&
+    [scope["clientId"], scope["submissionId"], ...Object.values(scope["identity"])].every(
+      identifier,
+    )
+  );
+}
+
+function equalReviewerMetadata(value: Record<string, unknown>, attempt: ReviewerAttempt): boolean {
+  const { kind: _kind, schemaVersion: _version, ...previous } = value;
+  if (!validReviewer(previous)) return false;
+  return (
+    previous.effectId === attempt.effectId &&
+    previous.intentSequence === attempt.intentSequence &&
+    previous.operationDigest === attempt.operationDigest &&
+    previous.callId === attempt.callId &&
+    previous.provider === attempt.provider &&
+    previous.providerReference === attempt.providerReference &&
+    previous.modelReference === attempt.modelReference &&
+    sameScope(previous.scope, attempt.scope) &&
+    previous.execution.profileId === attempt.execution.profileId &&
+    previous.execution.runId === attempt.execution.runId &&
+    previous.execution.generation === attempt.execution.generation &&
+    previous.execution.configRevision === attempt.execution.configRevision
+  );
 }

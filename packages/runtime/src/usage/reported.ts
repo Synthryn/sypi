@@ -279,6 +279,11 @@ export interface UsageReadback {
   readonly calls: readonly UsageReadbackCall[];
 }
 export interface UsageReadbackCall {
+  readonly purpose?: "command-review";
+  readonly reviewer?: {
+    readonly providerReference: string;
+    readonly modelReference: string;
+  } | null;
   readonly effectId: string;
   readonly resultSequence: string | null;
   readonly outcome: EffectOutcome | null;
@@ -289,6 +294,13 @@ function identifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
+}
+function containsDisplayControl(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
 }
 export function parseUsageReadback(value: unknown): UsageReadback | undefined {
   if (
@@ -322,12 +334,28 @@ export function parseUsageReadback(value: unknown): UsageReadback | undefined {
   for (const entry of value["calls"]) {
     if (
       !isRecord(entry) ||
-      Object.keys(entry).length !== 5 ||
+      Object.keys(entry).length !== (entry["purpose"] === "command-review" ? 7 : 5) ||
       !identifier(entry["effectId"]) ||
       ids.has(entry["effectId"]) ||
       !statuses.includes(entry["usageStatus"] as string)
     )
       return undefined;
+    if (entry["purpose"] !== undefined) {
+      const reviewer = entry["reviewer"];
+      if (entry["purpose"] !== "command-review") return undefined;
+      if (
+        reviewer !== null &&
+        (!isRecord(reviewer) ||
+          Object.keys(reviewer).length !== 2 ||
+          !["anthropic-messages", "openai-responses", "google-generate-content"].includes(
+            reviewer["providerReference"] as string,
+          ) ||
+          !identifier(reviewer["modelReference"]) ||
+          containsDisplayControl(reviewer["modelReference"]))
+      )
+        return undefined;
+      if (reviewer === null && entry["usageStatus"] === "available") return undefined;
+    } else if (Object.hasOwn(entry, "reviewer")) return undefined;
     if (
       entry["resultSequence"] !== null &&
       (typeof entry["resultSequence"] !== "string" ||
@@ -356,6 +384,12 @@ export function parseUsageReadback(value: unknown): UsageReadback | undefined {
         outcome: entry["outcome"] as EffectOutcome | null,
         usageStatus: entry["usageStatus"] as UsageReadback["status"],
         call,
+        ...(entry["purpose"] === "command-review"
+          ? {
+              purpose: "command-review" as const,
+              reviewer: entry["reviewer"] as Exclude<UsageReadbackCall["reviewer"], undefined>,
+            }
+          : {}),
       }),
     );
   }

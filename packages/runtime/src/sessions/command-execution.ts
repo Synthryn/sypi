@@ -34,6 +34,8 @@ import type { ClientSubmitResult } from "./client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { createReviewerAccounting } from "../usage/reviewer.ts";
+import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 
 export type { CommandApprovalMode } from "../commands/command-approval.ts";
 
@@ -768,6 +770,7 @@ export class RuntimeCommandExecutionOwner {
     readonly journal: OpenJournal;
     readonly approval: RuntimeCommandApprovalOptions;
     readonly reviewBackends?: CommandReviewBackends;
+    readonly usageReceipts?: UsageReceiptStore;
     readonly requestUserApproval: (request: RuntimeCommandApprovalPrompt) => unknown;
   }): CommandToolExecutor {
     const admitted = input.admitted;
@@ -1167,7 +1170,27 @@ export class RuntimeCommandExecutionOwner {
         if (priorResult) return priorResult;
 
         const rationale = safeRationale(call.why, this.#workspaceRoot);
-        const reviewBackends = input.reviewBackends ?? this.#reviewBackends;
+        const selectedBackends = input.reviewBackends ?? this.#reviewBackends;
+        const chat = selectedBackends?.chat;
+        const reviewBackends = chat
+          ? {
+              ...selectedBackends,
+              chat: (
+                selection: Parameters<typeof chat>[0],
+                reviewRequest: Parameters<typeof chat>[1],
+              ) =>
+                chat(selection, {
+                  ...reviewRequest,
+                  accounting: createReviewerAccounting({
+                    journal: input.journal,
+                    scope,
+                    callId: call.callId,
+                    execution,
+                    store: input.usageReceipts,
+                  }),
+                }),
+            }
+          : selectedBackends;
         const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
           resolveSettings: (identity) =>
             sameExecution(execution, identity) ? settings : undefined,

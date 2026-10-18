@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { openJournal, type OpenJournal } from "./journal.ts";
 import { openUsageReceiptStore, readSubmissionUsage } from "./usage-receipts.ts";
+import { createReviewerAccounting } from "../usage/reviewer.ts";
 import {
   parseUsageReadback,
   reportedUsage,
@@ -31,6 +32,120 @@ const classify = (effectId: string) =>
   /^native-request-[1-3]$/u.test(effectId)
     ? { provider: "responses" as const, request: Number(effectId.slice(-1)) }
     : undefined;
+
+it("reviewer metadata retains selected model after settings changes and refuses missing corrupt attribution", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-review-attribution-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+    clientId: "client",
+    submissionId: "submission",
+  };
+  let journal: OpenJournal | undefined;
+  try {
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    await journal.admit({ scope, payload: { text: "review" } });
+    const store = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
+    const selected = {
+      backend: "chat-judge" as const,
+      providerReference: "openai-responses" as const,
+      credentialReference: "synthetic-credential",
+      modelReference: "original-review-model",
+    };
+    const attempt = await createReviewerAccounting({
+      journal,
+      scope,
+      execution: { profileId: "profile", runId: "run", generation: "1", configRevision: "before" },
+      callId: "command",
+      store,
+    }).begin(selected);
+    selected.modelReference = "new-profile-model";
+    await attempt.completed({ status: "completed" });
+    await journal.close();
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    const submission = await journal.readSubmission(scope);
+    const read = () =>
+      readSubmissionUsage({
+        scope,
+        profileId: "profile",
+        submission,
+        store: openUsageReceiptStore({ stateDirectory, workspaceDirectory }),
+        classify,
+      });
+    expect(read().calls[0]).toMatchObject({
+      usageStatus: "unknown",
+      reviewer: { modelReference: "original-review-model" },
+    });
+    const receiptDirectory = join(stateDirectory, "usage-receipts");
+    const filename = required(
+      readdirSync(receiptDirectory).find((name) => name.endsWith(".reviewer.json")),
+      "reviewer metadata",
+    );
+    const path = join(receiptDirectory, filename);
+    const bytes = readFileSync(path, "utf8");
+    expect(bytes).not.toContain("synthetic-credential");
+    unlinkSync(path);
+    expect(read().calls[0]).toMatchObject({ usageStatus: "unknown", reviewer: null });
+    writeFileSync(path, bytes.replace("original-review-model", "forged-review-model"), {
+      mode: 0o600,
+    });
+    expect(read().calls[0]).toMatchObject({ usageStatus: "unavailable", reviewer: null });
+    writeFileSync(path, bytes, { mode: 0o600 });
+    const effect = required(submission?.effects[0], "reviewer effect");
+    const metadata = store.readReviewer?.(scope, effect);
+    if (metadata?.status !== "present") throw new Error("missing verified reviewer metadata");
+    const previous = metadata.attempt;
+    const reordered = {
+      modelReference: previous.modelReference,
+      providerReference: previous.providerReference,
+      provider: previous.provider,
+      execution: {
+        configRevision: previous.execution.configRevision,
+        generation: previous.execution.generation,
+        runId: previous.execution.runId,
+        profileId: previous.execution.profileId,
+      },
+      callId: previous.callId,
+      operationDigest: previous.operationDigest,
+      intentSequence: previous.intentSequence,
+      effectId: previous.effectId,
+      scope: {
+        submissionId: previous.scope.submissionId,
+        clientId: previous.scope.clientId,
+        identity: {
+          sessionId: previous.scope.identity.sessionId,
+          historyId: previous.scope.identity.historyId,
+          runtimeId: previous.scope.identity.runtimeId,
+        },
+      },
+    };
+    expect(() => store.recordReviewer?.(reordered)).not.toThrow();
+    const reorderedBytes = JSON.stringify({
+      schemaVersion: 1,
+      ...reordered,
+      kind: "reviewer-attempt",
+    });
+    writeFileSync(path, reorderedBytes, { mode: 0o600 });
+    expect(() =>
+      openUsageReceiptStore({ stateDirectory, workspaceDirectory }).recordReviewer?.(previous),
+    ).not.toThrow();
+    expect(read().calls[0]).toMatchObject({
+      usageStatus: "unknown",
+      reviewer: { modelReference: "original-review-model" },
+    });
+    expect(() =>
+      store.recordReviewer?.({ ...metadata.attempt, modelReference: "conflicting-model" }),
+    ).toThrow("reviewer usage metadata conflict");
+    expect(readFileSync(path, "utf8")).toBe(reorderedBytes);
+    expect(read().calls[0]).toMatchObject({ usageStatus: "unavailable", reviewer: null });
+  } finally {
+    await journal?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 it("provider usage receipts preserve known outcomes across restart and storage gaps", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-usage-store-"));
