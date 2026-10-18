@@ -5,6 +5,16 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
 import {
+  filterIdentifier,
+  filterRecord,
+  prepareSessionFilter,
+  parseFilteredSessionRows,
+  signSessionFilterCursor,
+  readSessionFilterCursor,
+  type SessionFilter,
+  type FilteredSessionPage,
+} from "./session-filter-pages.ts";
+import {
   parseConversationAdmissions,
   type ConversationAdmissionPage,
 } from "./conversation-admissions.ts";
@@ -825,6 +835,11 @@ export async function openJournal(databasePath: string): Promise<
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
+    pageFilteredSessions(
+      scope: JournalSessionDiscoveryScope,
+      filter: SessionFilter,
+      cursor?: string,
+    ): Promise<FilteredSessionPage>;
     searchConversationMessages(
       scope: JournalSessionDiscoveryScope,
       query: string,
@@ -1267,6 +1282,66 @@ export async function openJournal(databasePath: string): Promise<
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
       const value = await request<unknown>({ type: "discover-sessions", scope });
       return checkedSessionDiscoveryBatch(value, scope);
+    },
+    pageFilteredSessions: async (unverifiedScope, unverifiedFilter, cursor) => {
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      if (Object.values(scope).some((id) => !filterIdentifier(id)))
+        throw new TypeError("invalid session filter scope");
+      const filter = prepareSessionFilter(unverifiedFilter);
+      const position =
+        cursor === undefined
+          ? null
+          : readSessionFilterCursor(cursor, scope, filter, sessionPageCursorKey);
+      const value = await request<unknown>({
+        type: "session-filter-page",
+        scope,
+        filter,
+        sequenceCut: position?.sequenceCut ?? null,
+        afterSessionId: position?.afterSessionId ?? null,
+      });
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      if (
+        !filterRecord(value, ["sequenceCut", "sessions"]) ||
+        !validSequenceCut(value["sequenceCut"]) ||
+        (position !== null && position.sequenceCut !== value["sequenceCut"])
+      )
+        throw new Error("invalid filtered session metadata");
+      const rows = parseFilteredSessionRows(value["sessions"]);
+      if (
+        rows.some(
+          (row) =>
+            BigInt(row.admissionSequence) > BigInt(value["sequenceCut"] as string) ||
+            (filter.profileId !== null && row.profileId !== filter.profileId) ||
+            (filter.recovery !== null && row.recovery !== filter.recovery) ||
+            (position !== null &&
+              position.afterSessionId !== null &&
+              Buffer.compare(Buffer.from(row.sessionId), Buffer.from(position.afterSessionId)) >=
+                0),
+        )
+      )
+        throw new Error("invalid filtered session metadata");
+      const current = {
+        sequenceCut: value["sequenceCut"],
+        afterSessionId: position?.afterSessionId ?? null,
+      };
+      const last = rows[31];
+      const nextCursor =
+        rows.length > 32 && last
+          ? signSessionFilterCursor(
+              scope,
+              filter,
+              { sequenceCut: current.sequenceCut, afterSessionId: last.sessionId },
+              sessionPageCursorKey,
+            )
+          : undefined;
+      return Object.freeze({
+        scope: Object.freeze(scope),
+        filter,
+        sessions: Object.freeze(rows.slice(0, 32)),
+        cursor: signSessionFilterCursor(scope, filter, current, sessionPageCursorKey),
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      });
     },
     pageSessions: async (unverifiedScope, cursor) => {
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
