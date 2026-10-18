@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inspect } from "node:util";
 import { testRender } from "@sytui/testing";
 import { jsx } from "sytui/jsx-runtime";
 import { Button, RichText, Stack } from "sytui/ui";
@@ -14,6 +15,15 @@ import {
   type ModelBrowserContext,
   type ModelDraftState,
 } from "./model-browser.tsx";
+
+function describeFocusWitness(value: unknown): string {
+  return inspect(value, {
+    depth: 5,
+    maxArrayLength: 24,
+    maxStringLength: 256,
+    customInspect: false,
+  });
+}
 
 function draftView(profileId: string, draftDestination: string, credentialReference = "account-a") {
   const section = { values: {}, provenance: {} };
@@ -537,6 +547,225 @@ void test("configured model destinations preserve complete long identities throu
   }
 });
 
+void test("wide configured destinations remain selectable after inspecting reported identifiers", async () => {
+  const first = {
+    label: "First destination",
+    credentialReference: "account-first",
+    modelReference: "configured-first",
+  };
+  const second = {
+    label: "Second destination",
+    credentialReference: "account-second",
+    modelReference: "configured-second",
+  };
+  const calls: string[] = [];
+  let selections = 0;
+  let open = true;
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      assert.equal(request.kind, "request");
+      if (request.kind !== "request") throw new Error("expected request");
+      calls.push(request.method);
+      if (request.method === "client.profile.providerBindings.list")
+        return encodeRpcResponse(request.id, { result: { bindings: [first, second] } });
+      if (request.method === "client.provider.models.list") {
+        assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+          credentialReference: first.credentialReference,
+          modelReference: first.modelReference,
+        });
+        return encodeRpcResponse(request.id, {
+          result: {
+            credentialReference: first.credentialReference,
+            modelReference: first.modelReference,
+            status: "reported",
+            capabilities: "unknown",
+            modelIds: ["reported-first"],
+          },
+        });
+      }
+      assert.equal(request.method, "client.profile.authReferences.select");
+      selections++;
+      assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+        profileId: "profile-wide-search",
+        credentialReference: second.credentialReference,
+        modelReference: second.modelReference,
+      });
+      return encodeRpcResponse(request.id, {
+        result: draftView("profile-wide-search", second.modelReference, second.credentialReference),
+      });
+    },
+    onFrame: () => () => {},
+    close: async () => {},
+  });
+  const browser = createModelBrowser(
+    peer,
+    () => ({
+      profileId: "profile-wide-search",
+      sessionId: "session-wide-search",
+      generation: 1,
+      open,
+      connected: true,
+    }),
+    () => {
+      open = false;
+    },
+    "model-invoker",
+  );
+  const renderer = testRender(browser.source, {
+    viewport: { columns: 100, rows: 36 },
+    actions: browser.actions,
+  });
+  async function clickButton(name: string) {
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+  }
+  async function fillConfiguredSearch(value: string) {
+    const input = renderer.screen.getByRole("textbox", {
+      name: "Search configured destinations",
+    });
+    assert.equal((await renderer.user.clickTarget(input)).ok, true);
+    assert.equal((await renderer.user.fill(value)).ok, true);
+    await renderer.user.idle();
+  }
+  try {
+    await clickButton("Refresh configured destinations");
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("listitem", {
+            name: "First destination · account-first / configured-first",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    await clickButton("Inspect reported identifiers");
+    assert.ok(renderer.screen.queryByText("reported-first"));
+    await fillConfiguredSearch("account");
+    assert.ok(renderer.screen.queryByText("reported-first"));
+    const focusWitness = () => {
+      const focused = renderer.screen.queryFocused();
+      return {
+        revision: renderer.accessibility.revision,
+        focused: renderer.accessibility.nodes.find((node) => node.id === focused) ?? null,
+      };
+    };
+    const beforePointer = focusWitness();
+    const pointer = await renderer.user.clickTarget(
+      renderer.screen.getByRole("listitem", {
+        name: "Second destination · account-second / configured-second",
+      }),
+    );
+    assert.ok(pointer.ok, describeFocusWitness({ beforePointer, pointer }));
+    await renderer.user.idle();
+    const afterPointer = focusWitness();
+    assert.ok(
+      renderer.screen.queryByText(
+        "Selected destination: Second destination · account-second / configured-second",
+      ),
+    );
+    assert.equal(renderer.screen.queryByText("reported-first"), null);
+    async function focusDestination(name: string) {
+      const tabs = [];
+      for (let step = 0; step < 20; step++) {
+        const row = renderer.screen.getByRole("listitem", { name });
+        if (renderer.screen.queryFocused() === row.nodeId) break;
+        const tab = await renderer.user.keyboard({ key: "Tab" });
+        tabs.push(tab);
+        assert.ok(tab.ok, describeFocusWitness({ beforePointer, pointer, afterPointer, tabs }));
+      }
+      const row = renderer.screen.getByRole("listitem", { name });
+      assert.equal(
+        renderer.screen.queryFocused(),
+        row.nodeId,
+        describeFocusWitness({
+          beforePointer,
+          pointer,
+          afterPointer,
+          tabs,
+          current: focusWitness(),
+        }),
+      );
+      renderer.screen.assertFocus(row.nodeId);
+    }
+    await focusDestination("Second destination · account-second / configured-second");
+    const beforeHome = focusWitness();
+    const home = await renderer.user.keyboard({ key: "Home" });
+    const homeWitness = describeFocusWitness({
+      beforePointer,
+      pointer,
+      afterPointer,
+      beforeHome,
+      home,
+      afterHome: focusWitness(),
+    });
+    assert.ok(home.ok, homeWitness);
+    assert.equal(home.value.command?.commandId, "selection.first", homeWitness);
+    await renderer.user.idle();
+    assert.ok(
+      renderer.screen.queryByText(
+        "Selected destination: First destination · account-first / configured-first",
+      ),
+      homeWitness,
+    );
+    await focusDestination("First destination · account-first / configured-first");
+    const beforeEnd = focusWitness();
+    const last = await renderer.user.keyboard({ key: "End" });
+    const endWitness = describeFocusWitness({
+      beforePointer,
+      pointer,
+      afterPointer,
+      beforeEnd,
+      last,
+      afterEnd: focusWitness(),
+    });
+    assert.ok(last.ok, endWitness);
+    assert.equal(last.value.command?.commandId, "selection.last", endWitness);
+    await renderer.user.idle();
+    assert.ok(
+      renderer.screen.queryByText(
+        "Selected destination: Second destination · account-second / configured-second",
+      ),
+    );
+    await clickButton("Previous destination");
+    assert.ok(
+      renderer.screen.queryByText(
+        "Selected destination: First destination · account-first / configured-first",
+      ),
+    );
+    await clickButton("Next destination");
+    assert.ok(
+      renderer.screen.queryByText(
+        "Selected destination: Second destination · account-second / configured-second",
+      ),
+    );
+    assert.equal(selections, 0);
+    assert.deepEqual(calls, [
+      "client.profile.providerBindings.list",
+      "client.provider.models.list",
+    ]);
+    await clickButton("Use destination in draft");
+    assert.equal(selections, 1);
+    assert.equal(browser.canPublishDraft("profile-wide-search"), true);
+    assert.deepEqual(calls, [
+      "client.profile.providerBindings.list",
+      "client.provider.models.list",
+      "client.profile.authReferences.select",
+    ]);
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      browser.dispose();
+    }
+  }
+});
+
 void test("configured destinations remain reachable beyond the first visible window", async () => {
   const bindings = Array.from({ length: 6 }, (_, index) => ({
     label: `Account ${index}`,
@@ -777,25 +1006,32 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
           ],
         }),
     );
-    const renderer = testRender(browser.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: Object.fromEntries(
-        Object.entries({
-          ...browser.actions,
-          "test.stop": () => {
-            stops++;
-          },
-          "test.back": browser.close,
-        }).map(([name, action]) => [
-          name,
-          (context?: UIActionContext) => {
-            const invoke: (context?: UIActionContext) => void | Promise<void> = action;
+    const fallbackActions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {
+      "test.stop": () => {
+        stops++;
+      },
+      "test.back": browser.close,
+    };
+    const actions = new Proxy(
+      { ...browser.actions, ...fallbackActions },
+      {
+        get(target, property, receiver) {
+          if (typeof property !== "string") return Reflect.get(target, property, receiver);
+          if (!Object.hasOwn(browser.actions, property) && !Object.hasOwn(target, property))
+            return undefined;
+          return (context?: UIActionContext) => {
+            const invoke = browser.actions[property] ?? target[property];
+            if (!invoke) return;
             const result = invoke(context);
             currentAction = Promise.resolve(result);
             return result;
-          },
-        ]),
-      ),
+          };
+        },
+      },
+    );
+    const renderer = testRender(browser.source, {
+      viewport: { columns: 80, rows: 24 },
+      actions,
     });
     function painted(name: string) {
       const target = renderer.screen.getByRole("button", { name });
@@ -898,6 +1134,26 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
     let mutation: void | Promise<void> = undefined;
     try {
       await activate("Refresh configured destinations");
+      const configuredSearch = renderer.screen.getByRole("textbox", {
+        name: "Search configured destinations",
+      });
+      const searchBounds = configuredSearch.node?.bounds;
+      assert.ok(searchBounds && searchBounds.width > 0 && searchBounds.height > 0);
+      assert.ok(
+        searchBounds.column >= 0 &&
+          searchBounds.row >= 0 &&
+          searchBounds.column + searchBounds.width <= 80 &&
+          searchBounds.row + searchBounds.height <= 24,
+      );
+      const firstDestination = renderer.screen.getByRole("listitem");
+      const listBounds = firstDestination.node?.bounds;
+      assert.ok(listBounds && listBounds.width > 0 && listBounds.height > 0);
+      assert.ok(
+        listBounds.column >= 0 &&
+          listBounds.row >= 0 &&
+          listBounds.column + listBounds.width <= 80 &&
+          listBounds.row + listBounds.height <= 24,
+      );
       await activate("Next destination");
       painted("Close");
       painted("Stop current task");
@@ -1090,6 +1346,295 @@ void test("configured model preferences bound populated disclosure at 100x24", a
     assert.equal((await renderer.user.clickTarget(paintedClose())).ok, true);
     await renderer.user.idle();
     assert.equal(closed, true);
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      browser.dispose();
+    }
+  }
+});
+
+void test("configured destination search preserves explicit binding identity and stale-action fences", async () => {
+  const labelNeedle = "LABEL_SEARCH_127";
+  const credentialNeedle = "CREDENTIAL_SEARCH_127";
+  const modelNeedle = "MODEL_SEARCH_127";
+  const target = {
+    label: `Long destination label before ${labelNeedle} after the search token`,
+    credentialReference: `viewport-shared-credential-prefix-${"c".repeat(40)}-${credentialNeedle}-${"x".repeat(40)}`,
+    modelReference: `model-prefix-${"m".repeat(40)}-${modelNeedle}-${"y".repeat(40)}`,
+  };
+  const bindings = Array.from({ length: 128 }, (_, index) =>
+    index === 127
+      ? target
+      : {
+          label: `Account ${index}`,
+          credentialReference:
+            index === 4 || index === 64 ? `account-viewport-shared-${index}` : `account-${index}`,
+          modelReference: `configured-${index}`,
+        },
+  );
+  const calls: string[] = [];
+  let live: ModelBrowserContext = {
+    profileId: "profile-search",
+    sessionId: "session-search",
+    generation: 1,
+    open: true,
+    connected: true,
+  };
+  let selections = 0;
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      assert.equal(request.kind, "request");
+      if (request.kind !== "request") throw new Error("expected request");
+      calls.push(request.method);
+      if (request.method === "client.profile.providerBindings.list")
+        return encodeRpcResponse(request.id, { result: { bindings } });
+      if (request.method === "client.provider.models.list") {
+        assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+          credentialReference: target.credentialReference,
+          modelReference: target.modelReference,
+        });
+        return encodeRpcResponse(request.id, {
+          result: {
+            credentialReference: target.credentialReference,
+            modelReference: target.modelReference,
+            status: "reported",
+            capabilities: "unknown",
+            modelIds: ["reported-only-id"],
+          },
+        });
+      }
+      assert.equal(request.method, "client.profile.authReferences.select");
+      selections++;
+      assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+        profileId: "profile-search",
+        credentialReference: target.credentialReference,
+        modelReference: target.modelReference,
+      });
+      return encodeRpcResponse(request.id, {
+        result: draftView("profile-search", target.modelReference, target.credentialReference),
+      });
+    },
+    onFrame: () => () => {},
+    close: async () => {},
+  });
+  const browser = createModelBrowser(
+    peer,
+    () => live,
+    () => {
+      live = { ...live, open: false };
+    },
+    "model-invoker",
+  );
+  const renderer = testRender(browser.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: browser.actions,
+  });
+  async function clickButton(name: string) {
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+  }
+  async function fillSearch(value: string) {
+    const input = renderer.screen.getByRole("textbox", {
+      name: "Search configured destinations",
+    });
+    const bounds = input.node?.bounds;
+    assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+    assert.ok(bounds.column >= 0 && bounds.row >= 0);
+    assert.ok(bounds.column + bounds.width <= 80 && bounds.row + bounds.height <= 24);
+    assert.equal((await renderer.user.clickTarget(input)).ok, true);
+    assert.equal((await renderer.user.fill(value)).ok, true);
+    await renderer.user.idle();
+  }
+  async function pressButton(name: string) {
+    for (let step = 0; step < 20; step++) {
+      const targetButton = renderer.screen.getByRole("button", { name });
+      if (renderer.screen.queryFocused() === targetButton.nodeId) break;
+      assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+    }
+    const targetButton = renderer.screen.getByRole("button", { name });
+    assert.equal(renderer.screen.queryFocused(), targetButton.nodeId);
+    assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+    await renderer.user.idle();
+  }
+  try {
+    await clickButton("Refresh configured destinations");
+    assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+    for (const needle of [labelNeedle, credentialNeedle, modelNeedle]) {
+      await fillSearch(needle.toLocaleLowerCase());
+      const row = renderer.screen.getByRole("listitem");
+      const bounds = row.node?.bounds;
+      assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= 80 && bounds.row + bounds.height <= 24);
+      assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+    }
+    await fillSearch("reported-only-id");
+    assert.equal(renderer.screen.queryByRole("listitem"), null);
+    assert.ok(renderer.screen.queryByText(/No matching configured destinations/u));
+    assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+    await fillSearch("");
+    assert.ok(
+      renderer.screen.queryByRole("listitem", {
+        name: "Account 0 · account-0 / configured-0",
+      }),
+    );
+
+    await fillSearch(modelNeedle.toLocaleLowerCase());
+    const staleRow = browser.actions["models.binding.127"];
+    assert.ok(staleRow);
+    assert.equal((await renderer.user.clickTarget(renderer.screen.getByRole("listitem"))).ok, true);
+    await renderer.user.idle();
+    const staleUse = browser.actions["models.use"];
+    assert.ok(staleUse);
+    assert.equal(selections, 0, "highlighting a filtered row must not publish a selection");
+    await clickButton("Inspect reported identifiers");
+    assert.ok(renderer.screen.queryByText("reported-only-id"));
+    await clickButton("Destinations");
+    const callsBeforeHiddenSearch = calls.length;
+    await fillSearch("reported-only-id");
+    assert.equal(renderer.screen.queryByText("Reported identifiers (not selectable)"), null);
+    assert.equal(
+      renderer.screen.getByRole("button", { name: "Use destination in draft" }).node?.state
+        .disabled,
+      true,
+    );
+    await staleRow();
+    await staleUse();
+    assert.equal(selections, 0);
+    assert.equal(calls.length, callsBeforeHiddenSearch);
+
+    await fillSearch("");
+    assert.ok(
+      renderer.screen.queryByRole("listitem", {
+        name: "Account 0 · account-0 / configured-0",
+      }),
+    );
+    await fillSearch("viewport-shared");
+    const firstMatch = renderer.screen.getByRole("listitem", { name: /^Account 4 ·/u });
+    assert.equal((await renderer.user.clickTarget(firstMatch)).ok, true);
+    await renderer.user.idle();
+    assert.ok(renderer.screen.queryByText("Selected destination: Account 4"));
+    assert.equal(selections, 0, "highlighting Account 4 must not publish a selection");
+    for (let step = 0; step < 20; step++) {
+      const row = renderer.screen.getByRole("listitem", { name: /^Account 4 ·/u });
+      if (renderer.screen.queryFocused() === row.nodeId) break;
+      assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+    }
+    renderer.screen.assertFocus(
+      renderer.screen.getByRole("listitem", { name: /^Account 4 ·/u }).nodeId,
+    );
+    const last = await renderer.user.keyboard({ key: "End" });
+    assert.ok(last.ok);
+    assert.equal(last.value.command?.commandId, "selection.last");
+    await renderer.user.idle();
+    assert.ok(renderer.screen.queryByText(/^Selected destination: Long dest/u));
+    await clickButton("Previous destination");
+    await clickButton("Next destination");
+    assert.equal(selections, 0);
+    assert.deepEqual(calls, [
+      "client.profile.providerBindings.list",
+      "client.provider.models.list",
+    ]);
+    await pressButton("Use destination in draft");
+    assert.equal(selections, 1);
+    assert.equal(browser.canPublishDraft("profile-search"), true);
+    assert.deepEqual(calls, [
+      "client.profile.providerBindings.list",
+      "client.provider.models.list",
+      "client.profile.authReferences.select",
+    ]);
+
+    await fillSearch(labelNeedle.toLocaleLowerCase());
+    const staleContextRow = browser.actions["models.binding.127"];
+    const staleContextUse = browser.actions["models.use"];
+    assert.ok(staleContextRow && staleContextUse);
+    const beforeContextChange = calls.length;
+    live = { ...live, profileId: "profile-replaced", sessionId: "session-replaced", generation: 2 };
+    browser.refresh();
+    await renderer.user.idle();
+    assert.equal(renderer.screen.captureText().includes(labelNeedle.toLocaleLowerCase()), false);
+    await staleContextRow();
+    await staleContextUse();
+    assert.equal(calls.length, beforeContextChange);
+
+    await fillSearch("account-0");
+    const staleClosedRow = browser.actions["models.binding.127"];
+    assert.ok(staleClosedRow);
+    const beforeClose = calls.length;
+    await clickButton("Close");
+    await staleClosedRow();
+    assert.equal(calls.length, beforeClose);
+    live = { ...live, open: true };
+    browser.reopen();
+    await renderer.user.idle();
+    assert.equal(renderer.screen.captureText().includes("account-0"), false);
+    assert.equal(calls.length, beforeClose);
+
+    const narrowBrowser = createModelBrowser(
+      peer,
+      () => live,
+      () => {
+        live = { ...live, open: false };
+      },
+      "model-invoker",
+      undefined,
+      () =>
+        jsx(Button, {
+          id: "search-stop",
+          label: "Stop current task",
+          commandId: "test.stop",
+          style: {
+            layout: {
+              height: { kind: "cells", value: 1 },
+              padding: 0,
+              width: { kind: "cells", value: 18 },
+            },
+          },
+        }),
+    );
+    const narrowRenderer = testRender(narrowBrowser.source, {
+      viewport: { columns: 60, rows: 18 },
+      actions: { ...narrowBrowser.actions, "test.stop": () => {} },
+    });
+    try {
+      assert.equal(
+        (
+          await narrowRenderer.user.clickTarget(
+            narrowRenderer.screen.getByRole("button", { name: "Refresh configured destinations" }),
+          )
+        ).ok,
+        true,
+      );
+      await narrowRenderer.user.idle();
+      const visibleControls = [
+        narrowRenderer.screen.getByRole("button", { name: "Stop current task" }),
+        narrowRenderer.screen.getByRole("button", { name: "Close" }),
+        narrowRenderer.screen.getByRole("textbox", { name: "Search configured destinations" }),
+        narrowRenderer.screen.getByRole("listitem", { name: /^Account 0 ·/u }),
+      ];
+      for (const control of visibleControls) {
+        const bounds = control.node?.bounds;
+        assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+        assert.ok(
+          bounds.column >= 0 &&
+            bounds.row >= 0 &&
+            bounds.column + bounds.width <= 60 &&
+            bounds.row + bounds.height <= 18,
+        );
+      }
+    } finally {
+      try {
+        assert.equal(narrowRenderer.dispose().ok, true);
+      } finally {
+        narrowBrowser.dispose();
+      }
+    }
   } finally {
     try {
       assert.equal(renderer.dispose().ok, true);

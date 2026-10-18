@@ -93,6 +93,7 @@ export function createModelBrowser(
 ) {
   let identity = { ...getContext() };
   let revision = 0;
+  let rowRevision = 0;
   let disposed = false;
   let closed = false;
   let busy = false;
@@ -104,10 +105,14 @@ export function createModelBrowser(
   let modelIds: readonly string[] = [];
   let status = "Refresh configured destinations to begin";
   let section: "destinations" | "details" | "reported" = "destinations";
+  let destinationSurfaceVisible = false;
   let detailPage = 0;
   const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   const search = new TextInputController({ maxLength: 128 });
   const searchRef = createInputRef(search);
+  const configuredSearch = new TextInputController({ maxLength: 128 });
+  const configuredSearchRef = createInputRef(configuredSearch);
+  let lastConfiguredQuery = configuredSearch.snapshot.value;
   let controlIds = allocateControlIds();
   let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = Object.freeze([]);
   const selection = new ListController({
@@ -117,8 +122,19 @@ export function createModelBrowser(
     controlled: true,
   });
   const actions: Record<string, (action?: UIActionContext) => void | Promise<void>> = {};
-  function updateRows(): void {
-    const rows = bindings.map((binding, index) => ({
+  function matchingBindings(): { binding: Binding; index: number }[] {
+    const query = configuredSearch.snapshot.value.toLocaleLowerCase();
+    return bindings
+      .map((binding, index) => ({ binding, index }))
+      .filter(
+        ({ binding }) =>
+          binding.label.toLocaleLowerCase().includes(query) ||
+          binding.credentialReference.toLocaleLowerCase().includes(query) ||
+          binding.modelReference.toLocaleLowerCase().includes(query),
+      );
+  }
+  function setVisibleRows(visible: readonly { binding: Binding; index: number }[]): void {
+    const rows = visible.map(({ binding, index }) => ({
       id: `models.binding.${index}`,
       label: bindingLabel(binding),
     }));
@@ -127,6 +143,34 @@ export function createModelBrowser(
       selectedIds: [],
       selectionAnchorId: null,
     });
+  }
+  function updateRows(): void {
+    lastConfiguredQuery = configuredSearch.snapshot.value;
+    rowRevision++;
+    setVisibleRows(matchingBindings());
+  }
+  function syncConfiguredSearch(): void {
+    const query = configuredSearch.snapshot.value;
+    if (query === lastConfiguredQuery) return;
+    lastConfiguredQuery = query;
+    rowRevision++;
+    const visible = matchingBindings();
+    setVisibleRows(visible);
+    if (selected && !visible.some(({ binding }) => binding === selected)) {
+      selected = undefined;
+      modelIds = [];
+      section = "destinations";
+      detailPage = 0;
+      status = visible.length
+        ? "Selection hidden by configured destination search · draft unchanged"
+        : "No matching configured destinations · selection cleared";
+    } else {
+      status = visible.length
+        ? query
+          ? "Configured destinations filtered · draft unchanged"
+          : "Configured destination search cleared · draft unchanged"
+        : "No matching configured destinations · draft unchanged";
+    }
   }
   function reconcile(): void {
     const next = getContext();
@@ -137,12 +181,13 @@ export function createModelBrowser(
     actionOrigins = Object.freeze([]);
     revision++;
     bindings = [];
+    configuredSearch.setValue("");
+    search.setValue("");
     updateRows();
     selected = undefined;
     section = "destinations";
     detailPage = 0;
     modelIds = [];
-    search.setValue("");
     busy = false;
     status = next.connected
       ? "Context changed · Refresh required"
@@ -150,6 +195,7 @@ export function createModelBrowser(
   }
   function available(): boolean {
     reconcile();
+    syncConfiguredSearch();
     return !disposed && !closed && identity.open && identity.connected && !busy;
   }
   async function perform(operation: () => Promise<void>, pending: string): Promise<void> {
@@ -171,6 +217,7 @@ export function createModelBrowser(
     }
     function current(): boolean {
       reconcile();
+      syncConfiguredSearch();
       return (
         !disposed && !closed && token === revision && sameModelBrowserContext(captured, identity)
       );
@@ -182,6 +229,7 @@ export function createModelBrowser(
     const token = revision;
     return () => {
       reconcile();
+      syncConfiguredSearch();
       return (
         !disposed && !closed && revision === token && sameModelBrowserContext(context, identity)
       );
@@ -221,7 +269,12 @@ export function createModelBrowser(
       modelIds = [];
       if (!current() || selected !== binding || !bindings.includes(binding)) return;
       const result = await listReportedModels(binding.credentialReference, binding.modelReference);
-      if (!current()) return;
+      if (
+        !current() ||
+        selected !== binding ||
+        !matchingBindings().some((entry) => entry.binding === binding)
+      )
+        return;
       modelIds = result.status === "reported" ? result.modelIds : [];
       status =
         result.status === "unavailable"
@@ -272,10 +325,16 @@ export function createModelBrowser(
         draftState.onPendingSettled?.();
       }
       if (!current()) return;
-      selected = binding;
       modelIds = [];
-      status =
-        "Destination in temporary draft · Save in profile editor to publish · admitted work unchanged";
+      if (matchingBindings().some((entry) => entry.binding === binding)) {
+        selected = binding;
+        status =
+          "Destination in temporary draft · Save in profile editor to publish · admitted work unchanged";
+      } else {
+        selected = undefined;
+        status =
+          "Destination updated in temporary draft · hidden by search · Save in profile editor";
+      }
     }, "Updating destination draft");
   }
   async function recoverDraft(): Promise<void> {
@@ -320,12 +379,13 @@ export function createModelBrowser(
     revision++;
     busy = false;
     bindings = [];
+    configuredSearch.setValue("");
+    search.setValue("");
     updateRows();
     selected = undefined;
     modelIds = [];
     section = "destinations";
     detailPage = 0;
-    search.setValue("");
     status = "Refresh configured destinations to begin";
     refresh();
   }
@@ -354,8 +414,22 @@ export function createModelBrowser(
       refresh();
     },
   });
-  function navigate(action: UIActionContext | undefined, commandId: string): void {
-    if (!action || !available()) return;
+  function navigate(
+    action: UIActionContext | undefined,
+    commandId: string,
+    captured: ModelBrowserContext,
+    token: number,
+    rows: number,
+  ): void {
+    if (
+      !action ||
+      !available() ||
+      token !== revision ||
+      rows !== rowRevision ||
+      !sameModelBrowserContext(captured, identity) ||
+      !destinationSurfaceVisible
+    )
+      return;
     const result = selection.dispatch({ kind: "command", commandId });
     if (!result.ok) return;
     const index = bindings.findIndex(
@@ -366,14 +440,6 @@ export function createModelBrowser(
     modelIds = [];
     status = "Configured destination highlighted · draft unchanged";
     refresh();
-  }
-  for (const commandId of [
-    "selection.previous",
-    "selection.next",
-    "selection.first",
-    "selection.last",
-  ]) {
-    actions[commandId] = (action) => navigate(action, commandId);
   }
   function captureActionOrigins(root: UIElement): void {
     const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
@@ -408,14 +474,57 @@ export function createModelBrowser(
       const enabled = available();
       const captured = { ...identity };
       const token = revision;
-      const items = bindings.map((binding, index) => {
+      const visibleBindings = matchingBindings();
+      const rowToken = rowRevision;
+      const compact = (context?.viewport.rows ?? 24) <= 24;
+      destinationSurfaceVisible = !compact || section === "destinations";
+      const selectedForUse = selected;
+      actions["models.use"] = () => {
+        if (
+          !selectedForUse ||
+          !available() ||
+          token !== revision ||
+          rowToken !== rowRevision ||
+          !sameModelBrowserContext(captured, identity) ||
+          selected !== selectedForUse ||
+          !matchingBindings().some((entry) => entry.binding === selectedForUse)
+        )
+          return;
+        return choose(selectedForUse, { ...identity }, revision);
+      };
+      const selectedForInspect = selected;
+      actions["models.inspect"] = () => {
+        if (
+          !selectedForInspect ||
+          !available() ||
+          token !== revision ||
+          rowToken !== rowRevision ||
+          !sameModelBrowserContext(captured, identity) ||
+          selected !== selectedForInspect ||
+          !matchingBindings().some((entry) => entry.binding === selectedForInspect)
+        )
+          return;
+        return inspect();
+      };
+      for (const commandId of [
+        "selection.previous",
+        "selection.next",
+        "selection.first",
+        "selection.last",
+      ]) {
+        actions[commandId] = (action) => navigate(action, commandId, captured, token, rowToken);
+      }
+      const items = visibleBindings.map(({ binding, index }) => {
         const commandId = `models.binding.${index}`;
         actions[commandId] = (action) => {
           if (
             !available() ||
             token !== revision ||
+            rowToken !== rowRevision ||
             !sameModelBrowserContext(captured, identity) ||
-            !bindings.includes(binding)
+            !destinationSurfaceVisible ||
+            !bindings.includes(binding) ||
+            !matchingBindings().some((entry) => entry.binding === binding)
           )
             return;
           if (action) {
@@ -442,7 +551,6 @@ export function createModelBrowser(
         .filter((id) => id.toLocaleLowerCase().includes(query))
         .slice(0, 5);
       const columns = context?.viewport.columns ?? 80;
-      const compact = (context?.viewport.rows ?? 24) <= 24;
       const disclosure =
         section === "details" && selected
           ? `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`
@@ -521,12 +629,24 @@ export function createModelBrowser(
             </Stack>
             {!compact || section === "destinations" ? (
               <Stack direction="column" gap={0}>
+                {configuredSearchRef.attach(
+                  <Input
+                    label="Search configured destinations"
+                    controller={configuredSearch}
+                    disabled={!enabled}
+                    style={controlStyle}
+                  />,
+                )}
                 <List
                   id={controlIds.list}
                   controller={selection}
                   label="Configured destinations"
                   items={items}
-                  emptyLabel="No destinations loaded"
+                  emptyLabel={
+                    bindings.length
+                      ? "No matching configured destinations"
+                      : "No destinations loaded"
+                  }
                   maxVisibleItems={compact ? 2 : 4}
                   partStyles={{
                     root: { style: { layout: { padding: 0 } } },
@@ -539,14 +659,14 @@ export function createModelBrowser(
                     style={controlStyle}
                     label="Previous destination"
                     commandId="selection.previous"
-                    disabled={!enabled || bindings.length === 0}
+                    disabled={!enabled || visibleBindings.length === 0}
                   />
                   <Button
                     id={controlIds.next}
                     style={controlStyle}
                     label="Next destination"
                     commandId="selection.next"
-                    disabled={!enabled || bindings.length === 0}
+                    disabled={!enabled || visibleBindings.length === 0}
                   />
                 </Stack>
                 {selected ? (
@@ -672,7 +792,10 @@ export function createModelBrowser(
   function refresh(): void {
     if (!disposed) appSource.updateState((value) => value + 1);
   }
-  const source = createControllerSource({ controllers: { search, selection }, source: appSource });
+  const source = createControllerSource({
+    controllers: { search, configuredSearch, selection },
+    source: appSource,
+  });
   return {
     source,
     actions,
@@ -693,6 +816,7 @@ export function createModelBrowser(
       revision++;
       source.dispose();
       search.dispose();
+      configuredSearch.dispose();
       selection.dispose();
     },
   };
