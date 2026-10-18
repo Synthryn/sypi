@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import { jsx } from "sytui/jsx-runtime";
 import type { UIActionContext } from "sytui";
+import { Stack } from "sytui/ui";
 import type { CommandUserApprovalRequest } from "../../../../packages/runtime/src/commands/command-approval.ts";
 import {
   createCommandApprovalView,
@@ -139,6 +141,64 @@ function scrollPlacement(renderer: TestRenderer, nodeId: string) {
   );
   assert.ok(placement, "native geometry must include command approval details");
   return placement;
+}
+
+async function collectDisclosureRows(renderer: TestRenderer, nodeId: string): Promise<string[]> {
+  const captureDisclosure = () => {
+    const placement = scrollPlacement(renderer, nodeId);
+    assert.ok(placement.contentRect.width > 0);
+    assert.ok(placement.contentRect.height > 0);
+    return {
+      frame: renderer.screen.captureText(),
+      contentRect: placement.contentRect,
+      scrollExtent: placement.scrollExtent,
+      scrollOffset: placement.scrollOffset,
+    };
+  };
+  const frames = [captureDisclosure()];
+  assert.equal(frames[0]?.scrollOffset.rows, 0);
+  for (let step = 0; step < 256; step += 1) {
+    const before = frames.at(-1);
+    assert.ok(before);
+    const maxRow = Math.max(0, before.scrollExtent.height - before.contentRect.height);
+    if (before.scrollOffset.rows >= maxRow) break;
+    const input = await press(renderer, "PageDown");
+    assertKeyboardCommand(input, "command-approval.scroll");
+    const after = captureDisclosure();
+    assert.ok(after.scrollOffset.rows <= maxRow);
+    assert.ok(after.scrollOffset.rows > before.scrollOffset.rows);
+    frames.push(after);
+  }
+  const bottom = frames.at(-1);
+  assert.ok(bottom);
+  assert.equal(
+    bottom.scrollOffset.rows,
+    Math.max(0, bottom.scrollExtent.height - bottom.contentRect.height),
+    "keyboard scrolling must reach the measured disclosure bottom",
+  );
+
+  const rowsByOffset = new Map<number, string>();
+  for (const { frame, contentRect, scrollOffset } of frames) {
+    const screenRows = frame.split(/\r?\n/u);
+    for (let row = 0; row < contentRect.height; row += 1) {
+      const logicalRow = scrollOffset.rows + row;
+      const cells =
+        screenRows[contentRect.row + row]?.slice(
+          contentRect.column,
+          contentRect.column + contentRect.width,
+        ) ?? "";
+      const visibleCells = cells.trimEnd();
+      const previous = rowsByOffset.get(logicalRow);
+      if (previous !== undefined) assert.equal(previous, visibleCells);
+      else rowsByOffset.set(logicalRow, visibleCells);
+    }
+  }
+  const orderedRows = [...rowsByOffset.entries()].toSorted(([left], [right]) => left - right);
+  assert.equal(orderedRows.length, bottom.scrollExtent.height);
+  for (let row = 0; row < bottom.scrollExtent.height; row += 1) {
+    assert.equal(orderedRows[row]?.[0], row, `native disclosure row ${row} must be visible`);
+  }
+  return orderedRows.map(([, cells]) => cells);
 }
 
 async function scrollToBottom(renderer: TestRenderer, nodeId: string): Promise<readonly string[]> {
@@ -494,8 +554,9 @@ void test("command approval compact replacement preserves bound targets", async 
     const details = renderer.screen.getByRole("region", { name: "command approval details" });
     assert.ok(details.nodeId);
     await focus(renderer, details.nodeId);
-    const refreshedFrames = await scrollToBottom(renderer, details.nodeId);
-    const refreshedDisclosure = refreshedFrames.join("\n");
+    const refreshedRows = await collectDisclosureRows(renderer, details.nodeId);
+    const refreshedDisclosure = refreshedRows.join("");
+    const normalizedReplacement = normalizedCells(refreshedDisclosure);
     for (const field of [
       "COMMAND-TAIL-next",
       "Profile: profile-next",
@@ -503,9 +564,11 @@ void test("command approval compact replacement preserves bound targets", async 
       "Generation: generation-next",
       "Configuration: config-next",
     ]) {
-      assert.ok(refreshedDisclosure.includes(field), `replacement disclosure must show ${field}`);
+      assert.ok(
+        normalizedReplacement.includes(normalizedCells(field)),
+        `replacement disclosure must show ${field}`,
+      );
     }
-    const normalizedReplacement = normalizedCells(refreshedDisclosure);
     for (const field of [
       `Argv: ${JSON.stringify([
         "--token",
@@ -520,8 +583,8 @@ void test("command approval compact replacement preserves bound targets", async 
         `replacement must show complete command disclosure ${field}`,
       );
     }
-    assert.ok(!refreshedDisclosure.includes("COMMAND-TAIL-source"));
-    assert.ok(!refreshedDisclosure.includes("Profile: profile-source"));
+    assert.ok(!normalizedReplacement.includes(normalizedCells("COMMAND-TAIL-source")));
+    assert.ok(!normalizedReplacement.includes(normalizedCells("Profile: profile-source")));
 
     const approveButton = visibleButton(renderer, "Approve this exact command");
     assert.ok(approveButton.nodeId);
@@ -855,6 +918,254 @@ void test("command approval callback recovery and disposal reject stale contexts
     assert.equal(view.source.getSnapshot(), sourceRevision);
   } finally {
     renderer.dispose();
+    view.dispose();
+  }
+});
+
+void test("command approval decisions fit a parent smaller than the logical viewport", async () => {
+  const decisions: Decision[] = [];
+  const request = approval("parent", "PARENT-END");
+  const view = createCommandApprovalView(state(request, "always-ask", []), {
+    approve: (target) => recordDecision(decisions, "approve", target),
+    deny: (target) => recordDecision(decisions, "deny", target),
+    selectMode: () => {},
+    revokeGrant: () => {},
+  });
+  const source = {
+    ...view.source,
+    render: (...args: Parameters<typeof view.source.render>) =>
+      jsx(Stack, {
+        direction: "column",
+        style: {
+          layout: {
+            width: { kind: "cells", value: 73 },
+            height: { kind: "cells", value: 35 },
+            minWidth: 0,
+            minHeight: 0,
+            overflow: "hidden",
+          },
+        },
+        children: view.source.render(...args),
+      }),
+  };
+  const renderer = testRender(source, {
+    viewport: { columns: 100, rows: 47 },
+    actions: view.actions,
+  });
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    for (const name of ["Approve this exact command", "Deny this exact command"]) {
+      const button = visibleButton(renderer, name);
+      assert.equal(button.node?.state.disabled, false);
+      const bounds = button.node?.bounds;
+      assert.ok(bounds);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= 73, `${name} must fit the allocated width`);
+      assert.ok(bounds.row + bounds.height <= 35, `${name} must fit the allocated height`);
+    }
+    const result = await renderer.user.clickTarget(
+      visibleButton(renderer, "Approve this exact command"),
+    );
+    assertClickCommand(result, "command-approval.approve");
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0]?.decision, "approve");
+    assert.equal(decisions[0]?.target.approvalId, request?.approvalId);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    view.dispose();
+  }
+});
+
+void test("command approval decisions remain reachable in a tiny allocated parent", async () => {
+  const request = approval("tiny", "TINY-END");
+  assert.ok(request);
+  const current = state(request, "approve-all");
+  const decisions: Decision[] = [];
+  const decisionContexts: UIActionContext[] = [];
+  const view = createCommandApprovalView(current, {
+    approve: (target) => recordDecision(decisions, "approve", target),
+    deny: (target) => recordDecision(decisions, "deny", target),
+    selectMode: () => {},
+    revokeGrant: () => {},
+  });
+  const actions: CommandApprovalView["actions"] = {
+    ...view.actions,
+    "command-approval.approve": async (context) => {
+      decisionContexts.push(context);
+      await view.actions["command-approval.approve"](context);
+    },
+  };
+  const source = {
+    ...view.source,
+    render: (...args: Parameters<typeof view.source.render>) =>
+      jsx(Stack, {
+        direction: "column",
+        style: {
+          layout: {
+            width: { kind: "cells", value: 40 },
+            height: { kind: "cells", value: 3 },
+            minWidth: 0,
+            minHeight: 0,
+            overflow: "hidden",
+          },
+        },
+        children: view.source.render(...args),
+      }),
+  };
+  const renderer = testRender(source, {
+    viewport: { columns: 40, rows: 6 },
+    actions,
+  });
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 6);
+    assert.equal(renderer.frame.columns, 40);
+    assert.equal(renderer.frame.rows, 6);
+
+    const details = renderer.screen.getByRole("region", { name: "command approval details" });
+    const detailsNodeId = details.nodeId;
+    assert.ok(detailsNodeId);
+    const detailsBounds = details.node?.bounds;
+    assert.ok(detailsBounds && detailsBounds.width > 0 && detailsBounds.height > 0);
+    assert.ok(detailsBounds.column >= 0 && detailsBounds.row >= 0);
+    assert.ok(detailsBounds.column + detailsBounds.width <= 40);
+    assert.ok(detailsBounds.row + detailsBounds.height <= 3);
+
+    for (const [name, text] of [
+      ["Approve this exact command", "Approve command"],
+      ["Deny this exact command", "Deny command"],
+    ] as const) {
+      const button = visibleButton(renderer, name);
+      assert.equal(button.node?.state.disabled, false, `${name} must be actionable`);
+      const bounds = button.node?.bounds;
+      assert.ok(bounds);
+      assert.equal(bounds.height, 1, `${name} must remain a one-row control`);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= 40, `${name} must fit the parent width`);
+      assert.ok(bounds.row + bounds.height <= 3, `${name} must fit the parent height`);
+
+      const spans = renderer.frame.spans.filter((span) => {
+        if (
+          span.row < bounds.row ||
+          span.row >= bounds.row + bounds.height ||
+          span.startColumn < bounds.column ||
+          span.startColumn + span.width > bounds.column + bounds.width
+        ) {
+          return false;
+        }
+        for (let column = span.startColumn; column < span.startColumn + span.width; column += 1) {
+          const cell = renderer.frame.cells[span.row * renderer.frame.columns + column];
+          if (!cell || cell.kind === "empty" || cell.spanId !== span.id) return false;
+        }
+        return true;
+      });
+      assert.ok(
+        spans
+          .map((span) => span.text)
+          .join("")
+          .includes(text),
+        `${name} must have visible native text in its bounds`,
+      );
+    }
+
+    const initialPlacement = scrollPlacement(renderer, detailsNodeId);
+    assert.ok(initialPlacement.contentRect.width > 0);
+    assert.ok(initialPlacement.contentRect.height > 0);
+    assert.ok(initialPlacement.scrollExtent.height > initialPlacement.contentRect.height);
+    const approveBounds = visibleButton(renderer, "Approve this exact command").node?.bounds;
+    assert.ok(approveBounds);
+    assert.ok(
+      initialPlacement.contentRect.row + initialPlacement.contentRect.height <= approveBounds.row,
+      "the measured detail viewport must end above the pinned decision row",
+    );
+    await focus(renderer, detailsNodeId);
+    const actualDisclosureRows = await collectDisclosureRows(renderer, detailsNodeId);
+    const normalizedDisclosure = normalizedCells(actualDisclosureRows.join(""));
+    const cwd = `/workspace/${"command-review-".repeat(12)}tiny`;
+    const argv = `Argv: ${JSON.stringify([
+      "--token",
+      "[redacted]",
+      `--output=${"piece-".repeat(90)}TINY-END`,
+    ])}`;
+    const bindings = `Call: call-tiny · Action binding: action-${"a".repeat(120)}-ACTION-END-tiny · Context binding: context-tiny · Policy binding: policy-tiny · Decision binding: decision-${"d".repeat(120)}-DECISION-END-tiny`;
+    const environment = 'Environment: [{"key":"API_TOKEN","value":"[redacted]"}]';
+    const rationale =
+      "Untrusted rationale: Untrusted command rationale tiny: inspect the requested output.";
+    const dangerWarning =
+      "DANGER: This skips per-command human and model review only. Runtime hard denials, current authority and revocation, action binding, resource limits, and sandbox policy still apply.";
+
+    const expectedFields = [
+      "Command execution mode",
+      "Always ask (default)",
+      "Auto-approve",
+      "Approve all (danger)",
+      "Selected: Approve all (danger)",
+      "Selected independent reviewer: openai-responses · separate-review-model",
+      "Skips per-command human and model review; runtime hard gates still apply.",
+      "Mode at admission: Always ask (default)",
+      "Approval reason: always-ask",
+      "Executable: /usr/bin/env",
+      `Working directory: ${cwd}`,
+      argv,
+      environment,
+      "Sensitive command values were redacted by the runtime.",
+      rationale,
+      "Profile: profile-tiny",
+      "Run: run-tiny",
+      "Generation: generation-tiny",
+      "Configuration: config-tiny",
+      bindings,
+      "Grant: grant-active · Executable: /usr/bin/env · Directory: /workspace/project · User approval required: yes · Status: not revoked (reported)",
+      "Grant: grant-revoked · Executable: /usr/bin/git · Directory: /workspace/project · User approval required: no · Status: revoked",
+      "Runtime Stop status: running; not requested",
+      "Waiting for a trusted user decision",
+      "Mode: Approve all (danger)",
+      "Decision: awaiting you",
+      "Stop: running; not requested",
+      dangerWarning,
+    ];
+    for (const field of expectedFields) {
+      assert.ok(
+        normalizedDisclosure.includes(normalizedCells(field)),
+        `tiny command disclosure must include complete ${field}`,
+      );
+    }
+    assert.ok(!normalizedDisclosure.includes("private-credential-reference"));
+
+    const approveButton = visibleButton(renderer, "Approve this exact command");
+    assert.ok(approveButton.nodeId);
+    const click = await renderer.user.clickTarget(approveButton);
+    assert.ok(click.ok);
+    assert.equal(click.value.command?.commandId, "command-approval.approve");
+    assert.equal(click.value.pointer?.activated, true);
+    await renderer.user.idle();
+    assert.deepEqual(decisions, [
+      {
+        decision: "approve",
+        target: {
+          approvalId: "approval-tiny",
+          callId: "call-tiny",
+          execution: {
+            profileId: "profile-tiny",
+            runId: "run-tiny",
+            generation: "generation-tiny",
+            configRevision: "config-tiny",
+          },
+          binding: `decision-${"d".repeat(120)}-DECISION-END-tiny`,
+        },
+      },
+    ]);
+    assert.equal(decisions.length, 1, "one centered pointer activation submits once");
+    assert.equal(decisionContexts.length, 1);
+    const decisionContext = decisionContexts[0];
+    assert.ok(decisionContext);
+    assert.equal(decisionContext.inputRoute, "pointer");
+    assert.equal(decisionContext.commandId, "command-approval.approve");
+    assert.equal(decisionContext.nodeId, approveButton.nodeId);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
     view.dispose();
   }
 });

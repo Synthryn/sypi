@@ -282,6 +282,7 @@ export function createCommandApprovalView(
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
+      const compact = rows <= 8;
       const approval = state.approval;
       const target = currentDecisionTarget;
       const selectedMode = modeOptions.find((option) => option.mode === state.settings.mode);
@@ -418,9 +419,385 @@ export function createCommandApprovalView(
         return { grant, nodeId, key };
       });
 
+      const dangerWarning =
+        state.settings.mode === "approve-all" ? (
+          <RichText
+            label="approve all danger warning"
+            columns={textColumns}
+            wrap
+            blocks={[
+              {
+                kind: "paragraph",
+                runs: [
+                  { text: "DANGER: ", tone: "danger" },
+                  {
+                    text: "This skips per-command human and model review only. Runtime hard denials, current authority and revocation, action binding, resource limits, and sandbox policy still apply.",
+                    tone: "danger",
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : null;
+      const status = statusMessage ? (
+        <RichText
+          label="command approval status message"
+          columns={textColumns}
+          wrap
+          blocks={[
+            {
+              kind: "paragraph",
+              runs: [{ text: statusMessage, tone: statusTone }],
+            },
+          ]}
+        />
+      ) : null;
+      const compactStatus = compact ? (
+        <RichText
+          label="compact command approval status"
+          columns={textColumns}
+          wrap
+          blocks={[
+            {
+              kind: "paragraph",
+              runs: [
+                { text: "Mode: ", tone: "accent" },
+                { text: selectedMode?.label ?? "unavailable" },
+                { text: " · Decision: ", tone: "accent" },
+                { text: approval ? (decisionPending ? "pending" : "awaiting you") : "none" },
+                { text: " · Stop: ", tone: "accent" },
+                { text: state.stopStatus || "not reported" },
+              ],
+            },
+          ]}
+        />
+      ) : null;
+      const details = (
+        <ScrollArea
+          id={detailsNodeId}
+          className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
+          style={{
+            layout: {
+              width: { kind: "percent", basisPoints: 10000 },
+              height: { kind: "fraction", weight: 1 },
+              minWidth: 0,
+              minHeight: 0,
+            },
+          }}
+          label="command approval details"
+          offsetColumn={scrollColumn}
+          offsetRow={scrollRow}
+          scrollCommandId="command-approval.scroll"
+          bindings={[approvalScrollBinding]}
+        >
+          {compact ? dangerWarning : null}
+          <Text
+            className="fg-accent bold"
+            text={approval ? "Review this exact command request" : "No pending command approval"}
+            tone={approval ? "accent" : "muted"}
+          />
+          <Text className="fg-accent bold" text="Command execution mode" tone="accent" />
+          <Stack className={cx("col", "gap-1", "min-w-0")} direction="column" gap={1}>
+            {modeActions.map(({ option, nodeId }) => (
+              <Button
+                id={nodeId}
+                label={`Select ${option.label} mode`}
+                commandId={`command-approval.mode.${option.mode}`}
+                disabled={pendingModeChange !== null}
+                className={option.mode === state.settings.mode ? "bg-accent fg-text" : "bg-raised"}
+              >
+                {`${option.mode === state.settings.mode ? "Selected: " : ""}${option.label}`}
+              </Button>
+            ))}
+          </Stack>
+          <RichText
+            label="selected command mode explanation"
+            columns={textColumns}
+            wrap
+            blocks={[
+              {
+                kind: "paragraph",
+                runs: [
+                  {
+                    text:
+                      selectedMode?.description ?? "The configured command mode is unavailable.",
+                    tone: "muted",
+                  },
+                ],
+              },
+            ]}
+          />
+          <RichText
+            label="selected command reviewer"
+            columns={textColumns}
+            wrap
+            blocks={[
+              {
+                kind: "paragraph",
+                text: state.settings.reviewer
+                  ? `Selected independent reviewer: ${state.settings.reviewer.provider} · ${state.settings.reviewer.model}`
+                  : "Selected independent reviewer: none",
+              },
+            ]}
+          />
+          {approval ? (
+            <>
+              <RichText
+                label="admitted command mode"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: `Mode at admission: ${modeOptions.find((option) => option.mode === approval.mode)?.label ?? "unavailable"} · Approval reason: ${approval.reason}`,
+                  },
+                ]}
+              />
+              {action ? (
+                <>
+                  <RichText
+                    label="requested executable"
+                    columns={textColumns}
+                    wrap
+                    blocks={[{ kind: "paragraph", text: `Executable: ${action.executable}` }]}
+                  />
+                  <RichText
+                    label="requested command arguments"
+                    columns={textColumns}
+                    wrap
+                    blocks={[{ kind: "paragraph", text: `Argv: ${JSON.stringify(action.argv)}` }]}
+                  />
+                  <RichText
+                    label="requested working directory"
+                    columns={textColumns}
+                    wrap
+                    blocks={[{ kind: "paragraph", text: `Working directory: ${action.cwd}` }]}
+                  />
+                  <RichText
+                    label="requested environment"
+                    columns={textColumns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        text:
+                          action.environment.length === 0
+                            ? "Environment: none"
+                            : `Environment: ${JSON.stringify(action.environment)}`,
+                      },
+                    ]}
+                  />
+                  {action.redacted ? (
+                    <RichText
+                      label="command redaction notice"
+                      columns={textColumns}
+                      wrap
+                      blocks={[
+                        {
+                          kind: "paragraph",
+                          runs: [
+                            {
+                              text: "Sensitive command values were redacted by the runtime.",
+                              tone: "muted",
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  {action.truncated ? (
+                    <RichText
+                      label="command truncation notice"
+                      columns={textColumns}
+                      wrap
+                      blocks={[
+                        {
+                          kind: "paragraph",
+                          runs: [
+                            {
+                              text: "Command details were truncated by the runtime; review is incomplete.",
+                              tone: "danger",
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <Text
+                  className="fg-danger"
+                  text="Runtime command details are unavailable."
+                  tone="danger"
+                />
+              )}
+              <RichText
+                label="untrusted command rationale"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [
+                      { text: "Untrusted rationale: ", tone: "accent" },
+                      { text: approval.rationale, tone: "muted" },
+                    ],
+                  },
+                ]}
+              />
+              <RichText
+                label="profile identity"
+                columns={textColumns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `Profile: ${approval.execution.profileId}` }]}
+              />
+              <RichText
+                label="run identity"
+                columns={textColumns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `Run: ${approval.execution.runId}` }]}
+              />
+              <RichText
+                label="generation identity"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  { kind: "paragraph", text: `Generation: ${approval.execution.generation}` },
+                ]}
+              />
+              <RichText
+                label="configuration revision"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: `Configuration: ${approval.execution.configRevision}`,
+                  },
+                ]}
+              />
+              <RichText
+                label="command approval binding disclosure"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: `Call: ${approval.callId} · Action binding: ${approval.bindings.action} · Context binding: ${approval.bindings.context} · Policy binding: ${approval.bindings.policy} · Decision binding: ${approval.bindings.decision}`,
+                  },
+                ]}
+              />
+            </>
+          ) : null}
+          <Text className="fg-accent bold" text="Command grants" tone="accent" />
+          {grantActions.length === 0 ? (
+            <Text className="fg-muted" text="No command grants reported." tone="muted" />
+          ) : (
+            grantActions.map(({ grant, nodeId, key }) => (
+              <Panel
+                className={cx("col", "gap-1", "p-1", "bg-raised", "border-border")}
+                label={`command grant ${grant.id}`}
+              >
+                <RichText
+                  label={`command grant ${grant.id} details`}
+                  columns={textColumns}
+                  wrap
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
+                    },
+                  ]}
+                />
+                <Button
+                  id={nodeId}
+                  label={
+                    grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
+                  }
+                  commandId="command-approval.grant.revoke"
+                  disabled={grant.revoked || pendingGrantRevocations.has(key)}
+                  className={grant.revoked ? "bg-raised fg-muted" : "bg-raised fg-danger"}
+                >
+                  {grant.revoked
+                    ? `Revoked ${grant.id}`
+                    : pendingGrantRevocations.has(key)
+                      ? `Revoking ${grant.id}`
+                      : `Revoke ${grant.id}`}
+                </Button>
+              </Panel>
+            ))
+          )}
+          {state.stopStatus ? (
+            <RichText
+              label="runtime stop status"
+              columns={textColumns}
+              wrap
+              blocks={[{ kind: "paragraph", text: `Runtime Stop status: ${state.stopStatus}` }]}
+            />
+          ) : null}
+          {compact ? status : null}
+          {compactStatus}
+        </ScrollArea>
+      );
+      const decisionProps = compact
+        ? { style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } } }
+        : {};
+      const decisions =
+        approval && approveNodeId && denyNodeId ? (
+          <Stack
+            className={cx("row", "gap-1", "min-w-0")}
+            direction="row"
+            gap={1}
+            {...decisionProps}
+          >
+            <Button
+              id={approveNodeId}
+              label="Approve this exact command"
+              commandId="command-approval.approve"
+              disabled={decisionPending || !action || action.truncated}
+              className="bg-accent fg-text"
+              {...decisionProps}
+            >
+              Approve command
+            </Button>
+            <Button
+              id={denyNodeId}
+              label="Deny this exact command"
+              commandId="command-approval.deny"
+              disabled={decisionPending}
+              className="bg-raised"
+              {...decisionProps}
+            >
+              Deny command
+            </Button>
+          </Stack>
+        ) : null;
+      if (compact) {
+        return (
+          <Stack
+            className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
+            direction="column"
+            gap={0}
+            style={{
+              layout: {
+                width: { kind: "percent", basisPoints: 10000 },
+                height: { kind: "fraction", weight: 1 },
+                minWidth: 0,
+                minHeight: 0,
+              },
+            }}
+            label="SyPi command approval"
+            semantics={{ role: "application", name: "SyPi command approval" }}
+          >
+            {details}
+            {decisions}
+          </Stack>
+        );
+      }
       return (
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
+          style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
           columns={columns}
           rows={rows}
           label="SyPi command approval"
@@ -462,304 +839,13 @@ export function createCommandApprovalView(
         >
           <Panel
             className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
-            style={{ layout: { width: { kind: "cells", value: columns }, minWidth: 0 } }}
+            style={{ layout: { width: { kind: "percent", basisPoints: 10000 }, minWidth: 0 } }}
             label="command approval settings and decision"
           >
-            {state.settings.mode === "approve-all" ? (
-              <RichText
-                label="approve all danger warning"
-                columns={textColumns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    runs: [
-                      { text: "DANGER: ", tone: "danger" },
-                      {
-                        text: "This skips per-command human and model review only. Runtime hard denials, current authority and revocation, action binding, resource limits, and sandbox policy still apply.",
-                        tone: "danger",
-                      },
-                    ],
-                  },
-                ]}
-              />
-            ) : null}
-            <ScrollArea
-              id={detailsNodeId}
-              className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
-              label="command approval details"
-              offsetColumn={scrollColumn}
-              offsetRow={scrollRow}
-              scrollCommandId="command-approval.scroll"
-              bindings={[approvalScrollBinding]}
-            >
-              <Text
-                className="fg-accent bold"
-                text={
-                  approval ? "Review this exact command request" : "No pending command approval"
-                }
-                tone={approval ? "accent" : "muted"}
-              />
-              <Text className="fg-accent bold" text="Command execution mode" tone="accent" />
-              <Stack className={cx("col", "gap-1", "min-w-0")} direction="column" gap={1}>
-                {modeActions.map(({ option, nodeId }) => (
-                  <Button
-                    id={nodeId}
-                    label={`Select ${option.label} mode`}
-                    commandId={`command-approval.mode.${option.mode}`}
-                    disabled={pendingModeChange !== null}
-                    className={
-                      option.mode === state.settings.mode ? "bg-accent fg-text" : "bg-raised"
-                    }
-                  >
-                    {`${option.mode === state.settings.mode ? "Selected: " : ""}${option.label}`}
-                  </Button>
-                ))}
-              </Stack>
-              <RichText
-                label="selected command mode explanation"
-                columns={textColumns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    runs: [
-                      {
-                        text:
-                          selectedMode?.description ??
-                          "The configured command mode is unavailable.",
-                        tone: "muted",
-                      },
-                    ],
-                  },
-                ]}
-              />
-              <RichText
-                label="selected command reviewer"
-                columns={textColumns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    text: state.settings.reviewer
-                      ? `Selected independent reviewer: ${state.settings.reviewer.provider} · ${state.settings.reviewer.model}`
-                      : "Selected independent reviewer: none",
-                  },
-                ]}
-              />
-              {approval ? (
-                <>
-                  <RichText
-                    label="admitted command mode"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: `Mode at admission: ${modeOptions.find((option) => option.mode === approval.mode)?.label ?? "unavailable"} · Approval reason: ${approval.reason}`,
-                      },
-                    ]}
-                  />
-                  {action ? (
-                    <>
-                      <RichText
-                        label="requested executable"
-                        columns={textColumns}
-                        wrap
-                        blocks={[{ kind: "paragraph", text: `Executable: ${action.executable}` }]}
-                      />
-                      <RichText
-                        label="requested command arguments"
-                        columns={textColumns}
-                        wrap
-                        blocks={[
-                          { kind: "paragraph", text: `Argv: ${JSON.stringify(action.argv)}` },
-                        ]}
-                      />
-                      <RichText
-                        label="requested working directory"
-                        columns={textColumns}
-                        wrap
-                        blocks={[{ kind: "paragraph", text: `Working directory: ${action.cwd}` }]}
-                      />
-                      <RichText
-                        label="requested environment"
-                        columns={textColumns}
-                        wrap
-                        blocks={[
-                          {
-                            kind: "paragraph",
-                            text:
-                              action.environment.length === 0
-                                ? "Environment: none"
-                                : `Environment: ${JSON.stringify(action.environment)}`,
-                          },
-                        ]}
-                      />
-                      {action.redacted ? (
-                        <Text
-                          className="fg-muted"
-                          text="Sensitive command values were redacted by the runtime."
-                          tone="muted"
-                        />
-                      ) : null}
-                      {action.truncated ? (
-                        <Text
-                          className="fg-danger"
-                          text="Command details were truncated by the runtime; review is incomplete."
-                          tone="danger"
-                        />
-                      ) : null}
-                    </>
-                  ) : (
-                    <Text
-                      className="fg-danger"
-                      text="Runtime command details are unavailable."
-                      tone="danger"
-                    />
-                  )}
-                  <RichText
-                    label="untrusted command rationale"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          { text: "Untrusted rationale: ", tone: "accent" },
-                          { text: approval.rationale, tone: "muted" },
-                        ],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="profile identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      { kind: "paragraph", text: `Profile: ${approval.execution.profileId}` },
-                    ]}
-                  />
-                  <RichText
-                    label="run identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[{ kind: "paragraph", text: `Run: ${approval.execution.runId}` }]}
-                  />
-                  <RichText
-                    label="generation identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      { kind: "paragraph", text: `Generation: ${approval.execution.generation}` },
-                    ]}
-                  />
-                  <RichText
-                    label="configuration revision"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: `Configuration: ${approval.execution.configRevision}`,
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="command approval binding disclosure"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: `Call: ${approval.callId} · Action binding: ${approval.bindings.action} · Context binding: ${approval.bindings.context} · Policy binding: ${approval.bindings.policy} · Decision binding: ${approval.bindings.decision}`,
-                      },
-                    ]}
-                  />
-                </>
-              ) : null}
-              <Text className="fg-accent bold" text="Command grants" tone="accent" />
-              {grantActions.length === 0 ? (
-                <Text className="fg-muted" text="No command grants reported." tone="muted" />
-              ) : (
-                grantActions.map(({ grant, nodeId, key }) => (
-                  <Panel
-                    className={cx("col", "gap-1", "p-1", "bg-raised", "border-border")}
-                    label={`command grant ${grant.id}`}
-                  >
-                    <RichText
-                      label={`command grant ${grant.id} details`}
-                      columns={textColumns}
-                      wrap
-                      blocks={[
-                        {
-                          kind: "paragraph",
-                          text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
-                        },
-                      ]}
-                    />
-                    <Button
-                      id={nodeId}
-                      label={
-                        grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
-                      }
-                      commandId="command-approval.grant.revoke"
-                      disabled={grant.revoked || pendingGrantRevocations.has(key)}
-                      className={grant.revoked ? "bg-raised fg-muted" : "bg-raised fg-danger"}
-                    >
-                      {grant.revoked
-                        ? `Revoked ${grant.id}`
-                        : pendingGrantRevocations.has(key)
-                          ? `Revoking ${grant.id}`
-                          : `Revoke ${grant.id}`}
-                    </Button>
-                  </Panel>
-                ))
-              )}
-              {state.stopStatus ? (
-                <RichText
-                  label="runtime stop status"
-                  columns={textColumns}
-                  wrap
-                  blocks={[{ kind: "paragraph", text: `Runtime Stop status: ${state.stopStatus}` }]}
-                />
-              ) : null}
-            </ScrollArea>
-            {approval && approveNodeId && denyNodeId ? (
-              <Stack className={cx("row", "gap-1", "min-w-0")} direction="row" gap={1}>
-                <Button
-                  id={approveNodeId}
-                  label="Approve this exact command"
-                  commandId="command-approval.approve"
-                  disabled={decisionPending || !action || action.truncated}
-                  className="bg-accent fg-text"
-                >
-                  Approve command
-                </Button>
-                <Button
-                  id={denyNodeId}
-                  label="Deny this exact command"
-                  commandId="command-approval.deny"
-                  disabled={decisionPending}
-                  className="bg-raised"
-                >
-                  Deny command
-                </Button>
-              </Stack>
-            ) : null}
-            {statusMessage ? (
-              <RichText
-                label="command approval status message"
-                columns={textColumns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    runs: [{ text: statusMessage, tone: statusTone }],
-                  },
-                ]}
-              />
-            ) : null}
+            {dangerWarning}
+            {details}
+            {decisions}
+            {status}
           </Panel>
         </AppShell>
       );
