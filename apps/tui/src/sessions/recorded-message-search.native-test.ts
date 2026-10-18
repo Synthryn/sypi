@@ -181,6 +181,7 @@ void test("saved message search fences stale owners and keeps compact controls r
   for (const columns of [80, 40]) {
     let context = initial();
     let closed = 0;
+    let reads = 0;
     const requests: {
       query: string;
       resolve: (page: RecordedMessageSearchPage) => void;
@@ -191,6 +192,10 @@ void test("saved message search fences stale owners and keeps compact controls r
       {
         searchRecordedMessages: (query) =>
           new Promise((resolve, reject) => requests.push({ query, resolve, reject })),
+        pageRecordedMessages: async () => {
+          reads++;
+          throw new Error("Closed owner must not dispatch a saved read");
+        },
       },
       () => {
         closed++;
@@ -227,9 +232,74 @@ void test("saved message search fences stale owners and keeps compact controls r
       assert.doesNotMatch(renderer.screen.captureText(), /PRIVATE-ERROR/u);
       await keyboardActivate(renderer, "Search");
       assert.equal(requests.length, 3, "permitted current Search remains reachable after error");
+      const currentRequest = requests[2];
+      assert.ok(currentRequest);
+      assert.equal(currentRequest.query, "current");
+      currentRequest.resolve(page(currentRequest.query));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const currentIdle = await renderer.user.idle();
+      const witness = () =>
+        JSON.stringify({
+          viewport: { columns, rows: 24 },
+          query: renderer.screen.getByRole("textbox", { name: "Saved text query" }).node?.value,
+          text: renderer.screen.captureText().slice(0, 2000),
+        });
+      assert.ok(currentIdle.ok, witness());
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          unsubscribe();
+          reject(new Error(`Current saved search page unavailable: ${witness()}`));
+        }, 5000);
+        const check = () => {
+          if (
+            /Select a match/u.test(renderer.screen.captureText()) &&
+            renderer.screen.queryByRole("listitem", { name: /session-0/u })
+          ) {
+            clearTimeout(timeout);
+            unsubscribe();
+            resolve();
+          }
+        };
+        const unsubscribe = component.source.subscribe(() => {
+          setImmediate(check);
+        });
+        check();
+      });
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("listitem", { name: /session-0/u }),
+          )
+        ).ok,
+      );
+      await renderer.user.idle();
+      await click(renderer, "Read selected");
+      const loadOrigin = component
+        .getActionOrigins()
+        .find((entry) => entry.commandId === "recordedMessages.load");
+      assert.ok(loadOrigin);
+      // Synthetic activation isolates the queued-read race; the preceding case proves native Load.
+      component.actions["recordedMessages.load"]?.({
+        ...loadOrigin,
+        inputRoute: "pointer",
+      } as UIActionContext);
+      context = { ...context, open: false };
+      await Promise.resolve();
+      await renderer.user.idle();
+      assert.equal(
+        reads,
+        0,
+        "fresh closure before the queued Load dispatch prevents its RPC without an outer refresh",
+      );
+      context = { ...context, open: true };
+      component.refresh();
+      await renderer.user.idle();
+      await enter(renderer, "current");
+      await click(renderer, "Search");
+      assert.equal(requests.length, 4);
       await click(renderer, "Close");
       assert.equal(closed, 1, "Close remains reachable during pending work");
-      requests[2]?.resolve(page("current"));
+      requests[3]?.resolve(page("current"));
       await renderer.user.idle();
       assert.doesNotMatch(renderer.screen.captureText(), /current saved answer/u);
     } finally {

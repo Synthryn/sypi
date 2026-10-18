@@ -398,14 +398,17 @@ export function createRecordedMessageSearch(
         if (!hit) return;
         const captured = { ...hit, identity: { ...hit.identity } };
         reader = createRecordedMessagesViewer(
-          () => ({
-            ...getContext(),
-            identity: captured.identity,
-            submissionId: captured.submissionId,
-            expectedProfileId: captured.profileId,
-            expectedAdmissionSequence: captured.admissionSequence,
-            open: available() && Boolean(reader),
-          }),
+          () => {
+            const currentContext = { ...getContext() };
+            return {
+              ...currentContext,
+              identity: captured.identity,
+              submissionId: captured.submissionId,
+              expectedProfileId: captured.profileId,
+              expectedAdmissionSequence: captured.admissionSequence,
+              open: currentContext.open && !disposed && !closed && Boolean(reader),
+            };
+          },
           peer,
           closeReader,
           renderTaskControls,
