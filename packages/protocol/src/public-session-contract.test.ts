@@ -1,0 +1,583 @@
+import { expect, it } from "vitest";
+import {
+  encodePublicNotification,
+  encodePublicRequest,
+  encodePublicResult,
+  matchPublicAction,
+  getPublicClientNodeInteractions,
+  isPublicClientNode,
+  negotiatePublicHandshake,
+  parsePublicNotification,
+  parsePublicRequest,
+  parsePublicInbound,
+  parsePublicResult,
+  PublicReplayCursor,
+  pagePublicReplay,
+  validatePublicBindings,
+  type PublicParams,
+  type PublicSnapshot,
+  type PublicView,
+  type PublicViewBinding,
+} from "./public-session-contract.ts";
+
+const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+const execution = {
+  profileId: "profile",
+  runId: "run",
+  generation: "generation",
+  configRevision: "configuration",
+};
+const target = { identity, operationId: "operation" };
+const scope = {
+  pluginId: "plugin",
+  pluginGeneration: "plugin-generation",
+  viewId: "view",
+  viewRevision: "revision",
+};
+const view: PublicView = {
+  target,
+  scope,
+  execution,
+  requiredInteractions: ["button"],
+  fallback: { kind: "text", text: "Historical action" },
+  root: { kind: "button", nodeId: "button", label: "Continue" },
+};
+const binding: PublicViewBinding = {
+  target,
+  scope,
+  execution,
+  actions: [
+    { nodeId: "button", handle: { actionId: "occurrence", actionNonce: "attachment-nonce" } },
+  ],
+};
+const initial: PublicSnapshot = {
+  identity,
+  cursor: "9007199254740993",
+  registryRevision: "registry",
+  operations: [],
+  waitingApprovals: [],
+  views: [view],
+  registry: [],
+  runtime: "active",
+};
+const action: PublicParams<"client.view.action"> = {
+  attachmentId: "attachment",
+  target,
+  execution,
+  scope,
+  nodeId: "button",
+  actionId: "occurrence",
+  actionNonce: "attachment-nonce",
+  value: { kind: "press" },
+};
+const handshake: PublicParams<"client.handshake"> = {
+  protocols: [{ major: 1, minor: 0 }],
+  applicationVersion: { major: 0, minor: 1, patch: 0 },
+  peer: { kind: "client", declaredId: "client" },
+  requiredFeatures: ["core.session.v1"],
+  optionalFeatures: ["unknown-optional"],
+  requiredInteractions: ["button"],
+  optionalInteractions: [],
+  limits: { frameBytes: 65_536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
+};
+function line(value: unknown): Uint8Array {
+  return new TextEncoder().encode(`${JSON.stringify(value)}\n`);
+}
+
+it("public client contract preserves large sequences and rejects mismatched action bindings", () => {
+  const frame = encodePublicResult("client.session.open", "request", {
+    identity,
+    attachmentId: "attachment",
+    snapshot: initial,
+    viewBindings: [binding],
+  });
+  const opened = parsePublicResult("client.session.open", frame, "request");
+  expect(opened.snapshot.cursor).toBe("9007199254740993");
+  const replay = new PublicReplayCursor(opened.snapshot);
+  const notification = {
+    jsonrpc: "2.0",
+    method: "runtime.session.event",
+    params: {
+      subscriptionId: "subscription",
+      frame: {
+        kind: "event",
+        version: { major: 1, minor: 0 },
+        identity,
+        cursor: "9007199254740994",
+        event: { kind: "view.changed", view },
+      },
+    },
+  } as const;
+  const decoded = parsePublicNotification(encodePublicNotification(notification));
+  if (decoded.method !== "runtime.session.event") throw new Error("expected event");
+  expect(replay.apply(decoded.params.frame)).toBe("applied");
+  expect(replay.cursor).toBe("9007199254740994");
+  expect(replay.apply(decoded.params.frame)).toBe("duplicate");
+  expect(() => matchPublicAction(action, "attachment", view, binding)).not.toThrow();
+  expect(() =>
+    matchPublicAction(
+      { ...action, execution: { ...execution, runId: "another-run" } },
+      "attachment",
+      view,
+      binding,
+    ),
+  ).toThrow("stale-target");
+  expect(() => matchPublicAction(action, "another-attachment", view, binding)).toThrow(
+    "stale-target",
+  );
+  expect(() =>
+    validatePublicBindings(initial, [
+      { ...binding, execution: { ...execution, runId: "another-run" } },
+    ]),
+  ).toThrow("stale-target");
+  expect(() =>
+    matchPublicAction(action, "attachment", view, {
+      ...binding,
+      actions: [{ nodeId: "button", handle: null }],
+    }),
+  ).toThrow("nonce-mismatch");
+  expect(() => replay.apply({ ...decoded.params.frame, cursor: "9007199254740996" })).toThrow(
+    "repair-required",
+  );
+});
+
+it("public negotiation rejects unsupported versions without silently selecting a fallback", () => {
+  expect(negotiatePublicHandshake(handshake)).toMatchObject({
+    protocol: { major: 1, minor: 0 },
+    features: ["core.session.v1"],
+  });
+  expect(() =>
+    negotiatePublicHandshake({ ...handshake, protocols: [{ major: 2, minor: 0 }] }),
+  ).toThrow("unsupported-version");
+  expect(() =>
+    negotiatePublicHandshake({ ...handshake, requiredFeatures: ["unknown-required"] }),
+  ).toThrow("unsupported-required-feature");
+  expect(() =>
+    encodePublicRequest("client.handshake", "request", {
+      ...handshake,
+      protocols: [
+        { major: 1, minor: 0 },
+        { major: 1, minor: 0 },
+      ],
+    }),
+  ).toThrow("invalid public session contract");
+});
+
+it("public frames reject duplicate decoded keys, malformed UTF8 and negotiated overflow", () => {
+  const valid = encodePublicRequest("client.session.detach", "request", {
+    attachmentId: "attachment",
+  });
+  expect(parsePublicRequest(valid).method).toBe("client.session.detach");
+  expect(
+    parsePublicRequest(
+      encodePublicRequest("client.session.detach", "request", { attachmentId: "paired-😀" }),
+    ).params,
+  ).toEqual({ attachmentId: "paired-😀" });
+  expect(() =>
+    encodePublicRequest("client.session.detach", "request", { attachmentId: "unpaired-\ud800" }),
+  ).toThrow("invalid public session contract");
+  expect(() =>
+    parsePublicRequest(
+      new TextEncoder().encode(
+        '{"jsonrpc":"2.0","id":"first","\\u0069d":"second","method":"client.session.detach","params":{"attachmentId":"attachment"}}\n',
+      ),
+    ),
+  ).toThrow(
+    expect.objectContaining({ code: -32700, id: null, message: "invalid public wire request" }),
+  );
+  expect(() => parsePublicRequest(new Uint8Array([0xc3, 0x28, 0x0a]))).toThrow(
+    expect.objectContaining({ code: -32700, id: null, message: "invalid public wire request" }),
+  );
+  const oversized = line({
+    jsonrpc: "2.0",
+    id: "request",
+    method: "client.session.submit",
+    params: {
+      attachmentId: "attachment",
+      submissionId: "submission",
+      profileId: "profile",
+      expectedConfigRevision: "configuration",
+      message: { kind: "text", text: "é".repeat(600) },
+    },
+  });
+  expect(parsePublicRequest(oversized).method).toBe("client.session.submit");
+  expect(() => parsePublicRequest(oversized, { ...handshake.limits, frameBytes: 1024 })).toThrow(
+    "limit-exceeded",
+  );
+  expect(() => parsePublicRequest(valid, { ...handshake.limits, identifierBytes: 4 })).toThrow(
+    "limit-exceeded",
+  );
+});
+
+it("public request diagnostics preserve trustworthy correlation and never reply to notifications", () => {
+  expect(
+    parsePublicInbound(line({ jsonrpc: "2.0", method: "unknown.notification", params: null })),
+  ).toBeNull();
+  expect(() =>
+    parsePublicRequest(
+      line({ jsonrpc: "2.0", id: "request", method: "unknown.method", params: {} }),
+    ),
+  ).toThrow(expect.objectContaining({ code: -32601, id: "request" }));
+  expect(() =>
+    parsePublicRequest(
+      line({
+        jsonrpc: "2.0",
+        id: "request",
+        method: "client.session.detach",
+        params: { attachmentId: null },
+      }),
+    ),
+  ).toThrow(expect.objectContaining({ code: -32602, id: "request" }));
+  expect(() =>
+    parsePublicRequest(
+      line({ jsonrpc: "2.0", id: null, method: "client.session.detach", params: {} }),
+    ),
+  ).toThrow(expect.objectContaining({ code: -32600, id: null }));
+});
+
+it("canonical history rejects local handles and unsafe or noncanonical cursors", () => {
+  const canonical = {
+    jsonrpc: "2.0",
+    id: "request",
+    result: { attachmentId: "attachment", snapshot: initial, viewBindings: [binding] },
+  };
+  expect(
+    parsePublicResult("client.session.snapshot", line(canonical), "request").viewBindings,
+  ).toEqual([binding]);
+  for (const [cursor, message] of [
+    [9007199254740992, "invalid control frame"],
+    ["09007199254740993", "invalid public session contract"],
+    [null, "invalid public session contract"],
+  ] as const) {
+    expect(() =>
+      parsePublicResult(
+        "client.session.snapshot",
+        line({ ...canonical, result: { ...canonical.result, snapshot: { ...initial, cursor } } }),
+        "request",
+      ),
+    ).toThrow(message);
+  }
+  expect(() =>
+    parsePublicResult(
+      "client.session.snapshot",
+      line({
+        ...canonical,
+        result: {
+          ...canonical.result,
+          snapshot: { ...initial, views: [{ ...view, actions: binding.actions }] },
+        },
+      }),
+      "request",
+    ),
+  ).toThrow("invalid public session contract");
+  expect(() =>
+    parsePublicRequest(
+      line({
+        jsonrpc: "2.0",
+        id: "request",
+        method: "client.session.detach",
+        params: { attachmentId: null },
+      }),
+    ),
+  ).toThrow(
+    expect.objectContaining({
+      code: -32602,
+      id: "request",
+      message: "invalid public wire request",
+    }),
+  );
+});
+
+it("shared public view validation rejects invalid controls and preserves their interaction vocabulary", () => {
+  const root = {
+    kind: "group",
+    nodeId: "group",
+    label: "Settings",
+    children: [
+      view.root,
+      { kind: "input", nodeId: "input", label: "Name", value: "é", maxBytes: 2 },
+    ],
+  };
+  expect(getPublicClientNodeInteractions(root)).toEqual(["group", "button", "input"]);
+  expect(isPublicClientNode({ ...root, children: [view.root, view.root] })).toBe(false);
+  expect(
+    isPublicClientNode({ kind: "input", nodeId: "input", label: "Name", value: "é", maxBytes: 1 }),
+  ).toBe(false);
+  expect(
+    isPublicClientNode({
+      kind: "choice",
+      nodeId: "choice",
+      label: "Pick",
+      options: [{ id: "one", label: "One" }],
+      selectedId: "missing",
+    }),
+  ).toBe(false);
+  expect(isPublicClientNode({ ...view.root, actionNonce: "not-canonical" })).toBe(false);
+  const cyclic: { kind: string; nodeId: string; label: string; children: unknown[] } = {
+    kind: "group",
+    nodeId: "cycle",
+    label: "Cycle",
+    children: [],
+  };
+  cyclic.children.push(cyclic);
+  expect(getPublicClientNodeInteractions(cyclic)).toBeNull();
+});
+
+it("public replay pages fit whole encoded events or request repair instead of empty continuation", () => {
+  const request = { attachmentId: "attachment", identity, afterCursor: initial.cursor, limit: 1 };
+  const first = {
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity,
+    cursor: "9007199254740994",
+    event: { kind: "runtime.quiescence", state: "active" },
+  } as const;
+  const second = { ...first, cursor: "9007199254740995" };
+  expect(pagePublicReplay("request", request, [first, second], handshake.limits)).toMatchObject({
+    kind: "events",
+    cursor: first.cursor,
+    more: true,
+    events: [first],
+  });
+  const oversized = {
+    ...first,
+    event: {
+      kind: "view.changed",
+      view: { ...view, fallback: { kind: "text", text: "x".repeat(2000) } },
+    },
+  } as const;
+  expect(
+    pagePublicReplay("request", request, [oversized], { ...handshake.limits, frameBytes: 1024 }),
+  ).toMatchObject({ kind: "repair-required", reason: "item-too-large" });
+  expect(pagePublicReplay("request", request, [second], handshake.limits)).toMatchObject({
+    kind: "repair-required",
+    reason: "gap",
+  });
+});
+
+it("installed snapshot coverage survives later events without hiding live conflicts", () => {
+  const replay = new PublicReplayCursor({ ...initial, cursor: "100" });
+  const event = {
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity,
+    cursor: "101",
+    event: { kind: "runtime.quiescence", state: "active" },
+  } as const;
+  expect(replay.apply(event)).toBe("applied");
+  expect(replay.apply({ ...event, cursor: "100" })).toBe("covered-by-snapshot");
+  expect(replay.apply({ ...event, cursor: "99" })).toBe("covered-by-snapshot");
+  expect(() =>
+    replay.apply({ ...event, event: { kind: "runtime.quiescence", state: "quiescent" } }),
+  ).toThrow("repair-required");
+  expect(replay.cursor).toBe("101");
+  expect(replay.apply(event)).toBe("duplicate");
+});
+
+it("replay reserves the terminal boolean byte at an exact two-event frame boundary", () => {
+  const first = {
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity,
+    cursor: "9007199254740994",
+    event: { kind: "runtime.quiescence", state: "active" },
+  } as const;
+  const secondSeed = {
+    ...first,
+    cursor: "9007199254740995",
+    event: { kind: "view.changed", view: { ...view, fallback: { kind: "text", text: "" } } },
+  } as const;
+  const seedReply = {
+    jsonrpc: "2.0",
+    id: "request",
+    result: {
+      kind: "events",
+      identity,
+      events: [first, secondSeed],
+      cursor: secondSeed.cursor,
+      more: true,
+    },
+  };
+  const padding = 2048 - line(seedReply).byteLength;
+  expect(padding).toBeGreaterThan(0);
+  const second = {
+    ...secondSeed,
+    event: {
+      ...secondSeed.event,
+      view: { ...secondSeed.event.view, fallback: { kind: "text", text: "x".repeat(padding) } },
+    },
+  } as const;
+  expect(
+    line({ ...seedReply, result: { ...seedReply.result, events: [first, second] } }).byteLength,
+  ).toBe(2048);
+  expect(
+    line({ ...seedReply, result: { ...seedReply.result, events: [first, second], more: false } })
+      .byteLength,
+  ).toBe(2049);
+  const selected = { ...handshake.limits, frameBytes: 2048 };
+  const request = { attachmentId: "attachment", identity, afterCursor: initial.cursor, limit: 128 };
+  const page = pagePublicReplay("request", request, [first, second], selected);
+  expect(page).toMatchObject({ kind: "events", events: [first], cursor: first.cursor, more: true });
+  expect(
+    encodePublicResult("client.session.replay", "request", page, selected).byteLength,
+  ).toBeLessThanOrEqual(2048);
+  const continuation = pagePublicReplay(
+    "request",
+    { ...request, afterCursor: first.cursor },
+    [first, second],
+    selected,
+  );
+  expect(continuation).toMatchObject({
+    kind: "events",
+    events: [second],
+    cursor: second.cursor,
+    more: false,
+  });
+  expect(
+    encodePublicResult("client.session.replay", "request", continuation, selected).byteLength,
+  ).toBeLessThanOrEqual(2048);
+});
+
+it("one-byte identifiers allow interaction enums but still reject overlong actual identifiers", () => {
+  const params: PublicParams<"plugin.contribution.describe"> = {
+    expectedRegistryRevision: "r",
+    packageVersion: { major: 1, minor: 0, patch: 0 },
+    contributions: [
+      {
+        kind: "declarative-view",
+        viewId: "v",
+        requiredInteractions: ["text"],
+        fallback: { kind: "text", text: "Fallback text" },
+        root: { kind: "text", nodeId: "n", text: "Display text" },
+      },
+    ],
+  };
+  const selected = { ...handshake.limits, identifierBytes: 1 };
+  expect(
+    parsePublicRequest(
+      encodePublicRequest("plugin.contribution.describe", "q", params, selected),
+      selected,
+    ).params,
+  ).toEqual(params);
+  expect(() =>
+    encodePublicRequest(
+      "plugin.contribution.describe",
+      "q",
+      { ...params, expectedRegistryRevision: "rr" },
+      selected,
+    ),
+  ).toThrow("limit-exceeded");
+  const negotiation = {
+    ...handshake,
+    peer: { kind: "client", declaredId: "c" },
+    requiredFeatures: [],
+    optionalFeatures: [],
+    requiredInteractions: ["button"],
+    optionalInteractions: ["text"],
+  } as const;
+  expect(
+    parsePublicRequest(
+      encodePublicRequest("client.handshake", "q", negotiation, selected),
+      selected,
+    ).method,
+  ).toBe("client.handshake");
+});
+
+it("present null params retain a trustworthy request ID while null IDs do not", () => {
+  const request = { jsonrpc: "2.0", id: "request", method: "client.session.detach", params: null };
+  expect(() => parsePublicRequest(line(request))).toThrow(
+    expect.objectContaining({ code: -32602, id: "request" }),
+  );
+  expect(parsePublicRequest(line({ ...request, params: { attachmentId: "attachment" } })).id).toBe(
+    "request",
+  );
+  expect(() => parsePublicRequest(line({ ...request, id: null }))).toThrow(
+    expect.objectContaining({ code: -32600, id: null }),
+  );
+});
+
+it("canonical view and approval targets must match enclosing history before cursor advancement", () => {
+  const otherIdentity = { ...identity, historyId: "other-history" };
+  const pending = {
+    approvalId: "approval",
+    target,
+    execution,
+    nonce: "nonce",
+    actionRevision: "action-revision",
+    action: {
+      kind: "file-replace",
+      workspaceId: "workspace",
+      relativePath: "file.txt",
+      expectedContentRevision: "content-revision",
+      replacementText: "Replacement",
+    },
+  } as const;
+  const snapshotReply = {
+    attachmentId: "attachment",
+    snapshot: { ...initial, waitingApprovals: [pending] },
+    viewBindings: [binding],
+  };
+  expect(() =>
+    encodePublicResult("client.session.snapshot", "request", snapshotReply),
+  ).not.toThrow();
+  expect(() =>
+    encodePublicResult("client.session.snapshot", "request", {
+      ...snapshotReply,
+      snapshot: {
+        ...snapshotReply.snapshot,
+        waitingApprovals: [{ ...pending, target: { ...target, identity: otherIdentity } }],
+      },
+    }),
+  ).toThrow("stale-identity");
+  const changes = [
+    { kind: "view.changed", view },
+    { kind: "approval.waiting", approval: pending },
+    { kind: "approval.resolved", approvalId: "approval", target, decision: "approve" },
+  ] as const;
+  for (const event of changes) {
+    const envelope = {
+      kind: "event",
+      version: { major: 1, minor: 0 },
+      identity,
+      cursor: "9007199254740994",
+      event,
+    } as const;
+    const replay = new PublicReplayCursor(initial);
+    const wrongEvent =
+      event.kind === "view.changed"
+        ? { ...event, view: { ...view, target: { ...target, identity: otherIdentity } } }
+        : event.kind === "approval.waiting"
+          ? { ...event, approval: { ...pending, target: { ...target, identity: otherIdentity } } }
+          : { ...event, target: { ...target, identity: otherIdentity } };
+    expect(() => replay.apply({ ...envelope, event: wrongEvent })).toThrow("stale-identity");
+    expect(replay.cursor).toBe(initial.cursor);
+    expect(() =>
+      parsePublicNotification(
+        line({
+          jsonrpc: "2.0",
+          method: "runtime.session.event",
+          params: { subscriptionId: "subscription", frame: { ...envelope, event: wrongEvent } },
+        }),
+      ),
+    ).toThrow("stale-identity");
+    expect(replay.apply(envelope)).toBe("applied");
+    expect(() =>
+      encodePublicResult("client.session.replay", "request", {
+        kind: "events",
+        identity: otherIdentity,
+        events: [envelope],
+        cursor: envelope.cursor,
+        more: false,
+      }),
+    ).toThrow("stale-identity");
+    expect(() =>
+      encodePublicResult("client.session.replay", "request", {
+        kind: "events",
+        identity,
+        events: [envelope],
+        cursor: envelope.cursor,
+        more: false,
+      }),
+    ).not.toThrow();
+  }
+});
