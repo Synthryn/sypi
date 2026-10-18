@@ -6,6 +6,7 @@ import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
 import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
+import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -59,6 +60,7 @@ import {
   privateRuntimeCommandSettings,
   type RemoteActiveStopTarget,
   type RemoteProfilePeer,
+  type RemoteProfilePeerWithProviderBindings,
   type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 
@@ -66,7 +68,8 @@ export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly profilePeer: ProfileEditorPeer &
-    Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions">;
+    Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions"> &
+    Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels">;
   readonly requestResync: (reason: string) => void;
   readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
@@ -600,6 +603,35 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       : "session";
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let runtimeSnapshot = options.initialSnapshot;
+  const modelDraftState: ModelDraftState = {
+    unknownDrafts: new Set(),
+    pendingDrafts: new Set(),
+    onPendingSettled: () => invalidate(),
+  };
+  function destinationPublicationNotice(profileId: string): string | undefined {
+    return modelDraftState.pendingDrafts.has(profileId)
+      ? "Destination update pending · Save and Save as copy held · wait before Read back draft"
+      : modelDraftState.unknownDrafts.has(profileId)
+        ? "Destination draft outcome unknown · Save and Save as copy held · Read back draft in Model destinations"
+        : undefined;
+  }
+  function requireKnownDestinationDraft(profileId: string): void {
+    if (disposed || !transportAvailable || runtimeSnapshot.connection !== "connected")
+      throw new Error("Profile publication unavailable while disconnected");
+    const notice = destinationPublicationNotice(profileId);
+    if (notice) throw new Error(notice);
+  }
+  const editorPeer: ProfileEditorPeer = {
+    ...options.profilePeer,
+    saveDraft(profileId) {
+      requireKnownDestinationDraft(profileId);
+      return options.profilePeer.saveDraft(profileId);
+    },
+    saveDraftAsCopy(profileId, displayName) {
+      requireKnownDestinationDraft(profileId);
+      return options.profilePeer.saveDraftAsCopy(profileId, displayName);
+    },
+  };
   let transientUsage: TransientUsage | undefined;
   let editor!: ReturnType<typeof createProfileEditor>;
   let editorCreated = false;
@@ -677,6 +709,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let recordedLibrary: ReturnType<typeof createRecordedSessionLibrary> | undefined;
   let unsubscribeRecordedLibrary: (() => void) | undefined;
   let recordedLibraryGeneration = 0;
+  let modelBrowser: ReturnType<typeof createModelBrowser> | undefined;
+  let unsubscribeModelBrowser: (() => void) | undefined;
+  let modelBrowserGeneration = 0;
+  const modelBrowserActions = new Map<string, (input?: UIActionContext) => void>();
   let admissionPreview:
     | {
         readonly instance: ReturnType<typeof createAdmissionPreview>;
@@ -726,6 +762,124 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       generation: recordedLibraryGeneration,
       connected: !disposed && transportAvailable && runtimeSnapshot.connection === "connected",
     };
+  }
+
+  function configuredModelPeer() {
+    const peer = options.profilePeer;
+    if (!peer.listProviderBindings || !peer.selectProviderBinding || !peer.loadDraft)
+      return undefined;
+    return {
+      listProviderBindings: peer.listProviderBindings.bind(peer),
+      selectProviderBinding: peer.selectProviderBinding.bind(peer),
+      loadDraft: peer.loadDraft.bind(peer),
+      ...(peer.listReportedModels
+        ? { listReportedModels: peer.listReportedModels.bind(peer) }
+        : {}),
+    };
+  }
+
+  function modelBrowserContext() {
+    return {
+      profileId: runtimeSnapshot.profile.id,
+      sessionId: JSON.stringify([
+        runtimeSnapshot.projection.identity,
+        runtimeSnapshot.projection.submissions.findLast((item) => item.disposition === "started")
+          ?.execution,
+      ]),
+      generation: modelBrowserGeneration,
+      open: !!modelBrowser && view === "session" && !disposed,
+      connected: !disposed && transportAvailable && runtimeSnapshot.connection === "connected",
+    };
+  }
+
+  function closeModelBrowser(): void {
+    modelBrowserGeneration++;
+    unsubscribeModelBrowser?.();
+    unsubscribeModelBrowser = undefined;
+    const instance = modelBrowser;
+    modelBrowser = undefined;
+    instance?.dispose();
+    refreshModelBrowserActions();
+  }
+
+  function modelBrowserVisible(): boolean {
+    return !!modelBrowser && view === "session" && !disposed && !globalSearch?.isOpen();
+  }
+
+  function refreshModelBrowserActions(): void {
+    for (const [id, action] of modelBrowserActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    modelBrowserActions.clear();
+    const instance = modelBrowser;
+    if (!instance || !modelBrowserVisible()) return;
+    const captured = modelBrowserContext();
+    const origins = instance.getActionOrigins();
+    for (const [commandId, childAction] of Object.entries(instance.actions)) {
+      const action = (input?: UIActionContext) => {
+        const live = modelBrowserContext();
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          !origins.some(
+            (origin) => origin.commandId === commandId && origin.nodeId === input.nodeId,
+          ) ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          actions[commandId] !== action ||
+          instance !== modelBrowser ||
+          !modelBrowserVisible() ||
+          captured.profileId !== live.profileId ||
+          captured.sessionId !== live.sessionId ||
+          captured.generation !== live.generation ||
+          captured.connected !== live.connected
+        )
+          return;
+        // A pending provider request must not hold Close or current-task Stop.
+        void childAction(input);
+      };
+      modelBrowserActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+  }
+
+  function showModelBrowser(): void {
+    const peer = configuredModelPeer();
+    if (!peer || !globalSearchContext().connected) return;
+    closeGlobalSearch();
+    closeRecordedLibrary();
+    closeAdmissionPreview();
+    closeModelBrowser();
+    view = "session";
+    modelBrowser = createModelBrowser(
+      peer,
+      modelBrowserContext,
+      () => {
+        closeModelBrowser();
+        invalidate();
+      },
+      globalSearchInvokerId,
+      modelDraftState,
+      () => (
+        <Stack direction="column">
+          <Text text="Escape closes this browser · Stop current task cancels admitted work" />
+          <Button
+            label="Stop current task"
+            commandId="workspace.stop"
+            disabled={currentTaskStopDisabled()}
+          />
+          <Text
+            text={
+              currentTaskStopStatus() ||
+              (currentTaskStopDisabled()
+                ? "No cancellable current task"
+                : "Current task active · Stop available")
+            }
+          />
+        </Stack>
+      ),
+    );
+    unsubscribeModelBrowser = modelBrowser.source.subscribe(invalidate);
+    invalidate();
   }
 
   function admissionPreviewContext() {
@@ -862,6 +1016,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeGlobalSearch();
     closeRecordedLibrary();
     closeAdmissionPreview();
+    closeModelBrowser();
     view = "session";
     const context = admissionPreviewContext();
     const selection: AdmissionPreviewSelection = {
@@ -933,6 +1088,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeGlobalSearch();
     closeAdmissionPreview();
     closeRecordedLibrary();
+    closeModelBrowser();
     view = "session";
     recordedLibrary = createRecordedSessionLibrary(
       recordedLibraryContext(),
@@ -953,6 +1109,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         view,
         recordedLibraryGeneration,
         admissionPreviewGeneration,
+        modelBrowserGeneration,
         editorClosed,
         profileDialogOpen,
         approval?.approvalId,
@@ -966,6 +1123,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !approval &&
         !commandApproval &&
         !commandResult &&
+        !modelBrowser &&
         !profileDialogOpen,
     };
   }
@@ -999,6 +1157,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           currentAdmissionPreviewTarget() !== undefined,
         ],
         ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
+        ["workspace.models", "Model destinations", configuredModelPeer() !== undefined],
         ["workspace.profiles", "Profiles", view !== "profiles"],
         ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
         ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
@@ -1019,7 +1178,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       selectingSearchProfile
     )
       return;
-    if (editorClosed) createEditor();
     if (!globalSearch) {
       globalSearch = createGlobalSearch({
         invokerId: globalSearchInvokerId,
@@ -1036,6 +1194,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         },
         onSelectProfile: async (profileId, captured) => {
           if (!sameSearchContext(captured)) return;
+          if (editorClosed) createEditor();
           const instance = editor;
           selectingSearchProfile = true;
           try {
@@ -1123,11 +1282,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function invalidate(): void {
     if (disposed) return;
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
+    if ((view !== "session" || approval || commandApproval) && modelBrowser) closeModelBrowser();
     reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
     refreshSkillsActions();
     refreshRecordedLibraryActions();
+    refreshModelBrowserActions();
     refreshAdmissionPreviewActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
@@ -1149,7 +1310,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     editorLive = true;
     editor = createProfileEditor(
       runtimeSnapshot.profile,
-      options.profilePeer,
+      editorPeer,
       () => {
         if (disposed || editorClosed) return;
         editorClosed = true;
@@ -1442,6 +1603,41 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.requestResync("pending-file-approval-owner-unresolved");
   }
 
+  function currentTaskStopDisabled(): boolean {
+    return (
+      disposed ||
+      !!globalSearch?.isOpen() ||
+      !transportAvailable ||
+      !activeStop ||
+      activeStop.status !== "active" ||
+      runtimeSnapshot.connection !== "connected" ||
+      !options.approvalPeer ||
+      (stopRequest !== undefined &&
+        (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)))
+    );
+  }
+
+  function currentTaskStopStatus(): string {
+    return runtimeSnapshot.connection !== "connected"
+      ? stopRequest && stopRequest.status !== "stopped"
+        ? "Offline · stop unconfirmed"
+        : activeStop
+          ? "Offline · stop unavailable"
+          : ""
+      : activeStop?.status === "stopping" || stopRequest?.status === "pending"
+        ? "Stop pending"
+        : stopRequest?.status === "sending"
+          ? "Requesting stop"
+          : stopRequest?.status === "unknown"
+            ? "Stop unconfirmed"
+            : stopRequest?.status === "stopped" &&
+                (!activeStop || sameStopTarget(stopRequest.target, activeStop))
+              ? "Stopped · reconcile"
+              : activeStop && !options.approvalPeer
+                ? "Stop unavailable"
+                : "";
+  }
+
   function requestStop(): void {
     const target = activeStop;
     const peer = options.approvalPeer;
@@ -1534,33 +1730,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     render: (_revision, context) => {
       const viewport = context?.viewport ?? { columns: 80, rows: 24 };
       const visibleUsage = currentTransientUsage(transientUsage, runtimeSnapshot, activeStop);
-      const stopStatus =
-        runtimeSnapshot.connection !== "connected"
-          ? stopRequest && stopRequest.status !== "stopped"
-            ? "Offline · stop unconfirmed"
-            : activeStop
-              ? "Offline · stop unavailable"
-              : ""
-          : activeStop?.status === "stopping" || stopRequest?.status === "pending"
-            ? "Stop pending"
-            : stopRequest?.status === "sending"
-              ? "Requesting stop"
-              : stopRequest?.status === "unknown"
-                ? "Stop unconfirmed"
-                : stopRequest?.status === "stopped" &&
-                    (!activeStop || sameStopTarget(stopRequest.target, activeStop))
-                  ? "Stopped · reconcile"
-                  : activeStop && !options.approvalPeer
-                    ? "Stop unavailable"
-                    : "";
-      const stopDisabled =
-        globalSearch?.isOpen() ||
-        !activeStop ||
-        activeStop.status !== "active" ||
-        runtimeSnapshot.connection !== "connected" ||
-        !options.approvalPeer ||
-        (stopRequest !== undefined &&
-          (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
+      const stopStatus = currentTaskStopStatus();
+      const stopDisabled = currentTaskStopDisabled();
       const stopBinding = createActionBinding({
         commandId: "workspace.stop",
         title: "Stop current task",
@@ -1571,7 +1742,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const commandViewSelected =
         view === "approval" && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
-      const sessionViewSelected = view === "session" && !recordedLibrary && !admissionPreview;
+      const sessionViewSelected =
+        view === "session" && !recordedLibrary && !admissionPreview && !modelBrowser;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
       const currentDestination = options.nextDestinationForProfile
         ? cachedDestination === undefined
@@ -1607,23 +1779,42 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             if (view === "profiles") {
               const rendered = editor.source.render(editor.source.getSnapshot(), renderContext);
               profileDialogOpen = hasDialog(rendered);
-              return rendered;
+              const notice = destinationPublicationNotice(runtimeSnapshot.profile.id);
+              return notice ? (
+                <Stack direction="column" className="col grow overflow-clip">
+                  <Text text={notice} />
+                  <Button
+                    label="Recover destination draft"
+                    commandId="workspace.models"
+                    disabled={
+                      !configuredModelPeer() ||
+                      !transportAvailable ||
+                      runtimeSnapshot.connection !== "connected"
+                    }
+                  />
+                  {rendered}
+                </Stack>
+              ) : (
+                rendered
+              );
             }
             profileDialogOpen = false;
             return (
               <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
                 {view === "session"
-                  ? admissionPreview
-                    ? admissionPreview.instance.source.render(
-                        admissionPreview.instance.source.getSnapshot(),
-                        renderContext,
-                      )
-                    : recordedLibrary
-                      ? recordedLibrary.source.render(
-                          recordedLibrary.source.getSnapshot(),
+                  ? modelBrowser
+                    ? modelBrowser.source.render(modelBrowser.source.getSnapshot(), renderContext)
+                    : admissionPreview
+                      ? admissionPreview.instance.source.render(
+                          admissionPreview.instance.source.getSnapshot(),
                           renderContext,
                         )
-                      : shell.source.render(shell.source.getSnapshot(), renderContext)
+                      : recordedLibrary
+                        ? recordedLibrary.source.render(
+                            recordedLibrary.source.getSnapshot(),
+                            renderContext,
+                          )
+                        : shell.source.render(shell.source.getSnapshot(), renderContext)
                   : commandViewSelected
                     ? commandApprovalView.source.render(
                         commandApprovalView.source.getSnapshot(),
@@ -1633,7 +1824,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               </Stack>
             );
           };
-          if (view !== "session" || recordedLibrary || admissionPreview || !visibleUsage)
+          if (
+            view !== "session" ||
+            recordedLibrary ||
+            admissionPreview ||
+            modelBrowser ||
+            !visibleUsage
+          )
             return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
@@ -1902,6 +2099,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       refreshSkillsActions();
       refreshRecordedLibraryActions();
       refreshAdmissionPreviewActions();
+      refreshModelBrowserActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
@@ -1926,6 +2124,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       disposed = true;
       closeRecordedLibrary();
       closeAdmissionPreview();
+      closeModelBrowser();
       unsubscribeGlobalSearch?.();
       globalSearch?.dispose();
       transientUsage = undefined;
@@ -1945,6 +2144,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeGlobalSearch();
     closeRecordedLibrary();
     closeAdmissionPreview();
+    closeModelBrowser();
     view = "session";
     invalidate();
   }
@@ -2000,6 +2200,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.session": showSession,
     "workspace.admission-preview": showAdmissionPreview,
     "workspace.recorded-identities": showRecordedLibrary,
+    "workspace.models": showModelBrowser,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
@@ -2169,7 +2370,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     transcriptCommands = Object.keys(current);
     for (const [commandId, action] of Object.entries(current)) {
       actions[commandId] = () => {
-        if (!disposed && view === "session" && !recordedLibrary && !approval && !commandApproval)
+        if (
+          !disposed &&
+          view === "session" &&
+          !recordedLibrary &&
+          !modelBrowser &&
+          !approval &&
+          !commandApproval
+        )
           action();
       };
     }

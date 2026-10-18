@@ -5,7 +5,9 @@ import {
   createControllerSource,
   createInputRef,
   type UIActionContext,
+  type UIElement,
 } from "sytui";
+import { collectSceneNodeIds } from "@sytui/jsx";
 import {
   Button,
   Dialog,
@@ -62,11 +64,15 @@ function sameModelBrowserContext(a: ModelBrowserContext, b: ModelBrowserContext)
 
 /** Private client view: configured destinations are selectable; reported IDs are not. */
 export function createModelBrowser(
-  peer: RemoteProfilePeerWithProviderBindings,
+  peer: Pick<
+    RemoteProfilePeerWithProviderBindings,
+    "listProviderBindings" | "selectProviderBinding" | "listReportedModels" | "loadDraft"
+  >,
   getContext: () => ModelBrowserContext,
   onClose: () => void,
   invokerId: string,
   draftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
+  renderTaskControls?: () => UIElement,
 ) {
   let identity = { ...getContext() };
   let revision = 0;
@@ -83,6 +89,17 @@ export function createModelBrowser(
   const search = new TextInputController({ maxLength: 128 });
   const searchRef = createInputRef(search);
   const listId = allocateNodeId();
+  const controlIds = {
+    dialog: allocateNodeId(),
+    close: allocateNodeId(),
+    refresh: allocateNodeId(),
+    recover: allocateNodeId(),
+    inspect: allocateNodeId(),
+    use: allocateNodeId(),
+    previous: allocateNodeId(),
+    next: allocateNodeId(),
+  };
+  let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = Object.freeze([]);
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -317,6 +334,32 @@ export function createModelBrowser(
   ]) {
     actions[commandId] = (action) => navigate(action, commandId);
   }
+  function captureActionOrigins(root: UIElement): void {
+    const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
+    function visit(node: UIElement): void {
+      const nodeBindings = node.props["bindings"];
+      if (node.props["id"] !== undefined && Array.isArray(nodeBindings)) {
+        const authoredBindings: readonly unknown[] = nodeBindings;
+        for (const binding of authoredBindings) {
+          if (
+            binding !== null &&
+            typeof binding === "object" &&
+            "commandId" in binding &&
+            typeof binding.commandId === "string" &&
+            Object.hasOwn(actions, binding.commandId) &&
+            !("disabled" in binding && binding.disabled === true)
+          ) {
+            for (const nodeId of collectSceneNodeIds({ ...node, children: [] })) {
+              origins.push(Object.freeze({ commandId: binding.commandId, nodeId }));
+            }
+          }
+        }
+      }
+      for (const child of node.children) visit(child);
+    }
+    visit(root);
+    actionOrigins = Object.freeze(origins);
+  }
   const appSource = createAppSource({
     initialState: 0,
     render: (_state, context) => {
@@ -357,9 +400,9 @@ export function createModelBrowser(
         .filter((id) => id.toLocaleLowerCase().includes(query))
         .slice(0, 5);
       const columns = context?.viewport.columns ?? 80;
-      return (
+      const rendered = (
         <Dialog
-          id="model-browser"
+          id={controlIds.dialog}
           label="Model destinations"
           title="Model destinations"
           open={identity.open && !closed}
@@ -367,14 +410,17 @@ export function createModelBrowser(
           dismissible
           closeCommandId="models.close"
           closeLabel="Close"
+          closeId={controlIds.close}
           invokerId={invokerId}
         >
           <Stack direction="column">
+            {renderTaskControls?.() ?? null}
             <Text text={identity.connected ? status : "Disconnected · Refresh required"} />
             {!canPublishDraft(identity.profileId) ? (
               <Text text="Destination draft outcome unknown · selection and Save held · Read back draft to recover" />
             ) : null}
             <Button
+              id={controlIds.recover}
               label="Read back draft"
               commandId="models.recover"
               disabled={
@@ -384,6 +430,7 @@ export function createModelBrowser(
               }
             />
             <Button
+              id={controlIds.refresh}
               label="Refresh configured destinations"
               commandId="models.refresh"
               disabled={!enabled}
@@ -397,11 +444,13 @@ export function createModelBrowser(
               maxVisibleItems={4}
             />
             <Button
+              id={controlIds.previous}
               label="Previous destination"
               commandId="selection.previous"
               disabled={!enabled || bindings.length === 0}
             />
             <Button
+              id={controlIds.next}
               label="Next destination"
               commandId="selection.next"
               disabled={!enabled || bindings.length === 0}
@@ -420,11 +469,13 @@ export function createModelBrowser(
               />
             ) : null}
             <Button
+              id={controlIds.use}
               label="Use destination in draft"
               commandId="models.use"
               disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
             />
             <Button
+              id={controlIds.inspect}
               label="Inspect reported identifiers"
               commandId="models.inspect"
               disabled={!enabled || !selected || !peer.listReportedModels}
@@ -448,6 +499,8 @@ export function createModelBrowser(
           </Stack>
         </Dialog>
       );
+      captureActionOrigins(rendered);
+      return rendered;
     },
   });
   function refresh(): void {
@@ -462,10 +515,12 @@ export function createModelBrowser(
     inspect,
     recoverDraft,
     canPublishDraft,
+    getActionOrigins: () => actionOrigins,
     close,
     reopen,
     dispose() {
       disposed = true;
+      actionOrigins = Object.freeze([]);
       revision++;
       source.dispose();
       search.dispose();

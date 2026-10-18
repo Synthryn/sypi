@@ -494,6 +494,8 @@ void test("configured model destinations preserve complete long identities throu
       "client.provider.models.list",
       "client.profile.authReferences.select",
     ]);
+    await clickButton("Close");
+    assert.equal(renderer.screen.queryByRole("button", { name: "Close" }), null);
   } finally {
     try {
       assert.equal(renderer.dispose().ok, true);
