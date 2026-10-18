@@ -9,7 +9,12 @@ export type ReportedModelCatalogue =
     }
   | { readonly status: "unavailable" };
 
-const ENDPOINT = "https://api.openai.com/v1/models";
+type CatalogueFamily = "responses" | "messages" | "generate-content";
+const ENDPOINTS = {
+  responses: "https://api.openai.com/v1/models",
+  messages: "https://api.anthropic.com/v1/models",
+  "generate-content": "https://generativelanguage.googleapis.com/v1beta/models",
+};
 const MAX_BYTES = 1_048_576;
 const MAX_MODELS = 2_048;
 const TIMEOUT_MS = 10_000;
@@ -24,6 +29,7 @@ export async function readReportedModels(
   credentials: readonly string[],
   fetcher: typeof fetch,
   signal: AbortSignal,
+  family: CatalogueFamily = "responses",
 ): Promise<ReportedModelCatalogue> {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -37,65 +43,124 @@ export async function readReportedModels(
     controller.signal.addEventListener("abort", rejectAbort, { once: true });
   });
   try {
-    if (controller.signal.aborted) return { status: "unavailable" };
-    const request = fetcher(ENDPOINT, {
-      method: "GET",
-      headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" },
-      redirect: "manual",
-      signal: controller.signal,
-    });
-    void request
-      .then((response) => (controller.signal.aborted ? response.body?.cancel() : undefined))
-      .catch(() => undefined);
-    const response = await Promise.race([request, aborted]);
-    if (
-      !response.ok ||
-      response.status !== 200 ||
-      response.type === "opaqueredirect" ||
-      response.redirected ||
-      (response.url !== "" && response.url !== ENDPOINT) ||
-      !response.body
-    ) {
-      void response.body?.cancel().catch(() => undefined);
-      return { status: "unavailable" };
-    }
-    reader = response.body.getReader();
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    let bytes = 0;
-    let text = "";
-    while (true) {
-      const chunk = await Promise.race([reader.read(), aborted]);
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > MAX_BYTES) return { status: "unavailable" };
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    text += decoder.decode();
-    const value: unknown = JSON.parse(text);
-    if (
-      !object(value) ||
-      value["object"] !== "list" ||
-      !Array.isArray(value["data"]) ||
-      value["data"].length > MAX_MODELS
-    )
-      return { status: "unavailable" };
     const modelIds: string[] = [];
     const seen = new Set<string>();
-    for (const item of value["data"]) {
-      if (!object(item)) return { status: "unavailable" };
-      const id = item["id"];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let bytes = 0;
+    const reflectsCredential = (value: string) =>
+      credentials.some((key) => key.length > 0 && reflectsSelectedCredential(value, key));
+    for (let page = 0; page < 4; page++) {
+      if (controller.signal.aborted) return { status: "unavailable" };
+      const url = new URL(ENDPOINTS[family]);
+      if (family === "messages") {
+        url.searchParams.set("limit", "1000");
+        if (cursor !== undefined) url.searchParams.set("after_id", cursor);
+      } else if (family === "generate-content") {
+        url.searchParams.set("pageSize", "1000");
+        if (cursor !== undefined) url.searchParams.set("pageToken", cursor);
+      }
+      const endpoint = url.toString();
+      const headers: Record<string, string> = { accept: "application/json" };
+      if (family === "messages") {
+        headers["x-api-key"] = apiKey;
+        headers["anthropic-version"] = "2023-06-01";
+      } else if (family === "generate-content") headers["x-goog-api-key"] = apiKey;
+      else headers["authorization"] = `Bearer ${apiKey}`;
+      const request = fetcher(endpoint, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      void request
+        .then((response) => (controller.signal.aborted ? response.body?.cancel() : undefined))
+        .catch(() => undefined);
+      const response = await Promise.race([request, aborted]);
       if (
-        typeof id !== "string" ||
-        item["object"] !== "model" ||
-        !isDisplayableProviderModelIdentifier(id) ||
-        seen.has(id) ||
-        credentials.some((key) => key.length > 0 && reflectsSelectedCredential(id, key))
+        !response.ok ||
+        response.status !== 200 ||
+        response.type === "opaqueredirect" ||
+        response.redirected ||
+        (response.url !== "" && response.url !== endpoint) ||
+        !response.body
+      ) {
+        void response.body?.cancel().catch(() => undefined);
+        return { status: "unavailable" };
+      }
+      reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let text = "";
+      while (true) {
+        const chunk = await Promise.race([reader.read(), aborted]);
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > MAX_BYTES) return { status: "unavailable" };
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      text += decoder.decode();
+      reader.releaseLock();
+      reader = undefined;
+      const value: unknown = JSON.parse(text);
+      if (!object(value) || Object.hasOwn(value, "error")) return { status: "unavailable" };
+      // Protobuf JSON may omit an empty repeated field, but arbitrary objects are not empty lists.
+      const items =
+        family === "generate-content"
+          ? value["models"] === undefined &&
+            Object.keys(value).every((key) => key === "nextPageToken")
+            ? []
+            : value["models"]
+          : value["data"];
+      if (
+        !Array.isArray(items) ||
+        modelIds.length + items.length > MAX_MODELS ||
+        (family === "responses" && value["object"] !== "list") ||
+        (family === "messages" && typeof value["has_more"] !== "boolean")
       )
         return { status: "unavailable" };
-      seen.add(id);
-      modelIds.push(id);
+      for (const item of items) {
+        if (!object(item)) return { status: "unavailable" };
+        const id = item[family === "generate-content" ? "name" : "id"];
+        if (
+          typeof id !== "string" ||
+          (family === "responses" && item["object"] !== "model") ||
+          (family === "messages" && item["type"] !== "model") ||
+          (family === "generate-content" && !/^models\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/u.test(id)) ||
+          !isDisplayableProviderModelIdentifier(id) ||
+          seen.has(id) ||
+          reflectsCredential(id)
+        )
+          return { status: "unavailable" };
+        seen.add(id);
+        modelIds.push(id);
+      }
+      const next = family === "messages" ? value["last_id"] : value["nextPageToken"];
+      const more =
+        family === "messages"
+          ? value["has_more"] === true
+          : family === "generate-content" && next !== undefined && next !== "";
+      if (family === "generate-content" && next !== undefined && typeof next !== "string")
+        return { status: "unavailable" };
+      if (!more)
+        return controller.signal.aborted
+          ? { status: "unavailable" }
+          : { status: "reported", modelIds, capabilities: "unknown" };
+      if (
+        page === 3 ||
+        items.length === 0 ||
+        typeof next !== "string" ||
+        next.length === 0 ||
+        next.length > 2048 ||
+        !/^[\x21-\x7e]+$/u.test(next) ||
+        reflectsCredential(next) ||
+        cursors.has(next) ||
+        (family === "messages" && next !== modelIds.at(-1))
+      )
+        return { status: "unavailable" };
+      cursors.add(next);
+      cursor = next;
     }
-    return { status: "reported", modelIds, capabilities: "unknown" };
+    return { status: "unavailable" };
   } catch {
     return { status: "unavailable" };
   } finally {

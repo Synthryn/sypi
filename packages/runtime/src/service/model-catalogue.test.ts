@@ -22,19 +22,22 @@ const rpc = async (
 const response = (id: string) =>
   new Response(JSON.stringify({ object: "list", data: [{ object: "model", id }] }));
 
-async function fixture(fetcher: typeof fetch) {
+async function fixture(fetcher: typeof fetch, family?: "messages" | "generate-content") {
   const directory = mkdtempSync(join(tmpdir(), "sypi-model-catalogue-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
-  const provider: PrivateRuntimeProvider = {
+  const baseProvider = {
     label: "Configured account",
     credentialReference: "account-a",
     modelReference: "binding-a",
     fetcher,
     selection: { accountId: "account-a", apiKey: "dummy-account-a-key", model: "configured-model" },
   };
+  const provider = (
+    family === undefined ? baseProvider : { ...baseProvider, kind: family, maxOutputTokens: 64 }
+  ) satisfies PrivateRuntimeProvider;
   const application = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory,
@@ -52,6 +55,24 @@ async function fixture(fetcher: typeof fetch) {
         credentialReference: "alternate",
         modelReference: "alternate",
         selection: { ...provider.selection, service: "xai" },
+      },
+      {
+        ...provider,
+        kind: "meta-responses",
+        credentialReference: "meta",
+        modelReference: "meta",
+        selection: { ...provider.selection, service: "meta" },
+      },
+      {
+        ...provider,
+        kind: "azure-responses",
+        credentialReference: "azure",
+        modelReference: "azure",
+        selection: {
+          ...provider.selection,
+          service: "azure",
+          azureResourceHost: "catalogue.openai.azure.com",
+        },
       },
     ],
   });
@@ -111,6 +132,123 @@ it("allows explicit user catalogue reads but denies model plugin and unconfigure
     expect(calls).toBe(1);
   } finally {
     await setup.close();
+  }
+});
+
+it("explicit native catalogue reads preserve user-only binding and close behavior", async () => {
+  for (const family of ["messages", "generate-content"] as const) {
+    let calls = 0;
+    let empty = false;
+    let entered: (() => void) | undefined;
+    const laterPage = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let finish: ((value: Response) => void) | undefined;
+    let signal: AbortSignal | null | undefined;
+    const headers: string[] = [];
+    const firstId = family === "messages" ? "native-a" : "models/native-a";
+    const page = (last: boolean) =>
+      new Response(
+        JSON.stringify(
+          family === "messages"
+            ? {
+                data: [{ type: "model", id: last ? "native-b" : firstId }],
+                has_more: !last,
+                last_id: last ? "native-b" : firstId,
+              }
+            : {
+                models: [{ name: last ? "models/native-b" : firstId }],
+                ...(last ? {} : { nextPageToken: "next" }),
+              },
+        ),
+      );
+    const setup = await fixture((_url, options) => {
+      calls++;
+      headers.push(
+        new Headers(options?.headers).get(family === "messages" ? "x-api-key" : "x-goog-api-key") ??
+          "",
+      );
+      signal = options?.signal;
+      if (empty)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              family === "messages" ? { data: [], has_more: false, last_id: null } : {},
+            ),
+          ),
+        );
+      if (calls === 1) return Promise.resolve(page(false));
+      entered?.();
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    }, family);
+    try {
+      const peer = createRemoteProfilePeer(await setup.connect("user"));
+      const workspace = await peer.openWorkspace();
+      const pair = { credentialReference: "account-a", modelReference: "binding-a" };
+      for (const principal of ["model", "plugin"] as const) {
+        const denied = await rpc(
+          await setup.connect(principal),
+          "client.provider.models.list",
+          pair,
+        );
+        expect(denied.kind === "response" && "error" in denied && denied.error.code).toBe(-32001);
+      }
+      for (const [account, model] of [
+        ["missing", "binding-a"],
+        ["account-a", "binding-b"],
+        ["alternate", "alternate"],
+        ["meta", "meta"],
+        ["azure", "azure"],
+      ] as const)
+        expect((await peer.listReportedModels?.(account, model))?.status).toBe("unavailable");
+      expect(calls).toBe(0);
+      const pending = peer.listReportedModels?.("account-a", "binding-a");
+      await laterPage;
+      const control = createRemoteProfilePeer(await setup.connect("user"));
+      await control.loadDraft(workspace.runtime.profile.id);
+      await control.selectProviderBinding(workspace.runtime.profile.id, "account-b", "binding-b");
+      await control.selectProfile(workspace.runtime.profile.id);
+      expect(headers).toEqual(["dummy-account-a-key", "dummy-account-a-key"]);
+      finish?.(page(true));
+      expect(await pending).toEqual({
+        ...pair,
+        status: "reported",
+        modelIds: [firstId, family === "messages" ? "native-b" : "models/native-b"],
+        capabilities: "unknown",
+      });
+      expect(calls).toBe(2);
+      empty = true;
+      expect(await peer.listReportedModels?.("account-a", "binding-a")).toEqual({
+        ...pair,
+        status: "reported",
+        modelIds: [],
+        capabilities: "unknown",
+      });
+      expect(calls).toBe(3);
+      empty = false;
+      // A fresh read reaches its later page before close/drain, rather than testing only initial fetch.
+      calls = 0;
+      let stalled: (() => void) | undefined;
+      const stalledPage = new Promise<void>((resolve) => {
+        stalled = resolve;
+      });
+      entered = stalled;
+      const closing = peer.listReportedModels?.("account-a", "binding-a").then(
+        (value) => value.status,
+        () => "disconnected",
+      );
+      await stalledPage;
+      if (family === "messages") await setup.application.waitForActiveDispatches();
+      else await setup.application.close();
+      expect(signal?.aborted).toBe(true);
+      finish?.(page(true));
+      expect(await closing).not.toBe("reported");
+      expect(calls).toBe(2);
+    } finally {
+      await setup.close();
+    }
   }
 });
 

@@ -2072,12 +2072,18 @@ export async function startPrivateRuntimeApplication(
             providers,
           );
           const identity = { credentialReference, modelReference };
-          if (
-            !selected ||
-            (selected.kind !== undefined && selected.kind !== "responses") ||
-            (selected.selection.service !== undefined && selected.selection.service !== "openai")
-          )
-            return response(call, { ...identity, status: "unavailable" });
+          const family =
+            selected?.kind === "messages" || selected?.kind === "generate-content"
+              ? "service" in selected.selection && selected.selection.service !== undefined
+                ? undefined
+                : selected.kind
+              : selected &&
+                  (selected.kind === undefined || selected.kind === "responses") &&
+                  (selected.selection.service === undefined ||
+                    selected.selection.service === "openai")
+                ? "responses"
+                : undefined;
+          if (!selected || !family) return response(call, { ...identity, status: "unavailable" });
           const apiKey = selected.selection.apiKey;
           const fetcher = selected.fetcher;
           const credentials = providers.map((item) => item.selection.apiKey);
@@ -2089,6 +2095,7 @@ export async function startPrivateRuntimeApplication(
               credentials,
               fetcher,
               controller.signal,
+              family,
             );
             return response(call, { ...identity, ...catalogue });
           } finally {

@@ -246,16 +246,21 @@ uses this `--provider-options` value and omits `--provider-key-env`:
 ```
 
 The private client peer offers an explicit `listReportedModels(credentialReference,
-modelReference)` request for an already configured direct OpenAI Responses binding.
-It reads `https://api.openai.com/v1/models` using that account's configured key;
-startup, profile switching, and draft changes never request a catalogue. Other
-provider families and unconfigured pairs return unavailable without traffic.
+modelReference)` request for an already configured direct OpenAI Responses, native
+Messages, or native GenerateContent binding. It reads the fixed provider models
+endpoint using that account's configured key in a header, never a query parameter.
+See the [Messages models API](https://platform.claude.com/docs/en/api/models/list)
+and [GenerateContent models API](https://ai.google.dev/api/models).
+Startup, profile switching, and draft changes never request a catalogue. Other
+provider families, service aliases, and unconfigured pairs return unavailable without traffic.
 Reported identifiers are metadata only: Responses compatibility, reasoning and
 tool support, account access, and selection authority remain unknown. This does
 not add arbitrary model selection or change saved profiles. Empty reported lists
 are distinct from unavailable results. Catalogues exceeding 1 MiB, 2,048 models,
 or the supported 128-character ASCII identifier format are unavailable, not
-truncated. Requests time out after ten seconds; runtime close/drain aborts them.
+truncated. Native catalogues retain provider order and native resource identifiers;
+all pages share these limits, a four-page maximum, and one ten-second deadline.
+Any page failure makes the whole result unavailable. Runtime close/drain aborts reads.
 A pending metadata read serializes requests on its private connection; clients
 that need responsive controls should use a separate authenticated user connection.
 Disconnect alone does not cancel a request, and abort is not proof that a custom
