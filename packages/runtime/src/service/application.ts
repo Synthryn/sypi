@@ -1,4 +1,5 @@
 import { createOriginalStore } from "../artifacts/originals.ts";
+import { parseRecordedAdmissionPage } from "../sessions/recorded-admissions.ts";
 import {
   parseRecordedMessagePage,
   type RecordedMessagePage,
@@ -1798,6 +1799,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.recorded.page",
       "client.session.recorded.preview",
       "client.session.recorded.messages.page",
+      "client.session.recorded.admissions.page",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
       "client.approval.decide",
@@ -2981,6 +2983,42 @@ export async function startPrivateRuntimeApplication(
             submissionId: params["submissionId"],
             ...metadata,
           });
+        }
+        case "client.session.recorded.admissions.page": {
+          const params = objectParamsWithOptional(call.params, ["sessionId"], ["cursor"]);
+          const cursor = params?.["cursor"];
+          const sessionId = params?.["sessionId"];
+          if (
+            !params ||
+            !identifier(sessionId) ||
+            new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+              new TextEncoder().encode(sessionId),
+            ) !== sessionId ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          const identity = { runtimeId, historyId: HISTORY_ID, sessionId };
+          try {
+            const page = await journal.pageConversationAdmissions(
+              identity,
+              CLIENT_ID,
+              typeof cursor === "string" ? cursor : undefined,
+            );
+            const parsed = parseRecordedAdmissionPage({
+              identity,
+              admissions: page.admissions,
+              cursor: page.cursor,
+              nextCursor: page.nextCursor ?? null,
+              metadataTiming: "current-records",
+            });
+            if (!parsed || (cursor !== undefined && parsed.cursor !== cursor))
+              return rpcError(call, -32004, "recorded admissions unavailable");
+            return response(call, parsed);
+          } catch {
+            return rpcError(call, -32004, "recorded admissions unavailable");
+          }
         }
         case "client.session.recorded.messages.page": {
           const params = objectParamsWithOptional(

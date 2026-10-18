@@ -1,4 +1,8 @@
 import {
+  parseRecordedAdmissionPage,
+  type RecordedAdmissionPage,
+} from "../../runtime/src/sessions/recorded-admissions.ts";
+import {
   parseRecordedMessagePage,
   type RecordedMessagePage,
 } from "../../runtime/src/sessions/recorded-messages.ts";
@@ -154,6 +158,10 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  pageRecordedAdmissions?(
+    identity: EventHistoryIdentity,
+    cursor?: string,
+  ): Promise<RecordedAdmissionPage>;
   getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   previewRecordedReply?(identity: EventHistoryIdentity): Promise<RecordedReplyPreview>;
@@ -1314,7 +1322,8 @@ export function createRemoteProfilePeer(
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
     if (
       (method === "client.session.recorded.preview" ||
-        method === "client.session.recorded.messages.page") &&
+        method === "client.session.recorded.messages.page" ||
+        method === "client.session.recorded.admissions.page") &&
       envelope.id !== requestId
     )
       throw new Error("private runtime returned a mismatched recorded reply response");
@@ -1540,6 +1549,42 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid admission metadata");
       return value;
+    },
+    async pageRecordedAdmissions(identity, cursor): Promise<RecordedAdmissionPage> {
+      const requested = identity && {
+        runtimeId: identity.runtimeId,
+        historyId: identity.historyId,
+        sessionId: identity.sessionId,
+      };
+      if (
+        !parseRecordedAdmissionPage({
+          identity: requested,
+          admissions: [],
+          cursor: cursor ?? "initial",
+          nextCursor: null,
+          metadataTiming: "current-records",
+        })
+      )
+        throw new TypeError("invalid recorded admission selection");
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.admissions.page", {
+          sessionId: requested.sessionId,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      } catch {
+        throw new Error("recorded admissions unavailable");
+      }
+      const page = parseRecordedAdmissionPage(value);
+      if (
+        !page ||
+        page.identity.runtimeId !== requested.runtimeId ||
+        page.identity.historyId !== requested.historyId ||
+        page.identity.sessionId !== requested.sessionId ||
+        (cursor !== undefined && page.cursor !== cursor)
+      )
+        throw new Error("private runtime returned invalid recorded admissions");
+      return page;
     },
     async pageRecordedMessages(identity, selection): Promise<RecordedMessagePage> {
       if (
