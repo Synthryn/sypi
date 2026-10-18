@@ -5,6 +5,11 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
 import {
+  conversationTextLimits,
+  parseConversationTextParts,
+  type ConversationTextPage,
+} from "./conversation-text.ts";
+import {
   decodeConversationCut,
   decodeConversationRecord,
   prepareConversationCut,
@@ -259,6 +264,10 @@ function invalidSessionPageCursor(): never {
   throw new TypeError("journal session page cursor is invalid, future, or stale");
 }
 
+function invalidConversationTextCursor(): TypeError {
+  return new TypeError("conversation text cursor is invalid, foreign, or stale");
+}
+
 function createSessionPageCursor(cursor: SessionPageCursor, key: Buffer): string {
   const payload = Buffer.from(JSON.stringify(cursor)).toString("base64url");
   return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
@@ -465,6 +474,10 @@ function checkedDiscoveryBatch(
  */
 export async function openJournal(databasePath: string): Promise<
   OpenJournal & {
+    pageConversationText(
+      scope: ConversationScope,
+      cursor?: string,
+    ): Promise<ConversationTextPage | undefined>;
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
@@ -622,6 +635,123 @@ export async function openJournal(databasePath: string): Promise<
   return {
     build,
     conversation,
+    pageConversationText: async (unverifiedScope, cursor) => {
+      const scope = prepareConversationScope(unverifiedScope);
+      const purpose = "conversation-text-page-v1";
+      const scopeKey = JSON.stringify([
+        scope.identity.runtimeId,
+        scope.identity.historyId,
+        scope.identity.sessionId,
+        scope.clientId,
+        scope.submissionId,
+        scope.profileId,
+      ]);
+      const sign = (sequenceCut: string, afterSequence: string, offset: number) => {
+        const payload = Buffer.from(
+          JSON.stringify({ purpose, scopeKey, sequenceCut, afterSequence, offset }),
+        ).toString("base64url");
+        return `${payload}.${createHmac("sha256", sessionPageCursorKey).update(payload).digest("base64url")}`;
+      };
+      let sequenceCut: string | null = null;
+      let afterSequence = "0";
+      let offset = 0;
+      if (cursor !== undefined) {
+        if (
+          typeof cursor !== "string" ||
+          cursor.length > conversationTextLimits.cursorCharacters ||
+          !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)
+        )
+          throw invalidConversationTextCursor();
+        const [payload, signature] = cursor.split(".");
+        if (payload === undefined || signature === undefined) throw invalidConversationTextCursor();
+        const expected = createHmac("sha256", sessionPageCursorKey).update(payload).digest();
+        const actual = Buffer.from(signature, "base64url");
+        if (
+          actual.length !== expected.length ||
+          actual.toString("base64url") !== signature ||
+          !timingSafeEqual(actual, expected)
+        )
+          throw invalidConversationTextCursor();
+        const bytes = Buffer.from(payload, "base64url");
+        if (bytes.toString("base64url") !== payload) throw invalidConversationTextCursor();
+        let state: unknown;
+        try {
+          state = JSON.parse(bytes.toString("utf8"));
+        } catch {
+          throw invalidConversationTextCursor();
+        }
+        if (
+          !isRecord(state) ||
+          !exactKeys(state, ["purpose", "scopeKey", "sequenceCut", "afterSequence", "offset"]) ||
+          state["purpose"] !== purpose ||
+          state["scopeKey"] !== scopeKey ||
+          !validSequenceCut(state["sequenceCut"]) ||
+          !validSequenceCut(state["afterSequence"]) ||
+          BigInt(state["afterSequence"]) > BigInt(state["sequenceCut"]) ||
+          typeof state["offset"] !== "number" ||
+          !Number.isSafeInteger(state["offset"]) ||
+          state["offset"] < 0 ||
+          state["offset"] > 1_048_576 ||
+          (state["afterSequence"] === "0" && state["offset"] !== 0)
+        )
+          throw invalidConversationTextCursor();
+        sequenceCut = state["sequenceCut"];
+        afterSequence = state["afterSequence"];
+        offset = state["offset"];
+      }
+      const value = await request<unknown>({
+        type: "conversation-text-page",
+        scope,
+        sequenceCut,
+        afterSequence,
+        offset,
+      });
+      if (value === undefined) return undefined;
+      if (
+        !isRecord(value) ||
+        !exactKeys(value, [
+          "scope",
+          "sequenceCut",
+          "afterSequence",
+          "offset",
+          "messages",
+          "more",
+        ]) ||
+        JSON.stringify(value["scope"]) !== JSON.stringify(scope) ||
+        !validSequenceCut(value["sequenceCut"]) ||
+        (sequenceCut !== null && value["sequenceCut"] !== sequenceCut) ||
+        value["afterSequence"] !== afterSequence ||
+        value["offset"] !== offset ||
+        typeof value["more"] !== "boolean"
+      )
+        throw new Error("invalid conversation text page");
+      const messages = parseConversationTextParts(value["messages"]);
+      if (messages === undefined) throw new Error("invalid conversation text parts");
+      const first = messages[0];
+      const last = messages.at(-1);
+      if (
+        (first &&
+          (offset > 0
+            ? first.sequence !== afterSequence || first.offset !== offset
+            : BigInt(first.sequence) <= BigInt(afterSequence) || first.offset !== 0)) ||
+        messages.some((part) => BigInt(part.sequence) > BigInt(value["sequenceCut"] as string)) ||
+        (value["more"] && messages.length !== conversationTextLimits.partsPerPage) ||
+        (!value["more"] && last && !last.final) ||
+        (offset > 0 && !first)
+      )
+        throw new Error("nonprogressing conversation text page");
+      const current = sign(value["sequenceCut"], afterSequence, offset);
+      const nextCursor =
+        value["more"] && last
+          ? sign(
+              value["sequenceCut"],
+              last.sequence,
+              last.final ? 0 : last.offset + Buffer.byteLength(last.text),
+            )
+          : undefined;
+      if (nextCursor === current) throw new Error("nonprogressing conversation text cursor");
+      return Object.freeze({ messages, cursor: current, nextCursor });
+    },
     admit: async ({ scope: unverifiedScope, payload }) => {
       const scope = checkedScope(unverifiedScope);
       return request<JournalTransition>({ type: "admit", scope, payloadDigest: digest(payload) });

@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { conversationTextLimits, type ConversationTextPart } from "./conversation-text.ts";
 import {
   decodeAssistantText,
   type ConversationCutRequest,
@@ -108,6 +109,13 @@ export interface JournalTransition {
 }
 
 export type JournalCommand =
+  | {
+      readonly type: "conversation-text-page";
+      readonly scope: ConversationScope;
+      readonly sequenceCut: string | null;
+      readonly afterSequence: string;
+      readonly offset: number;
+    }
   | { readonly type: "admit"; readonly scope: JournalScope; readonly payloadDigest: string }
   | {
       readonly type: "intent";
@@ -870,6 +878,98 @@ function readLatestAssistantText(database: Database, scope: ConversationScope): 
     )
     .get(...conversationScopeValues(scope)) as { readonly content_json: string } | undefined;
   return row === undefined ? undefined : decodeAssistantText(row.content_json);
+}
+
+function readConversationTextPage(
+  database: Database,
+  command: Extract<JournalCommand, { type: "conversation-text-page" }>,
+) {
+  const { scope, afterSequence, offset } = command;
+  assertConversationScope(scope);
+  const admission = readAdmissionMetadata(database, scope);
+  if (!admission || admission.completion === "unavailable") return undefined;
+  const latest = conversationSequence(database);
+  const sequenceCut = command.sequenceCut ?? latest;
+  if (
+    !validSequence(sequenceCut) ||
+    !validSequence(afterSequence) ||
+    BigInt(sequenceCut) > BigInt(latest) ||
+    BigInt(afterSequence) > BigInt(sequenceCut) ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset > 1_048_576 ||
+    (afterSequence === "0" && offset !== 0)
+  )
+    throw new TypeError("invalid conversation text position");
+  const rows = database
+    .prepare(
+      `SELECT sequence, kind, content_json FROM conversation_records_v1
+     WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+       AND submission_id = ? AND profile_id = ? AND kind IN ('user-message', 'assistant-message')
+       AND (length(sequence), sequence) <= (?, ?)
+       AND (length(sequence), sequence) >= (?, ?) AND (? > 0 OR sequence <> ?)
+     ORDER BY length(sequence), sequence LIMIT 9`,
+    )
+    .all(
+      ...conversationScopeValues(scope),
+      sequenceCut.length,
+      sequenceCut,
+      afterSequence.length,
+      afterSequence,
+      offset,
+      afterSequence,
+    ) as {
+    sequence: string;
+    kind: "user-message" | "assistant-message";
+    content_json: string;
+  }[];
+  if (offset > 0 && rows[0]?.sequence !== afterSequence)
+    throw new Error("conversation text continuation is missing");
+  const messages: ConversationTextPart[] = [];
+  let more = false;
+  for (const row of rows) {
+    if (messages.length === conversationTextLimits.partsPerPage) {
+      more = true;
+      break;
+    }
+    if (!validSequence(row.sequence) || row.sequence === "0")
+      throw new Error("invalid conversation text sequence");
+    const text = decodeAssistantText(row.content_json);
+    const bytes = Buffer.from(text, "utf8");
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    if (decoder.decode(bytes) !== text)
+      throw new Error("stored conversation text has invalid Unicode");
+    let start = row.sequence === afterSequence ? offset : 0;
+    if (start > 0) {
+      const byte = bytes[start];
+      if (byte === undefined || (byte & 0xc0) === 0x80)
+        throw new Error("invalid conversation text byte offset");
+    }
+    do {
+      let end = Math.min(start + conversationTextLimits.textBytesPerPart, bytes.length);
+      while (end < bytes.length) {
+        const byte = bytes[end];
+        if (byte === undefined) throw new Error("invalid conversation text byte boundary");
+        if ((byte & 0xc0) !== 0x80) break;
+        end--;
+      }
+      const final = end === bytes.length;
+      messages.push({
+        sequence: row.sequence,
+        kind: row.kind,
+        offset: start,
+        text: decoder.decode(bytes.subarray(start, end)),
+        final,
+      });
+      start = end;
+      if (messages.length === conversationTextLimits.partsPerPage) {
+        if (!final) more = true;
+        break;
+      }
+    } while (start < bytes.length);
+    if (more) break;
+  }
+  return { scope, sequenceCut, afterSequence, offset, messages, more };
 }
 
 function sameConversationWrite(row: RawConversationRecord, write: ConversationWrite): boolean {
@@ -1642,6 +1742,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-read-assistant-text":
             value = readLatestAssistantText(database, message.scope);
+            break;
+          case "conversation-text-page":
+            value = readConversationTextPage(database, message);
             break;
           case "conversation-read-cut":
             value = readConversationCut(database, message.scope, message.requestId);
