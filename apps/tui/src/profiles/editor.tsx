@@ -3,6 +3,7 @@
 import {
   createAppSource,
   createControllerSource,
+  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
@@ -11,6 +12,7 @@ import {
   AppShell,
   Button,
   ConfirmDialog,
+  Dialog,
   Input,
   List,
   ListController,
@@ -23,6 +25,7 @@ import {
   Text,
   TextInputController,
   cx,
+  createActionBinding,
   dispatchControllerAction,
 } from "sytui/ui";
 import type {
@@ -468,6 +471,31 @@ export function createProfileEditor(
   let compactSection: "appearance" | "authReferences" | "pluginConfiguration" | "instructions" =
     "appearance";
   let optionalAppearanceOpen = false;
+  let settingsSearchOpen = false;
+  let settingsSearchGeneration = 0;
+  let settingsSearchQueryRevision = 0;
+  let settingsSearchSelection: string | undefined;
+  const settingsSearch = new TextInputController({ maxLength: 128 });
+  const settingsSearchRef = createInputRef(settingsSearch);
+  const settingsSearchResults = new ListController({ items: [], controlled: true });
+  type SearchField = {
+    id: string;
+    label: string;
+    section: "appearance" | "authReferences" | "pluginConfiguration" | "instructions";
+    value: string;
+    source: string;
+    color?: AppearanceColorRole;
+  };
+  let searchFields: readonly SearchField[] = [];
+  let settingsSearchValue = settingsSearch.snapshot.value;
+  const unsubscribeSettingsSearch = settingsSearch.subscribe?.(() => {
+    const value = settingsSearch.snapshot.value;
+    if (value === settingsSearchValue) return;
+    settingsSearchValue = value;
+    settingsSearchQueryRevision++;
+    settingsSearchSelection = undefined;
+    if (settingsSearchOpen) refresh();
+  });
   let optionalAppearanceTab: "colors" | "modes" = "colors";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
@@ -788,14 +816,14 @@ export function createProfileEditor(
       );
       const provenance = resolved?.sections.appearance.provenance["/theme"];
       const deleteAvailable = typeof peer.deleteProfile === "function";
-      const canEdit =
-        canWrite &&
+      const profileEditable =
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
         !resolved.draftError &&
         !appearanceSourceError &&
         !instructionsSourceError;
+      const canEdit = canWrite && profileEditable;
       const hasAppearanceSettings = typeof peer.setAppearanceSettings === "function";
       const canUpdateAppearanceSettings =
         canEdit && !saving && !closePromptOpen && !deletePromptOpen && hasAppearanceSettings;
@@ -1199,6 +1227,127 @@ export function createProfileEditor(
           ? "Show model reference provenance"
           : "Show credential reference provenance";
       const failed = /conflict|failed|invalid|required/u.test(status);
+      const searchProfile = resolved?.profileId === identity.id ? resolved : null;
+      searchFields = [
+        {
+          id: "name",
+          label: "Profile name",
+          section: "appearance",
+          value: draftName.snapshot.value,
+          source: "Draft name · effective name provenance unavailable",
+        },
+        ...(
+          [
+            ["theme", "Dark appearance"],
+            ["contrast", "High contrast"],
+            ["spacing", "Compact spacing"],
+            ["textDisplay", "ASCII text"],
+          ] as const
+        ).map(([id, label]) => ({
+          id,
+          label,
+          section: "appearance" as const,
+          value:
+            typeof searchProfile?.sections.appearance.values[id] === "string"
+              ? searchProfile.sections.appearance.values[id]
+              : "unavailable",
+          source: sourceLabel(identity, searchProfile?.sections.appearance.provenance[`/${id}`]),
+        })),
+        ...APPEARANCE_COLOR_ROLES.map((color) => ({
+          id: `color.${color}`,
+          label: `Appearance color ${color}`,
+          section: "appearance" as const,
+          color,
+          value:
+            appearanceColor(searchProfile, color) || "theme default · resolved color unavailable",
+          source: sourceLabel(
+            identity,
+            searchProfile?.sections.appearance.provenance[`/colors/${color}`],
+          ),
+        })),
+        ...(["credentialReference", "modelReference"] as const).map((id) => ({
+          id,
+          label: id === "credentialReference" ? "Credential reference" : "Model reference",
+          section: "authReferences" as const,
+          value:
+            typeof searchProfile?.sections.authReferences.values[id] === "string"
+              ? searchProfile.sections.authReferences.values[id]
+              : "unavailable",
+          source: sourceLabel(
+            identity,
+            searchProfile?.sections.authReferences.provenance[`/${id}`],
+          ),
+        })),
+        {
+          id: "instructions",
+          label: "Profile instructions",
+          section: "instructions",
+          value: "Instruction contents are not shown in search",
+          source: sourceLabel(identity, searchProfile?.sections.instructions.provenance["/text"]),
+        },
+        ...(
+          [
+            [
+              "appearance",
+              "Appearance follow source ID",
+              peer.getAppearanceFollowSourceId?.(identity.id),
+              peer.getAppearanceSourceKind?.(identity.id),
+            ],
+            [
+              "authReferences",
+              "Auth reference follow source ID",
+              peer.getAuthReferencesFollowSourceId?.(identity.id),
+              peer.getAuthReferencesSourceKind?.(identity.id),
+            ],
+            [
+              "pluginConfiguration",
+              "Plugin configuration follow source ID",
+              peer.getPluginConfigurationFollowSourceId?.(identity.id),
+              peer.getPluginConfigurationSourceKind?.(identity.id),
+            ],
+            [
+              "instructions",
+              "Instructions follow source ID",
+              peer.getInstructionsFollowSourceId?.(identity.id),
+              peer.getInstructionsSourceKind?.(identity.id),
+            ],
+          ] as const
+        ).map(([section, label, sourceId, sourceKind]) => ({
+          id: `${section}.source`,
+          label,
+          section,
+          value: sourceId ?? "No follow source / unavailable",
+          source: sectionSourceLabel(sourceKind, sourceId),
+        })),
+      ];
+      const matchingFields = searchFields.filter((field) =>
+        field.label
+          .toLocaleLowerCase()
+          .includes(settingsSearch.snapshot.value.trim().toLocaleLowerCase()),
+      );
+      if (
+        settingsSearchResults.snapshot.items.map((item) => item.id).join("\n") !==
+        matchingFields.map((field) => field.id).join("\n")
+      ) {
+        settingsSearchResults.setItemsAndState(
+          matchingFields.map(({ id, label }) => ({ id, label })),
+          { activeId: matchingFields[0]?.id ?? null, selectedIds: [] },
+        );
+      }
+      const searchSelection = matchingFields.find((field) => field.id === settingsSearchSelection);
+      for (const field of matchingFields)
+        settingsActions[`profile.search.select.${field.id}`] = (input) => {
+          if (!input || !settingsSearchOpen) return;
+          if (
+            !dispatchControllerAction(settingsSearchResults, input, {
+              commandId: "selection.select",
+              index: matchingFields.indexOf(field),
+            }).ok
+          )
+            return;
+          settingsSearchSelection = field.id;
+          refresh();
+        };
 
       return (
         <AppShell
@@ -1236,42 +1385,71 @@ export function createProfileEditor(
                   }
                 : {})}
             >
-              <Text
-                className="fg-accent bold"
-                text="SyPi"
-                tone="accent"
-                {...(palette
-                  ? {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.indigo,
-                            palette.raised,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    }
-                  : {})}
-              />
-              <Text
-                className="fg-muted"
-                text="profile settings"
-                tone="muted"
-                {...(palette
-                  ? {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.muted,
-                            palette.raised,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    }
-                  : {})}
-              />
+              <Button
+                id={profileActionId("profile.search.open")}
+                label="Search profile settings"
+                commandId="profile.search.open"
+                disabled={
+                  !isConnected() ||
+                  settingsOpening ||
+                  settingsDialog !== undefined ||
+                  !profileEditable ||
+                  saving ||
+                  closePromptOpen ||
+                  deletePromptOpen ||
+                  profilesOpen ||
+                  appearanceColorRoleOpen
+                }
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: 10 },
+                    height: { kind: "cells", value: 1 },
+                    padding: 0,
+                  },
+                }}
+              >
+                Search
+              </Button>
+              {!compact ? (
+                <>
+                  <Text
+                    className="fg-accent bold"
+                    text="SyPi"
+                    tone="accent"
+                    {...(palette
+                      ? {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.indigo,
+                                palette.raised,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        }
+                      : {})}
+                  />
+                  <Text
+                    className="fg-muted"
+                    text="profile settings"
+                    tone="muted"
+                    {...(palette
+                      ? {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.muted,
+                                palette.raised,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        }
+                      : {})}
+                  />
+                </>
+              ) : null}
               <Button
                 id={profileActionId("profile.close.request")}
                 label="Close editor"
@@ -1311,9 +1489,9 @@ export function createProfileEditor(
                 label="MCP preferences"
                 commandId="profile.settings.mcp"
                 disabled={!canFocusSettings("mcp")}
-                {...compactButtonProps("MCP preferences")}
+                {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
               >
-                MCP preferences
+                {compact ? "MCP" : "MCP preferences"}
               </Button>
             </Stack>
           }
@@ -1399,6 +1577,63 @@ export function createProfileEditor(
                   : {})}
               />
             ) : null}
+            <Dialog
+              id={profileActionId(`profile.search.dialog.${settingsSearchGeneration}`)}
+              label="Search profile settings"
+              title="Search profile settings"
+              open={settingsSearchOpen}
+              columns={columns}
+              dismissible
+              closeCommandId="profile.search.close"
+              closeLabel="Close search"
+              closeId={profileActionId(`profile.search.close.${settingsSearchGeneration}`)}
+              invokerId={profileActionId("profile.search.open")}
+            >
+              <Stack direction="column" gap={0}>
+                {renderTaskControls?.(columns) ?? null}
+                {settingsSearchRef.attach(
+                  <Input label="Search fields" controller={settingsSearch} />,
+                )}
+                <List
+                  id={profileActionId(`profile.search.results.${settingsSearchGeneration}`)}
+                  label="Matching profile fields"
+                  controller={settingsSearchResults}
+                  navigation={false}
+                  maxVisibleItems={5}
+                  scrollCommandId="profile.search.navigate"
+                  bindings={[
+                    createActionBinding({
+                      commandId: "profile.search.navigate",
+                      title: "Navigate matching profile fields",
+                      keyboardRoutes: ["ArrowUp", "ArrowDown", "Home", "End"].map((key) => ({
+                        keys: [key],
+                      })),
+                      pointerRoutes: [{ gesture: "scroll", button: null }],
+                    }),
+                  ]}
+                  emptyLabel="No matching profile fields"
+                  items={matchingFields.map((field) => ({
+                    id: field.id,
+                    label: field.label,
+                    commandId: `profile.search.select.${field.id}`,
+                  }))}
+                />
+                {searchSelection ? (
+                  <>
+                    <Text text={`${searchSelection.label}: ${searchSelection.value}`} />
+                    <Text text={`Source: ${searchSelection.source}`} />
+                    <Button
+                      id={profileActionId(`profile.search.show.${settingsSearchGeneration}`)}
+                      label="Show section"
+                      commandId="profile.search.show"
+                    />
+                  </>
+                ) : (
+                  <Text text="Choose a field to inspect its effective value and source" />
+                )}
+                <Text text="Exact-field focus is unavailable; Show section does not focus or edit the field." />
+              </Stack>
+            </Dialog>
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Text
                 className="fg-accent bold"
@@ -2566,6 +2801,13 @@ export function createProfileEditor(
     appSource.invalidate();
   }
 
+  function closeSettingsSearch(): void {
+    settingsSearchOpen = false;
+    settingsSearchSelection = undefined;
+    settingsSearchGeneration++;
+    refresh();
+  }
+
   async function updateOptionalAppearance(
     patch: {
       readonly updates?: OptionalAppearanceSettings;
@@ -2781,6 +3023,8 @@ export function createProfileEditor(
       pluginConfigurationSourceId,
       appearanceColorInput,
       providerBindingSelection,
+      settingsSearch,
+      settingsSearchResults,
     },
     source: appSource,
   });
@@ -2824,6 +3068,8 @@ export function createProfileEditor(
       saving,
       settingsOpening,
       settingsDialog,
+      settingsSearchOpen,
+      settingsSearchGeneration,
       closePromptOpen,
       deletePromptOpen,
       profilesOpen,
@@ -2877,6 +3123,7 @@ export function createProfileEditor(
       !disposed &&
       !closed &&
       !saving &&
+      !settingsSearchOpen &&
       !closePromptOpen &&
       !deletePromptOpen &&
       !profilesOpen &&
@@ -2909,7 +3156,7 @@ export function createProfileEditor(
 
   function editorMutationBlocked(): boolean {
     reconcileSettings();
-    return settingsOpening || settingsDialog !== undefined;
+    return settingsOpening || settingsDialog !== undefined || settingsSearchOpen;
   }
 
   function retireMcp(): void {
@@ -2943,6 +3190,19 @@ export function createProfileEditor(
   function reconcileSettings(): void {
     // The host key tracks runtime/history/session/execution and connection, not the editable profile.
     const owner = getSettingsOwner?.() ?? JSON.stringify([selectionRevision, isConnected()]);
+    if (
+      settingsSearchOpen &&
+      (settingsOwner !== owner ||
+        settingsEditableProfile !== identity.id ||
+        settingsEditableRevision !== selectionRevision ||
+        !isConnected() ||
+        disposed ||
+        closed)
+    ) {
+      settingsSearchOpen = false;
+      settingsSearchSelection = undefined;
+      settingsSearchGeneration++;
+    }
     if (
       (settingsOwner !== undefined && settingsOwner !== owner) ||
       settingsEditableProfile !== identity.id ||
@@ -3132,6 +3392,7 @@ export function createProfileEditor(
             ) {
               const commandId = binding.commandId;
               const navigation = commandId.startsWith("profile.settings.");
+              const searchCommand = commandId.startsWith("profile.search.");
               const closePromptCommand = [
                 "profile.close.save",
                 "profile.close.cancel",
@@ -3152,6 +3413,7 @@ export function createProfileEditor(
                 !navigation &&
                 !settingsOpening &&
                 !settingsDialog &&
+                (!settingsSearchOpen || (searchCommand && commandId !== "profile.search.open")) &&
                 (!closePromptCommand || closePromptOpen) &&
                 (!deletePromptCommand || deletePromptOpen) &&
                 (!closePromptOpen || closePromptCommand) &&
@@ -3176,6 +3438,54 @@ export function createProfileEditor(
   const unsubscribeEditorSource = source.subscribe(() => editorSource.invalidate());
   type SettingsAction = (context?: UIActionContext) => void | Promise<void>;
   const settingsActions: Record<string, SettingsAction> = {
+    "profile.search.open": () => {
+      if (
+        editorMutationBlocked() ||
+        saving ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        profilesOpen ||
+        appearanceColorRoleOpen ||
+        !isConnected() ||
+        !resolved ||
+        resolved.profileId !== identity.id ||
+        profileState !== "available"
+      )
+        return;
+      settingsSearchGeneration++;
+      settingsSearchSelection = undefined;
+      settingsSearch.setValue("");
+      settingsSearchOpen = true;
+      refresh();
+    },
+    "profile.search.close": closeSettingsSearch,
+    "profile.search.navigate": (context) => {
+      if (!context || !settingsSearchOpen) return;
+      dispatchControllerAction(settingsSearchResults, context, { commandId: "selection.scroll" });
+      refresh();
+    },
+    "profile.search.show": () => {
+      const field = searchFields.find(
+        (candidate) =>
+          candidate.id === settingsSearchSelection &&
+          candidate.label
+            .toLocaleLowerCase()
+            .includes(settingsSearch.snapshot.value.trim().toLocaleLowerCase()),
+      );
+      if (!settingsSearchOpen || !field) return;
+      compactSection = field.section;
+      compactAuthReferenceDetail =
+        field.id === "modelReference" ? "modelReference" : "credentialReference";
+      optionalAppearanceOpen =
+        field.section === "appearance" &&
+        field.id !== "theme" &&
+        field.id !== "name" &&
+        !field.id.endsWith(".source");
+      optionalAppearanceTab = field.color ? "colors" : "modes";
+      settingsSearchOpen = false;
+      settingsSearchGeneration++;
+      refresh();
+    },
     "profile.settings.models": () => openSettings("models"),
     "profile.settings.mcp": () => openSettings("mcp"),
     "profile.settings.back": () => closeSettings(),
@@ -3187,6 +3497,35 @@ export function createProfileEditor(
   const actions = new Proxy(settingsActions, {
     get(target, key: string | symbol) {
       reconcileSettings();
+      if (typeof key === "string" && key.startsWith("profile.search.")) {
+        const handler = target[key];
+        if (!handler) return undefined;
+        const scope = profileOriginScope;
+        const generation = settingsSearchGeneration;
+        const queryRevision = settingsSearchQueryRevision;
+        const origins = profileOrigins;
+        return (input?: UIActionContext) => {
+          reconcileSettings();
+          reconcileProfileOrigins();
+          if (
+            !input ||
+            input.commandId !== key ||
+            (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+            scope !== profileOriginScope ||
+            generation !== settingsSearchGeneration ||
+            queryRevision !== settingsSearchQueryRevision ||
+            disposed ||
+            closed ||
+            !isConnected() ||
+            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
+            !profileOrigins.some(
+              (origin) => origin.commandId === key && origin.nodeId === input.nodeId,
+            )
+          )
+            return;
+          return handler(input);
+        };
+      }
       if (typeof key === "string" && key.startsWith("profile.settings.")) {
         const handler = target[key];
         if (!handler) return undefined;
@@ -3992,6 +4331,10 @@ export function createProfileEditor(
       }
     },
     requestClose(): void {
+      if (settingsSearchOpen) {
+        closeSettingsSearch();
+        return;
+      }
       if (settingsDialog || settingsOpening) {
         closeSettings();
         return;
@@ -5037,6 +5380,9 @@ export function createProfileEditor(
       source.dispose();
       providerBindingSelection.dispose();
       unsubscribeDraftName?.();
+      unsubscribeSettingsSearch?.();
+      settingsSearch.dispose();
+      settingsSearchResults.dispose();
       unsubscribeSkills?.();
       unsubscribeAppearanceColor?.();
       unsubscribeInstructions?.();
