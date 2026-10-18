@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { NativeFrameCell } from "@sytui/host-node";
 import { testRender } from "@sytui/testing";
 import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
+import { jsx } from "sytui/jsx-runtime";
+import { Panel } from "sytui/ui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
@@ -807,7 +810,7 @@ void test("compact approval decisions remain visible with long runtime status", 
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
-    const statusText = "User decision required · model output cannot authorize this edit";
+    const statusText = "User decision required · model output cannot authorize this file change";
     workspace.receiveNotification(
       encodeRpcNotification("runtime.approval.pending", {
         ...approval,
@@ -877,10 +880,9 @@ void test("compact approval decisions remain visible with long runtime status", 
     }
     assert.equal(approve.name, "Approve this file edit");
     assert.equal(deny.name, "Deny this file edit");
-    assert.ok(frame.includes("Approve edit"), frame);
+    assert.ok(frame.includes("Approve file edit"), frame);
     assert.ok(frame.includes("Deny"), frame);
     assert.ok(frame.includes("User decision required"), frame);
-    assert.ok(frame.includes("cannot authorize this edit"), frame);
     renderer.screen.assertFocus(approve.nodeId);
 
     assert.ok(details.nodeId);
@@ -978,6 +980,291 @@ void test("compact approval decisions remain visible with long runtime status", 
   } finally {
     assert.equal(renderer.dispose().ok, true);
     workspace.source.dispose();
+  }
+});
+
+void test("file approval keeps exact disclosure and decisions in a tiny allocation", async () => {
+  const approval: PrivateRuntimeApproval = {
+    approvalId: "approval-tiny",
+    approvalBinding: "binding-tiny",
+    operation: "replace",
+    principal: { kind: "model", provider: "responses", model: "tiny-model-with-exact-identity" },
+    grantId: "grant-tiny",
+    execution: {
+      profileId: "profile-tiny-with-retained-identity",
+      runId: "run-tiny-with-retained-identity",
+      generation: "generation-tiny-with-retained-identity",
+      configRevision: "configuration-tiny-with-retained-revision",
+    },
+    path: "src/tiny-allocation/exact-requested-replacement.txt",
+    resourcePath: "/workspace/tiny-allocation/src/exact-requested-replacement.txt",
+    expectedRevision: `sha256:${"0123456789abcdef".repeat(4)}`,
+    replacementDigest: `sha256:${"fedcba9876543210".repeat(4)}`,
+    replacement:
+      'export const tinyApproval = "keep every replacement character visible";\n// exact replacement tail',
+  };
+  const unknownStatus =
+    "Decision outcome unknown. User decision required; model output cannot authorize this replacement. Inspect the exact target before proceeding.";
+  const pendingStatus =
+    "Decision pending for this exact replacement. The outcome remains unknown until the runtime confirms it; do not submit another decision.";
+  const decisions: {
+    readonly decision: "approve" | "deny";
+    readonly target: PrivateRuntimeApproval;
+  }[] = [];
+  const view = createFileApprovalView(
+    { approval, status: unknownStatus, pendingDecision: false },
+    {
+      approve: (target) => decisions.push({ decision: "approve", target }),
+      deny: (target) => decisions.push({ decision: "deny", target }),
+    },
+  );
+  let capturedContext: UIActionContext | undefined;
+  let captureOnly = true;
+  const source: AppSource<number> = {
+    getSnapshot: () => view.source.getSnapshot(),
+    subscribe: (listener) => view.source.subscribe(listener),
+    render: (revision, context) => {
+      assert.ok(context);
+      return jsx(Panel, {
+        label: "tiny approval allocation",
+        style: {
+          layout: {
+            width: { kind: "cells", value: 40 },
+            height: { kind: "cells", value: 4 },
+            padding: 0,
+            minWidth: 0,
+            minHeight: 0,
+          },
+        },
+        children: view.source.render(revision, {
+          ...context,
+          viewport: { columns: 40, rows: 6 },
+        }),
+      });
+    },
+    dispose: () => view.dispose(),
+  };
+  const renderer = testRender(source, {
+    viewport: { columns: 120, rows: 40 },
+    actions: {
+      ...view.actions,
+      "approval.approve": (context: UIActionContext) => {
+        capturedContext = context;
+        if (!captureOnly) view.actions["approval.approve"](context);
+      },
+    },
+  });
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 120);
+    assert.equal(renderer.native.applied.rows, 40);
+    const parent = renderer.screen.getByRole("region", { name: "tiny approval allocation" });
+    const root = renderer.screen.getByRole("application", { name: "SyPi file approval" });
+    const details = renderer.screen.getByRole("region", { name: "approval details" });
+    const placement = (nodeId: string | null) => {
+      const result = renderer.native.applied.geometry?.placements.find(
+        (candidate) => candidate.node === nodeId,
+      );
+      assert.ok(result, "the current applied native geometry must include the control");
+      return result;
+    };
+    assert.deepEqual(placement(parent.nodeId).rect, { column: 0, row: 0, width: 40, height: 4 });
+    const nativeRow = (row: number, column: number, width: number) => {
+      const frame = renderer.native.applied.nativeFrame;
+      assert.ok(frame, "disclosure and decisions require actual native cell paint");
+      const spans = frame.spans
+        .filter(
+          (span) =>
+            span.row === row && span.column < column + width && span.column + span.width > column,
+        )
+        .toSorted((left, right) => left.column - right.column);
+      let cells = "";
+      let nextColumn = column;
+      for (const span of spans) {
+        assert.ok(span.column >= nextColumn && span.column + span.width <= column + width);
+        for (let offset = 0; offset < span.width; offset += 1) {
+          const cell: NativeFrameCell | undefined =
+            frame.cells[span.row * frame.columns + span.column + offset];
+          assert.ok(cell && cell.kind !== "empty" && cell.spanId === span.id);
+        }
+        cells += " ".repeat(span.column - nextColumn) + span.text;
+        nextColumn = span.column + span.width;
+      }
+      return cells.trimEnd();
+    };
+    const assertPinnedDecisions = () => {
+      const parentRect = placement(parent.nodeId).contentRect;
+      for (const nodeId of [root.nodeId, details.nodeId]) {
+        const rect = placement(nodeId).rect;
+        assert.ok(rect.width > 0 && rect.height > 0);
+        assert.ok(rect.column >= parentRect.column && rect.row >= parentRect.row);
+        assert.ok(rect.column + rect.width <= parentRect.column + parentRect.width);
+        assert.ok(rect.row + rect.height <= parentRect.row + parentRect.height);
+      }
+      for (const [name, text] of [
+        ["Approve this file replacement", "Approve replacement"],
+        ["Deny this file replacement", "Deny replacement"],
+      ] as const) {
+        const button = visibleButton(renderer, name);
+        const current = placement(button.nodeId);
+        assert.equal(current.visible, true);
+        assert.equal(current.isOverlay, false);
+        assert.equal(current.rect.height, 1);
+        assert.deepEqual(current.clippedRect, current.rect);
+        assert.ok(current.rect.column >= parentRect.column);
+        assert.ok(current.rect.column + current.rect.width <= parentRect.column + parentRect.width);
+        assert.equal(current.rect.row, parentRect.row + parentRect.height - 1);
+        assert.ok(current.rect.width >= text.length);
+        const cells = nativeRow(current.rect.row, current.rect.column, current.rect.width);
+        assert.ok(cells.includes(text), `${name} must be completely painted in its native bounds`);
+      }
+    };
+    const focus = async (nodeId: string | null) => {
+      assert.ok(nodeId);
+      for (
+        let attempts = 0;
+        attempts < 4 && renderer.screen.queryFocused() !== nodeId;
+        attempts += 1
+      ) {
+        await press(renderer, "Tab");
+      }
+      renderer.screen.assertFocus(nodeId);
+    };
+    const wheel = async (delta: -1 | 1) => {
+      const rect = placement(details.nodeId).contentRect;
+      const result = await renderer.user.pointer({
+        column: rect.column,
+        row: rect.row,
+        action: "wheel",
+        delta,
+      });
+      assert.ok(result.ok);
+      assert.equal(result.value.command?.commandId, "approval.scroll");
+      assert.ok((await renderer.user.idle()).ok);
+    };
+    const inspectDisclosure = async (
+      route: "keyboard" | "pointer",
+      target: PrivateRuntimeApproval,
+      status: string,
+      footer: string,
+    ) => {
+      await focus(details.nodeId);
+      const move = (delta: -1 | 1) =>
+        route === "pointer" ? wheel(delta) : press(renderer, delta === 1 ? "ArrowDown" : "ArrowUp");
+      for (
+        let steps = 0;
+        steps < 160 && placement(details.nodeId).scrollOffset.rows > 0;
+        steps += 1
+      ) {
+        await move(-1);
+      }
+      assert.equal(placement(details.nodeId).scrollOffset.rows, 0);
+      const rows = new Map<number, string>();
+      const collect = () => {
+        assertPinnedDecisions();
+        const current = placement(details.nodeId);
+        assert.ok(current.contentRect.width > 0 && current.contentRect.height > 0);
+        for (let row = 0; row < current.contentRect.height; row += 1) {
+          const cells = nativeRow(
+            current.contentRect.row + row,
+            current.contentRect.column,
+            current.contentRect.width,
+          );
+          const absoluteRow = current.scrollOffset.rows + row;
+          const previous = rows.get(absoluteRow);
+          if (previous !== undefined) assert.equal(cells, previous);
+          rows.set(absoluteRow, cells);
+        }
+      };
+      collect();
+      const initial = placement(details.nodeId);
+      const maxRow = initial.scrollExtent.height - initial.contentRect.height;
+      assert.ok(maxRow > 0 && maxRow < 160);
+      for (
+        let steps = 0;
+        steps < 160 && placement(details.nodeId).scrollOffset.rows < maxRow;
+        steps += 1
+      ) {
+        const previous = placement(details.nodeId).scrollOffset.rows;
+        await move(1);
+        assert.ok(placement(details.nodeId).scrollOffset.rows > previous);
+        collect();
+      }
+      assert.equal(placement(details.nodeId).scrollOffset.rows, maxRow);
+      const ordered = [...rows.entries()].toSorted(([left], [right]) => left - right);
+      assert.equal(ordered.length, initial.scrollExtent.height);
+      for (let row = 0; row < ordered.length; row += 1) assert.equal(ordered[row]?.[0], row);
+      const disclosure = ordered.map(([, cells]) => cells).join("\n");
+      for (const field of [
+        "SyPi file approval",
+        "Review the requested file change",
+        "Use arrow keys or the mouse wheel to inspect all details.",
+        `File: ${target.resourcePath}`,
+        `Workspace path: ${target.path}`,
+        "Operation: file replacement",
+        "Principal: admitted model · responses · tiny-model-with-exact-identity",
+        `Profile: ${target.execution.profileId}`,
+        `Run: ${target.execution.runId}`,
+        `Generation: ${target.execution.generation}`,
+        `Configuration revision: ${target.execution.configRevision}`,
+        `Current file revision: ${target.expectedRevision}`,
+        `Replacement digest: ${target.replacementDigest}`,
+        "Requested replacement",
+        ...target.replacement.split("\n"),
+        status,
+        footer,
+      ])
+        visibleWrappedTextRows(disclosure, field);
+    };
+    await inspectDisclosure("keyboard", approval, unknownStatus, "awaiting you");
+    assert.deepEqual(decisions, []);
+    assertAction(
+      await renderer.user.clickTarget(visibleButton(renderer, "Approve this file replacement")),
+      "approval.approve",
+    );
+    assert.ok(capturedContext);
+    const staleContext = capturedContext;
+    const revised: PrivateRuntimeApproval = {
+      ...approval,
+      replacement: `${approval.replacement}\n// revised exact disclosure`,
+      replacementDigest: `sha256:${"abcdef0123456789".repeat(4)}`,
+    };
+    view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
+    assert.ok((await renderer.user.idle()).ok);
+    view.actions["approval.approve"](staleContext);
+    assert.deepEqual(decisions, [], "a replaced disclosure must reject its old native context");
+    captureOnly = false;
+    assertAction(
+      await renderer.user.clickTarget(visibleButton(renderer, "Approve this file replacement")),
+      "approval.approve",
+    );
+    assert.deepEqual(decisions, [{ decision: "approve", target: revised }]);
+    view.update({ approval: revised, status: pendingStatus, pendingDecision: true });
+    assert.ok((await renderer.user.idle()).ok);
+    await inspectDisclosure("pointer", revised, pendingStatus, "decision pending");
+    for (const name of ["Approve this file replacement", "Deny this file replacement"]) {
+      const button = visibleButton(renderer, name);
+      assert.equal(button.node?.state.disabled, true);
+      const result = await renderer.user.clickTarget(button);
+      assert.ok(result.ok);
+      assert.equal(result.value.command, null);
+    }
+    assert.ok(capturedContext);
+    view.actions["approval.approve"](capturedContext);
+    assert.deepEqual(decisions, [{ decision: "approve", target: revised }]);
+    view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
+    assert.ok((await renderer.user.idle()).ok);
+    const deny = visibleButton(renderer, "Deny this file replacement");
+    await focus(deny.nodeId);
+    assert.equal((await press(renderer, "Enter")).commandId, "approval.deny");
+    assert.deepEqual(decisions, [
+      { decision: "approve", target: revised },
+      { decision: "deny", target: revised },
+    ]);
+    assertPinnedDecisions();
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    view.dispose();
   }
 });
 

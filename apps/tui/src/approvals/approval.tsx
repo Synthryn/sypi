@@ -118,6 +118,7 @@ export function createFileApprovalView(
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
+      const compact = rows <= 8;
       const approval = currentDecisionTarget;
       const operation = approval?.operation ?? "edit";
       const operationLabel =
@@ -193,243 +194,67 @@ export function createFileApprovalView(
           target: currentDecisionTarget,
         });
       }
-      return (
-        <AppShell
-          className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
+      const header = (
+        <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
+          <Text className="fg-accent bold" text="SyPi" tone="accent" />
+          <Text className="fg-muted" text="file approval" tone="muted" />
+        </Stack>
+      );
+      const footer = (
+        <StatusBar
           columns={columns}
-          rows={rows}
-          label="SyPi file approval"
-          navbar={
-            <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
-              <Text className="fg-accent bold" text="SyPi" tone="accent" />
-              <Text className="fg-muted" text="file approval" tone="muted" />
-            </Stack>
-          }
-          navbarLabel="approval header"
-          contentLabel="approval review"
-          statusBar={
-            <StatusBar
-              columns={columns}
-              label="approval status"
-              items={[
-                {
-                  id: "approval",
-                  label: operationLabel,
-                  value: approval
-                    ? decisionPending
-                      ? "decision pending"
-                      : "awaiting you"
-                    : "none",
-                  tone: approval ? "accent" : "muted",
-                },
-              ]}
-            />
-          }
-          statusBarLabel="approval status bar"
+          label="approval status"
+          items={[
+            {
+              id: "approval",
+              label: operationLabel,
+              value: approval ? (decisionPending ? "decision pending" : "awaiting you") : "none",
+              tone: approval ? "accent" : "muted",
+            },
+          ]}
+        />
+      );
+      const status = state.status ? (
+        <RichText
+          label="approval status message"
+          columns={textColumns}
+          wrap
+          blocks={[
+            {
+              kind: "paragraph",
+              runs: [{ text: state.status, tone: decisionPending ? "accent" : "muted" }],
+            },
+          ]}
+        />
+      ) : null;
+      const details = (
+        <ScrollArea
+          id="approval-details"
+          className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
+          label="approval details"
+          offsetColumn={scrollColumn}
+          offsetRow={scrollRow}
+          scrollCommandId="approval.scroll"
+          bindings={[approvalScrollBinding]}
+          style={{
+            layout: {
+              width: { kind: "percent", basisPoints: 10000 },
+              height: { kind: "fraction", weight: 1 },
+              minWidth: 0,
+              minHeight: 0,
+            },
+          }}
         >
-          <Panel
-            className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
-            style={{ layout: { width: { kind: "cells", value: columns }, minWidth: 0 } }}
-            label="requested file change"
-          >
-            <ScrollArea
-              id="approval-details"
-              className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
-              label="approval details"
-              offsetColumn={scrollColumn}
-              offsetRow={scrollRow}
-              scrollCommandId="approval.scroll"
-              bindings={[approvalScrollBinding]}
-            >
-              <Text
-                className="fg-accent bold"
-                text={approval ? "Review the requested file change" : "No pending file approval"}
-                tone={approval ? "accent" : "muted"}
-              />
-              {approval ? (
-                <>
-                  <RichText
-                    label="approval detail instructions"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          {
-                            text: "Use arrow keys or the mouse wheel to inspect all details.",
-                            tone: "muted",
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="file target"
-                    columns={textColumns}
-                    wrap
-                    blocks={[{ kind: "paragraph", text: `File: ${approval.resourcePath}` }]}
-                  />
-                  <RichText
-                    label="workspace path"
-                    columns={textColumns}
-                    wrap
-                    blocks={[{ kind: "paragraph", text: `Workspace path: ${approval.path}` }]}
-                  />
-                  <RichText
-                    label="requested operation"
-                    columns={textColumns}
-                    wrap
-                    blocks={[{ kind: "paragraph", text: `Operation: ${operationLabel}` }]}
-                  />
-                  <RichText
-                    label="requesting principal"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: approval.principal
-                          ? `Principal: admitted model · ${approval.principal.provider} · ${approval.principal.model}`
-                          : `Principal: admitted model request · run ${approval.execution.runId}`,
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="profile identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [{ text: `Profile: ${approval.execution.profileId}`, tone: "muted" }],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="run identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [{ text: `Run: ${approval.execution.runId}`, tone: "muted" }],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="generation identity"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          { text: `Generation: ${approval.execution.generation}`, tone: "muted" },
-                        ],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="configuration revision"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          {
-                            text: `Configuration revision: ${approval.execution.configRevision}`,
-                            tone: "muted",
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label={
-                      operation === "create" ? "required target state" : "current file revision"
-                    }
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          {
-                            text:
-                              operation === "create"
-                                ? "Target state: file must not already exist"
-                                : `Current file revision: ${approval.expectedRevision}`,
-                            tone: "muted",
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <RichText
-                    label="replacement digest"
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        runs: [
-                          {
-                            text: `Replacement digest: ${approval.replacementDigest}`,
-                            tone: "muted",
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <Text
-                    className="fg-accent bold"
-                    text={
-                      operation === "create"
-                        ? "Requested new file content"
-                        : "Requested replacement"
-                    }
-                    tone="accent"
-                  />
-                  <Panel
-                    className={cx("col", "p-1", "bg-raised", "border-border")}
-                    label="replacement content"
-                  >
-                    <RichText
-                      columns={textColumns}
-                      wrap
-                      blocks={[{ kind: "paragraph", text: approval.replacement }]}
-                    />
-                  </Panel>
-                </>
-              ) : null}
-            </ScrollArea>
-            {approval ? (
-              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                <Button
-                  {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
-                  label={`Approve this ${operationLabel}`}
-                  commandId="approval.approve"
-                  disabled={decisionPending}
-                  className="bg-accent fg-text"
-                >
-                  Approve {operationLabel}
-                </Button>
-                <Button
-                  {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
-                  label={`Deny this ${operationLabel}`}
-                  commandId="approval.deny"
-                  disabled={decisionPending}
-                  className="bg-raised"
-                >
-                  Deny {operationLabel}
-                </Button>
-              </Stack>
-            ) : null}
-            {state.status ? (
+          {compact ? header : null}
+          <Text
+            className="fg-accent bold"
+            text={approval ? "Review the requested file change" : "No pending file approval"}
+            tone={approval ? "accent" : "muted"}
+          />
+          {approval ? (
+            <>
               <RichText
-                label="approval status message"
+                label="approval detail instructions"
                 columns={textColumns}
                 wrap
                 blocks={[
@@ -437,14 +262,225 @@ export function createFileApprovalView(
                     kind: "paragraph",
                     runs: [
                       {
-                        text: state.status,
-                        tone: decisionPending ? "accent" : "muted",
+                        text: "Use arrow keys or the mouse wheel to inspect all details.",
+                        tone: "muted",
                       },
                     ],
                   },
                 ]}
               />
-            ) : null}
+              <RichText
+                label="file target"
+                columns={textColumns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `File: ${approval.resourcePath}` }]}
+              />
+              <RichText
+                label="workspace path"
+                columns={textColumns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `Workspace path: ${approval.path}` }]}
+              />
+              <RichText
+                label="requested operation"
+                columns={textColumns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `Operation: ${operationLabel}` }]}
+              />
+              <RichText
+                label="requesting principal"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: approval.principal
+                      ? `Principal: admitted model · ${approval.principal.provider} · ${approval.principal.model}`
+                      : `Principal: admitted model request · run ${approval.execution.runId}`,
+                  },
+                ]}
+              />
+              <RichText
+                label="profile identity"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [{ text: `Profile: ${approval.execution.profileId}`, tone: "muted" }],
+                  },
+                ]}
+              />
+              <RichText
+                label="run identity"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [{ text: `Run: ${approval.execution.runId}`, tone: "muted" }],
+                  },
+                ]}
+              />
+              <RichText
+                label="generation identity"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [{ text: `Generation: ${approval.execution.generation}`, tone: "muted" }],
+                  },
+                ]}
+              />
+              <RichText
+                label="configuration revision"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [
+                      {
+                        text: `Configuration revision: ${approval.execution.configRevision}`,
+                        tone: "muted",
+                      },
+                    ],
+                  },
+                ]}
+              />
+              <RichText
+                label={operation === "create" ? "required target state" : "current file revision"}
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [
+                      {
+                        text:
+                          operation === "create"
+                            ? "Target state: file must not already exist"
+                            : `Current file revision: ${approval.expectedRevision}`,
+                        tone: "muted",
+                      },
+                    ],
+                  },
+                ]}
+              />
+              <RichText
+                label="replacement digest"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [
+                      {
+                        text: `Replacement digest: ${approval.replacementDigest}`,
+                        tone: "muted",
+                      },
+                    ],
+                  },
+                ]}
+              />
+              <Text
+                className="fg-accent bold"
+                text={
+                  operation === "create" ? "Requested new file content" : "Requested replacement"
+                }
+                tone="accent"
+              />
+              <Panel
+                className={cx("col", "p-1", "bg-raised", "border-border")}
+                label="replacement content"
+              >
+                <RichText
+                  columns={textColumns}
+                  wrap
+                  blocks={[{ kind: "paragraph", text: approval.replacement }]}
+                />
+              </Panel>
+            </>
+          ) : null}
+          {compact ? footer : null}
+          {compact ? status : null}
+        </ScrollArea>
+      );
+      const decisionProps = compact
+        ? { style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } } }
+        : {};
+      const decisionOperationLabel =
+        compact && `Approve ${operationLabel} Deny ${operationLabel}`.length > columns
+          ? operationLabel.slice("file ".length)
+          : operationLabel;
+      const decisions = approval ? (
+        <Stack className={cx("row", "gap-1")} direction="row" gap={1} {...decisionProps}>
+          <Button
+            {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
+            label={`Approve this ${operationLabel}`}
+            commandId="approval.approve"
+            disabled={decisionPending}
+            className="bg-accent fg-text"
+            {...decisionProps}
+          >
+            Approve {decisionOperationLabel}
+          </Button>
+          <Button
+            {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
+            label={`Deny this ${operationLabel}`}
+            commandId="approval.deny"
+            disabled={decisionPending}
+            className="bg-raised"
+            {...decisionProps}
+          >
+            Deny {decisionOperationLabel}
+          </Button>
+        </Stack>
+      ) : null;
+      if (compact) {
+        return (
+          <Stack
+            className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
+            direction="column"
+            gap={0}
+            style={{
+              layout: {
+                width: { kind: "percent", basisPoints: 10000 },
+                height: { kind: "fraction", weight: 1 },
+                minWidth: 0,
+                minHeight: 0,
+              },
+            }}
+            label="SyPi file approval"
+            semantics={{ role: "application", name: "SyPi file approval" }}
+          >
+            {details}
+            {decisions}
+          </Stack>
+        );
+      }
+      return (
+        <AppShell
+          className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
+          style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
+          columns={columns}
+          rows={rows}
+          label="SyPi file approval"
+          navbar={header}
+          navbarLabel="approval header"
+          contentLabel="approval review"
+          statusBar={footer}
+          statusBarLabel="approval status bar"
+        >
+          <Panel
+            className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
+            style={{ layout: { width: { kind: "percent", basisPoints: 10000 }, minWidth: 0 } }}
+            label="requested file change"
+          >
+            {details}
+            {decisions}
+            {status}
           </Panel>
         </AppShell>
       );
