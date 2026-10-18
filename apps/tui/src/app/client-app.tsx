@@ -6,6 +6,8 @@ import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
 import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
+import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
+import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -72,7 +74,17 @@ export interface ClientWorkspaceOptions {
   readonly profilePeer: ProfileEditorPeer &
     Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions"> &
     Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
-    Partial<Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clearMcpSettings">>;
+    Partial<
+      Pick<
+        RemoteProfilePeer,
+        | "getMcpSettings"
+        | "setMcpSettings"
+        | "clearMcpSettings"
+        | "getSessionUsage"
+        | "getSessionContributors"
+        | "getSavedSessionRequests"
+      >
+    >;
   readonly requestResync: (reason: string) => void;
   readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
@@ -842,6 +854,441 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   );
   const unsubscribeCommandApproval = commandApprovalView.source.subscribe(invalidate);
 
+  let savedUsage: ReturnType<typeof createSavedUsageView> | undefined;
+  let unsubscribeSavedUsage: (() => void) | undefined;
+  let savedUsageSelection: SavedUsageContext | undefined;
+  let savedUsageScope: string | undefined;
+  let savedUsageGeneration = 0;
+  const savedUsageConnection = allocateNodeId();
+  let savedUsageEntryKey: string | undefined;
+  let savedUsageEntries: readonly {
+    readonly submissionId: string;
+    readonly label: string;
+    readonly latest: boolean;
+    readonly saved?: SavedSessionRequest;
+  }[] = [];
+  let savedUsageInvokerId = allocateNodeId();
+  let savedUsageInvokerScope: string | undefined;
+  let savedUsageSelector:
+    | {
+        entries: typeof savedUsageEntries;
+        readonly scope: string;
+        readonly profileId: string;
+        readonly identity: EventHistoryIdentity;
+        readonly generation: number;
+        readonly dialogId: string;
+        readonly previousId: string;
+        readonly nextId: string;
+        readonly openId: string;
+        readonly closeId: string;
+        index: number;
+        catalogStatus: string | undefined;
+      }
+    | undefined;
+  const savedUsageActions = new Map<string, (input?: UIActionContext) => void>();
+  const pendingSavedUsageActions = new Set<Promise<void>>();
+  let savedUsageActionError = false;
+
+  function savedUsageContextKey(submissionId?: string): string {
+    return JSON.stringify([
+      runtimeSnapshot.profile.id,
+      runtimeSnapshot.projection.identity,
+      transportAvailable,
+      runtimeSnapshot.connection,
+      submissionId === undefined
+        ? null
+        : runtimeSnapshot.projection.submissions.find(
+            (submission) => submission.submissionId === submissionId,
+          ),
+    ]);
+  }
+  function savedUsageAvailable(): boolean {
+    return (
+      !disposed &&
+      view === "session" &&
+      transportAvailable &&
+      runtimeSnapshot.connection === "connected" &&
+      !recordedLibrary &&
+      !modelBrowser &&
+      !mcpSettingsOpen &&
+      !admissionPreview &&
+      !globalSearch?.isOpen() &&
+      !profileDialogOpen &&
+      !approval &&
+      !commandApproval
+    );
+  }
+  function detachSavedUsage(): void {
+    savedUsageGeneration++;
+    savedUsageSelector = undefined;
+    for (const [id, action] of savedUsageActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    savedUsageActions.clear();
+    unsubscribeSavedUsage?.();
+    unsubscribeSavedUsage = undefined;
+    savedUsage?.dispose();
+    savedUsage = undefined;
+    savedUsageSelection = undefined;
+    savedUsageScope = undefined;
+    savedUsageActionError = false;
+  }
+  function updateSavedUsageContext(): void {
+    const scope = savedUsageContextKey();
+    if (savedUsageSelector && (savedUsageSelector.scope !== scope || !savedUsageAvailable()))
+      detachSavedUsage();
+    if (
+      savedUsage &&
+      (savedUsageScope !== savedUsageContextKey(savedUsageSelection?.submissionId) ||
+        !savedUsageAvailable())
+    )
+      detachSavedUsage();
+    const projection = runtimeSnapshot.projection;
+    const terminalSubmissions = projection.submissions.filter(
+      (submission) =>
+        submission.terminal !== null &&
+        submission.execution?.profileId === runtimeSnapshot.profile.id,
+    );
+    const latest = projection.recent
+      .toReversed()
+      .find(
+        ({ event }) =>
+          event.kind === "submission.terminal" &&
+          event.outcome === "completed" &&
+          terminalSubmissions.some(
+            (submission) =>
+              submission.submissionId === event.submissionId && submission.terminal === "completed",
+          ),
+      );
+    const latestId =
+      latest?.event.kind === "submission.terminal" ? latest.event.submissionId : undefined;
+    const entryKey = JSON.stringify([scope, terminalSubmissions, latestId]);
+    if (entryKey !== savedUsageEntryKey) {
+      savedUsageEntryKey = entryKey;
+      if (scope !== savedUsageInvokerScope) {
+        savedUsageInvokerScope = scope;
+        savedUsageInvokerId = allocateNodeId();
+      }
+      savedUsageEntries = terminalSubmissions.map((submission) => ({
+        submissionId: submission.submissionId,
+        latest: submission.submissionId === latestId,
+        label: `Usage · ${submission.submissionId === latestId ? "latest completed" : submission.terminal} request ${submission.submissionId}`,
+      }));
+    }
+  }
+  function renderSavedUsageSelector(columns: number): UIElement | null {
+    const selector = savedUsageSelector;
+    if (!selector) return null;
+    const selected = selector.entries[selector.index];
+    const style = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    return (
+      <Dialog
+        id={selector.dialogId}
+        label="Select saved request"
+        open
+        columns={columns}
+        invokerId={savedUsageInvokerId}
+        dismissible
+        closeOnEscape
+        closeOnOutsideClick={false}
+        closeCommandId="savedUsage.select.close"
+        close={null}
+        className="col gap-0 p-1 bg-surface"
+      >
+        {renderMcpTaskControls(columns - 2)}
+        <RichText
+          columns={Math.max(1, columns - 4)}
+          wrap
+          gap={0}
+          blocks={[
+            { kind: "paragraph", text: selected?.label ?? "No saved request selected." },
+            ...(selected?.saved
+              ? [
+                  {
+                    kind: "paragraph" as const,
+                    text: `Journal recovery: ${selected.saved.recovery}. Saved view: ${selected.saved.viewStatus ?? "unavailable"}. Admission sequence: ${selected.saved.admissionSequence}.`,
+                  },
+                ]
+              : []),
+            ...(selector.catalogStatus
+              ? [{ kind: "paragraph" as const, text: selector.catalogStatus }]
+              : []),
+          ]}
+        />
+        <Text
+          text={`Request ${selected ? selector.index + 1 : 0} of ${selector.entries.length}. Opening does not read receipts.`}
+        />
+        <Stack direction="row" gap={1}>
+          <Button
+            id={selector.previousId}
+            label="Previous"
+            commandId="savedUsage.select.previous"
+            disabled={selector.entries.length < 2}
+            style={style}
+          >
+            Previous
+          </Button>
+          <Button
+            id={selector.nextId}
+            label="Next"
+            commandId="savedUsage.select.next"
+            disabled={selector.entries.length < 2}
+            style={style}
+          >
+            Next
+          </Button>
+        </Stack>
+        <Stack direction="row" gap={1}>
+          <Button
+            id={selector.openId}
+            label="Open request"
+            commandId="savedUsage.select.open"
+            disabled={!selected}
+            style={style}
+          >
+            Open request
+          </Button>
+          <Button
+            id={selector.closeId}
+            label="Close"
+            commandId="savedUsage.select.close"
+            style={style}
+          >
+            Close
+          </Button>
+        </Stack>
+      </Dialog>
+    );
+  }
+  function showSavedUsage(input?: UIActionContext): void {
+    updateSavedUsageContext();
+    if (
+      !input ||
+      input.commandId !== "workspace.saved-usage" ||
+      input.nodeId !== savedUsageInvokerId ||
+      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+      !options.profilePeer.getSessionUsage ||
+      (!savedUsageEntries.length && !options.profilePeer.getSavedSessionRequests) ||
+      savedUsage ||
+      savedUsageSelector ||
+      !savedUsageAvailable()
+    )
+      return;
+    closeGlobalSearch();
+    const selector = {
+      entries: savedUsageEntries,
+      scope: savedUsageContextKey(),
+      profileId: runtimeSnapshot.profile.id,
+      identity: { ...runtimeSnapshot.projection.identity },
+      generation: savedUsageGeneration,
+      dialogId: allocateNodeId(),
+      previousId: allocateNodeId(),
+      nextId: allocateNodeId(),
+      openId: allocateNodeId(),
+      closeId: allocateNodeId(),
+      index: Math.max(
+        0,
+        savedUsageEntries.findIndex((entry) => entry.latest),
+      ),
+      catalogStatus: options.profilePeer.getSavedSessionRequests
+        ? "Reading saved request metadata…"
+        : undefined,
+    };
+    savedUsageSelector = selector;
+    for (const [commandId, nodeId] of [
+      ["savedUsage.select.previous", selector.previousId],
+      ["savedUsage.select.next", selector.nextId],
+      ["savedUsage.select.open", selector.openId],
+      ["savedUsage.select.close", selector.closeId],
+    ] as const) {
+      const action = (context?: UIActionContext) => {
+        updateSavedUsageContext();
+        if (
+          !context ||
+          context.commandId !== commandId ||
+          actions[commandId] !== action ||
+          savedUsageSelector !== selector ||
+          !savedUsageAvailable() ||
+          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
+          (context.nodeId !== nodeId &&
+            !(
+              commandId === "savedUsage.select.close" &&
+              context.inputRoute === "keyboard" &&
+              context.nodeId === selector.dialogId
+            ))
+        )
+          return;
+        if (commandId === "savedUsage.select.close") detachSavedUsage();
+        else if (commandId === "savedUsage.select.open") {
+          const selected = selector.entries[selector.index];
+          if (selected) openSavedUsage(selected);
+        } else if (selector.entries.length) {
+          const direction = commandId === "savedUsage.select.previous" ? -1 : 1;
+          selector.index =
+            (selector.index + direction + selector.entries.length) % selector.entries.length;
+        }
+        invalidate();
+      };
+      savedUsageActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+    const readCatalog = options.profilePeer.getSavedSessionRequests;
+    if (readCatalog) {
+      const completion = loadSavedUsageCatalog(selector, readCatalog.bind(options.profilePeer));
+      pendingSavedUsageActions.add(completion);
+      void completion.then(
+        () => void pendingSavedUsageActions.delete(completion),
+        () => void pendingSavedUsageActions.delete(completion),
+      );
+    }
+    invalidate();
+  }
+  async function loadSavedUsageCatalog(
+    selector: NonNullable<typeof savedUsageSelector>,
+    read: NonNullable<RemoteProfilePeer["getSavedSessionRequests"]>,
+  ): Promise<void> {
+    const current = () => {
+      updateSavedUsageContext();
+      return (
+        savedUsageSelector === selector &&
+        savedUsageGeneration === selector.generation &&
+        savedUsageAvailable()
+      );
+    };
+    try {
+      const catalog = await read(selector.profileId);
+      if (!current()) return;
+      if (
+        catalog.profileId !== selector.profileId ||
+        catalog.identity.runtimeId !== selector.identity.runtimeId ||
+        catalog.identity.historyId !== selector.identity.historyId ||
+        catalog.identity.sessionId !== selector.identity.sessionId
+      ) {
+        selector.catalogStatus = "Saved request metadata unavailable.";
+      } else {
+        const saved = catalog.requests.map((entry) => Object.freeze({ ...entry }));
+        const selectedId = selector.entries[selector.index]?.submissionId;
+        const live = selector.entries.map((entry) => {
+          const request = saved.find((item) => item.submissionId === entry.submissionId);
+          return Object.freeze(request ? { ...entry, saved: request } : { ...entry });
+        });
+        selector.entries = Object.freeze([
+          ...live,
+          ...saved
+            .filter((entry) => !live.some((item) => item.submissionId === entry.submissionId))
+            .map((entry) =>
+              Object.freeze({
+                submissionId: entry.submissionId,
+                label: `Usage · saved request ${entry.submissionId}`,
+                latest: false,
+                saved: entry,
+              }),
+            ),
+        ]);
+        selector.index = Math.max(
+          0,
+          selector.entries.findIndex((entry) => entry.submissionId === selectedId),
+        );
+        selector.catalogStatus = catalog.truncated
+          ? "Saved request metadata truncated at 64 requests; additional requests are not listed."
+          : catalog.requests.length
+            ? "Saved request metadata only; Refresh or Inspect reads evidence."
+            : "No saved request metadata found.";
+      }
+    } catch {
+      if (current()) selector.catalogStatus = "Saved request metadata unavailable.";
+    } finally {
+      if (current()) invalidate();
+    }
+  }
+  function openSavedUsage(selected: (typeof savedUsageEntries)[number]): void {
+    const selector = savedUsageSelector;
+    const read = options.profilePeer.getSessionUsage;
+    const submission = runtimeSnapshot.projection.submissions.find(
+      (entry) => entry.submissionId === selected.submissionId,
+    );
+    if (
+      !selector ||
+      !read ||
+      selector.entries[selector.index] !== selected ||
+      selector.scope !== savedUsageContextKey() ||
+      !savedUsageAvailable() ||
+      (!selected.saved &&
+        (!submission?.terminal || submission.execution?.profileId !== selector.profileId))
+    )
+      return;
+    detachSavedUsage();
+    savedUsageScope = savedUsageContextKey(selected.submissionId);
+    const selection: SavedUsageContext = {
+      identity: { ...selector.identity },
+      profileId: selector.profileId,
+      submissionId: selected.submissionId,
+      connection: savedUsageConnection,
+      generation: String(++savedUsageGeneration),
+      connected: true,
+      open: true,
+      invokerId: savedUsageInvokerId,
+    };
+    savedUsageSelection = selection;
+    const inspect = options.profilePeer.getSessionContributors;
+    savedUsage = createSavedUsageView(
+      selection,
+      {
+        getSessionUsage: read.bind(options.profilePeer),
+        ...(inspect ? { getSessionContributors: inspect.bind(options.profilePeer) } : {}),
+      },
+      () => {
+        detachSavedUsage();
+        invalidate();
+      },
+      renderMcpTaskControls,
+      selector.dialogId,
+    );
+    unsubscribeSavedUsage = savedUsage.source.subscribe(invalidate);
+    refreshSavedUsageActions();
+    invalidate();
+  }
+  function refreshSavedUsageActions(): void {
+    const instance = savedUsage;
+    if (!instance) return;
+    for (const [id, action] of savedUsageActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    savedUsageActions.clear();
+    const generation = savedUsageGeneration;
+    for (const [commandId, childAction] of Object.entries(instance.actions)) {
+      const action = (context?: UIActionContext) => {
+        updateSavedUsageContext();
+        if (
+          !context ||
+          context.commandId !== commandId ||
+          actions[commandId] !== action ||
+          instance !== savedUsage ||
+          generation !== savedUsageGeneration ||
+          !savedUsageAvailable()
+        )
+          return;
+        // Retain completion without holding native Close or current-task Stop behind a read.
+        const result = childAction(context);
+        if (result) {
+          const completion = result.then(
+            () => void pendingSavedUsageActions.delete(completion),
+            () => {
+              pendingSavedUsageActions.delete(completion);
+              if (instance === savedUsage && generation === savedUsageGeneration) {
+                savedUsageActionError = true;
+                invalidate();
+              }
+            },
+          );
+          pendingSavedUsageActions.add(completion);
+        }
+      };
+      savedUsageActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+  }
+
   function recordedLibraryContext(): RecordedLibraryContext {
     return {
       connectionId: JSON.stringify(runtimeSnapshot.projection.identity),
@@ -1011,6 +1458,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showMcpSettings(): void {
     if (!globalSearchContext().connected) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
@@ -1112,6 +1560,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const peer = configuredModelPeer();
     if (!peer || !globalSearchContext().connected) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
@@ -1282,6 +1731,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const target = currentAdmissionPreviewTarget();
     if (!target) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
@@ -1355,6 +1805,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showRecordedLibrary(): void {
     if (disposed) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeAdmissionPreview();
     closeRecordedLibrary();
     closeModelBrowser();
@@ -1381,6 +1832,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         admissionPreviewGeneration,
         modelBrowserGeneration,
         mcpSettingsGeneration,
+        savedUsageGeneration,
         editorClosed,
         profileDialogOpen,
         approval?.approvalId,
@@ -1396,7 +1848,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !commandResult &&
         !modelBrowser &&
         !mcpSettingsOpen &&
-        !profileDialogOpen,
+        !profileDialogOpen &&
+        !savedUsage &&
+        !savedUsageSelector,
     };
   }
 
@@ -1564,6 +2018,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function invalidate(): void {
     if (disposed) return;
     updateProfileOwner();
+    updateSavedUsageContext();
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
     if ((view !== "session" || approval || commandApproval) && modelBrowser) closeModelBrowser();
     if ((view !== "session" || approval || commandApproval) && mcpSettingsOpen) closeMcpSettings();
@@ -2064,6 +2519,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     initialState: 0,
     render: (_revision, context) => {
       updateProfileOwner();
+      updateSavedUsageContext();
       const viewport = context?.viewport ?? { columns: 80, rows: 24 };
       const visibleUsage = currentTransientUsage(transientUsage, runtimeSnapshot, activeStop);
       const stopStatus = currentTaskStopStatus();
@@ -2113,6 +2569,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         view === "session" &&
         !recordedLibrary &&
         !admissionPreview &&
+        !savedUsage &&
+        !savedUsageSelector &&
         !modelBrowser &&
         !mcpSettingsOpen;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
@@ -2344,6 +2802,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             palette.spacing === "compact" ? 0 : palette.spacing === "comfortable" ? 2 : 1;
           const toolbarGap =
             viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
+          const savedUsageLabel =
+            options.profilePeer.getSessionUsage &&
+            (savedUsageEntries.length || options.profilePeer.getSavedSessionRequests)
+              ? "Usage"
+              : options.profilePeer.getSessionUsage
+                ? "Usage unavailable · no completed request"
+                : "Usage unavailable · unsupported peer";
           const toolbar = (
             <Stack
               id={toolbarControls.keys}
@@ -2454,6 +2919,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   >
                     Stop
                   </Button>
+                  {view === "session" && !recordedLibrary ? (
+                    <Button
+                      id={savedUsageInvokerId}
+                      label={savedUsageLabel}
+                      commandId="workspace.saved-usage"
+                      disabled={
+                        !savedUsageAvailable() ||
+                        !options.profilePeer.getSessionUsage ||
+                        (!savedUsageEntries.length && !options.profilePeer.getSavedSessionRequests)
+                      }
+                      {...buttonProps(false)}
+                    >
+                      {savedUsageLabel}
+                    </Button>
+                  ) : null}
                   {stopStatus ? (
                     <Text
                       text={displayAppearanceText(stopStatus, palette.textDisplay)}
@@ -2518,6 +2998,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           <>
             {renderedWorkspace}
             {renderedSearch ?? null}
+            {renderSavedUsageSelector(viewport.columns)}
+            {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
+            {savedUsageActionError ? (
+              <Text text="Saved usage action failed; close and reopen to retry." />
+            ) : null}
           </>,
           { viewport },
         );
@@ -2540,12 +3025,26 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       refreshAdmissionPreviewActions();
       refreshModelBrowserActions();
       refreshMcpSettingsActions();
+      refreshSavedUsageActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
           showGlobalSearch(input);
       };
       actions["workspace.global-search"] = searchEntry;
+      const usageEntryContext = savedUsageContextKey();
+      const usageEntryGeneration = savedUsageGeneration;
+      const usageEntry = (input?: UIActionContext) => {
+        if (
+          input &&
+          actions["workspace.saved-usage"] === usageEntry &&
+          usageEntryGeneration === savedUsageGeneration &&
+          usageEntryContext === savedUsageContextKey() &&
+          retainedWorkspaceNodeIds.has(input.nodeId)
+        )
+          showSavedUsage(input);
+      };
+      actions["workspace.saved-usage"] = usageEntry;
       return rendered;
     },
   });
@@ -2557,6 +3056,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      detachSavedUsage();
       closeRecordedLibrary();
       closeAdmissionPreview();
       closeModelBrowser();
@@ -2578,6 +3078,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showSession(): void {
     if (disposed) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
@@ -2589,6 +3090,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showProfiles(): void {
     if (disposed) return;
     closeGlobalSearch();
+    detachSavedUsage();
     if (editorClosed) createEditor();
     view = "profiles";
     invalidate();
@@ -2597,6 +3099,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showApprovals(): void {
     if (disposed) return;
     closeGlobalSearch();
+    detachSavedUsage();
     commandApprovalViewSelected = false;
     view = "approval";
     invalidate();
@@ -2605,6 +3108,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showCommands(): void {
     if (disposed) return;
     closeGlobalSearch();
+    detachSavedUsage();
     commandApprovalViewSelected = true;
     view = "approval";
     refreshCommandApprovalView();
@@ -2614,6 +3118,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function disconnect(): void {
     if (disposed || !transportAvailable) return;
     closeGlobalSearch();
+    detachSavedUsage();
     closeAdmissionPreview();
     transportAvailable = false;
     session.setConnection("disconnected");
@@ -2635,6 +3140,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   Object.assign(actions, {
     "workspace.global-search": showGlobalSearch,
     "workspace.session": showSession,
+    "workspace.saved-usage": showSavedUsage,
     "workspace.admission-preview": showAdmissionPreview,
     "workspace.recorded-identities": showRecordedLibrary,
     "workspace.models": showModelBrowser,
@@ -2816,6 +3322,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           !disposed &&
           view === "session" &&
           !recordedLibrary &&
+          !savedUsage &&
+          !savedUsageSelector &&
           !modelBrowser &&
           !mcpSettingsOpen &&
           !approval &&

@@ -4,6 +4,10 @@ import {
 } from "../../runtime/src/usage/contributors.ts";
 import { parseUsageReadback, type UsageReadback } from "../../runtime/src/usage/reported.ts";
 import {
+  parseSavedSessionRequests,
+  type SavedSessionRequests,
+} from "../../runtime/src/usage/saved-requests.ts";
+import {
   parsePortableCoreProfile,
   parseProfileTransferWarnings,
   importedCoreProfileSections,
@@ -263,6 +267,7 @@ export interface RemoteProfilePeer {
   revokeCommandGrant(grantId: string): Promise<RuntimeCommandSettingsSummary>;
   getCommandState(): Promise<PrivateRuntimeCommandState>;
   getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback>;
+  getSavedSessionRequests?(profileId: string): Promise<SavedSessionRequests>;
   getSessionContributors(profileId: string, submissionId: string): Promise<ContributorReadback>;
   stopSession(
     identity: EventHistoryIdentity,
@@ -2094,6 +2099,14 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid session contributors");
       return contributors;
+    },
+    async getSavedSessionRequests(profileId: string): Promise<SavedSessionRequests> {
+      const catalog = parseSavedSessionRequests(
+        await call("client.session.usage.requests.list", { profileId }),
+      );
+      if (!catalog || catalog.profileId !== profileId)
+        throw new Error("private runtime returned invalid saved session requests");
+      return catalog;
     },
     async getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback> {
       const usage = parseUsageReadback(

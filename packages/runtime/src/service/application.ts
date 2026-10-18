@@ -12,6 +12,7 @@ import {
   type UsageReceiptStore,
 } from "../storage/usage-receipts.ts";
 import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
+import { savedSessionRequests } from "../usage/saved-requests.ts";
 import {
   INITIAL_REQUEST_ID,
   CONTINUATION_REQUEST_ID,
@@ -1785,6 +1786,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.original.get",
       "client.session.original.range.get",
       "client.session.usage.get",
+      "client.session.usage.requests.list",
       "client.session.recorded.page",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
@@ -3048,6 +3050,24 @@ export async function startPrivateRuntimeApplication(
             reference: original.reference,
             origin: original.origin,
           });
+        }
+        case "client.session.usage.requests.list": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid parameters");
+          const profileId = params["profileId"];
+          const identity = sessionIdentity(stateDirectory, profileId);
+          const discovery = await journal.discoverSubmissions(identity, CLIENT_ID);
+          return response(
+            call,
+            savedSessionRequests(
+              identity,
+              profileId,
+              CLIENT_ID,
+              discovery,
+              views.loadSessionView(identity),
+            ),
+          );
         }
         case "client.session.usage.get": {
           const params = objectParams(call.params, ["profileId", "submissionId"]);
