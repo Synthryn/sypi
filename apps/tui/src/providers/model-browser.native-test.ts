@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { jsx } from "sytui/jsx-runtime";
+import { Button, RichText, Stack } from "sytui/ui";
+import type { UIActionContext } from "sytui";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   encodeRpcResponse,
@@ -456,7 +459,7 @@ void test("configured model destinations preserve complete long identities throu
       (
         await renderer.user.clickTarget(
           renderer.screen.getByRole("listitem", {
-            name: `${"L".repeat(15)}…${"L".repeat(15)} · ${"a".repeat(15)}…${"a".repeat(15)} / ${"m".repeat(15)}…${"m".repeat(15)}`,
+            name: `${"L".repeat(9)}…${"L".repeat(9)} · ${"a".repeat(9)}…${"a".repeat(9)} / ${"m".repeat(9)}…${"m".repeat(9)}`,
           }),
         )
       ).ok,
@@ -662,6 +665,436 @@ void test("configured destinations remain reachable beyond the first visible win
       } finally {
         browser.dispose();
       }
+    }
+  }
+});
+
+void test("configured model preferences keep Close and Stop reachable at 80x24", async () => {
+  for (const route of ["pointer", "keyboard"] as const) {
+    const binding = {
+      label: `${"a".repeat(97)}👩‍💻${"b".repeat(20)}`,
+      credentialReference: "account-" + "c".repeat(100),
+      modelReference: "model-" + "m".repeat(100),
+    };
+    const reportedId = `reported-${"r".repeat(115)}-end`;
+    let open = true;
+    let stops = 0;
+    let writes = 0;
+    let reads = 0;
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let hold = false;
+    const peer = createRemoteProfilePeer({
+      async sendFrame(frame) {
+        const request = parseRpcEnvelope(frame);
+        assert.equal(request.kind, "request");
+        if (request.kind !== "request") throw new Error("expected request");
+        if (request.method === "client.profile.providerBindings.list")
+          return encodeRpcResponse(request.id, { result: { bindings: [binding] } });
+        if (request.method === "client.profile.open") {
+          reads++;
+          return encodeRpcResponse(request.id, {
+            result: draftView("compact", binding.modelReference, binding.credentialReference),
+          });
+        }
+        if (request.method === "client.provider.models.list") {
+          assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+            credentialReference: binding.credentialReference,
+            modelReference: binding.modelReference,
+          });
+          return encodeRpcResponse(request.id, {
+            result: {
+              credentialReference: binding.credentialReference,
+              modelReference: binding.modelReference,
+              status: "reported",
+              capabilities: "unknown",
+              modelIds: [reportedId, "other-id"],
+            },
+          });
+        }
+        assert.equal(request.method, "client.profile.authReferences.select");
+        assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+          profileId: "compact",
+          credentialReference: binding.credentialReference,
+          modelReference: binding.modelReference,
+        });
+        writes++;
+        if (hold) await held;
+        return encodeRpcResponse(request.id, {
+          result: draftView("compact", binding.modelReference, binding.credentialReference),
+        });
+      },
+      onFrame: () => () => {},
+      close: async () => {},
+    });
+    const draftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() };
+    let currentAction = Promise.resolve();
+    const browser = createModelBrowser(
+      peer,
+      () => ({ profileId: "compact", sessionId: "compact", generation: 1, open, connected: true }),
+      () => {
+        open = false;
+      },
+      "model-invoker",
+      draftState,
+      () =>
+        jsx(Stack, {
+          direction: "column",
+          gap: 0,
+          children: [
+            jsx(Button, {
+              id: "compact-back",
+              label: "Back to settings",
+              commandId: "test.back",
+              style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } },
+            }),
+            jsx(Stack, {
+              direction: "row",
+              gap: 1,
+              children: [
+                jsx(Button, {
+                  id: "compact-stop",
+                  label: "Stop current task",
+                  commandId: "test.stop",
+                  style: {
+                    layout: {
+                      height: { kind: "cells", value: 1 },
+                      padding: 0,
+                      width: { kind: "cells", value: 18 },
+                    },
+                  },
+                }),
+                jsx(RichText, {
+                  columns: Math.max(1, 80 - 19),
+                  wrap: true,
+                  gap: 0,
+                  blocks: [{ kind: "paragraph", text: "Current task active · Stop available" }],
+                }),
+              ],
+            }),
+          ],
+        }),
+    );
+    const renderer = testRender(browser.source, {
+      viewport: { columns: 80, rows: 24 },
+      actions: Object.fromEntries(
+        Object.entries({
+          ...browser.actions,
+          "test.stop": () => {
+            stops++;
+          },
+          "test.back": browser.close,
+        }).map(([name, action]) => [
+          name,
+          (context?: UIActionContext) => {
+            const invoke: (context?: UIActionContext) => void | Promise<void> = action;
+            const result = invoke(context);
+            currentAction = Promise.resolve(result);
+            return result;
+          },
+        ]),
+      ),
+    });
+    function painted(name: string) {
+      const target = renderer.screen.getByRole("button", { name });
+      const bounds = target.node?.bounds;
+      assert.ok(bounds && bounds.width > 0 && bounds.height > 0, `${name} has no native bounds`);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= 80 && bounds.row + bounds.height <= 24);
+      const spans = renderer.frame.spans
+        .filter(
+          (span) =>
+            span.width > 0 &&
+            span.row >= bounds.row &&
+            span.row < bounds.row + bounds.height &&
+            span.startColumn >= bounds.column &&
+            span.startColumn + span.width <= bounds.column + bounds.width &&
+            span.semanticOwner === String(target.nodeId) &&
+            Array.from(
+              { length: span.width },
+              (_, offset) => renderer.frame.cells[span.row * 80 + span.startColumn + offset],
+            ).every((cell) => cell && cell.kind !== "empty" && cell.spanId === span.id),
+        )
+        .toSorted((left, right) => left.row - right.row || left.startColumn - right.startColumn);
+      let text = "";
+      let row = -1;
+      let column = -1;
+      let completeLabel = false;
+      for (const span of spans) {
+        if (span.row !== row || span.startColumn !== column) text = "";
+        text += span.text;
+        completeLabel ||= text.includes(name);
+        row = span.row;
+        column = span.startColumn + span.width;
+      }
+      assert.ok(completeLabel, `${name} is not painted contiguously by its owner`);
+      return target;
+    }
+    async function activate(name: string) {
+      currentAction = Promise.resolve();
+      const target = painted(name);
+      assert.equal(target.node?.state.disabled, false);
+      const commands: Record<string, string> = {
+        "Refresh configured destinations": "models.refresh",
+        "Next destination": "selection.next",
+        "Destination details": "models.details",
+        "Next detail page": "models.page",
+        "Inspect reported identifiers": "models.inspect",
+        Destinations: "models.destinations",
+        "Use destination in draft": "models.use",
+        "Stop current task": "test.stop",
+        Close: "models.close",
+        "Read back draft": "models.recover",
+        "Back to settings": "test.back",
+      };
+      const commandTarget = renderer.output.interaction.commandTargets.find(
+        (item) =>
+          String(item.nodeId) === target.nodeId && item.semanticCommandId === commands[name],
+      );
+      assert.ok(commandTarget, `${name} has no expected command target`);
+      if (route === "keyboard") {
+        for (let step = 0; step < 20 && renderer.screen.queryFocused() !== target.nodeId; step++)
+          assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+        assert.equal(renderer.screen.queryFocused(), target.nodeId);
+      }
+      const result =
+        route === "pointer"
+          ? await renderer.user.clickTarget(target)
+          : await renderer.user.keyboard({ key: "Enter" });
+      assert.ok(result.ok, `${name} activation failed`);
+      assert.notEqual(result.value.targetId, null);
+      assert.equal(String(result.value.targetId), target.nodeId);
+      assert.equal(result.value.command?.commandId, commandTarget.commandId);
+      await currentAction;
+      await renderer.user.idle();
+    }
+    async function readPages(heading?: string) {
+      let disclosure = "";
+      let sawJoinedEmoji = false;
+      for (let iteration = 0; iteration < 20; iteration++) {
+        const rows = renderer.screen.captureText().split("\n");
+        const start = rows.findIndex((row) => row.includes(heading ?? "Next detail page"));
+        const end = rows.findIndex((row) => /Detail page \d+ of \d+/u.test(row));
+        assert.ok(start >= 0 && end > start, "identity page must be physically visible");
+        const text = rows
+          .slice(start + 1, end)
+          .map((row) => row.trim())
+          .join("");
+        disclosure += text;
+        sawJoinedEmoji ||= text.includes("👩‍💻");
+        painted("Close");
+        painted("Stop current task");
+        await activate("Next detail page");
+        if (renderer.screen.captureText().includes("Detail page 1 of")) {
+          if (heading === undefined)
+            assert.ok(sawJoinedEmoji, "a complete joined emoji must be painted on one page");
+          return disclosure.replace(/\s/gu, "");
+        }
+      }
+      assert.fail("detail navigation did not return to its first page");
+    }
+    let mutation: void | Promise<void> = undefined;
+    try {
+      await activate("Refresh configured destinations");
+      await activate("Next destination");
+      painted("Close");
+      painted("Stop current task");
+      await activate("Destination details");
+      assert.equal(
+        await readPages(),
+        `Selected destination: ${binding.label} · ${binding.credentialReference} / ${binding.modelReference}`.replace(
+          /\s/gu,
+          "",
+        ),
+      );
+      painted("Close");
+      await activate("Inspect reported identifiers");
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Search reported identifiers" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.fill("reported-")).ok, true);
+      await renderer.user.idle();
+      assert.equal(await readPages("Reported identifiers (not selectable)"), reportedId);
+      assert.equal(renderer.screen.queryByText("other-id"), null);
+      await activate("Destinations");
+      await activate("Use destination in draft");
+      assert.equal(writes, 1, "permitted selection must reach the real peer");
+      assert.equal(browser.canPublishDraft("compact"), true);
+      hold = true;
+      const use = browser.actions["models.use"];
+      assert.ok(use);
+      mutation = use();
+      assert.ok(draftState.pendingDrafts.has("compact"));
+      await renderer.user.idle();
+      painted("Close");
+      await activate("Stop current task");
+      assert.equal(stops, 1);
+      assert.equal(painted("Use destination in draft").node?.state.disabled, true);
+      await use();
+      await browser.recoverDraft();
+      assert.equal(writes, 2);
+      assert.equal(reads, 0, "readback cannot race a pending write");
+      await activate("Close");
+      assert.equal(open, false);
+      release?.();
+      await mutation;
+      assert.equal(browser.canPublishDraft("compact"), false);
+      open = true;
+      browser.reopen();
+      await renderer.user.idle();
+      painted("Close");
+      painted("Stop current task");
+      await activate("Read back draft");
+      assert.equal(reads, 1);
+      assert.equal(browser.canPublishDraft("compact"), true);
+      await activate("Back to settings");
+      assert.equal(open, false);
+    } finally {
+      release?.();
+      await mutation;
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        browser.dispose();
+      }
+    }
+  }
+});
+
+void test("configured model preferences bound populated disclosure at 100x24", async () => {
+  const binding = {
+    label: "L".repeat(100),
+    credentialReference: "a".repeat(100),
+    modelReference: "m".repeat(100),
+  };
+  let closed = false;
+  let reports = 0;
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      assert.equal(request.kind, "request");
+      if (request.kind !== "request") throw new Error("expected request");
+      if (request.method === "client.profile.providerBindings.list")
+        return encodeRpcResponse(request.id, { result: { bindings: [binding] } });
+      assert.equal(request.method, "client.provider.models.list");
+      assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
+        credentialReference: binding.credentialReference,
+        modelReference: binding.modelReference,
+      });
+      reports++;
+      return encodeRpcResponse(request.id, {
+        result: {
+          credentialReference: binding.credentialReference,
+          modelReference: binding.modelReference,
+          status: "reported",
+          capabilities: "unknown",
+          modelIds: Array.from({ length: 5 }, (_, index) => `${index}${"r".repeat(127)}`),
+        },
+      });
+    },
+    onFrame: () => () => {},
+    close: async () => {},
+  });
+  const browser = createModelBrowser(
+    peer,
+    () => ({
+      profileId: "wide-short",
+      sessionId: "wide-short",
+      generation: 1,
+      open: !closed,
+      connected: true,
+    }),
+    () => {
+      closed = true;
+    },
+    "model-invoker",
+  );
+  const renderer = testRender(browser.source, {
+    viewport: { columns: 100, rows: 24 },
+    actions: browser.actions,
+  });
+  function paintedClose() {
+    const close = renderer.screen.getByRole("button", { name: "Close" });
+    const bounds = close.node?.bounds;
+    assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+    assert.ok(
+      bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.column + bounds.width <= 100 &&
+        bounds.row + bounds.height <= 24,
+    );
+    const spans = renderer.frame.spans
+      .filter(
+        (span) =>
+          span.width > 0 &&
+          span.row >= bounds.row &&
+          span.row < bounds.row + bounds.height &&
+          span.startColumn >= bounds.column &&
+          span.startColumn + span.width <= bounds.column + bounds.width &&
+          span.semanticOwner === String(close.nodeId) &&
+          Array.from(
+            { length: span.width },
+            (_, offset) => renderer.frame.cells[span.row * 100 + span.startColumn + offset],
+          ).every((cell) => cell && cell.kind !== "empty" && cell.spanId === span.id),
+      )
+      .toSorted((left, right) => left.row - right.row || left.startColumn - right.startColumn);
+    let text = "";
+    let row = -1;
+    let column = -1;
+    let completeLabel = false;
+    for (const span of spans) {
+      if (span.row !== row || span.startColumn !== column) text = "";
+      text += span.text;
+      completeLabel ||= text.includes("Close");
+      row = span.row;
+      column = span.startColumn + span.width;
+    }
+    assert.ok(completeLabel, "Close is not painted contiguously by its owner");
+    return close;
+  }
+  try {
+    await browser.refreshBindings();
+    await renderer.user.idle();
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Next destination" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    paintedClose();
+    await browser.inspect();
+    await renderer.user.idle();
+    assert.equal(reports, 1);
+    assert.ok(renderer.screen.queryByText(/Detail page 1 of [2-9]\d*/u));
+    paintedClose();
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Next detail page" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.ok(renderer.screen.queryByText(/Detail page 2 of [2-9]\d*/u));
+    assert.equal((await renderer.user.clickTarget(paintedClose())).ok, true);
+    await renderer.user.idle();
+    assert.equal(closed, true);
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      browser.dispose();
     }
   }
 });

@@ -44,9 +44,9 @@ type Binding = Awaited<
 // Bound generated List action titles without changing destination identity.
 function displayField(value: string): string {
   const points = Array.from(value);
-  return points.length <= 32
+  return points.length <= 20
     ? value
-    : `${points.slice(0, 15).join("")}…${points.slice(-15).join("")}`;
+    : `${points.slice(0, 9).join("")}…${points.slice(-9).join("")}`;
 }
 function bindingLabel(binding: Binding): string {
   return `${displayField(binding.label)} · ${displayField(binding.credentialReference)} / ${displayField(binding.modelReference)}`;
@@ -73,6 +73,9 @@ function allocateControlIds() {
     use: allocateNodeId(),
     previous: allocateNodeId(),
     next: allocateNodeId(),
+    details: allocateNodeId(),
+    page: allocateNodeId(),
+    destinations: allocateNodeId(),
   };
 }
 
@@ -100,6 +103,9 @@ export function createModelBrowser(
   let selected: Binding | undefined;
   let modelIds: readonly string[] = [];
   let status = "Refresh configured destinations to begin";
+  let section: "destinations" | "details" | "reported" = "destinations";
+  let detailPage = 0;
+  const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   const search = new TextInputController({ maxLength: 128 });
   const searchRef = createInputRef(search);
   let controlIds = allocateControlIds();
@@ -133,6 +139,8 @@ export function createModelBrowser(
     bindings = [];
     updateRows();
     selected = undefined;
+    section = "destinations";
+    detailPage = 0;
     modelIds = [];
     search.setValue("");
     busy = false;
@@ -188,6 +196,8 @@ export function createModelBrowser(
       updateRows();
       selected = undefined;
       modelIds = [];
+      section = "destinations";
+      detailPage = 0;
       status = result.length
         ? "Choose an existing configured destination"
         : "No configured destinations";
@@ -205,6 +215,8 @@ export function createModelBrowser(
       return;
     }
     await perform(async () => {
+      section = "reported";
+      detailPage = 0;
       const current = capture();
       modelIds = [];
       if (!current() || selected !== binding || !bindings.includes(binding)) return;
@@ -311,6 +323,8 @@ export function createModelBrowser(
     updateRows();
     selected = undefined;
     modelIds = [];
+    section = "destinations";
+    detailPage = 0;
     search.setValue("");
     status = "Refresh configured destinations to begin";
     refresh();
@@ -322,6 +336,23 @@ export function createModelBrowser(
     "models.recover": recoverDraft,
     "models.use": () =>
       available() && selected ? choose(selected, { ...identity }, revision) : undefined,
+    "models.details": () => {
+      if (!available() || !selected) return;
+      section = "details";
+      detailPage = 0;
+      refresh();
+    },
+    "models.destinations": () => {
+      if (!available()) return;
+      section = "destinations";
+      detailPage = 0;
+      refresh();
+    },
+    "models.page": () => {
+      if (!available()) return;
+      detailPage++;
+      refresh();
+    },
   });
   function navigate(action: UIActionContext | undefined, commandId: string): void {
     if (!action || !available()) return;
@@ -331,6 +362,7 @@ export function createModelBrowser(
       (_binding, i) => `models.binding.${i}` === result.value.snapshot.activeId,
     );
     selected = bindings[index];
+    detailPage = 0;
     modelIds = [];
     status = "Configured destination highlighted · draft unchanged";
     refresh();
@@ -393,6 +425,7 @@ export function createModelBrowser(
             if (!result.ok) return;
           }
           selected = binding;
+          detailPage = 0;
           modelIds = [];
           status = "Configured destination highlighted · draft unchanged";
           refresh();
@@ -409,6 +442,22 @@ export function createModelBrowser(
         .filter((id) => id.toLocaleLowerCase().includes(query))
         .slice(0, 5);
       const columns = context?.viewport.columns ?? 80;
+      const compact = (context?.viewport.rows ?? 24) <= 24;
+      const disclosure =
+        section === "details" && selected
+          ? `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`
+          : reportedIds.length
+            ? reportedIds.join(" · ")
+            : "No matching reported identifiers";
+      // Keep displayed graphemes intact across explicit identity pages.
+      const points = Array.from(
+        new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(disclosure),
+        ({ segment }) => segment,
+      );
+      const pageSize = Math.max(1, Math.floor(columns / 2)) * 3;
+      const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
+      const page = detailPage % pageCount;
+      const compactText = points.slice(page * pageSize, (page + 1) * pageSize).join("");
       const rendered = (
         <Dialog
           id={controlIds.dialog}
@@ -416,95 +465,203 @@ export function createModelBrowser(
           title="Model destinations"
           open={identity.open && !closed}
           columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{ close: { style: controlStyle } }}
           dismissible
           closeCommandId="models.close"
           closeLabel="Close"
           closeId={controlIds.close}
           invokerId={invokerId}
         >
-          <Stack direction="column">
+          <Stack direction="column" gap={0}>
             {renderTaskControls?.() ?? null}
-            <Text text={identity.connected ? status : "Disconnected · Refresh required"} />
-            {!canPublishDraft(identity.profileId) ? (
-              <Text text="Destination draft outcome unknown · selection and Save held · Read back draft to recover" />
-            ) : null}
-            <Button
-              id={controlIds.recover}
-              label="Read back draft"
-              commandId="models.recover"
-              disabled={
-                !enabled ||
-                !unknownDrafts.has(identity.profileId) ||
-                pendingDrafts.has(identity.profileId)
-              }
-            />
-            <Button
-              id={controlIds.refresh}
-              label="Refresh configured destinations"
-              commandId="models.refresh"
-              disabled={!enabled}
-            />
-            <List
-              id={controlIds.list}
-              controller={selection}
-              label="Configured destinations"
-              items={items}
-              emptyLabel="No destinations loaded"
-              maxVisibleItems={4}
-            />
-            <Button
-              id={controlIds.previous}
-              label="Previous destination"
-              commandId="selection.previous"
-              disabled={!enabled || bindings.length === 0}
-            />
-            <Button
-              id={controlIds.next}
-              label="Next destination"
-              commandId="selection.next"
-              disabled={!enabled || bindings.length === 0}
-            />
-            {selected ? (
-              <RichText
-                label="Selected destination"
-                columns={columns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    text: `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`,
-                  },
-                ]}
-              />
-            ) : null}
-            <Button
-              id={controlIds.use}
-              label="Use destination in draft"
-              commandId="models.use"
-              disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
-            />
-            <Button
-              id={controlIds.inspect}
-              label="Inspect reported identifiers"
-              commandId="models.inspect"
-              disabled={!enabled || !selected || !peer.listReportedModels}
-            />
-            {searchRef.attach(
-              <Input label="Search reported identifiers" controller={search} disabled={!enabled} />,
-            )}
             <RichText
-              label="Reported identifiers (not selectable)"
               columns={columns}
               wrap
               gap={0}
               blocks={[
-                { kind: "paragraph", text: "Reported identifiers (not selectable)" },
-                ...(reportedIds.length
-                  ? reportedIds.map((id) => ({ kind: "paragraph" as const, text: id }))
-                  : [{ kind: "paragraph" as const, text: "No matching reported identifiers" }]),
+                {
+                  kind: "paragraph",
+                  text: identity.connected ? status : "Disconnected · Refresh required",
+                },
               ]}
             />
-            <Text text="Reasoning, pricing, quota and account entitlement unknown. Reported identifiers do not authorize model selection." />
+            {!canPublishDraft(identity.profileId) ? (
+              <RichText
+                columns={columns}
+                wrap
+                gap={0}
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: "Destination draft outcome unknown · selection and Save held · Read back draft to recover",
+                  },
+                ]}
+              />
+            ) : null}
+            <Stack direction="row" gap={1}>
+              <Button
+                id={controlIds.recover}
+                style={controlStyle}
+                label="Read back draft"
+                commandId="models.recover"
+                disabled={
+                  !enabled ||
+                  !unknownDrafts.has(identity.profileId) ||
+                  pendingDrafts.has(identity.profileId)
+                }
+              />
+              <Button
+                id={controlIds.refresh}
+                style={controlStyle}
+                label="Refresh configured destinations"
+                commandId="models.refresh"
+                disabled={!enabled}
+              />
+            </Stack>
+            {!compact || section === "destinations" ? (
+              <Stack direction="column" gap={0}>
+                <List
+                  id={controlIds.list}
+                  controller={selection}
+                  label="Configured destinations"
+                  items={items}
+                  emptyLabel="No destinations loaded"
+                  maxVisibleItems={compact ? 2 : 4}
+                  partStyles={{
+                    root: { style: { layout: { padding: 0 } } },
+                    item: { style: { layout: { padding: 0 } } },
+                  }}
+                />
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={controlIds.previous}
+                    style={controlStyle}
+                    label="Previous destination"
+                    commandId="selection.previous"
+                    disabled={!enabled || bindings.length === 0}
+                  />
+                  <Button
+                    id={controlIds.next}
+                    style={controlStyle}
+                    label="Next destination"
+                    commandId="selection.next"
+                    disabled={!enabled || bindings.length === 0}
+                  />
+                </Stack>
+                {selected ? (
+                  <RichText
+                    label="Selected destination"
+                    columns={columns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        text: compact
+                          ? `Selected destination: ${displayField(selected.label)}`
+                          : `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </Stack>
+            ) : null}
+            <Stack direction="row" gap={1}>
+              <Button
+                id={controlIds.use}
+                style={controlStyle}
+                label="Use destination in draft"
+                commandId="models.use"
+                disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
+              />
+              <Button
+                id={controlIds.inspect}
+                style={controlStyle}
+                label="Inspect reported identifiers"
+                commandId="models.inspect"
+                disabled={!enabled || !selected || !peer.listReportedModels}
+              />
+            </Stack>
+            {compact ? (
+              <Stack direction="row" gap={1}>
+                <Button
+                  id={controlIds.destinations}
+                  style={controlStyle}
+                  label="Destinations"
+                  commandId="models.destinations"
+                  disabled={!enabled}
+                />
+                <Button
+                  id={controlIds.details}
+                  style={controlStyle}
+                  label="Destination details"
+                  commandId="models.details"
+                  disabled={!enabled || !selected}
+                />
+                {section !== "destinations" ? (
+                  <Button
+                    id={controlIds.page}
+                    style={controlStyle}
+                    label="Next detail page"
+                    commandId="models.page"
+                    disabled={!enabled || pageCount < 2}
+                  />
+                ) : null}
+              </Stack>
+            ) : null}
+            {!compact || section === "reported" ? (
+              <Stack direction="column" gap={0}>
+                {searchRef.attach(
+                  <Input
+                    label="Search reported identifiers"
+                    controller={search}
+                    disabled={!enabled}
+                    style={controlStyle}
+                  />,
+                )}
+                <RichText
+                  label="Reported identifiers (not selectable)"
+                  columns={columns}
+                  wrap
+                  gap={0}
+                  blocks={[
+                    { kind: "paragraph", text: "Reported identifiers (not selectable)" },
+                    ...(compact
+                      ? [{ kind: "paragraph" as const, text: compactText }]
+                      : reportedIds.length
+                        ? reportedIds.map((id) => ({ kind: "paragraph" as const, text: id }))
+                        : [
+                            {
+                              kind: "paragraph" as const,
+                              text: "No matching reported identifiers",
+                            },
+                          ]),
+                  ]}
+                />
+              </Stack>
+            ) : null}
+            {compact && section === "details" ? (
+              <RichText
+                columns={columns}
+                wrap
+                gap={0}
+                blocks={[{ kind: "paragraph", text: compactText }]}
+              />
+            ) : null}
+            {compact && section !== "destinations" ? (
+              <Text text={`Detail page ${page + 1} of ${pageCount}`} />
+            ) : null}
+            <RichText
+              columns={columns}
+              wrap
+              gap={0}
+              blocks={[
+                {
+                  kind: "paragraph",
+                  text: "Reasoning, pricing, quota and account entitlement unknown. Reported identifiers do not authorize model selection.",
+                },
+              ]}
+            />
           </Stack>
         </Dialog>
       );
