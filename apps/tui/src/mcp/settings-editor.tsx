@@ -4,6 +4,7 @@ import {
   createControllerSource,
   createInputRef,
   type UIActionContext,
+  type UIElement,
 } from "sytui";
 import {
   Button,
@@ -16,6 +17,7 @@ import {
   TextInputController,
   dispatchControllerAction,
 } from "sytui/ui";
+import { collectSceneNodeIds } from "@sytui/jsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
@@ -49,6 +51,7 @@ export function createMcpSettingsEditor(options: {
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
   readonly invokerId: string;
+  readonly renderTaskControls?: () => UIElement;
 }) {
   let captured = { ...options.getIdentity() };
   let settings: EffectiveMcpSettings | undefined;
@@ -63,6 +66,23 @@ export function createMcpSettingsEditor(options: {
   const serverId = new TextInputController({ maxLength: 128 });
   const serverIdRef = createInputRef(serverId);
   const listId = allocateNodeId();
+  const controlIds = {
+    dialog: allocateNodeId(),
+    close: allocateNodeId(),
+    refresh: allocateNodeId(),
+    previous: allocateNodeId(),
+    next: allocateNodeId(),
+    enable: allocateNodeId(),
+    disable: allocateNodeId(),
+    save: allocateNodeId(),
+    clear: allocateNodeId(),
+  };
+  const scopeIds = {
+    global: allocateNodeId(),
+    project: allocateNodeId(),
+    profile: allocateNodeId(),
+  };
+  let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -115,6 +135,31 @@ export function createMcpSettingsEditor(options: {
     reconcile();
     return available() && token === sequence && same(identity, captured);
   }
+  function captureActionOrigins(root: UIElement): void {
+    const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
+    function visit(node: UIElement): void {
+      const bindings = node.props["bindings"];
+      if (node.props["id"] !== undefined && Array.isArray(bindings)) {
+        const authoredBindings: readonly unknown[] = bindings;
+        for (const binding of authoredBindings) {
+          if (
+            binding !== null &&
+            typeof binding === "object" &&
+            "commandId" in binding &&
+            typeof binding.commandId === "string" &&
+            Object.hasOwn(actions, binding.commandId) &&
+            !("disabled" in binding && binding.disabled === true)
+          ) {
+            for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
+              origins.push(Object.freeze({ commandId: binding.commandId, nodeId }));
+          }
+        }
+      }
+      for (const child of node.children) visit(child);
+    }
+    visit(root);
+    actionOrigins = Object.freeze(origins);
+  }
   const app = createAppSource({
     initialState: null,
     render: (_state, context) => {
@@ -140,9 +185,9 @@ export function createMcpSettingsEditor(options: {
         });
         return { ...item, commandId, disabled: !available() || busy };
       });
-      return (
+      const rendered = (
         <Dialog
-          id="mcp-settings"
+          id={controlIds.dialog}
           open={!closed && captured.open}
           label="MCP preferences"
           title="MCP preferences"
@@ -151,8 +196,10 @@ export function createMcpSettingsEditor(options: {
           dismissible
           closeCommandId="mcp.close"
           closeLabel="Close"
+          closeId={controlIds.close}
         >
           <Stack direction="column">
+            {options.renderTaskControls?.() ?? null}
             <Text>Enablement is a preference, not permission or a connection.</Text>
             <Text>
               Transport and authentication editing unavailable. Stored hidden scope layers
@@ -165,7 +212,12 @@ export function createMcpSettingsEditor(options: {
                   ? "Loading preferences"
                   : status}
             </Text>
-            <Button label="Refresh" commandId="mcp.refresh" disabled={!available() || busy} />
+            <Button
+              id={controlIds.refresh}
+              label="Refresh"
+              commandId="mcp.refresh"
+              disabled={!available() || busy}
+            />
             <List
               id={listId}
               controller={selection}
@@ -176,11 +228,13 @@ export function createMcpSettingsEditor(options: {
             />
             <Stack direction="row">
               <Button
+                id={controlIds.previous}
                 label="Previous server"
                 commandId="selection.previous"
                 disabled={!available() || busy || items.length === 0}
               />
               <Button
+                id={controlIds.next}
                 label="Next server"
                 commandId="selection.next"
                 disabled={!available() || busy || items.length === 0}
@@ -212,6 +266,7 @@ export function createMcpSettingsEditor(options: {
             <Stack direction="row">
               {scopeOrder.map((value) => (
                 <Button
+                  id={scopeIds[value]}
                   label={`Scope ${value}`}
                   commandId={`mcp.scope.${value}`}
                   disabled={!available() || busy}
@@ -220,21 +275,30 @@ export function createMcpSettingsEditor(options: {
             </Stack>
             <Stack direction="row">
               <Button
+                id={controlIds.enable}
                 label="Enable preference"
                 commandId="mcp.enable"
                 disabled={!available() || busy}
               />
               <Button
+                id={controlIds.disable}
                 label="Disable preference"
                 commandId="mcp.disable"
                 disabled={!available() || busy}
               />
-              <Button label="Save" commandId="mcp.save" disabled={!canSave} />
-              <Button label="Clear override" commandId="mcp.clear" disabled={!canClear} />
+              <Button id={controlIds.save} label="Save" commandId="mcp.save" disabled={!canSave} />
+              <Button
+                id={controlIds.clear}
+                label="Clear override"
+                commandId="mcp.clear"
+                disabled={!canClear}
+              />
             </Stack>
           </Stack>
         </Dialog>
       );
+      captureActionOrigins(rendered);
+      return rendered;
     },
   });
   const source = createControllerSource({ source: app, controllers: { serverId, selection } });
@@ -388,6 +452,7 @@ export function createMcpSettingsEditor(options: {
   return {
     source,
     actions,
+    getActionOrigins: () => actionOrigins,
     reopen,
     invalidate: () => {
       if (disposed || closed) return;

@@ -1,12 +1,14 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
-import { Button, Stack, Text, createActionBinding, cx } from "sytui/ui";
+import { Button, Dialog, Stack, Text, createActionBinding, cx } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
 import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
+import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
+import { allocateNodeId } from "../presentation/node-id.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -69,7 +71,8 @@ export interface ClientWorkspaceOptions {
   readonly initialSnapshotFrame: Uint8Array;
   readonly profilePeer: ProfileEditorPeer &
     Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions"> &
-    Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels">;
+    Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
+    Partial<Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clearMcpSettings">>;
   readonly requestResync: (reason: string) => void;
   readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
@@ -713,6 +716,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let unsubscribeModelBrowser: (() => void) | undefined;
   let modelBrowserGeneration = 0;
   const modelBrowserActions = new Map<string, (input?: UIActionContext) => void>();
+  let mcpSettings: ReturnType<typeof createMcpSettingsEditor> | undefined;
+  let mcpSettingsOpen = false;
+  let mcpSettingsGeneration = 0;
+  let mcpSettingsIdentity = "";
+  let unsubscribeMcpSettings: (() => void) | undefined;
+  let mcpSettingsOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
+  let mcpUnavailableDialogId = "";
+  let mcpUnavailableCloseId = "";
+  const mcpSettingsActions = new Map<string, (input?: UIActionContext) => void>();
   let admissionPreview:
     | {
         readonly instance: ReturnType<typeof createAdmissionPreview>;
@@ -792,6 +804,165 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     };
   }
 
+  function mcpSettingsContext() {
+    return {
+      ...modelBrowserContext(),
+      generation: mcpSettingsGeneration,
+      open: mcpSettingsOpen && view === "session" && !disposed,
+    };
+  }
+
+  function closeMcpSettings(): void {
+    mcpSettingsOpen = false;
+    mcpSettingsGeneration++;
+    unsubscribeMcpSettings?.();
+    unsubscribeMcpSettings = undefined;
+    const instance = mcpSettings;
+    mcpSettings = undefined;
+    instance?.dispose();
+    mcpSettingsOrigins = [];
+    refreshMcpSettingsActions();
+  }
+
+  function mcpSettingsVisible(): boolean {
+    return mcpSettingsOpen && view === "session" && !disposed && !globalSearch?.isOpen();
+  }
+
+  function refreshMcpSettingsActions(): void {
+    for (const [id, action] of mcpSettingsActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    mcpSettingsActions.clear();
+    if (!mcpSettingsVisible()) return;
+    const instance = mcpSettings;
+    const captured = JSON.stringify(mcpSettingsContext());
+    const origins = instance?.getActionOrigins() ?? mcpSettingsOrigins;
+    const childActions = instance?.actions ?? {
+      "mcp.close": () => {
+        closeMcpSettings();
+        invalidate();
+      },
+    };
+    for (const [commandId, childAction] of Object.entries(childActions)) {
+      const action = (input?: UIActionContext) => {
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          !origins.some(
+            (origin) => origin.commandId === commandId && origin.nodeId === input.nodeId,
+          ) ||
+          actions[commandId] !== action ||
+          instance !== mcpSettings ||
+          !mcpSettingsVisible() ||
+          captured !== JSON.stringify(mcpSettingsContext())
+        )
+          return;
+        // Pending preference requests must not hold modal Close or current-task Stop.
+        void childAction(input);
+      };
+      mcpSettingsActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+  }
+
+  function renderMcpTaskControls(): UIElement {
+    return (
+      <Stack direction="column">
+        <Text>Escape closes preferences · Stop current task cancels admitted work</Text>
+        <Button
+          label="Stop current task"
+          commandId="workspace.stop"
+          disabled={currentTaskStopDisabled()}
+        />
+        <Text
+          text={
+            currentTaskStopStatus() ||
+            (currentTaskStopDisabled()
+              ? "No cancellable current task"
+              : "Current task active · Stop available")
+          }
+        />
+      </Stack>
+    );
+  }
+
+  function replaceMcpSettingsOwner(): void {
+    unsubscribeMcpSettings?.();
+    unsubscribeMcpSettings = undefined;
+    const previous = mcpSettings;
+    mcpSettings = undefined;
+    previous?.dispose();
+    mcpSettingsOrigins = [];
+    mcpUnavailableDialogId = allocateNodeId();
+    mcpUnavailableCloseId = allocateNodeId();
+    const peer = options.profilePeer;
+    if (peer.getMcpSettings && peer.setMcpSettings && peer.clearMcpSettings) {
+      mcpSettings = createMcpSettingsEditor({
+        peer: {
+          getMcpSettings: peer.getMcpSettings.bind(peer),
+          setMcpSettings: peer.setMcpSettings.bind(peer),
+          clearMcpSettings: peer.clearMcpSettings.bind(peer),
+        },
+        getIdentity: mcpSettingsContext,
+        onClose: () => {
+          closeMcpSettings();
+          invalidate();
+        },
+        invokerId: globalSearchInvokerId,
+        renderTaskControls: renderMcpTaskControls,
+      });
+      unsubscribeMcpSettings = mcpSettings.source.subscribe(invalidate);
+    }
+    mcpSettingsIdentity = JSON.stringify(mcpSettingsContext());
+  }
+
+  function showMcpSettings(): void {
+    if (!globalSearchContext().connected) return;
+    closeGlobalSearch();
+    closeRecordedLibrary();
+    closeAdmissionPreview();
+    closeModelBrowser();
+    closeMcpSettings();
+    view = "session";
+    mcpSettingsOpen = true;
+    replaceMcpSettingsOwner();
+    invalidate();
+  }
+
+  function renderMcpSettings(context: Parameters<AppSource<number>["render"]>[1]): UIElement {
+    const rendered = mcpSettings ? (
+      mcpSettings.source.render(mcpSettings.source.getSnapshot(), context)
+    ) : (
+      <Dialog
+        id={mcpUnavailableDialogId}
+        open={mcpSettingsOpen}
+        label="MCP preferences"
+        title="MCP preferences"
+        columns={context?.viewport.columns ?? 80}
+        invokerId={globalSearchInvokerId}
+        dismissible
+        closeCommandId="mcp.close"
+        closeLabel="Close"
+        closeId={mcpUnavailableCloseId}
+      >
+        <Stack direction="column">
+          {renderMcpTaskControls()}
+          <Text>Unavailable · this connection does not support MCP settings methods.</Text>
+          <Text>Preferences do not grant permission, connect, or activate servers.</Text>
+        </Stack>
+      </Dialog>
+    );
+    if (!mcpSettings) {
+      const close = Button({ id: mcpUnavailableCloseId, label: "Close" });
+      mcpSettingsOrigins = [
+        ...collectSceneNodeIds({ ...rendered, children: [] }),
+        ...collectSceneNodeIds(close),
+      ].map((nodeId) => ({ commandId: "mcp.close", nodeId }));
+    }
+    return rendered;
+  }
+
   function closeModelBrowser(): void {
     modelBrowserGeneration++;
     unsubscribeModelBrowser?.();
@@ -849,6 +1020,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
+    closeMcpSettings();
     view = "session";
     modelBrowser = createModelBrowser(
       peer,
@@ -1017,6 +1189,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
+    closeMcpSettings();
     view = "session";
     const context = admissionPreviewContext();
     const selection: AdmissionPreviewSelection = {
@@ -1089,6 +1262,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeAdmissionPreview();
     closeRecordedLibrary();
     closeModelBrowser();
+    closeMcpSettings();
     view = "session";
     recordedLibrary = createRecordedSessionLibrary(
       recordedLibraryContext(),
@@ -1110,6 +1284,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         recordedLibraryGeneration,
         admissionPreviewGeneration,
         modelBrowserGeneration,
+        mcpSettingsGeneration,
         editorClosed,
         profileDialogOpen,
         approval?.approvalId,
@@ -1124,6 +1299,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !commandApproval &&
         !commandResult &&
         !modelBrowser &&
+        !mcpSettingsOpen &&
         !profileDialogOpen,
     };
   }
@@ -1158,6 +1334,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         ],
         ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
         ["workspace.models", "Model destinations", configuredModelPeer() !== undefined],
+        ["workspace.mcp-settings", "MCP preferences", !mcpSettingsOpen],
         ["workspace.profiles", "Profiles", view !== "profiles"],
         ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
         ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
@@ -1283,12 +1460,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (disposed) return;
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
     if ((view !== "session" || approval || commandApproval) && modelBrowser) closeModelBrowser();
+    if ((view !== "session" || approval || commandApproval) && mcpSettingsOpen) closeMcpSettings();
+    const mcpIdentity = JSON.stringify(mcpSettingsContext());
+    if (mcpSettingsOpen && mcpIdentity !== mcpSettingsIdentity) {
+      mcpSettingsGeneration++;
+      replaceMcpSettingsOwner();
+    }
     reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
     refreshSkillsActions();
     refreshRecordedLibraryActions();
     refreshModelBrowserActions();
+    refreshMcpSettingsActions();
     refreshAdmissionPreviewActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
@@ -1743,7 +1927,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         view === "approval" && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
       const sessionViewSelected =
-        view === "session" && !recordedLibrary && !admissionPreview && !modelBrowser;
+        view === "session" &&
+        !recordedLibrary &&
+        !admissionPreview &&
+        !modelBrowser &&
+        !mcpSettingsOpen;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
       const currentDestination = options.nextDestinationForProfile
         ? cachedDestination === undefined
@@ -1802,19 +1990,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             return (
               <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
                 {view === "session"
-                  ? modelBrowser
-                    ? modelBrowser.source.render(modelBrowser.source.getSnapshot(), renderContext)
-                    : admissionPreview
-                      ? admissionPreview.instance.source.render(
-                          admissionPreview.instance.source.getSnapshot(),
-                          renderContext,
-                        )
-                      : recordedLibrary
-                        ? recordedLibrary.source.render(
-                            recordedLibrary.source.getSnapshot(),
+                  ? mcpSettingsOpen
+                    ? renderMcpSettings(renderContext)
+                    : modelBrowser
+                      ? modelBrowser.source.render(modelBrowser.source.getSnapshot(), renderContext)
+                      : admissionPreview
+                        ? admissionPreview.instance.source.render(
+                            admissionPreview.instance.source.getSnapshot(),
                             renderContext,
                           )
-                        : shell.source.render(shell.source.getSnapshot(), renderContext)
+                        : recordedLibrary
+                          ? recordedLibrary.source.render(
+                              recordedLibrary.source.getSnapshot(),
+                              renderContext,
+                            )
+                          : shell.source.render(shell.source.getSnapshot(), renderContext)
                   : commandViewSelected
                     ? commandApprovalView.source.render(
                         commandApprovalView.source.getSnapshot(),
@@ -1829,6 +2019,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             recordedLibrary ||
             admissionPreview ||
             modelBrowser ||
+            mcpSettingsOpen ||
             !visibleUsage
           )
             return renderView(childContext);
@@ -2100,6 +2291,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       refreshRecordedLibraryActions();
       refreshAdmissionPreviewActions();
       refreshModelBrowserActions();
+      refreshMcpSettingsActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
@@ -2125,6 +2317,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       closeRecordedLibrary();
       closeAdmissionPreview();
       closeModelBrowser();
+      closeMcpSettings();
       unsubscribeGlobalSearch?.();
       globalSearch?.dispose();
       transientUsage = undefined;
@@ -2145,6 +2338,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeRecordedLibrary();
     closeAdmissionPreview();
     closeModelBrowser();
+    closeMcpSettings();
     view = "session";
     invalidate();
   }
@@ -2201,6 +2395,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.admission-preview": showAdmissionPreview,
     "workspace.recorded-identities": showRecordedLibrary,
     "workspace.models": showModelBrowser,
+    "workspace.mcp-settings": showMcpSettings,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
@@ -2375,6 +2570,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           view === "session" &&
           !recordedLibrary &&
           !modelBrowser &&
+          !mcpSettingsOpen &&
           !approval &&
           !commandApproval
         )
