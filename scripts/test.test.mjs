@@ -700,6 +700,7 @@ async function s00Fixture() {
       "tests/consumer",
       "tests/platform",
       "bench",
+      "plugins/memory/test",
     ]) {
       await mkdir(join(root, path), { recursive: true });
     }
@@ -838,6 +839,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     "tests/consumer",
     "tests/platform",
     "bench",
+    "plugins/memory/test",
   ];
   const selections = lanes.map((lane) => {
     const file = `${lane}/selected.test.ts`;
@@ -901,6 +903,18 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     });
     assert.notEqual(unapproved.code, 0);
     assert.match(unapproved.stderr, /test root is not approved/u);
+
+    await mkdir(join(root, "plugins/other/test"), { recursive: true });
+    writeFileSync(
+      join(root, "plugins/other/test/unapproved.test.ts"),
+      testSource('it("unapproved plugin lane", () => {});'),
+    );
+    const unapprovedPlugin = await runHelper(["--files", "plugins/other/test/unapproved.test.ts"], {
+      helper,
+      cwd: root,
+    });
+    assert.notEqual(unapprovedPlugin.code, 0);
+    assert.match(unapprovedPlugin.stderr, /test root is not approved/u);
 
     const missing = await runHelper(["--files", "packages/protocol/src/missing.test.ts"], {
       helper,

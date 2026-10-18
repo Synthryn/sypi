@@ -111,6 +111,7 @@ function configFor(pathFromRoot) {
       "tests/consumer/",
       "tests/platform/",
       "bench/",
+      "plugins/memory/test/",
     ].some((root) => pathFromRoot.startsWith(root))
   ) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };
