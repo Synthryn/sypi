@@ -24,6 +24,7 @@ import {
 } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
+import { createRecordedSessionFilters } from "./recorded-session-filters.tsx";
 import { createRecordedMessageSearch } from "./recorded-message-search.tsx";
 import {
   createRecordedAdmissionBrowser,
@@ -38,6 +39,7 @@ type RecordedSessionPeer = Pick<
   | "pageRecordedMessages"
   | "pageRecordedAdmissions"
   | "searchRecordedMessages"
+  | "pageFilteredRecordedSessions"
 >;
 
 interface RecordedReplyRequest {
@@ -121,6 +123,26 @@ export function createRecordedSessionLibrary(
   let searchEntryId = allocateNodeId();
   let searchEntryOrigins: readonly string[] = [];
   let searchGeneration = 0;
+  let sessionFilters: ReturnType<typeof createRecordedSessionFilters> | undefined;
+  let unsubscribeSessionFilters: (() => void) | undefined;
+  let filtersEntryId = allocateNodeId();
+  let filtersEntryOrigins: readonly string[] = [];
+  let filtersGeneration = 0;
+  function closeSessionFilters() {
+    filtersGeneration++;
+    unsubscribeSessionFilters?.();
+    unsubscribeSessionFilters = undefined;
+    const instance = sessionFilters;
+    sessionFilters = undefined;
+    filtersEntryId = allocateNodeId();
+    filtersEntryOrigins = [];
+    instance?.dispose();
+    if (!disposed) appSource.invalidate();
+  }
+  function forwardFilters(command: string, action: UIActionContext) {
+    if (!sessionFilters || disposed || closed) return;
+    sessionFilters.actions[command]?.(action);
+  }
   function closeMessageSearch() {
     searchGeneration++;
     unsubscribeMessageSearch?.();
@@ -163,6 +185,10 @@ export function createRecordedSessionLibrary(
     command: keyof ReturnType<typeof createRecordedMessagesViewer>["actions"],
     action: UIActionContext,
   ) {
+    if (sessionFilters) {
+      forwardFilters(command, action);
+      return;
+    }
     if (messageSearch) {
       forwardSearch(command, action);
       return;
@@ -171,11 +197,27 @@ export function createRecordedSessionLibrary(
     messages.actions[command](action);
   }
   function forwardAdmissions(command: string, action: UIActionContext) {
-    if (!admissions || messages || messageSearch || disposed || closed) return;
+    if (!admissions || messages || messageSearch || sessionFilters || disposed || closed) return;
     admissions.actions[command]?.(action);
   }
   // Register the bounded row commands before any child render or host action-map copy.
   const admissionActions: Record<string, (action: UIActionContext) => void> = {};
+  const filtersActions: Record<string, (action: UIActionContext) => void> = {};
+  for (const command of [
+    "apply",
+    "clear",
+    "previous",
+    "next",
+    "read",
+    "close",
+    "scroll",
+    "recovery.next",
+    "recovery.previous",
+    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
+  ]) {
+    const commandId = `recordedSessionFilters.${command}`;
+    filtersActions[commandId] = (action) => forwardFilters(commandId, action);
+  }
   const searchActions: Record<string, (action: UIActionContext) => void> = {};
   for (const command of [
     "search",
@@ -226,6 +268,9 @@ export function createRecordedSessionLibrary(
   const appSource = createAppSource({
     initialState: null,
     render: (_state, renderContext) => {
+      if (sessionFilters) {
+        return sessionFilters.source.render(sessionFilters.source.getSnapshot(), renderContext);
+      }
       if (messageSearch) {
         return messageSearch.source.render(messageSearch.source.getSnapshot(), renderContext);
       }
@@ -346,16 +391,34 @@ export function createRecordedSessionLibrary(
           style={rowStyle}
           disabled={disposed || closed || !context.connected}
         >
-          {columns < 60 ? "Search text" : "Search saved messages"}
+          {columns < 80 ? "Search text" : "Search saved messages"}
         </Button>
       );
       searchEntryOrigins =
         !disposed && !closed && context.connected ? [...collectSceneNodeIds(searchButton)] : [];
+      const filtersButton = (
+        <Button
+          id={filtersEntryId}
+          label="Filter recorded sessions"
+          commandId="library.session-filters"
+          style={rowStyle}
+          disabled={disposed || closed || !context.connected}
+        >
+          {columns < 80 ? "Filters" : "Filter recorded sessions"}
+        </Button>
+      );
+      filtersEntryOrigins =
+        !disposed && !closed && context.connected ? [...collectSceneNodeIds(filtersButton)] : [];
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Stack direction="row" gap={1} style={rowStyle}>
-            <Text text="Recorded session identities" className="bold" style={rowStyle} />
+            <Text
+              text={columns < 60 ? "Library" : "Recorded session identities"}
+              className="bold"
+              style={rowStyle}
+            />
             {searchButton}
+            {filtersButton}
           </Stack>
           <Text text="Read-only metadata. No attach, resume or replay." style={rowStyle} />
           <Input
@@ -587,6 +650,7 @@ export function createRecordedSessionLibrary(
       loading ||
       messages ||
       messageSearch ||
+      sessionFilters ||
       admissions ||
       !selected ||
       recordedReply?.kind === "pending" ||
@@ -635,6 +699,7 @@ export function createRecordedSessionLibrary(
       loading ||
       messages ||
       messageSearch ||
+      sessionFilters ||
       admissions ||
       !requestPeer ||
       !requestPeer.pageRecordedSessions
@@ -668,6 +733,7 @@ export function createRecordedSessionLibrary(
   }
   function clear() {
     revision++;
+    closeSessionFilters();
     closeMessageSearch();
     clearPreview();
     loading = false;
@@ -680,6 +746,10 @@ export function createRecordedSessionLibrary(
     updateRows();
   }
   function navigate(action: UIActionContext, commandId: string) {
+    if (sessionFilters) {
+      forwardFilters(commandId, action);
+      return;
+    }
     if (messageSearch) {
       forwardSearch(commandId, action);
       return;
@@ -697,12 +767,52 @@ export function createRecordedSessionLibrary(
     actions: {
       ...admissionActions,
       ...searchActions,
+      ...filtersActions,
+      "library.session-filters": (action: UIActionContext) => {
+        if (
+          disposed ||
+          closed ||
+          !context.connected ||
+          sessionFilters ||
+          messageSearch ||
+          messages ||
+          admissions ||
+          !action ||
+          action.commandId !== "library.session-filters" ||
+          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
+          !filtersEntryOrigins.includes(action.nodeId)
+        )
+          return;
+        const captured = { ...context };
+        const capturedPeer = peer;
+        const generation = filtersGeneration;
+        const instance = createRecordedSessionFilters(
+          () => ({
+            ...captured,
+            connected: context.connected,
+            open:
+              !disposed &&
+              !closed &&
+              generation === filtersGeneration &&
+              peer === capturedPeer &&
+              context.connectionId === captured.connectionId &&
+              context.profileId === captured.profileId &&
+              context.generation === captured.generation,
+          }),
+          capturedPeer,
+          closeSessionFilters,
+        );
+        sessionFilters = instance;
+        unsubscribeSessionFilters = instance.source.subscribe(() => appSource.invalidate());
+        appSource.invalidate();
+      },
       "library.message-search": (action: UIActionContext) => {
         if (
           disposed ||
           closed ||
           !context.connected ||
           messageSearch ||
+          sessionFilters ||
           messages ||
           admissions ||
           !action ||
@@ -740,6 +850,7 @@ export function createRecordedSessionLibrary(
           loading ||
           messages ||
           messageSearch ||
+          sessionFilters ||
           admissions ||
           !selected ||
           !action ||
@@ -801,6 +912,7 @@ export function createRecordedSessionLibrary(
           !selected ||
           messages ||
           messageSearch ||
+          sessionFilters ||
           admissions ||
           !action ||
           action.commandId !== "library.messages" ||
@@ -852,7 +964,8 @@ export function createRecordedSessionLibrary(
           ? read(previous[previous.length - 1], previous.slice(0, -1))
           : Promise.resolve(),
       "library.select": (action: UIActionContext) => {
-        if (!available() || loading || messages || admissions || messageSearch) return;
+        if (!available() || loading || messages || admissions || messageSearch || sessionFilters)
+          return;
         const result = dispatchControllerAction(selection, action, {
           commandId: "selection.select",
         });
@@ -885,6 +998,7 @@ export function createRecordedSessionLibrary(
       if (disposed) return;
       disposed = true;
       revision++;
+      closeSessionFilters();
       closeMessageSearch();
       clearPreview();
       unsubscribe();

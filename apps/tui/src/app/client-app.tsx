@@ -81,6 +81,7 @@ export interface ClientWorkspaceOptions {
       | "pageRecordedMessages"
       | "pageRecordedAdmissions"
       | "searchRecordedMessages"
+      | "pageFilteredRecordedSessions"
     > &
     Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
     Partial<

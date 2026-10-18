@@ -1381,3 +1381,126 @@ void test("Library explicitly opens canonical saved admission messages", async (
     library.dispose();
   }
 });
+
+void test("Library filtered sessions return to their retained selection", async () => {
+  for (const columns of [80, 40]) {
+    const queries: unknown[] = [];
+    const reads: unknown[] = [];
+    let catalogs = 0;
+    const library = createRecordedSessionLibrary(
+      { connectionId: "connection", profileId: "current", generation: 1, connected: true },
+      {
+        async pageRecordedSessions() {
+          catalogs++;
+          return page("selected");
+        },
+        async pageFilteredRecordedSessions(filter) {
+          queries.push(filter);
+          return {
+            scope: { runtimeId: "recorded-runtime", historyId: "recorded-history" },
+            filter,
+            cursor: "filter-cut",
+            nextCursor: null,
+            metadataTiming: "current-records",
+            sessions: [
+              {
+                identity: identity("older"),
+                submissionId: "saved-7",
+                profileId: "stored-profile",
+                admissionSequence: "7",
+                recovery: "completed",
+              },
+            ],
+          };
+        },
+        async pageRecordedMessages(requestIdentity, selection) {
+          reads.push({ identity: requestIdentity, selection });
+          return {
+            identity: identity("older"),
+            status: "available",
+            submissionId: "saved-7",
+            profileId: "stored-profile",
+            admissionSequence: "7",
+            cursor: "text-cut",
+            nextCursor: null,
+            messages: [
+              {
+                sequence: "8",
+                kind: "assistant-message",
+                offset: 0,
+                text: "EXACT FILTERED SAVED",
+                final: true,
+              },
+            ],
+          };
+        },
+      },
+      () => {},
+    );
+    const renderer = testRender(library.source, {
+      viewport: { columns, rows: 24 },
+      actions: library.actions,
+    });
+    async function idle() {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.ok((await renderer.user.idle()).ok);
+    }
+    async function click(role: "button" | "textbox" | "listitem", name: string) {
+      const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
+      assert.ok(receipt.ok);
+      assert.equal(receipt.value.pointer?.activated, true);
+      await idle();
+    }
+    try {
+      await click("button", "Refresh");
+      await click("textbox", "Filter identities on this page");
+      assert.ok((await renderer.user.fill("selected")).ok);
+      await idle();
+      await click("listitem", "recorded-runtime / recorded-history / selected");
+      await click("button", "Filter recorded sessions");
+      assert.deepEqual(queries, []);
+      await click("textbox", "Saved profile ID (empty means All)");
+      assert.ok((await renderer.user.fill("stored-profile")).ok);
+      await idle();
+      assert.deepEqual(queries, []);
+      await click("button", "Apply/Refresh");
+      assert.deepEqual(queries, [{ profileId: "stored-profile", recovery: null }]);
+      await click("listitem", "older · completed");
+      await click("button", "Read selected");
+      assert.deepEqual(reads, []);
+      await click("button", "Load");
+      assert.deepEqual(reads, [
+        {
+          identity: identity("older"),
+          selection: { submissionId: "saved-7" },
+        },
+      ]);
+      assert.match(renderer.screen.captureText(), /EXACT FILTERED SAVED/u);
+      assert.ok(renderer.native.applied.nativeFrame);
+      await click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", {
+          name: "Saved profile ID (empty means All)",
+        }).node?.value,
+        "stored-profile",
+      );
+      await click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", {
+          name: "Filter identities on this page",
+        }).node?.value,
+        "selected",
+      );
+      assert.match(renderer.screen.captureText(), /Selected identity:/u);
+      assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }));
+      assert.equal(catalogs, 1);
+      await click("button", "Search saved messages");
+      assert.ok(renderer.screen.getByRole("textbox", { name: "Saved text query" }));
+      await click("button", "Close");
+      assert.ok(renderer.screen.getByRole("button", { name: "Filter recorded sessions" }));
+    } finally {
+      renderer.dispose();
+      library.dispose();
+    }
+  }
+});
