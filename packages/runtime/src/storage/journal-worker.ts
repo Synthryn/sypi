@@ -2,6 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { conversationTextLimits, type ConversationTextPart } from "./conversation-text.ts";
+import { isConversationSearchQuery } from "./conversation-search.ts";
 import {
   decodeAssistantText,
   type ConversationCutRequest,
@@ -137,6 +138,13 @@ export type JournalCommand =
       readonly afterSequence: string;
       readonly offset: number;
     }
+  | {
+      readonly type: "conversation-message-search-page";
+      readonly scope: JournalSessionDiscoveryScope;
+      readonly query: string;
+      readonly sequenceCut: string | null;
+      readonly afterSequence: string | null;
+    }
   | { readonly type: "admit"; readonly scope: JournalScope; readonly payloadDigest: string }
   | {
       readonly type: "intent";
@@ -241,6 +249,16 @@ interface RawConversationRecord {
   readonly provider_id: string | null;
   readonly account_binding_id: string | null;
   readonly opaque_json: string | null;
+}
+
+interface RawConversationSearchMessage {
+  readonly session_id: string;
+  readonly submission_id: string;
+  readonly profile_id: string;
+  readonly admission_sequence: string;
+  readonly message_sequence: string;
+  readonly kind: "user-message" | "assistant-message";
+  readonly content_json: string;
 }
 
 interface RawConversationCut {
@@ -1183,6 +1201,183 @@ function readConversationTextPage(
   return { scope, sequenceCut, afterSequence, offset, messages, more };
 }
 
+function readConversationMessageSearchPage(
+  database: Database,
+  command: Extract<JournalCommand, { type: "conversation-message-search-page" }>,
+) {
+  const { scope, query, afterSequence } = command;
+  checkSessionDiscoveryScope(scope);
+  if (!isConversationSearchQuery(query))
+    throw new TypeError("conversation message search query is invalid");
+  const latest = conversationSequence(database);
+  const sequenceCut = command.sequenceCut ?? latest;
+  if (
+    !validSequence(sequenceCut) ||
+    BigInt(sequenceCut) > BigInt(latest) ||
+    (command.sequenceCut === null && afterSequence !== null) ||
+    (afterSequence !== null &&
+      (!validSequence(afterSequence) ||
+        afterSequence === "0" ||
+        BigInt(afterSequence) >= BigInt(sequenceCut)))
+  )
+    throw new TypeError("invalid conversation message search position");
+
+  const invalidEvidence = database
+    .prepare(
+      `SELECT 1
+       FROM conversation_records_v1 AS message
+       LEFT JOIN conversation_submissions_v1 AS canonical
+         ON canonical.runtime_id = message.runtime_id
+         AND canonical.history_id = message.history_id
+         AND canonical.session_id = message.session_id
+         AND canonical.client_id = message.client_id
+         AND canonical.submission_id = message.submission_id
+       LEFT JOIN journal_submissions AS admission
+         ON admission.runtime_id = message.runtime_id
+         AND admission.history_id = message.history_id
+         AND admission.session_id = message.session_id
+         AND admission.client_id = message.client_id
+         AND admission.submission_id = message.submission_id
+       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = ?
+         AND message.kind IN ('user-message', 'assistant-message')
+         AND (length(message.sequence) < length(?)
+           OR (length(message.sequence) = length(?)
+             AND message.sequence COLLATE BINARY <= ? COLLATE BINARY))
+         AND (
+           canonical.submission_id IS NULL OR admission.submission_id IS NULL
+           OR message.profile_id IS NOT canonical.profile_id
+           OR canonical.admission_sequence IS NOT admission.admission_sequence
+           OR length(message.sequence) NOT BETWEEN 1 AND ${MAX_SEQUENCE_DIGITS}
+           OR message.sequence GLOB '*[^0-9]*'
+           OR substr(message.sequence, 1, 1) = '0'
+           OR length(canonical.admission_sequence) NOT BETWEEN 1 AND ${MAX_SEQUENCE_DIGITS}
+           OR canonical.admission_sequence GLOB '*[^0-9]*'
+           OR substr(canonical.admission_sequence, 1, 1) = '0'
+           OR length(admission.admission_sequence) NOT BETWEEN 1 AND ${MAX_SEQUENCE_DIGITS}
+           OR admission.admission_sequence GLOB '*[^0-9]*'
+           OR substr(admission.admission_sequence, 1, 1) = '0'
+           OR length(message.session_id) NOT BETWEEN 1 AND 256
+           OR instr(message.session_id, char(0)) > 0
+           OR length(message.submission_id) NOT BETWEEN 1 AND 256
+           OR instr(message.submission_id, char(0)) > 0
+           OR length(message.profile_id) NOT BETWEEN 1 AND 256
+           OR instr(message.profile_id, char(0)) > 0
+           OR CASE WHEN json_valid(message.content_json) THEN
+             json_type(message.content_json) IS NOT 'object'
+             OR json_type(message.content_json, '$.text') IS NOT 'text'
+             OR (SELECT count(*) FROM json_each(message.content_json)) <> 1
+           ELSE 1 END
+         )
+       LIMIT 1`,
+    )
+    .get(scope.runtimeId, scope.historyId, scope.clientId, sequenceCut, sequenceCut, sequenceCut);
+  if (invalidEvidence !== undefined)
+    throw new Error("saved conversation message search evidence is invalid");
+
+  const rows = database
+    .prepare(
+      `WITH search_term(search_text) AS (VALUES (?))
+       SELECT message.session_id, message.submission_id, canonical.profile_id,
+         canonical.admission_sequence, message.sequence AS message_sequence,
+         message.kind, message.content_json
+       FROM conversation_records_v1 AS message
+       JOIN conversation_submissions_v1 AS canonical
+         ON canonical.runtime_id = message.runtime_id
+         AND canonical.history_id = message.history_id
+         AND canonical.session_id = message.session_id
+         AND canonical.client_id = message.client_id
+         AND canonical.submission_id = message.submission_id
+         AND canonical.profile_id = message.profile_id
+       JOIN journal_submissions AS admission
+         ON admission.runtime_id = message.runtime_id
+         AND admission.history_id = message.history_id
+         AND admission.session_id = message.session_id
+         AND admission.client_id = message.client_id
+         AND admission.submission_id = message.submission_id
+         AND admission.admission_sequence = canonical.admission_sequence
+       CROSS JOIN search_term
+       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = ?
+         AND message.kind IN ('user-message', 'assistant-message')
+         AND (length(message.sequence) < length(?)
+           OR (length(message.sequence) = length(?)
+             AND message.sequence COLLATE BINARY <= ? COLLATE BINARY))
+         AND (? IS NULL OR length(message.sequence) < length(?)
+           OR (length(message.sequence) = length(?)
+             AND message.sequence COLLATE BINARY < ? COLLATE BINARY))
+         AND instr(CAST(json_extract(message.content_json, '$.text') AS BLOB),
+           CAST(search_term.search_text AS BLOB)) > 0
+       ORDER BY length(message.sequence) DESC, message.sequence COLLATE BINARY DESC
+       LIMIT 9`,
+    )
+    .all(
+      query,
+      scope.runtimeId,
+      scope.historyId,
+      scope.clientId,
+      sequenceCut,
+      sequenceCut,
+      sequenceCut,
+      afterSequence,
+      afterSequence,
+      afterSequence,
+      afterSequence,
+    ) as unknown as RawConversationSearchMessage[];
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const hits = rows.map((row) => {
+    let text: string;
+    try {
+      text = decodeAssistantText(row.content_json);
+    } catch {
+      throw new Error("saved conversation message search evidence is invalid");
+    }
+    if (
+      decoder.decode(encoder.encode(text)) !== text ||
+      !validSessionId(row.session_id) ||
+      !validSessionId(row.submission_id) ||
+      !validSessionId(row.profile_id) ||
+      !validSequence(row.admission_sequence) ||
+      row.admission_sequence === "0" ||
+      !validSequence(row.message_sequence) ||
+      row.message_sequence === "0" ||
+      (row.kind !== "user-message" && row.kind !== "assistant-message") ||
+      !text.includes(query)
+    )
+      throw new Error("saved conversation message search evidence is invalid");
+    const matchOffset = text.indexOf(query);
+    const queryLength = Array.from(query).length;
+    const matchPosition = Array.from(text.slice(0, matchOffset)).length;
+    const excerptStart = Math.max(
+      0,
+      matchPosition - Math.floor((240 - Math.min(queryLength, 240)) / 2),
+    );
+    let excerpt = "";
+    let position = 0;
+    let excerptLength = 0;
+    let omittedSuffix = false;
+    for (const codePoint of text) {
+      if (position++ < excerptStart) continue;
+      if (excerptLength === 240) {
+        omittedSuffix = true;
+        break;
+      }
+      excerpt += codePoint;
+      excerptLength++;
+    }
+    return {
+      sessionId: row.session_id,
+      submissionId: row.submission_id,
+      profileId: row.profile_id,
+      admissionSequence: row.admission_sequence,
+      messageSequence: row.message_sequence,
+      kind: row.kind,
+      excerpt,
+      excerptTruncated: excerptStart > 0 || omittedSuffix,
+    };
+  });
+  return { scope, query, sequenceCut, afterSequence, hits };
+}
+
 function sameConversationWrite(row: RawConversationRecord, write: ConversationWrite): boolean {
   return (
     row.kind === write.kind &&
@@ -1965,6 +2160,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-text-page":
             value = readConversationTextPage(database, message);
+            break;
+          case "conversation-message-search-page":
+            value = readConversationMessageSearchPage(database, message);
             break;
           case "conversation-admissions-page":
             value = readConversationAdmissionsPage(database, message);

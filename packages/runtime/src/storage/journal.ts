@@ -14,6 +14,12 @@ import {
   type ConversationTextPage,
 } from "./conversation-text.ts";
 import {
+  isConversationSearchQuery,
+  parseConversationSearchHits,
+  type ConversationSearchHit,
+  type ConversationSearchPage,
+} from "./conversation-search.ts";
+import {
   parseJournalSubmissionPageRows,
   type JournalSubmissionPageRow,
 } from "./journal-submission-pages.ts";
@@ -277,6 +283,18 @@ interface SessionPageCursor {
   readonly afterSessionId: string;
 }
 
+interface ConversationSearchCursor {
+  readonly scopeKey: string;
+  readonly query: string;
+  readonly sequenceCut: string;
+  readonly afterSequence: string | null;
+}
+
+interface ConversationSearchRead {
+  readonly sequenceCut: string;
+  readonly hits: readonly ConversationSearchHit[];
+}
+
 const MAX_SESSION_PAGE_CURSOR_PAYLOAD_BYTES = 4 * 256 * 6 + 128 + 128;
 const MAX_SESSION_PAGE_CURSOR_LENGTH =
   Math.ceil((MAX_SESSION_PAGE_CURSOR_PAYLOAD_BYTES * 4) / 3) + 44;
@@ -291,6 +309,116 @@ function invalidConversationTextCursor(): TypeError {
 
 function invalidConversationAdmissionCursor(): TypeError {
   return new TypeError("conversation admission cursor is invalid, foreign, future, or stale");
+}
+
+function invalidConversationSearchCursor(): TypeError {
+  return new TypeError("conversation message search cursor is invalid, foreign, or stale");
+}
+
+function createConversationSearchCursor(cursor: ConversationSearchCursor, key: Buffer): string {
+  const payload = Buffer.from(
+    JSON.stringify({ purpose: "conversation-message-search-v1", ...cursor }),
+  ).toString("base64url");
+  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
+}
+
+function checkedConversationSearchCursor(
+  value: unknown,
+  scopeKey: string,
+  query: string,
+  key: Buffer,
+): ConversationSearchCursor {
+  if (
+    typeof value !== "string" ||
+    value.length > conversationTextLimits.cursorCharacters ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(value)
+  )
+    throw invalidConversationSearchCursor();
+  const [payload, signature] = value.split(".");
+  if (payload === undefined || signature === undefined) throw invalidConversationSearchCursor();
+  const actual = Buffer.from(signature, "base64url");
+  const expected = createHmac("sha256", key).update(payload).digest();
+  if (
+    actual.length !== expected.length ||
+    actual.toString("base64url") !== signature ||
+    !timingSafeEqual(actual, expected)
+  )
+    throw invalidConversationSearchCursor();
+  const bytes = Buffer.from(payload, "base64url");
+  if (
+    bytes.length > conversationTextLimits.cursorCharacters ||
+    bytes.toString("base64url") !== payload
+  )
+    throw invalidConversationSearchCursor();
+  let state: unknown;
+  try {
+    state = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw invalidConversationSearchCursor();
+  }
+  if (
+    !isRecord(state) ||
+    !exactKeys(state, ["purpose", "scopeKey", "query", "sequenceCut", "afterSequence"])
+  )
+    throw invalidConversationSearchCursor();
+  const sequenceCut = state["sequenceCut"];
+  const afterSequence = state["afterSequence"];
+  if (
+    state["purpose"] !== "conversation-message-search-v1" ||
+    state["scopeKey"] !== scopeKey ||
+    state["query"] !== query ||
+    !validSequenceCut(sequenceCut) ||
+    (afterSequence !== null &&
+      (!validSequence(afterSequence) || BigInt(afterSequence) >= BigInt(sequenceCut)))
+  )
+    throw invalidConversationSearchCursor();
+  return {
+    scopeKey,
+    query,
+    sequenceCut,
+    afterSequence,
+  };
+}
+
+function checkedConversationSearchRead(
+  value: unknown,
+  scope: JournalSessionDiscoveryScope,
+  query: string,
+  sequenceCut: string | null,
+  afterSequence: string | null,
+): ConversationSearchRead {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["scope", "query", "sequenceCut", "afterSequence", "hits"]) ||
+    value["query"] !== query ||
+    value["afterSequence"] !== afterSequence
+  )
+    throw new Error("journal worker returned an invalid conversation message search page");
+  const responseSequenceCut = value["sequenceCut"];
+  if (
+    !validSequenceCut(responseSequenceCut) ||
+    (sequenceCut !== null && responseSequenceCut !== sequenceCut)
+  )
+    throw new Error("journal worker returned an invalid conversation message search cut");
+  let responseScope: JournalSessionDiscoveryScope;
+  try {
+    responseScope = checkedSessionDiscoveryScope(value["scope"]);
+  } catch {
+    throw new Error("journal worker returned an invalid conversation message search scope");
+  }
+  const hits = parseConversationSearchHits(value["hits"]);
+  if (
+    !sameSessionDiscoveryScope(responseScope, scope) ||
+    hits === undefined ||
+    hits.some(
+      (hit) =>
+        BigInt(hit.messageSequence) > BigInt(responseSequenceCut) ||
+        (afterSequence !== null && BigInt(hit.messageSequence) >= BigInt(afterSequence)),
+    ) ||
+    (afterSequence !== null && hits.length === 0)
+  )
+    throw new Error("journal worker returned nonprogressing conversation message search hits");
+  return { sequenceCut: responseSequenceCut, hits };
 }
 
 function createSessionPageCursor(cursor: SessionPageCursor, key: Buffer): string {
@@ -697,6 +825,11 @@ export async function openJournal(databasePath: string): Promise<
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
+    searchConversationMessages(
+      scope: JournalSessionDiscoveryScope,
+      query: string,
+      cursor?: string,
+    ): Promise<ConversationSearchPage>;
     pageSubmissions(
       identity: EventHistoryIdentity,
       clientId: string,
@@ -1177,6 +1310,67 @@ export async function openJournal(databasePath: string): Promise<
         sessions: page.sessions,
         nextCursor,
         truncated: page.truncated,
+      });
+    },
+    searchConversationMessages: async (unverifiedScope, query, cursor) => {
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      if (
+        !validFaithfulIdentifier(scope.runtimeId) ||
+        !validFaithfulIdentifier(scope.historyId) ||
+        !validFaithfulIdentifier(scope.clientId)
+      )
+        throw new TypeError("conversation message search scope is invalid");
+      if (!isConversationSearchQuery(query))
+        throw new TypeError("conversation message search query is invalid");
+      const scopeKey = JSON.stringify([scope.runtimeId, scope.historyId, scope.clientId]);
+      let sequenceCut: string | null = null;
+      let afterSequence: string | null = null;
+      if (cursor !== undefined) {
+        const state = checkedConversationSearchCursor(
+          cursor,
+          scopeKey,
+          query,
+          sessionPageCursorKey,
+        );
+        sequenceCut = state.sequenceCut;
+        afterSequence = state.afterSequence;
+      }
+      const value = await request<unknown>({
+        type: "conversation-message-search-page",
+        scope,
+        query,
+        sequenceCut,
+        afterSequence,
+      });
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      const page = checkedConversationSearchRead(value, scope, query, sequenceCut, afterSequence);
+      const currentCursor = createConversationSearchCursor(
+        { scopeKey, query, sequenceCut: page.sequenceCut, afterSequence },
+        sessionPageCursorKey,
+      );
+      const last = page.hits[7];
+      const nextCursor =
+        page.hits.length > 8 && last
+          ? createConversationSearchCursor(
+              {
+                scopeKey,
+                query,
+                sequenceCut: page.sequenceCut,
+                afterSequence: last.messageSequence,
+              },
+              sessionPageCursorKey,
+            )
+          : undefined;
+      if (nextCursor === currentCursor)
+        throw new Error("nonprogressing conversation message search cursor");
+      const hits = Object.freeze(page.hits.slice(0, 8));
+      return Object.freeze({
+        scope: Object.freeze(scope),
+        query,
+        hits,
+        cursor: currentCursor,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
       });
     },
     pageSubmissions: async (unverifiedIdentity, unverifiedClientId, cursor) => {
