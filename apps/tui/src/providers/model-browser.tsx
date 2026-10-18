@@ -1,0 +1,475 @@
+/** @jsxImportSource sytui */
+
+import {
+  createAppSource,
+  createControllerSource,
+  createInputRef,
+  type UIActionContext,
+} from "sytui";
+import {
+  Button,
+  Dialog,
+  Input,
+  List,
+  ListController,
+  RichText,
+  Stack,
+  Text,
+  TextInputController,
+  dispatchControllerAction,
+} from "sytui/ui";
+import { allocateNodeId } from "../presentation/node-id.ts";
+import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
+
+export interface ModelBrowserContext {
+  readonly profileId: string;
+  readonly sessionId: string;
+  readonly generation: number;
+  readonly open: boolean;
+  readonly connected: boolean;
+}
+
+export interface ModelDraftState {
+  readonly unknownDrafts: Set<string>;
+  readonly pendingDrafts: Set<string>;
+  readonly onPendingSettled?: () => void;
+}
+
+type Binding = Awaited<
+  ReturnType<RemoteProfilePeerWithProviderBindings["listProviderBindings"]>
+>[number];
+
+// Bound generated List action titles without changing destination identity.
+function displayField(value: string): string {
+  const points = Array.from(value);
+  return points.length <= 32
+    ? value
+    : `${points.slice(0, 15).join("")}…${points.slice(-15).join("")}`;
+}
+function bindingLabel(binding: Binding): string {
+  return `${displayField(binding.label)} · ${displayField(binding.credentialReference)} / ${displayField(binding.modelReference)}`;
+}
+
+function sameModelBrowserContext(a: ModelBrowserContext, b: ModelBrowserContext): boolean {
+  return (
+    a.profileId === b.profileId &&
+    a.sessionId === b.sessionId &&
+    a.generation === b.generation &&
+    a.open === b.open &&
+    a.connected === b.connected
+  );
+}
+
+/** Private client view: configured destinations are selectable; reported IDs are not. */
+export function createModelBrowser(
+  peer: RemoteProfilePeerWithProviderBindings,
+  getContext: () => ModelBrowserContext,
+  onClose: () => void,
+  invokerId: string,
+  draftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
+) {
+  let identity = { ...getContext() };
+  let revision = 0;
+  let disposed = false;
+  let closed = false;
+  let busy = false;
+  const { unknownDrafts, pendingDrafts } = draftState;
+  const canPublishDraft = (profileId: string) =>
+    !unknownDrafts.has(profileId) && !pendingDrafts.has(profileId);
+  let bindings: readonly Binding[] = [];
+  let selected: Binding | undefined;
+  let modelIds: readonly string[] = [];
+  let status = "Refresh configured destinations to begin";
+  const search = new TextInputController({ maxLength: 128 });
+  const searchRef = createInputRef(search);
+  const listId = allocateNodeId();
+  const selection = new ListController({
+    items: [],
+    activeId: null,
+    selectedId: null,
+    controlled: true,
+  });
+  const actions: Record<string, (action?: UIActionContext) => void | Promise<void>> = {};
+  function updateRows(): void {
+    const rows = bindings.map((binding, index) => ({
+      id: `models.binding.${index}`,
+      label: bindingLabel(binding),
+    }));
+    selection.setItemsAndState(rows, {
+      activeId: rows[0]?.id ?? null,
+      selectedIds: [],
+      selectionAnchorId: null,
+    });
+  }
+  function reconcile(): void {
+    const next = getContext();
+    if (sameModelBrowserContext(identity, next)) return;
+    identity = { ...next };
+    revision++;
+    bindings = [];
+    updateRows();
+    selected = undefined;
+    modelIds = [];
+    search.setValue("");
+    busy = false;
+    status = next.connected
+      ? "Context changed · Refresh required"
+      : "Disconnected · Refresh required";
+  }
+  function available(): boolean {
+    reconcile();
+    return !disposed && !closed && identity.open && identity.connected && !busy;
+  }
+  async function perform(operation: () => Promise<void>, pending: string): Promise<void> {
+    if (!available()) return;
+    const captured = { ...identity };
+    const token = ++revision;
+    busy = true;
+    status = pending;
+    refresh();
+    try {
+      await operation();
+    } catch {
+      if (current()) status = "Destination request failed · details withheld";
+    } finally {
+      if (current()) {
+        busy = false;
+        refresh();
+      }
+    }
+    function current(): boolean {
+      reconcile();
+      return (
+        !disposed && !closed && token === revision && sameModelBrowserContext(captured, identity)
+      );
+    }
+  }
+  // Each continuation checks the live context before publishing, not just before sending.
+  function capture() {
+    const context = { ...identity };
+    const token = revision;
+    return () => {
+      reconcile();
+      return (
+        !disposed && !closed && revision === token && sameModelBrowserContext(context, identity)
+      );
+    };
+  }
+  async function refreshBindings(): Promise<void> {
+    await perform(async () => {
+      const current = capture();
+      const result = await peer.listProviderBindings();
+      if (!current()) return;
+      bindings = result;
+      updateRows();
+      selected = undefined;
+      modelIds = [];
+      status = result.length
+        ? "Choose an existing configured destination"
+        : "No configured destinations";
+    }, "Loading configured destinations");
+  }
+  async function inspect(): Promise<void> {
+    if (!available()) return;
+    const binding = selected;
+    const listReportedModels = peer.listReportedModels?.bind(peer);
+    if (!binding || !listReportedModels) {
+      if (available()) {
+        status = "Reported identifiers unavailable";
+        refresh();
+      }
+      return;
+    }
+    await perform(async () => {
+      const current = capture();
+      modelIds = [];
+      if (!current() || selected !== binding || !bindings.includes(binding)) return;
+      const result = await listReportedModels(binding.credentialReference, binding.modelReference);
+      if (!current()) return;
+      modelIds = result.status === "reported" ? result.modelIds : [];
+      status =
+        result.status === "unavailable"
+          ? "Reported identifiers unavailable"
+          : result.modelIds.length
+            ? "Provider-reported identifiers · capabilities unknown"
+            : "No reported identifiers · capabilities unknown";
+    }, "Loading reported identifiers");
+  }
+  async function choose(
+    binding: Binding,
+    context: ModelBrowserContext,
+    token: number,
+  ): Promise<void> {
+    if (
+      !available() ||
+      !canPublishDraft(context.profileId) ||
+      token !== revision ||
+      !sameModelBrowserContext(context, identity) ||
+      !bindings.includes(binding)
+    )
+      return;
+    await perform(async () => {
+      const current = capture();
+      if (!current() || !bindings.includes(binding) || !canPublishDraft(context.profileId)) return;
+      unknownDrafts.add(context.profileId);
+      pendingDrafts.add(context.profileId);
+      try {
+        const updated = await peer.selectProviderBinding(
+          context.profileId,
+          binding.credentialReference,
+          binding.modelReference,
+        );
+        const references = updated.sections.authReferences.values;
+        if (
+          updated.profileId !== context.profileId ||
+          updated.draftError ||
+          references["credentialReference"] !== binding.credentialReference ||
+          references["modelReference"] !== binding.modelReference
+        )
+          throw new Error("destination preview mismatch");
+        if (current()) unknownDrafts.delete(context.profileId);
+      } catch {
+        if (current()) status = "Destination update failed · draft outcome unknown";
+        return;
+      } finally {
+        pendingDrafts.delete(context.profileId);
+        draftState.onPendingSettled?.();
+      }
+      if (!current()) return;
+      selected = binding;
+      modelIds = [];
+      status =
+        "Destination in temporary draft · Save in profile editor to publish · admitted work unchanged";
+    }, "Updating destination draft");
+  }
+  async function recoverDraft(): Promise<void> {
+    if (
+      !available() ||
+      !unknownDrafts.has(identity.profileId) ||
+      pendingDrafts.has(identity.profileId)
+    )
+      return;
+    const profileId = identity.profileId;
+    await perform(async () => {
+      const current = capture();
+      const updated = await peer.loadDraft(profileId);
+      if (
+        !current() ||
+        updated.profileId !== profileId ||
+        updated.draftError ||
+        pendingDrafts.has(profileId)
+      )
+        return;
+      unknownDrafts.delete(profileId);
+      selected = undefined;
+      modelIds = [];
+      status =
+        "Draft read back · Refresh and choose destination explicitly · admitted work unchanged";
+    }, "Reading back destination draft");
+  }
+  function close(): void {
+    if (disposed || closed) return;
+    closed = true;
+    revision++;
+    onClose();
+    refresh();
+  }
+  function reopen(): void {
+    if (disposed) return;
+    reconcile();
+    if (!closed || !identity.open || !identity.connected) return;
+    closed = false;
+    revision++;
+    busy = false;
+    bindings = [];
+    updateRows();
+    selected = undefined;
+    modelIds = [];
+    search.setValue("");
+    status = "Refresh configured destinations to begin";
+    refresh();
+  }
+  Object.assign(actions, {
+    "models.refresh": refreshBindings,
+    "models.inspect": inspect,
+    "models.close": close,
+    "models.recover": recoverDraft,
+    "models.use": () =>
+      available() && selected ? choose(selected, { ...identity }, revision) : undefined,
+  });
+  function navigate(action: UIActionContext | undefined, commandId: string): void {
+    if (!action || !available()) return;
+    const result = selection.dispatch({ kind: "command", commandId });
+    if (!result.ok) return;
+    const index = bindings.findIndex(
+      (_binding, i) => `models.binding.${i}` === result.value.snapshot.activeId,
+    );
+    selected = bindings[index];
+    modelIds = [];
+    status = "Configured destination highlighted · draft unchanged";
+    refresh();
+  }
+  for (const commandId of [
+    "selection.previous",
+    "selection.next",
+    "selection.first",
+    "selection.last",
+  ]) {
+    actions[commandId] = (action) => navigate(action, commandId);
+  }
+  const appSource = createAppSource({
+    initialState: 0,
+    render: (_state, context) => {
+      reconcile();
+      const enabled = available();
+      const captured = { ...identity };
+      const token = revision;
+      const items = bindings.map((binding, index) => {
+        const commandId = `models.binding.${index}`;
+        actions[commandId] = (action) => {
+          if (
+            !available() ||
+            token !== revision ||
+            !sameModelBrowserContext(captured, identity) ||
+            !bindings.includes(binding)
+          )
+            return;
+          if (action) {
+            const result = dispatchControllerAction(selection, action, {
+              commandId: "selection.select",
+            });
+            if (!result.ok) return;
+          }
+          selected = binding;
+          modelIds = [];
+          status = "Configured destination highlighted · draft unchanged";
+          refresh();
+        };
+        return {
+          id: commandId,
+          commandId,
+          label: bindingLabel(binding),
+          disabled: !enabled,
+        };
+      });
+      const query = search.snapshot.value.toLocaleLowerCase();
+      const reportedIds = modelIds
+        .filter((id) => id.toLocaleLowerCase().includes(query))
+        .slice(0, 5);
+      const columns = context?.viewport.columns ?? 80;
+      return (
+        <Dialog
+          id="model-browser"
+          label="Model destinations"
+          title="Model destinations"
+          open={identity.open && !closed}
+          columns={columns}
+          dismissible
+          closeCommandId="models.close"
+          closeLabel="Close"
+          invokerId={invokerId}
+        >
+          <Stack direction="column">
+            <Text text={identity.connected ? status : "Disconnected · Refresh required"} />
+            {!canPublishDraft(identity.profileId) ? (
+              <Text text="Destination draft outcome unknown · selection and Save held · Read back draft to recover" />
+            ) : null}
+            <Button
+              label="Read back draft"
+              commandId="models.recover"
+              disabled={
+                !enabled ||
+                !unknownDrafts.has(identity.profileId) ||
+                pendingDrafts.has(identity.profileId)
+              }
+            />
+            <Button
+              label="Refresh configured destinations"
+              commandId="models.refresh"
+              disabled={!enabled}
+            />
+            <List
+              id={listId}
+              controller={selection}
+              label="Configured destinations"
+              items={items}
+              emptyLabel="No destinations loaded"
+              maxVisibleItems={4}
+            />
+            <Button
+              label="Previous destination"
+              commandId="selection.previous"
+              disabled={!enabled || bindings.length === 0}
+            />
+            <Button
+              label="Next destination"
+              commandId="selection.next"
+              disabled={!enabled || bindings.length === 0}
+            />
+            {selected ? (
+              <RichText
+                label="Selected destination"
+                columns={columns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`,
+                  },
+                ]}
+              />
+            ) : null}
+            <Button
+              label="Use destination in draft"
+              commandId="models.use"
+              disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
+            />
+            <Button
+              label="Inspect reported identifiers"
+              commandId="models.inspect"
+              disabled={!enabled || !selected || !peer.listReportedModels}
+            />
+            {searchRef.attach(
+              <Input label="Search reported identifiers" controller={search} disabled={!enabled} />,
+            )}
+            <RichText
+              label="Reported identifiers (not selectable)"
+              columns={columns}
+              wrap
+              gap={0}
+              blocks={[
+                { kind: "paragraph", text: "Reported identifiers (not selectable)" },
+                ...(reportedIds.length
+                  ? reportedIds.map((id) => ({ kind: "paragraph" as const, text: id }))
+                  : [{ kind: "paragraph" as const, text: "No matching reported identifiers" }]),
+              ]}
+            />
+            <Text text="Reasoning, pricing, quota and account entitlement unknown. Reported identifiers do not authorize model selection." />
+          </Stack>
+        </Dialog>
+      );
+    },
+  });
+  function refresh(): void {
+    if (!disposed) appSource.updateState((value) => value + 1);
+  }
+  const source = createControllerSource({ controllers: { search, selection }, source: appSource });
+  return {
+    source,
+    actions,
+    refresh,
+    refreshBindings,
+    inspect,
+    recoverDraft,
+    canPublishDraft,
+    close,
+    reopen,
+    dispose() {
+      disposed = true;
+      revision++;
+      source.dispose();
+      search.dispose();
+      selection.dispose();
+    },
+  };
+}
