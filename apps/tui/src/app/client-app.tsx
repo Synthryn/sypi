@@ -91,6 +91,7 @@ export interface ClientWorkspaceOptions {
         | "getSessionUsage"
         | "getSessionContributors"
         | "getSavedSessionRequests"
+        | "pageSavedSessionRequests"
       >
     >;
   readonly requestResync: (reason: string) => void;
@@ -889,10 +890,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         readonly dialogId: string;
         readonly previousId: string;
         readonly nextId: string;
-        readonly openId: string;
+        openId: string;
         readonly closeId: string;
         index: number;
         catalogStatus: string | undefined;
+        page: { cursor: string; nextCursor: string | null; previous: string[] } | undefined;
+        paged: boolean;
+        pending: boolean;
+        revision: number;
       }
     | undefined;
   const savedUsageActions = new Map<string, (input?: UIActionContext) => void>();
@@ -1026,14 +1031,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           ]}
         />
         <Text
-          text={`Request ${selected ? selector.index + 1 : 0} of ${selector.entries.length}. Opening does not read receipts.`}
+          text={`Request ${selected ? selector.index + 1 : 0} of ${selector.entries.length}${selector.paged ? " on this page" : ""}. Opening does not read receipts.`}
         />
         <Stack direction="row" gap={1}>
           <Button
             id={selector.previousId}
             label="Previous"
             commandId="savedUsage.select.previous"
-            disabled={selector.entries.length < 2}
+            disabled={
+              selector.paged
+                ? selector.pending || (selector.index === 0 && !selector.page?.previous.length)
+                : selector.entries.length < 2
+            }
             style={style}
           >
             Previous
@@ -1042,7 +1051,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             id={selector.nextId}
             label="Next"
             commandId="savedUsage.select.next"
-            disabled={selector.entries.length < 2}
+            disabled={
+              selector.paged
+                ? selector.pending ||
+                  (selector.index >= selector.entries.length - 1 && !selector.page?.nextCursor)
+                : selector.entries.length < 2
+            }
             style={style}
           >
             Next
@@ -1053,7 +1067,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             id={selector.openId}
             label="Open request"
             commandId="savedUsage.select.open"
-            disabled={!selected}
+            disabled={!selected || selector.pending}
             style={style}
           >
             Open request
@@ -1078,7 +1092,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       input.nodeId !== savedUsageInvokerId ||
       (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
       !options.profilePeer.getSessionUsage ||
-      (!savedUsageEntries.length && !options.profilePeer.getSavedSessionRequests) ||
+      (!savedUsageEntries.length &&
+        !options.profilePeer.getSavedSessionRequests &&
+        !options.profilePeer.pageSavedSessionRequests) ||
       savedUsage ||
       savedUsageSelector ||
       !savedUsageAvailable()
@@ -1100,11 +1116,34 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         0,
         savedUsageEntries.findIndex((entry) => entry.latest),
       ),
-      catalogStatus: options.profilePeer.getSavedSessionRequests
-        ? "Reading saved request metadata…"
-        : undefined,
+      page: undefined as NonNullable<typeof savedUsageSelector>["page"],
+      paged: !!options.profilePeer.pageSavedSessionRequests,
+      pending: false,
+      revision: 0,
+      catalogStatus:
+        options.profilePeer.getSavedSessionRequests || options.profilePeer.pageSavedSessionRequests
+          ? "Reading saved request metadata…"
+          : undefined,
     };
     savedUsageSelector = selector;
+    bindSavedUsageSelector(selector);
+    const readPage = options.profilePeer.pageSavedSessionRequests;
+    const readCatalog = options.profilePeer.getSavedSessionRequests;
+    if (readPage)
+      trackSavedUsageRead(loadSavedUsagePage(selector, readPage.bind(options.profilePeer)));
+    else if (readCatalog)
+      trackSavedUsageRead(loadSavedUsageCatalog(selector, readCatalog.bind(options.profilePeer)));
+    invalidate();
+  }
+  function trackSavedUsageRead(completion: Promise<void>): void {
+    pendingSavedUsageActions.add(completion);
+    void completion.then(
+      () => void pendingSavedUsageActions.delete(completion),
+      () => void pendingSavedUsageActions.delete(completion),
+    );
+  }
+  function bindSavedUsageSelector(selector: NonNullable<typeof savedUsageSelector>): void {
+    const revision = selector.revision;
     for (const [commandId, nodeId] of [
       ["savedUsage.select.previous", selector.previousId],
       ["savedUsage.select.next", selector.nextId],
@@ -1118,6 +1157,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           context.commandId !== commandId ||
           actions[commandId] !== action ||
           savedUsageSelector !== selector ||
+          selector.revision !== revision ||
           !savedUsageAvailable() ||
           (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
           (context.nodeId !== nodeId &&
@@ -1131,27 +1171,104 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (commandId === "savedUsage.select.close") detachSavedUsage();
         else if (commandId === "savedUsage.select.open") {
           const selected = selector.entries[selector.index];
-          if (selected) openSavedUsage(selected);
+          if (selected && !selector.pending) openSavedUsage(selected);
         } else if (selector.entries.length) {
           const direction = commandId === "savedUsage.select.previous" ? -1 : 1;
-          selector.index =
-            (selector.index + direction + selector.entries.length) % selector.entries.length;
+          const next = selector.index + direction;
+          if (selector.paged) {
+            if (selector.pending) return;
+            if (next >= 0 && next < selector.entries.length) selector.index = next;
+            else {
+              const cursor =
+                direction === 1 ? selector.page?.nextCursor : selector.page?.previous.at(-1);
+              const read = options.profilePeer.pageSavedSessionRequests;
+              if (!cursor || !read) return;
+              trackSavedUsageRead(
+                loadSavedUsagePage(selector, read.bind(options.profilePeer), cursor, direction),
+              );
+              invalidate();
+              return;
+            }
+          } else
+            selector.index =
+              (selector.index + direction + selector.entries.length) % selector.entries.length;
+          selector.revision++;
+          selector.openId = allocateNodeId();
+          bindSavedUsageSelector(selector);
         }
         invalidate();
       };
       savedUsageActions.set(commandId, action);
       actions[commandId] = action;
     }
-    const readCatalog = options.profilePeer.getSavedSessionRequests;
-    if (readCatalog) {
-      const completion = loadSavedUsageCatalog(selector, readCatalog.bind(options.profilePeer));
-      pendingSavedUsageActions.add(completion);
-      void completion.then(
-        () => void pendingSavedUsageActions.delete(completion),
-        () => void pendingSavedUsageActions.delete(completion),
+  }
+  async function loadSavedUsagePage(
+    selector: NonNullable<typeof savedUsageSelector>,
+    read: NonNullable<RemoteProfilePeer["pageSavedSessionRequests"]>,
+    cursor?: string,
+    direction = 1,
+  ): Promise<void> {
+    const revision = ++selector.revision;
+    selector.pending = true;
+    selector.openId = allocateNodeId();
+    bindSavedUsageSelector(selector);
+    const current = () => {
+      updateSavedUsageContext();
+      return (
+        savedUsageSelector === selector &&
+        selector.generation === savedUsageGeneration &&
+        selector.revision === revision &&
+        selector.scope === savedUsageContextKey() &&
+        savedUsageAvailable()
       );
+    };
+    try {
+      await Promise.resolve();
+      if (!current()) return;
+      const page = await read({ ...selector.identity }, cursor);
+      if (!current()) return;
+      if (
+        page.profileId !== selector.profileId ||
+        page.identity.runtimeId !== selector.identity.runtimeId ||
+        page.identity.historyId !== selector.identity.historyId ||
+        page.identity.sessionId !== selector.identity.sessionId ||
+        (cursor !== undefined && page.cursor !== cursor)
+      )
+        throw new Error("Invalid saved request page");
+      const selectedId = selector.entries[selector.index]?.submissionId;
+      const previous = selector.page ? [...selector.page.previous] : [];
+      if (cursor !== undefined && selector.page) {
+        if (direction === 1) previous.push(selector.page.cursor);
+        else previous.pop();
+      }
+      selector.entries = page.requests.map((saved) => {
+        const live = savedUsageEntries.find((entry) => entry.submissionId === saved.submissionId);
+        return Object.freeze({
+          submissionId: saved.submissionId,
+          label: live?.label ?? `Usage · saved request ${saved.submissionId}`,
+          latest: live?.latest ?? false,
+          saved: Object.freeze({ ...saved }),
+        });
+      });
+      const retained = selector.entries.findIndex((entry) => entry.submissionId === selectedId);
+      selector.index =
+        retained >= 0 ? retained : direction === 1 ? 0 : Math.max(0, selector.entries.length - 1);
+      selector.page = { cursor: page.cursor, nextCursor: page.nextCursor, previous };
+      selector.catalogStatus =
+        "Current saved metadata on this page; Refresh or Inspect reads evidence.";
+    } catch {
+      if (current())
+        selector.catalogStatus =
+          "Saved request metadata unavailable. Current page retained; navigate again to retry.";
+    } finally {
+      if (current()) {
+        selector.pending = false;
+        selector.revision++;
+        selector.openId = allocateNodeId();
+        bindSavedUsageSelector(selector);
+        invalidate();
+      }
     }
-    invalidate();
   }
   async function loadSavedUsageCatalog(
     selector: NonNullable<typeof savedUsageSelector>,
@@ -2814,7 +2931,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
           const savedUsageLabel =
             options.profilePeer.getSessionUsage &&
-            (savedUsageEntries.length || options.profilePeer.getSavedSessionRequests)
+            (savedUsageEntries.length ||
+              options.profilePeer.getSavedSessionRequests ||
+              options.profilePeer.pageSavedSessionRequests)
               ? "Usage"
               : options.profilePeer.getSessionUsage
                 ? "Usage unavailable · no completed request"
@@ -2937,7 +3056,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                       disabled={
                         !savedUsageAvailable() ||
                         !options.profilePeer.getSessionUsage ||
-                        (!savedUsageEntries.length && !options.profilePeer.getSavedSessionRequests)
+                        (!savedUsageEntries.length &&
+                          !options.profilePeer.getSavedSessionRequests &&
+                          !options.profilePeer.pageSavedSessionRequests)
                       }
                       {...buttonProps(false)}
                     >

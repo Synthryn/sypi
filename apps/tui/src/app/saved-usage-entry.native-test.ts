@@ -21,7 +21,10 @@ import {
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
-import type { SavedSessionRequests } from "../../../../packages/runtime/src/usage/saved-requests.ts";
+import type {
+  SavedSessionRequests,
+  SavedSessionRequestPage,
+} from "../../../../packages/runtime/src/usage/saved-requests.ts";
 import {
   requestContributor,
   type ContributorReadback,
@@ -354,7 +357,10 @@ void test(
                 () => capture().includes("Input tokens: 17"),
                 "durable completed usage",
               );
-              assert.match(capture(), /Provider-reported native-request usage/u);
+              assert.match(
+                capture(),
+                /Provider-reported native-request and auxiliary usage · not whole-system spend/u,
+              );
               assert.match(capture(), /Output tokens: 0/u);
               assert.match(capture(), /Cached input tokens: 5/u);
               assert.match(capture(), /Reasoning output tokens: unknown/u);
@@ -494,7 +500,7 @@ void test(
 function fixture(
   completed: boolean | "failed" | "cancelled" = true,
   supported = true,
-  options: { minimal?: boolean; active?: boolean; savedRequests?: boolean } = {},
+  options: { minimal?: boolean; active?: boolean; savedRequests?: boolean; paged?: boolean } = {},
 ) {
   const activeExecution = { ...execution, runId: "unrelated-current-run" };
   const stops: Parameters<RemoteProfilePeer["stopSession"]>[] = [];
@@ -570,6 +576,46 @@ function fixture(
   const usageReads: ReturnType<typeof observeRead>[] = [];
   const contributorReads: ReturnType<typeof observeRead>[] = [];
   const catalogReads: ReturnType<typeof observeRead>[] = [];
+  const pageRequests: { profileId: string; cursor?: string }[] = [];
+  const pageReads: ReturnType<typeof observeRead>[] = [];
+  let pageResponse = async (
+    _profileId: string,
+    cursor?: string,
+  ): Promise<SavedSessionRequestPage> => ({
+    identity,
+    profileId: "work",
+    cursor: cursor ?? "newest-page",
+    nextCursor: cursor !== "older-page" ? "older-page" : null,
+    metadataTiming: "current-records",
+    requests:
+      cursor !== "older-page"
+        ? Array.from({ length: 64 }, (_, index) => ({
+            submissionId: `retained-${67 - index}`,
+            admissionSequence: String(67 - index),
+            recovery: "completed" as const,
+            viewStatus: "completed" as const,
+          }))
+        : [
+            {
+              submissionId: "older-failed",
+              admissionSequence: "3",
+              recovery: "terminal",
+              viewStatus: "provider-failed",
+            },
+            {
+              submissionId: "older-cancelled",
+              admissionSequence: "2",
+              recovery: "terminal",
+              viewStatus: null,
+            },
+            {
+              submissionId: "older-no-view",
+              admissionSequence: "1",
+              recovery: "outcome-unknown",
+              viewStatus: null,
+            },
+          ],
+  });
   let catalogResponse = async (profileId: string): Promise<SavedSessionRequests> => ({
     identity,
     profileId,
@@ -634,11 +680,24 @@ function fixture(
       assert.ok(
         request.method === "client.session.usage.get" ||
           request.method === "client.session.contributors.get" ||
-          (options.savedRequests && request.method === "client.session.usage.requests.list"),
+          (options.savedRequests && request.method === "client.session.usage.requests.list") ||
+          (options.paged && request.method === "client.session.usage.requests.page"),
       );
       const params = request.params as Record<string, unknown>;
       assert.equal(typeof params["profileId"], "string");
       const profileId = String(params["profileId"]);
+      if (request.method === "client.session.usage.requests.page") {
+        assert.deepEqual(
+          Object.keys(params).toSorted(),
+          params["cursor"] === undefined ? ["profileId"] : ["cursor", "profileId"],
+        );
+        const cursor = params["cursor"] as string | undefined;
+        pageRequests.push({ profileId, ...(cursor === undefined ? {} : { cursor }) });
+        const result = await pageResponse(profileId, cursor);
+        return encodeRpcResponse(request.id, {
+          result: JSON.parse(JSON.stringify(result)) as ControlObject,
+        });
+      }
       if (request.method === "client.session.usage.requests.list") {
         assert.deepEqual(Object.keys(params), ["profileId"]);
         catalogRequests.push(profileId);
@@ -689,6 +748,17 @@ function fixture(
         }
       : {}),
     profilePeer: {
+      ...(options.paged
+        ? {
+            pageSavedSessionRequests: (owner: typeof identity, cursor?: string) => {
+              assert.deepEqual(owner, identity);
+              if (!remote.pageSavedSessionRequests) throw new Error("paged reader unavailable");
+              const completion = remote.pageSavedSessionRequests(owner, cursor);
+              pageReads.push(observeRead(completion));
+              return completion;
+            },
+          }
+        : {}),
       ...createProfileEditorPeer(catalog, "saved-usage-test"),
       ...(remote.getAdmissionMetadata
         ? { getAdmissionMetadata: remote.getAdmissionMetadata.bind(remote) }
@@ -738,25 +808,38 @@ function fixture(
   let capturedUsage:
     | { action: (typeof workspace.actions)[string]; input: UIActionContext }
     | undefined;
+  let capturedOpen:
+    | { action: (typeof workspace.actions)[string]; input: UIActionContext }
+    | undefined;
+  let holdOpen = false;
   let replayUsageOnClose = false;
   let closeReplays = 0;
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
-      viewport: options.minimal ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
+      viewport:
+        options.minimal || options.paged ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
       actions: new Proxy(workspace.actions, {
         get(target, commandId, receiver) {
           if (
             commandId !== "savedUsage.refresh" &&
             commandId !== "savedUsage.inspect" &&
             commandId !== "workspace.saved-usage" &&
-            commandId !== "savedUsage.select.close"
+            commandId !== "savedUsage.select.close" &&
+            commandId !== "savedUsage.select.open"
           )
             return Reflect.get(target, commandId, receiver);
           return (input: UIActionContext) => {
             if (commandId === "savedUsage.inspect") capturedInspect = input;
             else if (commandId === "savedUsage.refresh") captured = input;
             const action = target[commandId];
+            if (commandId === "savedUsage.select.open" && action) {
+              capturedOpen = { action, input };
+              if (holdOpen) {
+                holdOpen = false;
+                return;
+              }
+            }
             if (commandId === "savedUsage.select.close" && replayUsageOnClose) {
               replayUsageOnClose = false;
               const opener = target["workspace.saved-usage"];
@@ -798,6 +881,17 @@ function fixture(
     contributorReads,
     catalogRequests,
     catalogReads,
+    pageRequests,
+    pageReads,
+    setPageResponse(next: typeof pageResponse) {
+      pageResponse = next;
+    },
+    get capturedOpen() {
+      return capturedOpen;
+    },
+    holdNextOpen() {
+      holdOpen = true;
+    },
     frame,
     setCatalogResponse(next: typeof catalogResponse) {
       catalogResponse = next;
@@ -840,6 +934,16 @@ function fixture(
       assert.ok(
         (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
       );
+      assert.ok((await renderer.user.idle()).ok);
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+    },
+    async enter(name: string): Promise<void> {
+      const target = renderer.screen.getByRole("button", { name });
+      for (let step = 0; step < 64 && renderer.screen.queryFocused() !== target.nodeId; step++)
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+      assert.ok(target.nodeId);
+      renderer.screen.assertFocus(target.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(renderer.native.acknowledgement.accepted, true);
     },
@@ -1331,6 +1435,239 @@ void test(
     assert.equal(f.requests.length, 3, "the new Session usage instance remains permitted");
     assert.match(f.capture(), /current-command-navigation-receipt/u);
     assert.equal(f.submitted, 0);
+  },
+);
+
+void test(
+  "saved usage pages reach older retained requests without replay",
+  { timeout: 20_000 },
+  async (t) => {
+    for (const minimal of [false, true]) {
+      const f = fixture(true, true, { paged: true, minimal });
+      t.after(() => f.dispose());
+      f.event({
+        kind: "submission.accepted",
+        submissionId: "retained-5",
+        disposition: "started",
+        execution: { ...execution, runId: "retained-page-selection" },
+      });
+      f.event({ kind: "submission.terminal", submissionId: "retained-5", outcome: "completed" });
+      t.diagnostic(minimal ? "older Minimal start" : "older Full start");
+      await f.renderer.user.idle();
+      await f.click("Usage");
+      const first = f.pageReads.at(-1);
+      assert.ok(first);
+      await settleRead(f.renderer, first);
+      t.diagnostic("older initial metadata settled");
+      assert.match(f.capture(), /Request 63 of 64 on this page/u);
+      assert.ok(
+        !f.capture().includes("completed request first"),
+        "live entries outside the page are not inserted",
+      );
+      await f.enter("Next");
+      assert.match(f.capture(), /Request 64 of 64 on this page/u);
+      assert.equal(f.pageRequests.length, 1, "selection does not prefetch pages");
+      const next = f.renderer.screen.getByRole("button", { name: "Next" });
+      assert.ok((await f.renderer.user.clickTarget(next)).ok);
+      await f.renderer.user.idle();
+      const older = f.pageReads.at(-1);
+      assert.ok(older && older !== first);
+      await settleRead(f.renderer, older);
+      t.diagnostic("older boundary metadata settled");
+      assert.deepEqual(f.pageRequests, [
+        { profileId: "work" },
+        { profileId: "work", cursor: "older-page" },
+      ]);
+      assert.match(f.capture(), /older-failed/u);
+      assert.match(f.capture(), /Saved view: provider-failed/u);
+      assert.equal(f.requests.length + f.inspections.length, 0);
+      await f.enter("Previous");
+      const newer = f.pageReads.at(-1);
+      assert.ok(newer && newer !== older);
+      await settleRead(f.renderer, newer);
+      t.diagnostic("older prior page restored");
+      assert.match(f.capture(), /Request 64 of 64 on this page/u);
+      await f.click("Next");
+      const again = f.pageReads.at(-1);
+      assert.ok(again && again !== newer);
+      await settleRead(f.renderer, again);
+      f.setResponse(async (profileId, submissionId) => ({
+        identity,
+        profileId,
+        submissionId,
+        status: "unknown",
+        calls: [],
+      }));
+      await f.enter("Open request");
+      assert.equal(f.requests.length, 0);
+      await f.enter("Refresh");
+      const receipt = f.usageReads.at(-1);
+      assert.ok(receipt);
+      await settleRead(f.renderer, receipt);
+      assert.deepEqual(f.requests, [{ profileId: "work", submissionId: "older-failed" }]);
+      t.diagnostic("older failed evidence settled");
+      await f.click("Close");
+      await f.click("Usage");
+      const fresh = f.pageReads.at(-1);
+      assert.ok(fresh);
+      await settleRead(f.renderer, fresh);
+      assert.match(f.capture(), /Request 63 of 64 on this page/u);
+      await f.click("Next");
+      await f.click("Next");
+      const olderAgain = f.pageReads.at(-1);
+      assert.ok(olderAgain);
+      await settleRead(f.renderer, olderAgain);
+      await f.enter("Next");
+      assert.match(f.capture(), /older-cancelled/u);
+      assert.match(f.capture(), /Saved view: unavailable/u);
+      await f.click("Open request");
+      await f.click("Refresh");
+      const cancelled = f.usageReads.at(-1);
+      assert.ok(cancelled);
+      await settleRead(f.renderer, cancelled);
+      assert.deepEqual(f.requests.at(-1), { profileId: "work", submissionId: "older-cancelled" });
+      await f.click("Inspect");
+      const inspection = f.contributorReads.at(-1);
+      assert.ok(inspection);
+      await settleRead(f.renderer, inspection);
+      assert.deepEqual(f.inspections, [{ profileId: "work", submissionId: "older-cancelled" }]);
+      t.diagnostic("older cancelled evidence settled");
+      await f.click("Close");
+      await f.click("Usage");
+      const lastOpen = f.pageReads.at(-1);
+      assert.ok(lastOpen);
+      await settleRead(f.renderer, lastOpen);
+      assert.match(f.capture(), /Request 63 of 64 on this page/u);
+      await f.click("Next");
+      await f.click("Next");
+      const lastPage = f.pageReads.at(-1);
+      assert.ok(lastPage);
+      await settleRead(f.renderer, lastPage);
+      await f.click("Next");
+      await f.click("Next");
+      assert.match(f.capture(), /older-no-view/u);
+      const beforeTerminal = f.pageRequests.length;
+      assert.equal(
+        f.renderer.screen.getByRole("button", { name: "Next" }).node?.state.disabled,
+        true,
+      );
+      assert.equal(
+        f.pageRequests.length,
+        beforeTerminal,
+        "the oldest boundary never wraps or fetches",
+      );
+      await f.enter("Open request");
+      await f.enter("Refresh");
+      const missing = f.usageReads.at(-1);
+      assert.ok(missing);
+      await settleRead(f.renderer, missing);
+      assert.deepEqual(f.requests.at(-1), { profileId: "work", submissionId: "older-no-view" });
+      assert.equal(f.submitted + f.decisions, 0);
+      t.diagnostic("older missing evidence settled");
+    }
+  },
+);
+
+void test(
+  "saved usage paging fences stale owners and preserves current task controls",
+  { timeout: 20_000 },
+  async (t) => {
+    for (const minimal of [false, true]) {
+      const f = fixture(true, true, { paged: true, minimal, active: true });
+      t.after(() => f.dispose());
+      f.event({
+        kind: "submission.accepted",
+        submissionId: "retained-5",
+        disposition: "started",
+        execution: { ...execution, runId: "retained-page-selection" },
+      });
+      f.event({ kind: "submission.terminal", submissionId: "retained-5", outcome: "completed" });
+      t.diagnostic(minimal ? "fences Minimal start" : "fences Full start");
+      await f.renderer.user.idle();
+      const history = JSON.stringify(f.workspace.session.snapshot?.projection);
+      await f.click("Usage");
+      const first = f.pageReads.at(-1);
+      assert.ok(first);
+      await settleRead(f.renderer, first);
+      assert.match(f.capture(), /Request 63 of 64 on this page/u);
+      t.diagnostic("fences initial metadata settled");
+      // Retain a real native origin, then move selection before replaying it.
+      f.holdNextOpen();
+      await f.click("Open request");
+      const old = f.capturedOpen;
+      assert.ok(old);
+      await f.click("Next");
+      await old.action(old.input);
+      assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
+      assert.match(f.capture(), /Request 64 of 64 on this page/u);
+      t.diagnostic("fences local selection changed");
+      for (const invalid of ["cursor", "history", "error"] as const) {
+        f.setPageResponse(async () => {
+          if (invalid === "error") throw new Error("private-page-error");
+          return {
+            identity:
+              invalid === "history" ? { ...identity, historyId: "foreign-history" } : identity,
+            profileId: "work",
+            cursor: invalid === "cursor" ? "wrong-cursor" : "older-page",
+            nextCursor: null,
+            metadataTiming: "current-records",
+            requests: [],
+          };
+        });
+        await f.click("Next");
+        const rejected = f.pageReads.at(-1);
+        assert.ok(rejected);
+        await settleRead(f.renderer, rejected, "rejected");
+        assert.match(f.capture(), /Request 64 of 64 on this page/u);
+        assert.match(f.capture(), /metadata unavailable/u);
+        assert.ok(!f.capture().includes("private-page-error"));
+      }
+      t.diagnostic("fences invalid metadata rejected");
+      const held = deferred<SavedSessionRequestPage>();
+      f.setPageResponse(() => held.promise);
+      await f.click("Next");
+      const pending = f.pageReads.at(-1);
+      assert.ok(pending?.pending);
+      t.diagnostic("fences held metadata pending");
+      const retiredUsage = f.capturedUsage;
+      assert.ok(retiredUsage);
+      await old.action(old.input);
+      assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
+      for (const name of ["Close", "Stop current task"]) paintedUsageButton(f.renderer, name);
+      await f.click("Stop current task");
+      assert.deepEqual(f.stops, [[identity, "unrelated-current-task", f.activeExecution]]);
+      t.diagnostic("fences current task stopped");
+      await f.click("Close");
+      assert.ok(pending.pending);
+      t.diagnostic("fences selector closed");
+      const beforeRetired = f.pageRequests.length;
+      await retiredUsage.action(retiredUsage.input);
+      assert.equal(
+        f.pageRequests.length,
+        beforeRetired,
+        "retired scope is rejected before metadata invocation",
+      );
+      held.resolve({
+        identity,
+        profileId: "work",
+        cursor: "older-page",
+        nextCursor: null,
+        metadataTiming: "current-records",
+        requests: [
+          {
+            submissionId: "stale-cancelled",
+            admissionSequence: "1",
+            recovery: "terminal",
+            viewStatus: null,
+          },
+        ],
+      });
+      await settleRead(f.renderer, pending);
+      assert.ok(!f.capture().includes("stale-cancelled"));
+      assert.equal(f.requests.length + f.inspections.length + f.submitted + f.decisions, 0);
+      assert.equal(JSON.stringify(f.workspace.session.snapshot?.projection), history);
+      t.diagnostic("fences late metadata settled");
+    }
   },
 );
 
