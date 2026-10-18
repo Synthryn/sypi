@@ -75,7 +75,10 @@ export interface ClientWorkspaceOptions {
   readonly profilePeer: ProfileEditorPeer &
     Pick<
       RemoteProfilePeer,
-      "getAdmissionMetadata" | "pageRecordedSessions" | "previewRecordedReply"
+      | "getAdmissionMetadata"
+      | "pageRecordedSessions"
+      | "previewRecordedReply"
+      | "pageRecordedMessages"
     > &
     Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
     Partial<

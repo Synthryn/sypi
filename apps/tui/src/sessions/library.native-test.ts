@@ -964,3 +964,101 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     }
   }
 });
+
+void test("Library explicitly opens canonical saved admission messages", async () => {
+  const selected = identity("message-session");
+  const reads: { selection: { submissionId: string; cursor?: string } | undefined }[] = [];
+  const context = {
+    connectionId: "connection",
+    profileId: "current-profile",
+    generation: 1,
+    connected: true,
+  };
+  const library = createRecordedSessionLibrary(
+    context,
+    {
+      async pageRecordedSessions() {
+        return { sessions: [selected], nextCursor: null, truncated: false };
+      },
+      async pageRecordedMessages(requestIdentity, selection) {
+        assert.deepEqual(requestIdentity, selected);
+        reads.push({ selection });
+        return {
+          identity: selected,
+          status: "available",
+          submissionId: "saved-submission",
+          profileId: "saved-profile",
+          admissionSequence: "17",
+          cursor: selection?.cursor ?? "first-cut",
+          nextCursor: selection?.cursor === "next-cut" ? null : "next-cut",
+          messages: [
+            {
+              sequence: "18",
+              kind: "user-message",
+              offset: 0,
+              text:
+                selection?.cursor === "next-cut"
+                  ? "NEXT-PAGE-TAIL"
+                  : Array.from({ length: 32 }, (_, index) => `saved text ${index}`).join("\n") +
+                    "\nFIRST-PAGE-TAIL",
+              final: true,
+            },
+          ],
+        };
+      },
+    },
+    () => {},
+  );
+  const renderer = testRender(library.source, {
+    viewport: { columns: 60, rows: 18 },
+    actions: library.actions,
+  });
+  async function idle() {
+    await renderer.user.idle();
+    await library.source.whenIdle();
+  }
+  async function click(role: "button" | "listitem", name: string) {
+    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    await idle();
+  }
+  try {
+    await click("button", "Refresh");
+    await click("listitem", "recorded-runtime / recorded-history / message-session");
+    assert.equal(reads.length, 0);
+    await click("button", "Read messages");
+    assert.equal(reads.length, 0, "opening the reader must not load text");
+    await click("button", "Load");
+    let seen = renderer.screen.captureText();
+    for (let step = 0; step < 12 && !seen.includes("FIRST-PAGE-TAIL"); step++) {
+      await click("button", "Down");
+      seen += "\n" + renderer.screen.captureText();
+    }
+    assert.match(seen, /FIRST-PAGE-TAIL/u);
+    await click("button", "Next");
+    assert.match(renderer.screen.captureText(), /NEXT-PAGE-TAIL/u);
+    assert.deepEqual(reads[1]?.selection, { submissionId: "saved-submission", cursor: "next-cut" });
+    await click("button", "Back");
+    assert.deepEqual(reads[2]?.selection, {
+      submissionId: "saved-submission",
+      cursor: "first-cut",
+    });
+    await click("button", "Close");
+    assert.ok(
+      renderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / message-session",
+      }).nodeId,
+    );
+    assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }).nodeId);
+    assert.equal(reads.length, 3);
+    await click("button", "Read messages");
+    library.updateContext({ ...context, generation: 2 }, undefined);
+    await idle();
+    assert.doesNotMatch(renderer.screen.captureText(), /This admission's saved messages/u);
+    assert.equal(reads.length, 3);
+  } finally {
+    renderer.dispose();
+    library.dispose();
+  }
+});

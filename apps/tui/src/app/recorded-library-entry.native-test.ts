@@ -9,6 +9,7 @@ import type {
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import type { RecordedMessagePage } from "../../../../packages/runtime/src/sessions/recorded-messages.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
@@ -67,6 +68,7 @@ function fixture(
   mode: "full" | "minimal",
   paging = true,
   previewRecordedReply?: NonNullable<RemoteProfilePeer["previewRecordedReply"]>,
+  pageRecordedMessages?: NonNullable<RemoteProfilePeer["pageRecordedMessages"]>,
 ) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
@@ -110,6 +112,7 @@ function fixture(
     profilePeer: {
       ...createProfileEditorPeer(catalog, "recorded-library-entry"),
       ...(previewRecordedReply ? { previewRecordedReply } : {}),
+      ...(pageRecordedMessages ? { pageRecordedMessages } : {}),
       ...(paging
         ? {
             pageRecordedSessions: (cursor?: string) =>
@@ -483,6 +486,160 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
         "unsent reply draft",
       );
+    } finally {
+      current.dispose();
+    }
+  }
+});
+
+void test("recorded message entry preserves current task controls and draft owners", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const reads: {
+      identity: RecordedMessagePage["identity"];
+      selection: { submissionId: string; cursor?: string } | undefined;
+      resolve: (value: RecordedMessagePage) => void;
+    }[] = [];
+    const current = fixture(
+      mode,
+      true,
+      undefined,
+      (identity, selection) =>
+        new Promise<RecordedMessagePage>((resolve) => reads.push({ identity, selection, resolve })),
+    );
+    const { renderer } = current;
+    async function clickDown() {
+      const receipt = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name: "Down" }),
+      );
+      assert.ok(receipt.ok);
+      assert.equal(receipt.value.pointer?.activated, true, "Pointer input must activate Down");
+      await current.idle();
+    }
+    async function readMessages() {
+      if (mode === "minimal") {
+        await current.click("button", "Read messages");
+        return;
+      }
+      const target = renderer.screen.getByRole("button", { name: "Read messages" });
+      for (let tabs = 0; tabs < 20 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        await current.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), target.nodeId);
+      const receipt = await renderer.user.keyboard({ key: "Enter" });
+      assert.ok(receipt.ok);
+      await current.idle();
+      assert.match(renderer.screen.captureText(), /This admission's saved messages/u);
+    }
+    async function settle(
+      index: number,
+      text: string,
+      cursor = "first-cut",
+      nextCursor: string | null = null,
+    ) {
+      const request = reads[index];
+      assert.ok(request);
+      request.resolve({
+        identity: request.identity,
+        status: "available",
+        submissionId: "saved-submission",
+        profileId: "saved-profile",
+        admissionSequence: "17",
+        cursor,
+        nextCursor,
+        messages: [{ sequence: "18", kind: "assistant-message", offset: 0, text, final: true }],
+      });
+      await current.idle();
+    }
+    try {
+      await current.click("textbox", "Message input");
+      assert.ok((await renderer.user.text("retained message draft")).ok);
+      await current.idle();
+      await current.open();
+      await current.click("button", "Refresh");
+      await current.settle(0, "messages");
+      await current.click("listitem", "stored-runtime / stored-history / messages");
+      assert.equal(reads.length, 0);
+      await readMessages();
+      assert.equal(reads.length, 0);
+      await current.click("button", "Load");
+      await settle(
+        0,
+        Array.from({ length: 48 }, (_, index) => `host saved line ${index}`).join("\n") +
+          "\nHOST-LONG-TAIL",
+        "first-cut",
+        "second-cut",
+      );
+      let seen = renderer.screen.captureText();
+      for (let step = 0; step < 16 && !seen.includes("HOST-LONG-TAIL"); step++) {
+        await clickDown();
+        seen += "\n" + renderer.screen.captureText();
+      }
+      assert.match(seen, /HOST-LONG-TAIL/u);
+      for (let index = 0; index < 48; index++)
+        assert.match(seen, new RegExp(`\\bhost saved line ${index}\\b`, "u"));
+      const tailPaint = renderer.screen.captureText();
+      const range = /Lines (\d+)–(\d+) \/ (\d+)/u.exec(tailPaint);
+      assert.ok(range);
+      assert.equal(Number(range[2]), Number(range[3]));
+      const visible = tailPaint
+        .split("\n")
+        .filter((text) => /host saved line \d+|HOST-LONG-TAIL/u.test(text));
+      assert.equal(Number(range[2]) - Number(range[1]) + 1, visible.length);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Down" }).node?.state.disabled,
+        true,
+      );
+      await current.click("button", "Next");
+      assert.deepEqual(reads[1]?.selection, {
+        submissionId: "saved-submission",
+        cursor: "second-cut",
+      });
+      await settle(1, "HOST-NEXT-TAIL", "second-cut");
+      assert.match(renderer.screen.captureText(), /HOST-NEXT-TAIL/u);
+      const staleLoad = current.retain("recordedMessages.load");
+      await current.click("button", "Load");
+      assert.equal(reads.length, 3);
+      if (mode === "full") {
+        const stopTargets = renderer.output.interaction.commandTargets.filter(
+          (target) => target.semanticCommandId === "workspace.stop",
+        );
+        const receipt = await renderer.user.keyboard({ key: "Escape" });
+        assert.ok(receipt.ok);
+        assert.ok(
+          stopTargets.some((target) => target.commandId === receipt.value.command?.commandId),
+        );
+        await current.idle();
+      } else await current.click("button", "Stop");
+      assert.deepEqual(current.stops, [
+        [
+          current.initial.stop.identity,
+          current.initial.stop.submissionId,
+          current.initial.stop.execution,
+        ],
+      ]);
+      await current.click("button", "Close");
+      assert.match(renderer.screen.captureText(), /Recorded session identities/u);
+      await staleLoad();
+      await settle(2, "LATE-CLOSED-TEXT");
+      assert.doesNotMatch(renderer.screen.captureText(), /LATE-CLOSED-TEXT/u);
+      assert.equal(reads.length, 3);
+      await readMessages();
+      await staleLoad();
+      await current.idle();
+      assert.equal(reads.length, 3, "retained callbacks cannot load a reopened reader");
+      await current.click("button", "Load");
+      const replaced = capture("personal");
+      current.workspace.updateSnapshot(replaced.snapshot, replaced.frame, undefined, replaced.stop);
+      await settle(3, "LATE-OLD-OWNER-TEXT");
+      assert.doesNotMatch(renderer.screen.captureText(), /LATE-OLD-OWNER-TEXT/u);
+      await current.click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "retained message draft",
+      );
+      assert.match(renderer.screen.captureText(), /Retained transcript/u);
+      assert.deepEqual(current.effects, []);
     } finally {
       current.dispose();
     }

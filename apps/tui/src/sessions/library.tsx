@@ -22,9 +22,14 @@ import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
+import { collectSceneNodeIds } from "@sytui/jsx";
+import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
-type RecordedSessionPeer = Pick<RemoteProfilePeer, "pageRecordedSessions" | "previewRecordedReply">;
+type RecordedSessionPeer = Pick<
+  RemoteProfilePeer,
+  "pageRecordedSessions" | "previewRecordedReply" | "pageRecordedMessages"
+>;
 
 interface RecordedReplyRequest {
   readonly identity: EventHistoryIdentity;
@@ -93,6 +98,27 @@ export function createRecordedSessionLibrary(
   let previous: (string | undefined)[] = [];
   let selected: EventHistoryIdentity | undefined;
   let recordedReply: RecordedReplyState | undefined;
+  let messages: ReturnType<typeof createRecordedMessagesViewer> | undefined;
+  let unsubscribeMessages: (() => void) | undefined;
+  let entryId = allocateNodeId();
+  let entryOrigins: readonly string[] = [];
+  function closeMessages() {
+    unsubscribeMessages?.();
+    unsubscribeMessages = undefined;
+    const instance = messages;
+    messages = undefined;
+    entryId = allocateNodeId();
+    entryOrigins = [];
+    instance?.dispose();
+    if (!disposed) appSource.invalidate();
+  }
+  function forwardMessages(
+    command: keyof ReturnType<typeof createRecordedMessagesViewer>["actions"],
+    action: UIActionContext,
+  ) {
+    if (!messages || disposed || closed) return;
+    messages.actions[command](action);
+  }
   const filter = new TextInputController({ maxLength: 256 });
   const selection = new ListController({
     items: [],
@@ -118,6 +144,7 @@ export function createRecordedSessionLibrary(
   const appSource = createAppSource({
     initialState: null,
     render: (_state, renderContext) => {
+      if (messages) return messages.source.render(messages.source.getSnapshot(), renderContext);
       const columns = renderContext?.viewport.columns ?? 80;
       const rows = renderContext?.viewport.rows ?? 24;
       const compact = columns < 80 || rows <= 24;
@@ -175,7 +202,7 @@ export function createRecordedSessionLibrary(
         toolbarRows +
         1 + // paging status
         Number(searchNotice) +
-        (hasSelection ? 2 + previewStatusRows + provenance.length : 0) +
+        (hasSelection ? 3 + previewStatusRows + provenance.length : 0) +
         Number(hasList) + // identity count
         Number(boundedResults);
       const bodyCapacity = Math.max(1, Math.min(3, rows - fixedRows - Number(hasList)));
@@ -207,6 +234,12 @@ export function createRecordedSessionLibrary(
           </Stack>
         );
       }
+      const readButton = (
+        <Button id={entryId} label="Read messages" commandId="library.messages" style={rowStyle}>
+          Read messages
+        </Button>
+      );
+      entryOrigins = hasSelection ? [...collectSceneNodeIds(readButton)] : [];
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Recorded session identities" className="bold" style={rowStyle} />
@@ -265,7 +298,7 @@ export function createRecordedSessionLibrary(
             <Stack
               direction="column"
               gap={0}
-              style={{ layout: { height: { kind: "cells", value: 2 + previewRows }, padding: 0 } }}
+              style={{ layout: { height: { kind: "cells", value: 3 + previewRows }, padding: 0 } }}
             >
               <Text text={selectedLine?.text ?? "Selected identity"} style={rowStyle} />
               <Button
@@ -276,6 +309,7 @@ export function createRecordedSessionLibrary(
               >
                 Preview saved reply
               </Button>
+              {readButton}
               {recordedReply?.kind === "pending" ? (
                 <Stack
                   direction="column"
@@ -407,6 +441,9 @@ export function createRecordedSessionLibrary(
     updateRows();
   });
   function clearPreview() {
+    closeMessages();
+    entryId = allocateNodeId();
+    entryOrigins = [];
     previewRevision++;
     recordedReply = undefined;
   }
@@ -426,7 +463,15 @@ export function createRecordedSessionLibrary(
     );
   }
   function previewSelectedReply() {
-    if (!available() || loading || !selected || recordedReply?.kind === "pending" || !peer) return;
+    if (
+      !available() ||
+      loading ||
+      messages ||
+      !selected ||
+      recordedReply?.kind === "pending" ||
+      !peer
+    )
+      return;
     const request: RecordedReplyRequest = Object.freeze({
       identity: Object.freeze({ ...selected }),
       context: Object.freeze({ ...context }),
@@ -464,7 +509,8 @@ export function createRecordedSessionLibrary(
   }
   async function read(target: string | undefined, history: (string | undefined)[]) {
     const requestPeer = peer;
-    if (!available() || loading || !requestPeer || !requestPeer.pageRecordedSessions) return;
+    if (!available() || loading || messages || !requestPeer || !requestPeer.pageRecordedSessions)
+      return;
     const request = ++revision;
     loading = true;
     clearPreview();
@@ -504,13 +550,53 @@ export function createRecordedSessionLibrary(
     updateRows();
   }
   function navigate(action: UIActionContext, commandId: string) {
-    if (!available() || loading) return;
+    if (!available() || loading || messages) return;
     dispatchControllerAction(selection, action, { commandId });
     appSource.invalidate();
   }
   return {
     source,
     actions: {
+      "library.messages": (action: UIActionContext) => {
+        if (
+          !available() ||
+          loading ||
+          !selected ||
+          messages ||
+          !action ||
+          action.commandId !== "library.messages" ||
+          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
+          !entryOrigins.includes(action.nodeId)
+        )
+          return;
+        const identity = { ...selected };
+        messages = createRecordedMessagesViewer(
+          () => ({
+            ...context,
+            identity,
+            open:
+              !closed && !disposed && selected !== undefined && sameIdentity(selected, identity),
+          }),
+          peer,
+          closeMessages,
+        );
+        unsubscribeMessages = messages.source.subscribe(() => appSource.invalidate());
+        appSource.invalidate();
+      },
+      "recordedMessages.load": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.load", action),
+      "recordedMessages.next": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.next", action),
+      "recordedMessages.previous": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.previous", action),
+      "recordedMessages.close": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.close", action),
+      "recordedMessages.up": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.up", action),
+      "recordedMessages.down": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.down", action),
+      "recordedMessages.scroll": (action: UIActionContext) =>
+        forwardMessages("recordedMessages.scroll", action),
       "selection.previous": (action: UIActionContext) => navigate(action, "selection.previous"),
       "selection.next": (action: UIActionContext) => navigate(action, "selection.next"),
       "selection.first": (action: UIActionContext) => navigate(action, "selection.first"),
@@ -527,7 +613,7 @@ export function createRecordedSessionLibrary(
           ? read(previous[previous.length - 1], previous.slice(0, -1))
           : Promise.resolve(),
       "library.select": (action: UIActionContext) => {
-        if (!available() || loading) return;
+        if (!available() || loading || messages) return;
         const result = dispatchControllerAction(selection, action, {
           commandId: "selection.select",
         });
