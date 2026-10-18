@@ -15,7 +15,7 @@ import {
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
-import { createMultilineComposer } from "../composer/composer.tsx";
+import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
 import { createTranscriptNavigation } from "../transcript/navigation.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
@@ -73,6 +73,7 @@ export function createRuntimeClientShell(
   fullBranding = false,
   getPalette: () => PresentationPalette | undefined = () => undefined,
   presentation: "full" | "minimal" = "full",
+  submitKey?: MultilineComposerOptions["submitKey"],
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -98,6 +99,7 @@ export function createRuntimeClientShell(
   const composer = createMultilineComposer({
     controller: draft,
     height: 3,
+    ...(submitKey === undefined ? {} : { submitKey }),
     submit: () => submit(),
     getState: () => {
       const selectedPalette = getPalette();

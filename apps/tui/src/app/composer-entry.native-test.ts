@@ -280,7 +280,12 @@ void test("workspace composer actions cannot submit or expand behind profile and
   const workspace = createClientWorkspace({
     initialSnapshot: initial.snapshot,
     initialSnapshotFrame: initial.frame,
-    profilePeer: createProfileEditorPeer(catalog, "composer-workspace"),
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, "composer-workspace"),
+      async listReportedModels(): Promise<never> {
+        assert.fail("composer interaction must not discover provider models");
+      },
+    },
     sendFrame: async (frame) => {
       sent.push(frame.slice());
     },
@@ -571,6 +576,146 @@ void test("draft content edits away and back survive admission and RPC settlemen
       } finally {
         current.dispose();
       }
+    }
+  }
+});
+
+void test("submission key option reaches both presentation composers", async () => {
+  for (const presentationMode of ["full", "minimal"] as const) {
+    const initial = capture();
+    const catalog = new ProfileDraftCatalog({
+      profiles: new Map([
+        [
+          execution.profileId,
+          {
+            status: "available" as const,
+            definition: {
+              id: execution.profileId,
+              displayName: "Work",
+              revision: "1",
+              sections: {},
+            },
+          },
+        ],
+      ]),
+      schemas: {
+        authReferences: { kind: "object", fields: {} },
+        appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+        permissionRequests: { kind: "object", fields: {} },
+        pluginConfiguration: { kind: "namespaces" },
+      },
+      builtin: {
+        revision: "1",
+        sections: {
+          authReferences: {},
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(), model: new Set() },
+    });
+    const sent: Uint8Array[] = [];
+    const workspace = createClientWorkspace({
+      initialSnapshot: initial.snapshot,
+      initialSnapshotFrame: initial.frame,
+      profilePeer: {
+        ...createProfileEditorPeer(catalog, `submit-key-${presentationMode}`),
+        async listReportedModels(): Promise<never> {
+          assert.fail("composer interaction must not discover provider models");
+        },
+      },
+      sendFrame: async (frame) => {
+        sent.push(frame.slice());
+      },
+      requestResync: (reason) => assert.fail(reason),
+      presentationMode,
+      submitKey: "control-enter",
+    });
+    const renderer = testRender(workspace.source, {
+      viewport: { columns: 120, rows: 40 },
+      actions: workspace.actions,
+    });
+    const idle = async (): Promise<void> => {
+      await Promise.resolve();
+      await renderer.user.idle();
+    };
+    const submissions = (): Uint8Array[] =>
+      sent.filter((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        return envelope.kind === "request" && envelope.method === "client.session.submit";
+      });
+
+    try {
+      await idle();
+      const showSession = workspace.actions["workspace.session"];
+      assert.ok(showSession);
+      await showSession();
+      await idle();
+      assert.ok(renderer.screen.captureText().includes("Ctrl+Enter sends"));
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.text("first ")).ok, true);
+      assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+      await idle();
+      assert.deepEqual(submissions(), []);
+      assert.equal((await renderer.user.text("second 資料")).ok, true);
+      await idle();
+      const exactDraft = "first \nsecond 資料";
+      assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+      await idle();
+      const firstSubmission = submissions()[0];
+      assert.ok(firstSubmission);
+      const submitted = request(firstSubmission);
+      assert.equal(submitted.payload.text, exactDraft);
+      assert.deepEqual({ ...submitted.execution }, execution);
+      assert.equal(submissions().length, 1);
+
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.text("pointer send")).ok, true);
+      await idle();
+      assert.equal(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+        true,
+      );
+      await idle();
+      const pointerSubmission = submissions()[1];
+      assert.ok(pointerSubmission);
+      assert.equal(request(pointerSubmission).payload.text, "pointer send");
+      assert.equal(submissions().length, 2);
+
+      workspace.disconnect();
+      await idle();
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.text("disconnected draft")).ok, true);
+      await idle();
+      assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+      await idle();
+      assert.equal(submissions().length, 2);
+      assert.ok(renderer.screen.captureText().includes("Disconnected"));
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      workspace.source.dispose();
     }
   }
 });

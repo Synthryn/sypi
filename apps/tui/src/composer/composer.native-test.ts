@@ -387,3 +387,110 @@ void test("configured Send colors remain painted across collapsed and expanded d
     controller.dispose();
   }
 });
+
+void test("configured submission key preserves explicit intent and multiline draft", async () => {
+  const submissions: string[] = [];
+  const controller = new TextInputController({ multiline: true, maxLength: 4_096 });
+  const collapsedDraft = "Pinned words 資料 👩🏽‍💻\n".repeat(8);
+  controller.setValue(collapsedDraft);
+  let disabled = false;
+  let invalidComposer: ReturnType<typeof createMultilineComposer> | undefined;
+  const composer = createMultilineComposer({
+    controller,
+    submitKey: "control-enter",
+    getState: () => ({ disabled, status: "idle" }),
+    submit: () => {
+      submissions.push(controller.snapshot.value);
+    },
+    collapseThreshold: 80,
+  });
+  const renderer = testRender(composer.source, {
+    viewport: { columns: 48, rows: 18 },
+    actions: composer.actions,
+  });
+
+  try {
+    for (const submitKey of ["invalid", null]) {
+      assert.throws(() => {
+        invalidComposer = createMultilineComposer({
+          controller,
+          submit: () => {},
+          // Exercise the JavaScript boundary that bypasses the TypeScript option union.
+          submitKey: submitKey as never,
+          getState: () => ({ disabled: false, status: "idle" }),
+        });
+      }, /submitKey/u);
+    }
+    await renderer.user.idle();
+    assert.ok(renderer.screen.captureText().includes("Draft preserved; Ctrl+Enter sends"));
+    const expandButton = renderer.screen.getByRole("button", { name: "Expand message draft" });
+    if (renderer.screen.queryFocused() !== expandButton.nodeId) {
+      assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+      await renderer.user.idle();
+    }
+    assert.equal(renderer.screen.queryFocused(), expandButton.nodeId);
+    assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+    await renderer.user.idle();
+    assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
+    assert.equal(controller.snapshot.value, collapsedDraft);
+    assert.deepEqual(submissions, []);
+
+    controller.setValue("");
+    composer.update();
+    await renderer.user.idle();
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("textbox", { name: "Message input" }),
+        )
+      ).ok,
+      true,
+    );
+    assert.equal((await renderer.user.text("first  ")).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(controller.snapshot.value, "first  \n");
+    assert.deepEqual(submissions, []);
+    assert.equal((await renderer.user.text("second")).ok, true);
+    await renderer.user.idle();
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["shift"] })).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      (await renderer.user.paste("資料/very-long-unbroken-path-👩🏽‍💻.json\nlast  ")).ok,
+      true,
+    );
+    await renderer.user.idle();
+    const exactDraft = "first  \nsecond\n資料/very-long-unbroken-path-👩🏽‍💻.json\nlast  ";
+    assert.equal(controller.snapshot.value, exactDraft);
+    assert.deepEqual(submissions, []);
+
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    await renderer.user.idle();
+    assert.deepEqual(submissions, [exactDraft]);
+    assert.equal(controller.snapshot.value, exactDraft);
+
+    disabled = true;
+    composer.update();
+    await renderer.user.idle();
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    await renderer.user.idle();
+    assert.deepEqual(submissions, [exactDraft]);
+    assert.equal(controller.snapshot.value, exactDraft);
+
+    disabled = false;
+    composer.update();
+    await renderer.user.idle();
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.deepEqual(submissions, [exactDraft, exactDraft]);
+    await renderer.user.idle();
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    invalidComposer?.dispose();
+    composer.dispose();
+    controller.dispose();
+  }
+});

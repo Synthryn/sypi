@@ -14,6 +14,7 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
+import type { MultilineComposerOptions } from "../composer/composer.tsx";
 import {
   createCommandApprovalView,
   type CommandApprovalDecisionTarget,
@@ -103,6 +104,7 @@ export interface ClientWorkspaceOptions {
   >;
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
+  readonly submitKey?: MultilineComposerOptions["submitKey"];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -709,6 +711,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.presentationMode === "full",
     currentPalette,
     options.presentationMode ?? "full",
+    options.submitKey,
   );
   const session = createClientSession(
     (snapshot) => {

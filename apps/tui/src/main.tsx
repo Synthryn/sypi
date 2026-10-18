@@ -33,6 +33,7 @@ import type {
 } from "../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/managed-files.ts";
 import { createClientWorkspace } from "./app/client-app.tsx";
+import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
   parsePresentationArguments,
   selectPresentation,
@@ -377,6 +378,7 @@ export interface PrivateNativeApplicationOptions {
   readonly commandPolicy?: RuntimeCommandPolicy;
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
   readonly presentation?: PresentationMode;
+  readonly submitKey?: MultilineComposerOptions["submitKey"];
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
     workspace: PrivateNativeWorkspace,
@@ -386,6 +388,7 @@ export interface PrivateNativeApplicationOptions {
 
 interface ParsedApplicationCommand {
   readonly presentation: PresentationMode;
+  readonly submitKey?: MultilineComposerOptions["submitKey"];
   readonly runtime:
     | {
         readonly stateDirectory: string;
@@ -412,6 +415,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let socketPath: string | undefined;
   let userCredentialPath: string | undefined;
   let fixtureProvider = false;
+  let submitKey: MultilineComposerOptions["submitKey"];
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
   let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
@@ -422,6 +426,14 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     const option = args[index];
     const value = args[index + 1];
     if (option === "--ui") {
+      index++;
+    } else if (option === "--submit-key") {
+      if (submitKey !== undefined) throw new Error("--submit-key may be specified only once");
+      if (!value || value.startsWith("--"))
+        throw new Error("--submit-key requires exactly one value: enter or control-enter");
+      if (value !== "enter" && value !== "control-enter")
+        throw new Error("--submit-key must be enter or control-enter");
+      submitKey = value;
       index++;
     } else if (option === "--state-directory" && value) {
       stateDirectory = resolve(value);
@@ -480,7 +492,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--submit-key enter|control-enter] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal] [--submit-key enter|control-enter]",
       );
     }
   }
@@ -502,7 +514,12 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       throw new Error(
         "attach mode requires both socket and user credential paths, without runtime options",
       );
-    return { presentation, runtime: { socketPath, userCredentialPath }, fixtureProvider: false };
+    return {
+      presentation,
+      ...(submitKey === undefined ? {} : { submitKey }),
+      runtime: { socketPath, userCredentialPath },
+      fixtureProvider: false,
+    };
   }
   if (!stateDirectory)
     throw new Error(
@@ -576,6 +593,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
         };
   return {
     presentation,
+    ...(submitKey === undefined ? {} : { submitKey }),
     runtime: {
       stateDirectory,
       workspaceDirectory,
@@ -665,6 +683,7 @@ export async function runPrivateNativeApplication(
     workspace = createClientWorkspace({
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
+      ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),
       profilePeer,
       providerLabel: initial.providerLabel,
       ...(initial.nextDestination === undefined
@@ -855,6 +874,7 @@ async function main(): Promise<void> {
     await runPrivateNativeApplication({
       attach: parsed.runtime,
       presentation: parsed.presentation,
+      ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
     });
     return;
   }
@@ -863,6 +883,7 @@ async function main(): Promise<void> {
     stateDirectory: parsed.runtime.stateDirectory,
     workspaceDirectory: parsed.runtime.workspaceDirectory,
     presentation: parsed.presentation,
+    ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
     ...(provider === undefined ? {} : { provider }),
     ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
     ...(parsed.runtime.commandPolicy === undefined

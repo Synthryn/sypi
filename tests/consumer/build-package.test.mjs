@@ -965,6 +965,58 @@ test("one private package launches either selected SyTUI presentation", async ()
     assert.equal(existsSync(stateDirectory), false);
     assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
 
+    const invalidSubmitKeys = [
+      {
+        args: [
+          "--submit-key",
+          "--state-directory",
+          stateDirectory,
+          "--workspace",
+          workspaceDirectory,
+        ],
+        message: /--submit-key requires exactly one value/u,
+      },
+      {
+        args: [
+          "--submit-key",
+          "unsupported",
+          "--state-directory",
+          stateDirectory,
+          "--workspace",
+          workspaceDirectory,
+        ],
+        message: /--submit-key must be enter or control-enter/u,
+      },
+      {
+        args: [
+          "--submit-key",
+          "enter",
+          "--submit-key",
+          "control-enter",
+          "--state-directory",
+          stateDirectory,
+          "--workspace",
+          workspaceDirectory,
+        ],
+        message: /--submit-key may be specified only once/u,
+      },
+    ];
+    for (const { args, message } of invalidSubmitKeys) {
+      const invalidSubmitKey = spawnSync(join(binDirectory, "sypi"), args, {
+        cwd: workspaceDirectory,
+        env: installEnvironment,
+        encoding: "utf8",
+        stdio: "pipe",
+        timeout: 5_000,
+      });
+      assert.equal(invalidSubmitKey.error, undefined, invalidSubmitKey.error?.message);
+      assert.equal(invalidSubmitKey.signal, null);
+      assert.equal(invalidSubmitKey.status, 1);
+      assert.match(invalidSubmitKey.stderr, message);
+      assert.equal(existsSync(stateDirectory), false);
+      assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
+    }
+
     mkdirSync(stateDirectory, { mode: 0o700 });
     const physicalStateDirectory = realpathSync(stateDirectory);
     const physicalWorkspaceDirectory = realpathSync(workspaceDirectory);
@@ -1012,8 +1064,9 @@ test("one private package launches either selected SyTUI presentation", async ()
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
-    async function launchInstalledPresentation(mode) {
+    async function launchInstalledPresentation(mode, submitKey) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
+      const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
       const command = [
         join(binDirectory, "sypi"),
         "--socket-path",
@@ -1021,6 +1074,7 @@ test("one private package launches either selected SyTUI presentation", async ()
         "--user-credential",
         credentialPath,
         ...presentationArguments,
+        ...submitKeyArguments,
       ];
       const uiProcess = spawn("python3", ["-c", ptySupervisor, ...command], {
         cwd: physicalWorkspaceDirectory,
@@ -1065,6 +1119,7 @@ test("one private package launches either selected SyTUI presentation", async ()
 
       const readinessLabels = [
         mode === "full" ? "SyPi" : "Menu",
+        submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends",
         "Session",
         "Profiles",
         "Approvals",
@@ -1194,8 +1249,10 @@ test("one private package launches either selected SyTUI presentation", async ()
       );
     }
 
-    await launchInstalledPresentation("full");
-    await launchInstalledPresentation("minimal");
+    for (const mode of ["full", "minimal"]) {
+      await launchInstalledPresentation(mode);
+      await launchInstalledPresentation(mode, "control-enter");
+    }
 
     runtimeProcess.kill("SIGTERM");
     await waitForLine(

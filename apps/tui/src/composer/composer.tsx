@@ -14,6 +14,7 @@ import {
 export interface MultilineComposerOptions {
   readonly controller: TextInputController;
   readonly submit: () => void;
+  readonly submitKey?: "enter" | "control-enter";
   readonly getState: () => {
     readonly disabled: boolean;
     readonly status: "idle" | "error";
@@ -25,6 +26,10 @@ export interface MultilineComposerOptions {
 }
 
 export function createMultilineComposer(options: MultilineComposerOptions) {
+  const { submitKey = "enter" } = options;
+  if (submitKey !== "enter" && submitKey !== "control-enter") {
+    throw new TypeError("submitKey must be 'enter' or 'control-enter'");
+  }
   const maximumHeight =
     options.height === undefined || !Number.isFinite(options.height)
       ? undefined
@@ -43,6 +48,8 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
     initialState: 0,
     render: (_revision) => {
       const state = options.getState();
+      const submitHint = submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends";
+      const idleSubmitHint = state.status === "error" ? undefined : submitHint;
       const draft = options.controller.snapshot.value;
       if (draft !== countedDraft) {
         characterCount = 0;
@@ -84,7 +91,14 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             >
               send
             </Button>
-            <Text text={state.message ?? "Draft preserved; expand to edit"} />
+            <Text
+              text={
+                state.message ??
+                (idleSubmitHint === undefined
+                  ? "Draft preserved; expand to edit"
+                  : `Draft preserved; ${idleSubmitHint}`)
+              }
+            />
           </Stack>
         );
       }
@@ -117,7 +131,10 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               {
                 commandId: "message.submit",
                 disabled: state.disabled,
-                keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
+                keyboardRoutes:
+                  submitKey === "control-enter"
+                    ? [{ keys: ["Control+Enter"] }]
+                    : [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
                 pointerRoutes: [],
               },
             ]}
@@ -144,7 +161,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
           >
             send
           </Button>
-          <Text text={state.message ?? ""} />
+          <Text text={state.message ?? idleSubmitHint ?? ""} />
         </Stack>
       );
     },
