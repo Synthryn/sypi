@@ -18,12 +18,13 @@ import { createInterface } from "node:readline";
 import { isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
-import { observeOwnedProcessRSS } from "./process-rss.mjs";
+import { observeOwnedProcessRSS, observeOwnedStartupRSS } from "./process-rss.mjs";
 
 const ROOT = resolvePath(fileURLToPath(new URL("../", import.meta.url)));
 const CASE = "private startup workload retains all samples and resource limits";
 const CATALOG_CASE = "private catalog startup distinguishes empty and 300 recorded sessions";
 const RSS_CATALOG_CASE = "private catalog startup records owned runtime RSS";
+const OWNED_RSS_CATALOG_CASE = "private catalog startup records owned runtime and client RSS";
 const CATALOG_SEED = "catalog-v1";
 const LABELS = ["first-process", "repeated-process-2", "repeated-process-3"];
 const READY = "SyPi private runtime ready";
@@ -80,6 +81,27 @@ const CLIENT = `
       ...(catalog === undefined ? {} : { catalog }),
       ...(attachedAtNs === undefined ? {} : { attachedAtNs }),
     }) + "\\n");
+    if (process.env["SYPI_OWNED_RSS_CHECKPOINT"] === "true") {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const done = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          process.stdin.removeListener("data", released);
+          process.stdin.removeListener("end", released);
+          process.stdin.removeListener("error", done);
+          process.stdin.pause();
+          if (error) reject(error); else resolve();
+        };
+        const released = () => done();
+        const timer = setTimeout(() => done(new Error("RSS checkpoint release timed out")), 2000);
+        process.stdin.once("data", released);
+        process.stdin.once("end", released);
+        process.stdin.once("error", done);
+        process.stdin.resume();
+      });
+    }
   } finally {
     await connection?.close();
   }
@@ -386,7 +408,7 @@ async function runSample(index, label, paths, env, options = {}) {
     runtime: {
       ready: false,
       maxRSS: unknown(
-        options.runtimeRSS
+        options.runtimeRSS || options.ownedRSS
           ? "runtime high-water RSS is unavailable; current RSS is not a peak"
           : "Node ChildProcess has no per-child resourceUsage; no OS sampler is used",
       ),
@@ -416,6 +438,10 @@ async function runSample(index, label, paths, env, options = {}) {
   let clientWatch;
   let readyAt;
   let attachStarted;
+  const releaseClient = () => {
+    if (options.ownedRSS && client?.stdin && !client.stdin.destroyed && !client.stdin.writableEnded)
+      client.stdin.end();
+  };
 
   try {
     admitPhase(options.workDeadline, 1, "sample startup");
@@ -469,8 +495,9 @@ async function runSample(index, label, paths, env, options = {}) {
         SYPI_TEST_SOCKET: socketPath,
         SYPI_TEST_CREDENTIAL: credentialPath,
         ...(options.catalogRead ? { SYPI_CATALOG_READ: "true" } : {}),
+        ...(options.ownedRSS ? { SYPI_OWNED_RSS_CHECKPOINT: "true" } : {}),
       },
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: [options.ownedRSS ? "pipe" : "ignore", "pipe", "ignore"],
     });
     clientWatch = watch(client);
     const line = await clientWatch.line(
@@ -503,7 +530,19 @@ async function runSample(index, label, paths, env, options = {}) {
         "provider/network instrumentation is unavailable for the measured runtime",
       );
     }
-    if (options.runtimeRSS) {
+    if (options.ownedRSS) {
+      try {
+        sample.ownedStartupRSS = await observeOwnedStartupRSS(runtime, client, {
+          expectedGroup: runtime.pid,
+          deadline: options.workDeadline,
+          checkpoint: "after-authenticated-catalog-snapshot",
+        });
+        if (sample.ownedStartupRSS.status !== "measured")
+          fail(sample, "owned-startup-rss", new Error(sample.ownedStartupRSS.reason));
+      } finally {
+        releaseClient();
+      }
+    } else if (options.runtimeRSS) {
       sample.runtime.rss = await observeOwnedProcessRSS(runtime, {
         expectedGroup: runtime.pid,
         deadline: options.workDeadline,
@@ -554,6 +593,7 @@ async function runSample(index, label, paths, env, options = {}) {
       sample.timingsNs.readyToSnapshotAttempt = duration(readyAt);
     fail(sample, sample.runtime.ready ? "attach" : "startup", error);
   } finally {
+    releaseClient();
     try {
       await closeClient(
         sample,
@@ -1134,7 +1174,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
   return result;
 }
 
-async function runCatalogWorkload(caseName, runtimeRSS = false) {
+async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false) {
   const deadline = now() + 150_000_000_000n;
   const workDeadline = deadline - 20_000_000_000n;
   assert.equal(process.versions.node.split(".")[0], "22", "workload requires prepared Node 22");
@@ -1193,7 +1233,25 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
             checkpoint: "after-authenticated-catalog-snapshot",
             semantics: "current owned runtime RSS only; not high-water, heap, or tree RSS",
           }
-        : unknown("Node ChildProcess has no per-child resourceUsage; no OS sampler is used"),
+        : unknown(
+            ownedRSS
+              ? "runtime current RSS is reported in ownedStartupProcesses; runtime peak is unavailable"
+              : "Node ChildProcess has no per-child resourceUsage; no OS sampler is used",
+          ),
+      ...(ownedRSS
+        ? {
+            ownedStartupProcesses: {
+              source:
+                "/bin/ps -p <owned runtime PID>,<owned client PID>,<controller PID> -o pid=,ppid=,pgid=,rss=",
+              unit: "KiB",
+              checkpoint: "after-authenticated-catalog-snapshot",
+              window:
+                "observer.startedAtNs through observer.endedAtNs, process.hrtime.bigint nanoseconds",
+              semantics:
+                "same-query current RSS of named runtime and authenticated catalog client only; controller excluded; shared pages double-counted; non-atomic window; not peak, arbitrary tree, unique physical memory, whole interactive TUI, or a performance win",
+            },
+          }
+        : {}),
       concurrentProcessTree: unknown(
         "no process-tree RSS census; per-process peaks are not summed",
       ),
@@ -1313,6 +1371,7 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
       const emptySample = await runSample(1, "empty-catalog", empty, env, {
         catalogRead: true,
         runtimeRSS,
+        ownedRSS,
         deadline,
         workDeadline,
         allowForcedTermination: false,
@@ -1323,7 +1382,8 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
       if (
         emptySample.shutdown.processGroup?.status !== "empty" ||
         !emptySample.client.closeObserved ||
-        emptySample.runtime.rss?.observer?.cleanupComplete === false
+        emptySample.runtime.rss?.observer?.cleanupComplete === false ||
+        emptySample.ownedStartupRSS?.observer?.cleanupComplete === false
       )
         cleanupIncomplete = true;
     }
@@ -1332,6 +1392,7 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
       const populatedSample = await runSample(2, "300-recorded-sessions", populated, env, {
         catalogRead: true,
         runtimeRSS,
+        ownedRSS,
         deadline,
         workDeadline,
         allowForcedTermination: false,
@@ -1343,7 +1404,8 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
       const runtimeClosed =
         populatedSample.shutdown.processGroup?.status === "empty" &&
         populatedSample.client.closeObserved &&
-        populatedSample.runtime.rss?.observer?.cleanupComplete !== false;
+        populatedSample.runtime.rss?.observer?.cleanupComplete !== false &&
+        populatedSample.ownedStartupRSS?.observer?.cleanupComplete !== false;
       if (runtimeClosed) {
         const journalAfter = await catalogJournalSnapshot(
           populated,
@@ -1451,6 +1513,21 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
     expectedArchiveHash,
     "prepared archive changed or disappeared during measurement",
   );
+  if (ownedRSS) {
+    for (const sample of measured) {
+      const rss = sample.ownedStartupRSS;
+      assert.equal(rss.status, "measured");
+      assert.notEqual(rss.runtime.pid, rss.client.pid);
+      assert.equal(rss.runtime.parentPID, process.pid);
+      assert.equal(rss.client.parentPID, process.pid);
+      assert.ok(rss.runtime.currentKiB > 0 && rss.client.currentKiB > 0);
+      assert.equal(rss.currentKiB, rss.runtime.currentKiB + rss.client.currentKiB);
+      assert.equal(rss.observer.cleanupComplete, true);
+      assert.ok(BigInt(rss.observer.endedAtNs) <= BigInt(rss.observer.deadlineAtNs));
+      assert.equal(sample.runtime.maxRSS.status, "unknown");
+      assert.equal(sample.processTreeMaxRSS.status, "unknown");
+    }
+  }
   if (runtimeRSS) {
     for (const sample of measured) {
       assert.equal(sample.runtime.rss.status, "measured");
@@ -1580,6 +1657,9 @@ async function runCatalogWorkload(caseName, runtimeRSS = false) {
 }
 
 await test(CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(CATALOG_CASE));
+await test(OWNED_RSS_CATALOG_CASE, { timeout: 160_000 }, () =>
+  runCatalogWorkload(OWNED_RSS_CATALOG_CASE, false, true),
+);
 await test(RSS_CATALOG_CASE, { timeout: 160_000 }, () =>
   runCatalogWorkload(RSS_CATALOG_CASE, true),
 );

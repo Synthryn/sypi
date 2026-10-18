@@ -2,11 +2,21 @@ import { ChildProcess, spawn } from "node:child_process";
 import { clearTimeout } from "node:timers";
 
 const now = () => process.hrtime.bigint();
+const liveHandle = (handle) =>
+  handle instanceof ChildProcess &&
+  Number.isSafeInteger(handle.pid) &&
+  handle.pid > 0 &&
+  handle.exitCode === null &&
+  handle.signalCode === null;
+
+export function observeOwnedStartupRSS(runtime, client, options) {
+  return observeOwnedProcessRSS(runtime, { ...options, startupClient: client ?? null });
+}
 
 // Benchmark-only observation: a live ChildProcess is required, not a PID authority claim.
 export async function observeOwnedProcessRSS(
   child,
-  { expectedGroup, deadline, checkpoint, onObserver },
+  { expectedGroup, deadline, checkpoint, onObserver, startupClient },
 ) {
   const started = now();
   const observer = { startedAtNs: started.toString(), endedAtNs: null, cleanupComplete: true };
@@ -23,14 +33,20 @@ export async function observeOwnedProcessRSS(
     return { ...result, checkpoint, observer: facts };
   };
   const unknown = (reason) => finish({ status: "unknown", reason });
+  const pair = startupClient !== undefined;
+  const clientPID = startupClient?.pid;
   const live = () =>
-    child instanceof ChildProcess &&
-    Number.isSafeInteger(child.pid) &&
-    child.pid > 0 &&
-    child.exitCode === null &&
-    child.signalCode === null &&
-    !exited;
+    liveHandle(child) &&
+    !exited &&
+    (!pair ||
+      (liveHandle(startupClient) &&
+        !clientExited &&
+        startupClient.pid === clientPID &&
+        clientPID !== child.pid &&
+        clientPID !== process.pid &&
+        child.pid !== process.pid));
   let exited = false;
+  let clientExited = false;
   if (!live() || !Number.isSafeInteger(expectedGroup) || expectedGroup <= 0) {
     return unknown("owned child is retired or identity is unavailable");
   }
@@ -39,6 +55,10 @@ export async function observeOwnedProcessRSS(
     exited = true;
   };
   child.once("exit", onExit);
+  const onClientExit = () => {
+    clientExited = true;
+  };
+  if (pair) startupClient.once("exit", onClientExit);
   try {
     const availableMs = Number((deadline - now()) / 1_000_000n);
     if (availableMs < 300) return unknown("observer deadline capacity is unavailable");
@@ -54,10 +74,19 @@ export async function observeOwnedProcessRSS(
         settled = true;
         resolve(facts);
       };
-      const ps = spawn("/bin/ps", ["-p", String(pid), "-o", "pid=,pgid=,rss="], {
-        env: { LC_ALL: "C", LANG: "C" },
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const ps = spawn(
+        "/bin/ps",
+        [
+          "-p",
+          pair ? `${pid},${clientPID},${process.pid}` : String(pid),
+          "-o",
+          pair ? "pid=,ppid=,pgid=,rss=" : "pid=,pgid=,rss=",
+        ],
+        {
+          env: { LC_ALL: "C", LANG: "C" },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
       observer.pid = ps.pid ?? null;
       observer.cleanupComplete = false;
       let output = "";
@@ -132,6 +161,45 @@ export async function observeOwnedProcessRSS(
     if (!observer.cleanupComplete) return unknown(result.reason);
     if (!live() || child.pid !== pid) return unknown("owned child retired during observation");
     if (result.reason) return unknown(result.reason);
+    if (pair) {
+      const lines = result.output.trim().split("\n");
+      const rows = lines.map((line) =>
+        /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/u.exec(line)?.slice(1).map(Number),
+      );
+      if (rows.length !== 3 || rows.some((row) => !row || !row.every(Number.isSafeInteger)))
+        return unknown("RSS census returned incomplete or malformed identities");
+      const identities = new Map(rows.map((row) => [row[0], row]));
+      const runtime = identities.get(pid);
+      const client = identities.get(clientPID);
+      const controller = identities.get(process.pid);
+      if (
+        identities.size !== 3 ||
+        !runtime ||
+        !client ||
+        !controller ||
+        runtime[1] !== process.pid ||
+        client[1] !== process.pid ||
+        runtime[2] !== expectedGroup ||
+        expectedGroup !== pid ||
+        client[2] !== controller[2] ||
+        controller[2] <= 0 ||
+        runtime[3] <= 0 ||
+        client[3] <= 0 ||
+        !Number.isSafeInteger(runtime[3] + client[3])
+      )
+        return unknown("RSS census parent/group or resident size did not match");
+      return finish({
+        status: "measured",
+        runtime: { pid, parentPID: runtime[1], group: runtime[2], currentKiB: runtime[3] },
+        client: { pid: clientPID, parentPID: client[1], group: client[2], currentKiB: client[3] },
+        currentKiB: runtime[3] + client[3],
+        unit: "KiB",
+        source:
+          "/bin/ps -p <owned runtime PID>,<owned client PID>,<controller PID> -o pid=,ppid=,pgid=,rss=",
+        semantics:
+          "same-query current RSS of two named startup actors; shared pages double-counted; non-atomic observation window; not tree, peak, unique physical memory, whole interactive TUI, or a performance win",
+      });
+    }
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/u.exec(result.output);
     if (!match) return unknown("RSS observer returned empty or malformed output");
     const [observedPID, group, currentKiB] = match.slice(1).map(Number);
@@ -154,5 +222,6 @@ export async function observeOwnedProcessRSS(
     });
   } finally {
     child.removeListener("exit", onExit);
+    if (pair) startupClient.removeListener("exit", onClientExit);
   }
 }

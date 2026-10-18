@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
-import { observeOwnedProcessRSS } from "./process-rss.mjs";
+import { observeOwnedProcessRSS, observeOwnedStartupRSS } from "./process-rss.mjs";
+
+const spawnChild = (detached) =>
+  spawn(process.execPath, ["-e", 'process.send("ready"); setInterval(() => {}, 1000)'], {
+    detached,
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
 
 const ownership = (role, identity) =>
   process.stdout.write(
@@ -13,6 +19,65 @@ const ownership = (role, identity) =>
       ...identity,
     })}\n`,
   );
+
+await test(
+  "owned startup process census measures both live participants and refuses incomplete identities",
+  { timeout: 20_000 },
+  async () => {
+    const runtime = spawnChild(true);
+    const client = spawnChild(false);
+    ownership("fixture", { pid: runtime.pid, group: runtime.pid });
+    ownership("fixture", { pid: client.pid, group: null });
+    const closed = [runtime, client].map((child) => once(child, "close"));
+    const options = () => ({
+      expectedGroup: runtime.pid,
+      deadline: process.hrtime.bigint() + 2_000_000_000n,
+      checkpoint: "unit-owned-startup",
+      onObserver: (identity) => ownership("observer", identity),
+    });
+    try {
+      await Promise.all(
+        [runtime, client].map((child) =>
+          once(child, "message", { signal: AbortSignal.timeout(3_000) }),
+        ),
+      );
+      const measured = await observeOwnedStartupRSS(runtime, client, options());
+      ownership("observer-result", measured.observer);
+      assert.equal(measured.status, "measured");
+      assert.equal(measured.runtime.pid, runtime.pid);
+      assert.equal(measured.client.pid, client.pid);
+      assert.ok(measured.runtime.currentKiB > 0 && measured.client.currentKiB > 0);
+      assert.equal(measured.currentKiB, measured.runtime.currentKiB + measured.client.currentKiB);
+      assert.equal(measured.observer.cleanupComplete, true);
+      const mismatch = await observeOwnedStartupRSS(runtime, client, {
+        ...options(),
+        expectedGroup: runtime.pid + 1,
+      });
+      ownership("observer-result", mismatch.observer);
+      assert.equal(mismatch.status, "unknown");
+      assert.equal((await observeOwnedStartupRSS(runtime, undefined, options())).status, "unknown");
+      assert.equal((await observeOwnedStartupRSS(runtime, runtime, options())).status, "unknown");
+    } finally {
+      for (const child of [runtime, client])
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      let timer;
+      try {
+        await Promise.race([
+          Promise.all(closed),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("owned fixtures did not close")), 3000);
+            timer.unref();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const retired = await observeOwnedStartupRSS(runtime, client, options());
+    assert.equal(retired.status, "unknown");
+    assert.equal(retired.observer.pid, undefined);
+  },
+);
 
 await test(
   "owned process RSS preserves identity and refuses stale observations",
