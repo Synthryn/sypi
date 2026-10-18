@@ -1,0 +1,407 @@
+/** @jsxImportSource sytui */
+import {
+  createAppSource,
+  createControllerSource,
+  createInputRef,
+  type UIActionContext,
+} from "sytui";
+import {
+  Button,
+  Dialog,
+  Input,
+  List,
+  ListController,
+  Stack,
+  Text,
+  TextInputController,
+  dispatchControllerAction,
+} from "sytui/ui";
+import { allocateNodeId } from "../presentation/node-id.ts";
+import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type {
+  EffectiveMcpSettings,
+  McpSettingsScope,
+} from "../../../../packages/runtime/src/mcp/settings.ts";
+
+export interface McpEditorIdentity {
+  readonly profileId: string;
+  readonly sessionId: string;
+  readonly generation: number;
+  readonly open: boolean;
+  readonly connected: boolean;
+}
+const scopeOrder = ["global", "project", "profile"] as const;
+type Peer = Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clearMcpSettings">;
+type Action = (action?: UIActionContext) => void | Promise<void>;
+
+function same(left: McpEditorIdentity, right: McpEditorIdentity): boolean {
+  return (
+    left.profileId === right.profileId &&
+    left.sessionId === right.sessionId &&
+    left.generation === right.generation &&
+    left.open === right.open &&
+    left.connected === right.connected
+  );
+}
+
+export function createMcpSettingsEditor(options: {
+  readonly peer: Peer;
+  readonly getIdentity: () => McpEditorIdentity;
+  readonly onClose: () => void;
+  readonly invokerId: string;
+}) {
+  let captured = { ...options.getIdentity() };
+  let settings: EffectiveMcpSettings | undefined;
+  let scope: McpSettingsScope = "project";
+  let enabled = false;
+  let busy = false;
+  let disposed = false;
+  let closed = false;
+  let sequence = 0;
+  let openEpoch = 0;
+  let status = "Refresh to read preferences";
+  const serverId = new TextInputController({ maxLength: 128 });
+  const serverIdRef = createInputRef(serverId);
+  const listId = allocateNodeId();
+  const selection = new ListController({
+    items: [],
+    activeId: null,
+    selectedId: null,
+    controlled: true,
+  });
+  const actions: Record<string, Action> = {};
+  function rows() {
+    return Object.entries(settings?.servers ?? {}).map(([id, value]) => ({
+      id,
+      label: `${id}: ${value.definition.enabled ? "enabled" : "disabled"} · ${value.source}`,
+    }));
+  }
+  function updateRows(): void {
+    const items = rows();
+    const selectedId = items.some(({ id }) => id === serverId.snapshot.value)
+      ? serverId.snapshot.value
+      : null;
+    selection.setItemsAndState(items, {
+      activeId: selectedId ?? items[0]?.id ?? null,
+      selectedIds: selectedId === null ? [] : [selectedId],
+      selectionAnchorId: null,
+    });
+  }
+  function replaceSettings(next: EffectiveMcpSettings | undefined): void {
+    for (const id of Object.keys(settings?.servers ?? {}))
+      Reflect.deleteProperty(actions, `mcp.server.${id}`);
+    settings = next;
+    updateRows();
+  }
+  function reconcile(): void {
+    if (disposed || closed) return;
+    const next = options.getIdentity();
+    if (!same(captured, next)) {
+      captured = { ...next };
+      openEpoch++;
+      sequence++;
+      replaceSettings(undefined);
+      busy = false;
+      serverId.setValue("");
+      enabled = false;
+      status = "Refresh to read preferences";
+      bindActions();
+    }
+  }
+  function available(): boolean {
+    return !disposed && !closed && captured.open && captured.connected;
+  }
+  function current(identity: McpEditorIdentity, token: number): boolean {
+    reconcile();
+    return available() && token === sequence && same(identity, captured);
+  }
+  const app = createAppSource({
+    initialState: null,
+    render: (_state, context) => {
+      reconcile();
+      const selected = settings?.servers[serverId.snapshot.value];
+      const canSave =
+        available() &&
+        !busy &&
+        settings !== undefined &&
+        selected !== undefined &&
+        scopeOrder.indexOf(scope) >= scopeOrder.indexOf(selected.source);
+      const canClear = canSave && selected?.source === scope;
+      const visibleSettings = settings;
+      const items = rows().map((item) => {
+        const commandId = `mcp.server.${item.id}`;
+        actions[commandId] = bindAction((action) => {
+          if (!action || !available() || busy || settings !== visibleSettings) return;
+          const result = dispatchControllerAction(selection, action, {
+            commandId: "selection.select",
+          });
+          if (!result.ok || result.value.snapshot.selectedId !== item.id) return;
+          serverId.setValue(item.id);
+        });
+        return { ...item, commandId, disabled: !available() || busy };
+      });
+      return (
+        <Dialog
+          id="mcp-settings"
+          open={!closed && captured.open}
+          label="MCP preferences"
+          title="MCP preferences"
+          columns={context?.viewport.columns ?? 80}
+          invokerId={options.invokerId}
+          dismissible
+          closeCommandId="mcp.close"
+          closeLabel="Close"
+        >
+          <Stack direction="column">
+            <Text>Enablement is a preference, not permission or a connection.</Text>
+            <Text>
+              Transport and authentication editing unavailable. Stored hidden scope layers
+              unavailable.
+            </Text>
+            <Text>
+              {!captured.connected
+                ? "Unavailable · disconnected"
+                : busy
+                  ? "Loading preferences"
+                  : status}
+            </Text>
+            <Button label="Refresh" commandId="mcp.refresh" disabled={!available() || busy} />
+            <List
+              id={listId}
+              controller={selection}
+              label="Effective servers"
+              maxVisibleItems={4}
+              items={items}
+              emptyLabel="No effective servers loaded"
+            />
+            <Stack direction="row">
+              <Button
+                label="Previous server"
+                commandId="selection.previous"
+                disabled={!available() || busy || items.length === 0}
+              />
+              <Button
+                label="Next server"
+                commandId="selection.next"
+                disabled={!available() || busy || items.length === 0}
+              />
+            </Stack>
+            {serverIdRef.attach(
+              <Input
+                label="Existing server ID"
+                controller={serverId}
+                disabled={!available() || busy}
+              />,
+            )}
+            <Text>
+              {selected
+                ? `Effective ${serverId.snapshot.value}: ${selected.definition.enabled ? "enabled" : "disabled"} · source ${selected.source}`
+                : "Select an existing server"}
+            </Text>
+            <Text>
+              {settings ? `Settings revision: ${settings.revision}` : "Settings revision: unread"}
+            </Text>
+            <Text>
+              {selected && scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
+                ? "Save and clear unavailable · selected scope is below the effective source"
+                : selected && selected.source !== scope
+                  ? "Save creates an override from the effective definition; clearing this scope is unavailable"
+                  : "Editing the visible stored layer only"}
+            </Text>
+            <Text>{`Write scope: ${scope} · draft: ${enabled ? "enabled" : "disabled"}`}</Text>
+            <Stack direction="row">
+              {scopeOrder.map((value) => (
+                <Button
+                  label={`Scope ${value}`}
+                  commandId={`mcp.scope.${value}`}
+                  disabled={!available() || busy}
+                />
+              ))}
+            </Stack>
+            <Stack direction="row">
+              <Button
+                label="Enable preference"
+                commandId="mcp.enable"
+                disabled={!available() || busy}
+              />
+              <Button
+                label="Disable preference"
+                commandId="mcp.disable"
+                disabled={!available() || busy}
+              />
+              <Button label="Save" commandId="mcp.save" disabled={!canSave} />
+              <Button label="Clear override" commandId="mcp.clear" disabled={!canClear} />
+            </Stack>
+          </Stack>
+        </Dialog>
+      );
+    },
+  });
+  const source = createControllerSource({ source: app, controllers: { serverId, selection } });
+  const unsubscribe = serverId.subscribe(() => {
+    updateRows();
+    app.invalidate();
+  });
+  async function run(operation: "refresh" | "save" | "clear"): Promise<void> {
+    reconcile();
+    if (!available() || busy) return;
+    const previous = settings;
+    const id = serverId.snapshot.value;
+    const selected = previous?.servers[id];
+    const definition = selected?.definition;
+    if (operation !== "refresh" && (!previous || !definition)) return;
+    if (operation === "clear" && selected?.source !== scope) return;
+    if (
+      operation === "save" &&
+      selected &&
+      scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
+    )
+      return;
+    const identity = captured;
+    const token = ++sequence;
+    const targetScope = scope;
+    const targetEnabled = enabled;
+    busy = true;
+    app.invalidate();
+    try {
+      if (operation !== "refresh" && previous && definition) {
+        const result =
+          operation === "save"
+            ? await options.peer.setMcpSettings(
+                identity.profileId,
+                targetScope,
+                previous.revision,
+                { ...definition, enabled: targetEnabled },
+              )
+            : await options.peer.clearMcpSettings(
+                identity.profileId,
+                targetScope,
+                previous.revision,
+                id,
+              );
+        if (!current(identity, token)) return;
+        replaceSettings(undefined);
+        if (result.status === "conflict") {
+          status = "Revision conflict · Refresh before saving again";
+          return;
+        }
+      }
+      // A mutation requires a fresh readback; its revision alone is not a settings snapshot.
+      if (!current(identity, token)) return;
+      const result = await options.peer.getMcpSettings(identity.profileId);
+      if (!current(identity, token)) return;
+      replaceSettings(result);
+      status =
+        operation === "refresh"
+          ? "Preferences loaded"
+          : operation === "save"
+            ? "Preference saved · no activation or grant"
+            : "Override cleared · inheritance restored";
+    } catch {
+      if (current(identity, token)) {
+        replaceSettings(undefined);
+        status =
+          operation === "refresh"
+            ? "Read failed · Refresh to retry"
+            : "Change outcome unknown · Refresh to reconcile";
+      }
+    } finally {
+      if (current(identity, token)) {
+        busy = false;
+        app.invalidate();
+      }
+    }
+  }
+  function bindAction(action: Action): Action {
+    const identity = captured;
+    const epoch = openEpoch;
+    return (context) => {
+      reconcile();
+      if (disposed || closed || !captured.open || epoch !== openEpoch || !same(identity, captured))
+        return;
+      return action(context);
+    };
+  }
+  function bindActions(): void {
+    actions["mcp.refresh"] = bindAction(() => run("refresh"));
+    actions["mcp.save"] = bindAction(() => run("save"));
+    actions["mcp.clear"] = bindAction(() => run("clear"));
+    actions["mcp.close"] = bindAction(() => {
+      closed = true;
+      sequence++;
+      replaceSettings(undefined);
+      app.invalidate();
+      options.onClose();
+    });
+    actions["mcp.enable"] = bindAction(() => {
+      if (available() && !busy) {
+        enabled = true;
+        app.invalidate();
+      }
+    });
+    actions["mcp.disable"] = bindAction(() => {
+      if (available() && !busy) {
+        enabled = false;
+        app.invalidate();
+      }
+    });
+    for (const commandId of [
+      "selection.previous",
+      "selection.next",
+      "selection.first",
+      "selection.last",
+    ])
+      actions[commandId] = bindAction((action) => {
+        if (!action || !available() || busy) return;
+        const result = selection.dispatch({ kind: "command", commandId });
+        if (!result.ok) return;
+        const id = result.value.snapshot.activeId;
+        if (id !== null && settings?.servers[id]) serverId.setValue(id);
+      });
+    for (const value of scopeOrder)
+      actions[`mcp.scope.${value}`] = bindAction(() => {
+        if (available() && !busy) {
+          scope = value;
+          app.invalidate();
+        }
+      });
+  }
+  bindActions();
+  function reopen(): void {
+    if (disposed) return;
+    const next = options.getIdentity();
+    if (!next.open || !next.connected) return;
+    if (!same(captured, next)) {
+      serverId.setValue("");
+      enabled = false;
+    }
+    captured = { ...next };
+    openEpoch++;
+    sequence++;
+    closed = false;
+    busy = false;
+    replaceSettings(undefined);
+    status = "Refresh to read preferences";
+    bindActions();
+    app.invalidate();
+  }
+  return {
+    source,
+    actions,
+    reopen,
+    invalidate: () => {
+      if (disposed || closed) return;
+      reconcile();
+      app.invalidate();
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      sequence++;
+      unsubscribe();
+      source.dispose();
+      serverId.dispose();
+      selection.dispose();
+    },
+  };
+}
