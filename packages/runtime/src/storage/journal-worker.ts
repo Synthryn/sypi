@@ -46,6 +46,20 @@ export interface JournalDiscoveryBatch {
   readonly truncated: boolean;
 }
 
+interface JournalSubmissionPageRowRead {
+  readonly submissionId: string;
+  readonly admissionSequence: string;
+  readonly recovery: RecoveryState;
+}
+
+interface JournalSubmissionPageRead {
+  readonly identity: EventHistoryIdentity;
+  readonly clientId: string;
+  readonly sequenceCut: string;
+  readonly afterSequence: string | null;
+  readonly submissions: readonly JournalSubmissionPageRowRead[];
+}
+
 export interface JournalSessionDiscoveryScope {
   readonly runtimeId: string;
   readonly historyId: string;
@@ -142,6 +156,13 @@ export type JournalCommand =
       readonly type: "discover";
       readonly identity: EventHistoryIdentity;
       readonly clientId: string;
+    }
+  | {
+      readonly type: "journal-submission-page";
+      readonly identity: EventHistoryIdentity;
+      readonly clientId: string;
+      readonly sequenceCut: string | null;
+      readonly afterSequence: string | null;
     }
   | { readonly type: "discover-sessions"; readonly scope: JournalSessionDiscoveryScope }
   | {
@@ -259,6 +280,36 @@ function validSessionId(value: unknown): value is string {
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
 }
+
+const SUBMISSION_RECOVERY_SQL = `CASE
+  WHEN NOT EXISTS (
+    SELECT 1 FROM journal_effects AS effect
+    WHERE effect.runtime_id = submission.runtime_id
+      AND effect.history_id = submission.history_id
+      AND effect.session_id = submission.session_id
+      AND effect.client_id = submission.client_id
+      AND effect.submission_id = submission.submission_id
+  ) THEN 'pending'
+  WHEN EXISTS (
+    SELECT 1 FROM journal_effects AS effect
+    WHERE effect.runtime_id = submission.runtime_id
+      AND effect.history_id = submission.history_id
+      AND effect.session_id = submission.session_id
+      AND effect.client_id = submission.client_id
+      AND effect.submission_id = submission.submission_id
+      AND effect.outcome IS NULL
+  ) THEN 'outcome-unknown'
+  WHEN NOT EXISTS (
+    SELECT 1 FROM journal_effects AS effect
+    WHERE effect.runtime_id = submission.runtime_id
+      AND effect.history_id = submission.history_id
+      AND effect.session_id = submission.session_id
+      AND effect.client_id = submission.client_id
+      AND effect.submission_id = submission.submission_id
+      AND effect.outcome <> 'completed'
+  ) THEN 'completed'
+  ELSE 'terminal'
+END`;
 
 function sequenceValue(database: Database): string {
   const row = database
@@ -545,35 +596,7 @@ function discoverSubmissions(
   const rows = database
     .prepare(
       `SELECT submission.submission_id, submission.admission_sequence,
-         CASE
-           WHEN NOT EXISTS (
-             SELECT 1 FROM journal_effects AS effect
-             WHERE effect.runtime_id = submission.runtime_id
-               AND effect.history_id = submission.history_id
-               AND effect.session_id = submission.session_id
-               AND effect.client_id = submission.client_id
-               AND effect.submission_id = submission.submission_id
-           ) THEN 'pending'
-           WHEN EXISTS (
-             SELECT 1 FROM journal_effects AS effect
-             WHERE effect.runtime_id = submission.runtime_id
-               AND effect.history_id = submission.history_id
-               AND effect.session_id = submission.session_id
-               AND effect.client_id = submission.client_id
-               AND effect.submission_id = submission.submission_id
-               AND effect.outcome IS NULL
-           ) THEN 'outcome-unknown'
-           WHEN NOT EXISTS (
-             SELECT 1 FROM journal_effects AS effect
-             WHERE effect.runtime_id = submission.runtime_id
-               AND effect.history_id = submission.history_id
-               AND effect.session_id = submission.session_id
-               AND effect.client_id = submission.client_id
-               AND effect.submission_id = submission.submission_id
-               AND effect.outcome <> 'completed'
-           ) THEN 'completed'
-           ELSE 'terminal'
-         END AS recovery
+         ${SUBMISSION_RECOVERY_SQL} AS recovery
        FROM journal_submissions AS submission
        WHERE submission.runtime_id = ? AND submission.history_id = ?
          AND submission.session_id = ? AND submission.client_id = ?
@@ -603,6 +626,88 @@ function discoverSubmissions(
         recovery: row.recovery,
       })),
     truncated,
+  };
+}
+
+function pageSubmissions(
+  database: Database,
+  identity: EventHistoryIdentity,
+  clientId: string,
+  sequenceCut: string | null,
+  afterSequence: string | null,
+): JournalSubmissionPageRead {
+  const fields = [identity.runtimeId, identity.historyId, identity.sessionId, clientId];
+  if (
+    fields.some(
+      (value) =>
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        value.includes("\0"),
+    )
+  ) {
+    throw new TypeError("journal submission page identity is invalid");
+  }
+  const cut = sequenceCut ?? sequenceValue(database);
+  if (
+    !validSequence(cut) ||
+    (sequenceCut === null
+      ? afterSequence !== null
+      : afterSequence !== null && (afterSequence === "0" || !validSequence(afterSequence))) ||
+    (afterSequence !== null && compareSequences(afterSequence, cut) > 0)
+  ) {
+    throw new TypeError("journal submission page cursor is invalid");
+  }
+  if (sequenceCut !== null && compareSequences(cut, sequenceValue(database)) > 0) {
+    throw new TypeError("journal submission page cursor is from the future");
+  }
+
+  const rows = database
+    .prepare(
+      `SELECT submission.submission_id, submission.admission_sequence,
+         ${SUBMISSION_RECOVERY_SQL} AS recovery
+       FROM journal_submissions AS submission
+       WHERE submission.runtime_id = ? AND submission.history_id = ?
+         AND submission.session_id = ? AND submission.client_id = ?
+         AND (length(submission.admission_sequence) < length(?)
+           OR (length(submission.admission_sequence) = length(?)
+             AND submission.admission_sequence COLLATE BINARY <= ? COLLATE BINARY))
+         AND (? IS NULL OR length(submission.admission_sequence) < length(?)
+           OR (length(submission.admission_sequence) = length(?)
+             AND submission.admission_sequence COLLATE BINARY < ? COLLATE BINARY))
+       ORDER BY length(submission.admission_sequence) DESC,
+         submission.admission_sequence COLLATE BINARY DESC,
+         submission.submission_id COLLATE BINARY DESC
+       LIMIT ?`,
+    )
+    .all(
+      identity.runtimeId,
+      identity.historyId,
+      identity.sessionId,
+      clientId,
+      cut,
+      cut,
+      cut,
+      afterSequence,
+      afterSequence,
+      afterSequence,
+      afterSequence,
+      MAX_JOURNAL_DISCOVERY_RESULTS + 1,
+    ) as unknown as {
+    readonly submission_id: string;
+    readonly admission_sequence: string;
+    readonly recovery: RecoveryState;
+  }[];
+  return {
+    identity: { ...identity },
+    clientId,
+    sequenceCut: cut,
+    afterSequence,
+    submissions: rows.map((row) => ({
+      submissionId: row.submission_id,
+      admissionSequence: row.admission_sequence,
+      recovery: row.recovery,
+    })),
   };
 }
 
@@ -1836,6 +1941,15 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "discover":
             value = discoverSubmissions(database, message.identity, message.clientId);
+            break;
+          case "journal-submission-page":
+            value = pageSubmissions(
+              database,
+              message.identity,
+              message.clientId,
+              message.sequenceCut,
+              message.afterSequence,
+            );
             break;
           case "conversation-append":
             value = appendConversationRecord(database, message.write);

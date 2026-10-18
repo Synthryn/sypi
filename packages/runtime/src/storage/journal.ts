@@ -14,6 +14,10 @@ import {
   type ConversationTextPage,
 } from "./conversation-text.ts";
 import {
+  parseJournalSubmissionPageRows,
+  type JournalSubmissionPageRow,
+} from "./journal-submission-pages.ts";
+import {
   decodeConversationCut,
   decodeConversationRecord,
   prepareConversationCut,
@@ -96,6 +100,12 @@ export interface Journal {
 
 export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
+}
+
+interface JournalSubmissionPage {
+  readonly submissions: readonly JournalDiscoverySubmission[];
+  readonly cursor: string;
+  readonly nextCursor: string | undefined;
 }
 
 export class JournalConflictError extends Error {
@@ -181,6 +191,13 @@ function validIdentifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
+}
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function validFaithfulIdentifier(value: unknown): value is string {
+  return validIdentifier(value) && utf8Decoder.decode(utf8Encoder.encode(value)) === value;
 }
 
 function validSequence(value: unknown): value is string {
@@ -412,6 +429,121 @@ function checkedDiscoveryTarget(
   };
 }
 
+interface JournalSubmissionPageCursor {
+  readonly scope: {
+    readonly runtimeId: string;
+    readonly historyId: string;
+    readonly sessionId: string;
+    readonly clientId: string;
+  };
+  readonly sequenceCut: string;
+  readonly afterSequence: string | null;
+}
+
+const JOURNAL_SUBMISSION_PAGE_PURPOSE = "journal-submissions-page-v1";
+const MAX_JOURNAL_SUBMISSION_PAGE_CURSOR_BYTES = 8192;
+const MAX_JOURNAL_SUBMISSION_PAGE_CURSOR_LENGTH = 16384;
+
+function invalidJournalSubmissionPageCursor(): never {
+  throw new TypeError("journal submission page cursor is invalid, foreign, future, or stale");
+}
+
+function sameJournalSubmissionPageScope(
+  left: JournalSubmissionPageCursor["scope"],
+  right: JournalSubmissionPageCursor["scope"],
+): boolean {
+  return (
+    left.runtimeId === right.runtimeId &&
+    left.historyId === right.historyId &&
+    left.sessionId === right.sessionId &&
+    left.clientId === right.clientId
+  );
+}
+
+function createJournalSubmissionPageCursor(
+  cursor: JournalSubmissionPageCursor,
+  key: Buffer,
+): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      purpose: JOURNAL_SUBMISSION_PAGE_PURPOSE,
+      scope: cursor.scope,
+      sequenceCut: cursor.sequenceCut,
+      afterSequence: cursor.afterSequence,
+    }),
+  ).toString("base64url");
+  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
+}
+
+function checkedJournalSubmissionPageCursor(
+  value: unknown,
+  scope: JournalSubmissionPageCursor["scope"],
+  key: Buffer,
+): JournalSubmissionPageCursor {
+  if (typeof value !== "string" || value.length > MAX_JOURNAL_SUBMISSION_PAGE_CURSOR_LENGTH)
+    return invalidJournalSubmissionPageCursor();
+  const parts = value.split(".");
+  if (parts.length !== 2) return invalidJournalSubmissionPageCursor();
+  const [payload, signature] = parts;
+  if (
+    typeof payload !== "string" ||
+    typeof signature !== "string" ||
+    !/^[A-Za-z0-9_-]+$/u.test(payload) ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(signature)
+  )
+    return invalidJournalSubmissionPageCursor();
+  const actual = Buffer.from(signature, "base64url");
+  const expected = createHmac("sha256", key).update(payload).digest();
+  if (
+    actual.length !== expected.length ||
+    actual.toString("base64url") !== signature ||
+    !timingSafeEqual(actual, expected)
+  )
+    return invalidJournalSubmissionPageCursor();
+  const bytes = Buffer.from(payload, "base64url");
+  if (
+    bytes.length > MAX_JOURNAL_SUBMISSION_PAGE_CURSOR_BYTES ||
+    bytes.toString("base64url") !== payload
+  )
+    return invalidJournalSubmissionPageCursor();
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(utf8Decoder.decode(bytes));
+  } catch {
+    return invalidJournalSubmissionPageCursor();
+  }
+  if (
+    !isRecord(decoded) ||
+    !exactKeys(decoded, ["purpose", "scope", "sequenceCut", "afterSequence"]) ||
+    decoded["purpose"] !== JOURNAL_SUBMISSION_PAGE_PURPOSE ||
+    !isRecord(decoded["scope"]) ||
+    !exactKeys(decoded["scope"], ["runtimeId", "historyId", "sessionId", "clientId"]) ||
+    !validFaithfulIdentifier(decoded["scope"]["runtimeId"]) ||
+    !validFaithfulIdentifier(decoded["scope"]["historyId"]) ||
+    !validFaithfulIdentifier(decoded["scope"]["sessionId"]) ||
+    !validFaithfulIdentifier(decoded["scope"]["clientId"]) ||
+    !validSequenceCut(decoded["sequenceCut"]) ||
+    (decoded["afterSequence"] !== null &&
+      (!validSequence(decoded["afterSequence"]) ||
+        BigInt(decoded["afterSequence"]) > BigInt(decoded["sequenceCut"])))
+  )
+    return invalidJournalSubmissionPageCursor();
+  const cursorScope = {
+    runtimeId: decoded["scope"]["runtimeId"],
+    historyId: decoded["scope"]["historyId"],
+    sessionId: decoded["scope"]["sessionId"],
+    clientId: decoded["scope"]["clientId"],
+  };
+  if (!sameJournalSubmissionPageScope(cursorScope, scope)) {
+    throw new TypeError("journal submission page cursor scope does not match");
+  }
+  return {
+    scope: cursorScope,
+    sequenceCut: decoded["sequenceCut"],
+    afterSequence: decoded["afterSequence"] as string | null,
+  };
+}
+
 function checkedDiscoveryBatch(
   value: unknown,
   target: { readonly identity: EventHistoryIdentity; readonly clientId: string },
@@ -476,6 +608,77 @@ function checkedDiscoveryBatch(
   return Object.freeze({ submissions: Object.freeze(submissions), truncated: value["truncated"] });
 }
 
+interface CheckedJournalSubmissionPageRead {
+  readonly sequenceCut: string;
+  readonly afterSequence: string | null;
+  readonly submissions: readonly JournalSubmissionPageRow[];
+  readonly more: boolean;
+}
+
+function checkedJournalSubmissionPageRead(
+  value: unknown,
+  target: { readonly identity: EventHistoryIdentity; readonly clientId: string },
+  requestedCut: string | null,
+  afterSequence: string | null,
+): CheckedJournalSubmissionPageRead {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["identity", "clientId", "sequenceCut", "afterSequence", "submissions"]) ||
+    !isRecord(value["identity"]) ||
+    !exactKeys(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
+    value["identity"]["runtimeId"] !== target.identity.runtimeId ||
+    value["identity"]["historyId"] !== target.identity.historyId ||
+    value["identity"]["sessionId"] !== target.identity.sessionId ||
+    value["clientId"] !== target.clientId ||
+    !validSequenceCut(value["sequenceCut"]) ||
+    (requestedCut !== null && value["sequenceCut"] !== requestedCut) ||
+    value["afterSequence"] !== afterSequence ||
+    !Array.isArray(value["submissions"]) ||
+    value["submissions"].length > MAX_JOURNAL_DISCOVERY_RESULTS + 1
+  ) {
+    throw new Error("journal worker returned an invalid submission page");
+  }
+  const candidates = value["submissions"];
+  const submissions = parseJournalSubmissionPageRows(
+    candidates.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS),
+  );
+  const lookahead =
+    candidates.length > MAX_JOURNAL_DISCOVERY_RESULTS
+      ? parseJournalSubmissionPageRows(candidates.slice(MAX_JOURNAL_DISCOVERY_RESULTS))
+      : undefined;
+  if (
+    submissions === undefined ||
+    (candidates.length > MAX_JOURNAL_DISCOVERY_RESULTS &&
+      (submissions.length !== MAX_JOURNAL_DISCOVERY_RESULTS ||
+        lookahead === undefined ||
+        lookahead.length !== 1))
+  ) {
+    throw new Error("journal worker returned invalid submission metadata");
+  }
+  const last = submissions.at(-1);
+  const next = lookahead?.[0];
+  if (
+    (next !== undefined &&
+      (last === undefined ||
+        BigInt(last.admissionSequence) <= BigInt(next.admissionSequence) ||
+        submissions.some((row) => row.submissionId === next.submissionId))) ||
+    [...submissions, ...(lookahead ?? [])].some(
+      (row) => BigInt(row.admissionSequence) > BigInt(value["sequenceCut"] as string),
+    ) ||
+    (afterSequence !== null &&
+      (submissions[0] === undefined ||
+        BigInt(submissions[0].admissionSequence) >= BigInt(afterSequence)))
+  ) {
+    throw new Error("journal worker returned nonprogressing submission metadata");
+  }
+  return {
+    sequenceCut: value["sequenceCut"],
+    afterSequence,
+    submissions,
+    more: next !== undefined,
+  };
+}
+
 /**
  * Opens the internal journal candidate. The caller must supply a local-filesystem path;
  * WAL does not support network filesystems, and this candidate makes no power-loss claim.
@@ -494,6 +697,11 @@ export async function openJournal(databasePath: string): Promise<
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
+    pageSubmissions(
+      identity: EventHistoryIdentity,
+      clientId: string,
+      cursor?: string,
+    ): Promise<JournalSubmissionPage>;
   }
 > {
   if (!isAbsolute(databasePath) || databasePath.includes("\0")) {
@@ -969,6 +1177,66 @@ export async function openJournal(databasePath: string): Promise<
         sessions: page.sessions,
         nextCursor,
         truncated: page.truncated,
+      });
+    },
+    pageSubmissions: async (unverifiedIdentity, unverifiedClientId, cursor) => {
+      const target = checkedDiscoveryTarget(unverifiedIdentity, unverifiedClientId);
+      const scope = {
+        runtimeId: target.identity.runtimeId,
+        historyId: target.identity.historyId,
+        sessionId: target.identity.sessionId,
+        clientId: target.clientId,
+      };
+      if (Object.values(scope).some((id) => !validFaithfulIdentifier(id))) {
+        throw new TypeError("journal submission page identity is invalid");
+      }
+      let sequenceCut: string | null = null;
+      let afterSequence: string | null = null;
+      if (cursor !== undefined) {
+        const state = checkedJournalSubmissionPageCursor(cursor, scope, sessionPageCursorKey);
+        sequenceCut = state.sequenceCut;
+        afterSequence = state.afterSequence;
+      }
+      const value = await request<unknown>({
+        type: "journal-submission-page",
+        ...target,
+        sequenceCut,
+        afterSequence,
+      });
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      const page = checkedJournalSubmissionPageRead(value, target, sequenceCut, afterSequence);
+      const currentCursor = createJournalSubmissionPageCursor(
+        { scope, sequenceCut: page.sequenceCut, afterSequence: page.afterSequence },
+        sessionPageCursorKey,
+      );
+      const last = page.submissions.at(-1);
+      const nextCursor =
+        page.more && last
+          ? createJournalSubmissionPageCursor(
+              {
+                scope,
+                sequenceCut: page.sequenceCut,
+                afterSequence: last.admissionSequence,
+              },
+              sessionPageCursorKey,
+            )
+          : undefined;
+      if (nextCursor === currentCursor) {
+        throw new Error("journal worker returned a nonprogressing submission cursor");
+      }
+      const submissions = page.submissions.map((row) => ({
+        scope: {
+          identity: { ...target.identity },
+          clientId: target.clientId,
+          submissionId: row.submissionId,
+        },
+        admissionSequence: row.admissionSequence,
+        recovery: row.recovery,
+      }));
+      return Object.freeze({
+        submissions: Object.freeze(submissions),
+        cursor: currentCursor,
+        nextCursor,
       });
     },
     discoverSubmissions: async (unverifiedIdentity, unverifiedClientId) => {
