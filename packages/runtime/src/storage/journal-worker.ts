@@ -110,6 +110,13 @@ export interface JournalTransition {
 
 export type JournalCommand =
   | {
+      readonly type: "conversation-admissions-page";
+      readonly identity: EventHistoryIdentity;
+      readonly clientId: string;
+      readonly sequenceCut: string | null;
+      readonly afterSequence: string | null;
+    }
+  | {
       readonly type: "conversation-text-page";
       readonly scope: ConversationScope;
       readonly sequenceCut: string | null;
@@ -878,6 +885,105 @@ function readLatestAssistantText(database: Database, scope: ConversationScope): 
     )
     .get(...conversationScopeValues(scope)) as { readonly content_json: string } | undefined;
   return row === undefined ? undefined : decodeAssistantText(row.content_json);
+}
+
+function readConversationAdmissionsPage(
+  database: Database,
+  command: Extract<JournalCommand, { type: "conversation-admissions-page" }>,
+) {
+  const { identity, clientId, afterSequence } = command;
+  const latest = sequenceValue(database);
+  const sequenceCut = command.sequenceCut ?? latest;
+  if (
+    !validSequence(sequenceCut) ||
+    BigInt(sequenceCut) > BigInt(latest) ||
+    (afterSequence !== null &&
+      (!validSequence(afterSequence) ||
+        afterSequence === "0" ||
+        BigInt(afterSequence) > BigInt(sequenceCut)))
+  )
+    throw new TypeError("invalid conversation admission position");
+  const present = database
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'conversation_submissions_v1'",
+    )
+    .get();
+  const rows =
+    present === undefined
+      ? []
+      : (database
+          .prepare(
+            `SELECT canonical.submission_id, canonical.profile_id, canonical.admission_sequence,
+       canonical.completed, admission.admission_sequence AS journal_sequence
+     FROM conversation_submissions_v1 AS canonical INDEXED BY conversation_submissions_session_order_v1
+     LEFT JOIN journal_submissions AS admission
+       ON admission.runtime_id = canonical.runtime_id AND admission.history_id = canonical.history_id
+       AND admission.session_id = canonical.session_id AND admission.client_id = canonical.client_id
+       AND admission.submission_id = canonical.submission_id
+     WHERE canonical.runtime_id = ? AND canonical.history_id = ? AND canonical.session_id = ?
+       AND canonical.client_id = ? AND (length(canonical.admission_sequence), canonical.admission_sequence) <= (?, ?)
+       AND (? IS NULL OR (length(canonical.admission_sequence), canonical.admission_sequence) < (?, ?))
+     ORDER BY length(canonical.admission_sequence) DESC, canonical.admission_sequence DESC LIMIT 33`,
+          )
+          .all(
+            identity.runtimeId,
+            identity.historyId,
+            identity.sessionId,
+            clientId,
+            sequenceCut.length,
+            sequenceCut,
+            afterSequence,
+            afterSequence?.length ?? 0,
+            afterSequence ?? "0",
+          ) as {
+          submission_id: string;
+          profile_id: string;
+          admission_sequence: string;
+          completed: number;
+          journal_sequence: string | null;
+        }[]);
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const identifier = (value: unknown): value is string =>
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    !value.includes("\0") &&
+    decoder.decode(encoder.encode(value)) === value;
+  const seen = new Set<string>();
+  let previous: string | null = afterSequence;
+  const admissions = rows.map((row) => {
+    if (
+      !identifier(row.submission_id) ||
+      !identifier(row.profile_id) ||
+      !validSequence(row.admission_sequence) ||
+      row.admission_sequence === "0" ||
+      row.journal_sequence !== row.admission_sequence ||
+      (row.completed !== 0 && row.completed !== 1) ||
+      seen.has(row.submission_id) ||
+      BigInt(row.admission_sequence) > BigInt(sequenceCut) ||
+      (previous !== null && BigInt(row.admission_sequence) >= BigInt(previous))
+    )
+      throw new Error("conversation admission metadata does not match its journal admission");
+    previous = row.admission_sequence;
+    seen.add(row.submission_id);
+    return {
+      submissionId: row.submission_id,
+      profileId: row.profile_id,
+      admissionSequence: row.admission_sequence,
+      completion: row.completed === 1 ? "completed" : "incomplete",
+    };
+  });
+  if (afterSequence !== null && admissions.length === 0)
+    throw new Error("nonprogressing conversation admission page");
+  return {
+    identity,
+    clientId,
+    sequenceCut,
+    afterSequence,
+    admissions: admissions.slice(0, 32),
+    more: admissions.length > 32,
+  };
 }
 
 function readConversationTextPage(
@@ -1745,6 +1851,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-text-page":
             value = readConversationTextPage(database, message);
+            break;
+          case "conversation-admissions-page":
+            value = readConversationAdmissionsPage(database, message);
             break;
           case "conversation-read-cut":
             value = readConversationCut(database, message.scope, message.requestId);

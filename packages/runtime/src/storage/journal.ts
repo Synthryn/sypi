@@ -5,6 +5,10 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
 import {
+  parseConversationAdmissions,
+  type ConversationAdmissionPage,
+} from "./conversation-admissions.ts";
+import {
   conversationTextLimits,
   parseConversationTextParts,
   type ConversationTextPage,
@@ -268,6 +272,10 @@ function invalidConversationTextCursor(): TypeError {
   return new TypeError("conversation text cursor is invalid, foreign, or stale");
 }
 
+function invalidConversationAdmissionCursor(): TypeError {
+  return new TypeError("conversation admission cursor is invalid, foreign, future, or stale");
+}
+
 function createSessionPageCursor(cursor: SessionPageCursor, key: Buffer): string {
   const payload = Buffer.from(JSON.stringify(cursor)).toString("base64url");
   return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
@@ -474,6 +482,11 @@ function checkedDiscoveryBatch(
  */
 export async function openJournal(databasePath: string): Promise<
   OpenJournal & {
+    pageConversationAdmissions(
+      identity: EventHistoryIdentity,
+      clientId: string,
+      cursor?: string,
+    ): Promise<ConversationAdmissionPage>;
     pageConversationText(
       scope: ConversationScope,
       cursor?: string,
@@ -635,6 +648,121 @@ export async function openJournal(databasePath: string): Promise<
   return {
     build,
     conversation,
+    pageConversationAdmissions: async (identity, clientId, cursor) => {
+      const target = checkedDiscoveryTarget(identity, clientId);
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      if (
+        [
+          target.identity.runtimeId,
+          target.identity.historyId,
+          target.identity.sessionId,
+          target.clientId,
+        ].some((id) => !validIdentifier(id) || decoder.decode(encoder.encode(id)) !== id)
+      )
+        throw new TypeError("invalid conversation admission identity");
+      const scopeKey = JSON.stringify([
+        target.identity.runtimeId,
+        target.identity.historyId,
+        target.identity.sessionId,
+        target.clientId,
+      ]);
+      const purpose = "conversation-admissions-page-v1";
+      const invalid = invalidConversationAdmissionCursor;
+      const sign = (sequenceCut: string, afterSequence: string | null) => {
+        const payload = Buffer.from(
+          JSON.stringify({ purpose, scopeKey, sequenceCut, afterSequence }),
+        ).toString("base64url");
+        return `${payload}.${createHmac("sha256", sessionPageCursorKey).update(payload).digest("base64url")}`;
+      };
+      let sequenceCut: string | null = null;
+      let afterSequence: string | null = null;
+      if (cursor !== undefined) {
+        if (
+          typeof cursor !== "string" ||
+          cursor.length > 16384 ||
+          !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)
+        )
+          throw invalid();
+        const [payload, signature] = cursor.split(".");
+        if (payload === undefined || signature === undefined) throw invalid();
+        const actual = Buffer.from(signature, "base64url");
+        const expected = createHmac("sha256", sessionPageCursorKey).update(payload).digest();
+        if (
+          actual.length !== expected.length ||
+          actual.toString("base64url") !== signature ||
+          !timingSafeEqual(actual, expected)
+        )
+          throw invalid();
+        const bytes = Buffer.from(payload, "base64url");
+        if (bytes.toString("base64url") !== payload) throw invalid();
+        let state: unknown;
+        try {
+          state = JSON.parse(bytes.toString("utf8"));
+        } catch {
+          throw invalid();
+        }
+        if (
+          !isRecord(state) ||
+          !exactKeys(state, ["purpose", "scopeKey", "sequenceCut", "afterSequence"]) ||
+          state["purpose"] !== purpose ||
+          state["scopeKey"] !== scopeKey ||
+          !validSequenceCut(state["sequenceCut"]) ||
+          (state["afterSequence"] !== null &&
+            (!validSequence(state["afterSequence"]) ||
+              BigInt(state["afterSequence"]) > BigInt(state["sequenceCut"])))
+        )
+          throw invalid();
+        sequenceCut = state["sequenceCut"];
+        afterSequence = state["afterSequence"] as string | null;
+      }
+      const value = await request<unknown>({
+        type: "conversation-admissions-page",
+        ...target,
+        sequenceCut,
+        afterSequence,
+      });
+      if (
+        !isRecord(value) ||
+        !exactKeys(value, [
+          "identity",
+          "clientId",
+          "sequenceCut",
+          "afterSequence",
+          "admissions",
+          "more",
+        ]) ||
+        !isRecord(value["identity"]) ||
+        !exactKeys(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
+        value["identity"]["runtimeId"] !== target.identity.runtimeId ||
+        value["identity"]["historyId"] !== target.identity.historyId ||
+        value["identity"]["sessionId"] !== target.identity.sessionId ||
+        value["clientId"] !== target.clientId ||
+        !validSequenceCut(value["sequenceCut"]) ||
+        (sequenceCut !== null && value["sequenceCut"] !== sequenceCut) ||
+        value["afterSequence"] !== afterSequence ||
+        typeof value["more"] !== "boolean"
+      )
+        throw new Error("invalid conversation admission page");
+      const admissions = parseConversationAdmissions(value["admissions"]);
+      if (
+        admissions === undefined ||
+        (value["more"] && admissions.length !== 32) ||
+        (afterSequence !== null && admissions.length === 0) ||
+        admissions.some(
+          (row) =>
+            BigInt(row.admissionSequence) > BigInt(value["sequenceCut"] as string) ||
+            (afterSequence !== null && BigInt(row.admissionSequence) >= BigInt(afterSequence)),
+        )
+      )
+        throw new Error("nonprogressing conversation admission page");
+      const current = sign(value["sequenceCut"], afterSequence);
+      const last = admissions.at(-1);
+      const nextCursor =
+        value["more"] && last ? sign(value["sequenceCut"], last.admissionSequence) : undefined;
+      if (nextCursor === current) throw new Error("nonprogressing conversation admission cursor");
+      return Object.freeze({ admissions, cursor: current, nextCursor });
+    },
     pageConversationText: async (unverifiedScope, cursor) => {
       const scope = prepareConversationScope(unverifiedScope);
       const purpose = "conversation-text-page-v1";
