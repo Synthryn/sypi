@@ -3,6 +3,7 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
+import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "./library.tsx";
 
 const identity = (id: string) => ({
@@ -28,6 +29,134 @@ const replyPreview = (
   text,
   truncated: false,
   ...overrides,
+});
+
+void test("Library chooses an older admission and returns without refetching metadata", async () => {
+  const stored = identity("chosen-session");
+  const metadata: (string | undefined)[] = [];
+  const texts: ({ submissionId: string; cursor?: string } | undefined)[] = [];
+  let catalogs = 0;
+  let previews = 0;
+  const library = createRecordedSessionLibrary(
+    { connectionId: "connection", profileId: "current", generation: 1, connected: true },
+    {
+      async pageRecordedSessions() {
+        catalogs++;
+        return page("chosen-session");
+      },
+      async previewRecordedReply() {
+        previews++;
+        return replyPreview(stored, "latest");
+      },
+      async pageRecordedAdmissions(requestIdentity, cursor) {
+        assert.deepEqual(requestIdentity, stored);
+        metadata.push(cursor);
+        const parsed = parseRecordedAdmissionPage(
+          JSON.parse(
+            JSON.stringify({
+              identity: stored,
+              cursor: cursor ?? "first-cut",
+              nextCursor: cursor === "older-cut" ? null : "older-cut",
+              metadataTiming: "current-records",
+              admissions: (cursor === "older-cut" ? ["11", "7"] : ["19"]).map((sequence) => ({
+                submissionId: `saved-${sequence}`,
+                profileId: `profile-${sequence}`,
+                admissionSequence: sequence,
+                completion: "completed",
+              })),
+            }),
+          ),
+        );
+        assert.ok(parsed);
+        return parsed;
+      },
+      async pageRecordedMessages(requestIdentity, selection) {
+        assert.deepEqual(requestIdentity, stored);
+        texts.push(selection);
+        return {
+          identity: stored,
+          status: "available" as const,
+          submissionId: "saved-7",
+          profileId: "profile-7",
+          admissionSequence: "7",
+          messages: [
+            {
+              kind: "assistant-message" as const,
+              sequence: "8",
+              offset: 0,
+              text: "OLDER-VERIFIED-MESSAGE",
+              final: true,
+            },
+          ],
+          cursor: "text-cut",
+          nextCursor: null,
+        };
+      },
+    },
+    () => {},
+  );
+  const renderer = testRender(library.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: library.actions,
+  });
+  async function idle() {
+    await renderer.user.idle();
+    await library.source.whenIdle();
+  }
+  async function click(role: "button" | "listitem" | "textbox", name: string) {
+    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    await idle();
+    return receipt.value;
+  }
+  try {
+    await click("button", "Refresh");
+    await click("textbox", "Filter identities on this page");
+    assert.ok((await renderer.user.fill("chosen")).ok);
+    await idle();
+    await click("listitem", "recorded-runtime / recorded-history / chosen-session");
+    await click("button", "Choose saved admission");
+    assert.deepEqual(metadata, []);
+    assert.deepEqual(texts, []);
+    await click("button", "Refresh");
+    await click("button", "Next");
+    const older = await click("listitem", "Admission 11 · completed · profile-11");
+    assert.equal(older.command?.commandId, "recordedAdmissions.row.0");
+    const row = renderer.screen.getByRole("listitem", {
+      name: "Admission 11 · completed · profile-11",
+    });
+    for (let step = 0; step < 16 && renderer.screen.queryFocused() !== row.nodeId; step++)
+      assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+    assert.equal(renderer.screen.queryFocused(), row.nodeId);
+    const end = await renderer.user.keyboard({ key: "End" });
+    assert.ok(end.ok);
+    assert.equal(end.value.command?.commandId, "selection.last");
+    await idle();
+    assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+    await click("button", "Read selected");
+    assert.deepEqual(texts, []);
+    await click("button", "Load");
+    assert.deepEqual(texts, [{ submissionId: "saved-7" }]);
+    assert.match(renderer.screen.captureText(), /OLDER-VERIFIED-MESSAGE/u);
+    await click("button", "Close");
+    assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+    assert.deepEqual(metadata, [undefined, "older-cut"]);
+    await click("button", "Back");
+    assert.deepEqual(metadata, [undefined, "older-cut", "first-cut"]);
+    await click("button", "Close");
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node?.value,
+      "chosen",
+    );
+    assert.ok(renderer.screen.getByRole("button", { name: "Choose saved admission" }));
+    assert.equal(catalogs, 1);
+    assert.equal(previews, 0);
+    assert.equal(texts.length, 1);
+  } finally {
+    renderer.dispose();
+    library.dispose();
+  }
 });
 
 void test("user browses recorded identity pages without replay or stale publication", async () => {
@@ -632,6 +761,8 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
   for (const viewport of viewports) {
     let pageReads = 0;
     let replyReads = 0;
+    let messageReads = 0;
+    let admissionReads = 0;
     const peer = {
       async pageRecordedSessions() {
         pageReads++;
@@ -651,6 +782,14 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
               admissionSequence: "9".repeat(128),
             });
       },
+      async pageRecordedMessages() {
+        messageReads++;
+        throw new Error("Saved text requires explicit Load");
+      },
+      async pageRecordedAdmissions() {
+        admissionReads++;
+        throw new Error("Admission metadata requires explicit Refresh");
+      },
     };
     const library = createRecordedSessionLibrary(context, peer, () => {});
     const renderer = testRender(library.source, { viewport, actions: library.actions });
@@ -667,6 +806,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
         `${name} must remain available at ${viewport.columns}×${viewport.rows}`,
       );
       assert.equal(receipt.value.command?.commandId, commandId);
+      assert.equal(receipt.value.pointer?.activated, true);
       await idle();
     }
     function visibleBounds(role: "button" | "listitem" | "list" | "document", name: string) {
@@ -719,6 +859,28 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
       visibleBounds("document", "Saved assistant reply excerpt");
       visibleBounds("list", "Recorded identities");
       visibleBounds("listitem", "recorded-runtime / recorded-history / selected");
+      visibleBounds("button", "Read messages");
+      visibleBounds("button", "Choose saved admission");
+      assert.match(screen, /Read messages/u);
+      assert.ok(
+        screen.includes(viewport.columns < 60 ? "Choose admission" : "Choose saved admission"),
+      );
+      await click("Read messages", "library.messages");
+      assert.match(renderer.screen.captureText(), /This admission's saved messages/u);
+      assert.equal(messageReads, 0, "opening the reader must not fetch text");
+      await click("Close", "recordedMessages.close");
+      assert.match(renderer.screen.captureText(), /Saved reply excerpt begins/u);
+      visibleBounds("button", "Choose saved admission");
+      await click("Choose saved admission", "library.admissions");
+      assert.match(renderer.screen.captureText(), /Canonical saved admissions/u);
+      assert.equal(admissionReads, 0, "opening the browser must not fetch metadata");
+      await click("Close", "recordedAdmissions.close");
+      assert.match(renderer.screen.captureText(), /Saved reply excerpt begins/u);
+      visibleBounds("list", "Recorded identities");
+      assert.equal(pageReads, 1, "returning must retain the recorded identity page");
+      assert.equal(replyReads, 1, "returning must retain the saved reply preview");
+      assert.equal(messageReads, 0);
+      assert.equal(admissionReads, 0);
 
       if (viewport.columns === 80) {
         const unavailable = await renderer.user.clickTarget(

@@ -46,6 +46,114 @@ function transport(value: unknown): RecordedMessagePage {
   return parsed;
 }
 
+void test("selected admission reader verifies the expected stored owner before exposing text", async () => {
+  let context: RecordedMessagesContext = {
+    ...initial(),
+    submissionId: "saved-submission",
+    expectedProfileId: "saved-profile",
+    expectedAdmissionSequence: "17",
+  };
+  const requests: {
+    selection: { submissionId: string; cursor?: string } | undefined;
+    resolve: (value: RecordedMessagePage) => void;
+  }[] = [];
+  const reader = createRecordedMessagesViewer(
+    () => context,
+    {
+      pageRecordedMessages: (_identity, selection) =>
+        new Promise<RecordedMessagePage>((resolve) => requests.push({ selection, resolve })),
+    },
+    () => {},
+  );
+  const renderer = testRender(reader.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: reader.actions,
+  });
+  async function idle() {
+    await renderer.user.idle();
+    await reader.source.whenIdle();
+  }
+  async function load() {
+    const receipt = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Load" }),
+    );
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    await idle();
+    const request = requests.at(-1);
+    assert.ok(request);
+    assert.deepEqual(request.selection, { submissionId: "saved-submission" });
+    return request;
+  }
+  try {
+    assert.equal(requests.length, 0);
+    for (const override of [
+      { profileId: "wrong-profile" },
+      { admissionSequence: "16" },
+      { submissionId: "wrong-submission" },
+    ]) {
+      const request = await load();
+      request.resolve(transport({ ...page("WRONG-OWNER-TEXT"), ...override }));
+      await idle();
+      assert.match(renderer.screen.captureText(), /Invalid saved message response/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /WRONG-OWNER-TEXT/u);
+    }
+    const valid = await load();
+    valid.resolve(transport(page("VERIFIED-STORED-TEXT")));
+    await idle();
+    assert.match(renderer.screen.captureText(), /VERIFIED-STORED-TEXT/u);
+    assert.match(renderer.screen.captureText(), /Saved profile: saved-profile/u);
+    for (const field of ["expectedProfileId", "expectedAdmissionSequence"] as const) {
+      const request = await load();
+      context = {
+        ...context,
+        [field]: field === "expectedProfileId" ? "replacement-profile" : "16",
+      };
+      request.resolve(transport(page("LATE-TUPLE-TEXT")));
+      await idle();
+      assert.doesNotMatch(renderer.screen.captureText(), /LATE-TUPLE-TEXT|VERIFIED-STORED-TEXT/u);
+      context = { ...context, expectedProfileId: "saved-profile", expectedAdmissionSequence: "17" };
+      reader.refresh();
+      await idle();
+    }
+    const before = requests.length;
+    const deferred = reader.load();
+    context = { ...context, expectedAdmissionSequence: "16" };
+    await deferred;
+    assert.equal(
+      requests.length,
+      before,
+      "tuple replacement before deferred invocation prevents the text request",
+    );
+    context = { ...context, expectedAdmissionSequence: "17" };
+    reader.refresh();
+    await idle();
+    const unavailable = await load();
+    unavailable.resolve(
+      transport({
+        ...page(""),
+        status: "unavailable",
+        submissionId: null,
+        profileId: null,
+        admissionSequence: null,
+        messages: [],
+        cursor: null,
+        nextCursor: null,
+      }),
+    );
+    await idle();
+    assert.match(renderer.screen.captureText(), /unavailable/u);
+    assert.equal(
+      requests.length,
+      before + 1,
+      "unavailable selected text never falls back to latest",
+    );
+  } finally {
+    renderer.dispose();
+    reader.dispose();
+  }
+});
+
 void test("user reads every saved message part without replay or draft changes", async () => {
   const context = initial();
   const draft = { text: "keep my draft", submissionId: "active-submission" };

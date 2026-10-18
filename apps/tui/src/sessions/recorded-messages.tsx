@@ -22,6 +22,8 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 export interface RecordedMessagesContext {
   readonly identity: EventHistoryIdentity;
   readonly submissionId?: string;
+  readonly expectedProfileId?: string;
+  readonly expectedAdmissionSequence?: string;
   readonly connectionId: string;
   readonly profileId: string;
   readonly generation: string | number;
@@ -44,6 +46,8 @@ function contextKey(value: RecordedMessagesContext) {
     value.identity.historyId,
     value.identity.sessionId,
     value.submissionId,
+    value.expectedProfileId,
+    value.expectedAdmissionSequence,
     value.connectionId,
     value.profileId,
     value.generation,
@@ -94,6 +98,7 @@ export function createRecordedMessagesViewer(
       context = next;
       key = contextKey(next);
       clear();
+      refresh();
     }
   }
   const available = () => !disposed && !closed && context.open && context.connected;
@@ -307,6 +312,10 @@ export function createRecordedMessagesViewer(
         !sameIdentity(parsed.identity, requestContext.identity) ||
         (parsed.status === "available" &&
           ((submissionId !== undefined && parsed.submissionId !== submissionId) ||
+            (requestContext.expectedProfileId !== undefined &&
+              parsed.profileId !== requestContext.expectedProfileId) ||
+            (requestContext.expectedAdmissionSequence !== undefined &&
+              parsed.admissionSequence !== requestContext.expectedAdmissionSequence) ||
             (cursor !== undefined && parsed.cursor !== cursor) ||
             (cursor !== undefined &&
               result?.status === "available" &&

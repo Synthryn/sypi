@@ -10,6 +10,7 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type { RecordedMessagePage } from "../../../../packages/runtime/src/sessions/recorded-messages.ts";
+import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
@@ -69,6 +70,7 @@ function fixture(
   paging = true,
   previewRecordedReply?: NonNullable<RemoteProfilePeer["previewRecordedReply"]>,
   pageRecordedMessages?: NonNullable<RemoteProfilePeer["pageRecordedMessages"]>,
+  pageRecordedAdmissions?: NonNullable<RemoteProfilePeer["pageRecordedAdmissions"]>,
 ) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
@@ -113,6 +115,7 @@ function fixture(
       ...createProfileEditorPeer(catalog, "recorded-library-entry"),
       ...(previewRecordedReply ? { previewRecordedReply } : {}),
       ...(pageRecordedMessages ? { pageRecordedMessages } : {}),
+      ...(pageRecordedAdmissions ? { pageRecordedAdmissions } : {}),
       ...(paging
         ? {
             pageRecordedSessions: (cursor?: string) =>
@@ -221,6 +224,142 @@ function fixture(
     },
   };
 }
+
+void test("workspace reads an explicitly chosen older admission in both presentations", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const metadata: (string | undefined)[] = [];
+    const reads: {
+      identity: RecordedMessagePage["identity"];
+      selection: { submissionId: string; cursor?: string } | undefined;
+      resolve: (page: RecordedMessagePage) => void;
+    }[] = [];
+    const current = fixture(
+      mode,
+      true,
+      undefined,
+      (identity, selection) =>
+        new Promise<RecordedMessagePage>((resolve) => reads.push({ identity, selection, resolve })),
+      async (identity, cursor) => {
+        metadata.push(cursor);
+        const parsed = parseRecordedAdmissionPage(
+          JSON.parse(
+            JSON.stringify({
+              identity,
+              cursor: cursor ?? "first-cut",
+              nextCursor: cursor === "older-cut" ? null : "older-cut",
+              metadataTiming: "current-records",
+              admissions: (cursor === "older-cut" ? ["11", "7"] : ["19"]).map((sequence) => ({
+                submissionId: `saved-${sequence}`,
+                profileId: `stored-${sequence}`,
+                admissionSequence: sequence,
+                completion: "completed",
+              })),
+            }),
+          ),
+        );
+        assert.ok(parsed);
+        return parsed;
+      },
+    );
+    const { renderer } = current;
+    try {
+      await current.click("textbox", "Message input");
+      assert.ok((await renderer.user.text("older admission draft")).ok);
+      await current.idle();
+      await current.open();
+      await current.click("button", "Refresh");
+      await current.settle(0, "admissions");
+      await current.click("listitem", "stored-runtime / stored-history / admissions");
+      await current.click("button", "Choose saved admission");
+      assert.equal(metadata.length, 0);
+      assert.equal(reads.length, 0);
+      await current.click("button", "Refresh");
+      await current.click("button", "Next");
+      const pointer = await current.click("listitem", "Admission 11 · completed · stored-11");
+      assert.equal(pointer.command?.inputRoute, "pointer");
+      const row = renderer.screen.getByRole("listitem", {
+        name: "Admission 11 · completed · stored-11",
+      });
+      for (let tabs = 0; tabs < 24 && renderer.screen.queryFocused() !== row.nodeId; tabs++)
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+      assert.equal(renderer.screen.queryFocused(), row.nodeId);
+      const end = await renderer.user.keyboard({ key: "End" });
+      assert.ok(end.ok);
+      await current.idle();
+      assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+      await current.click("button", "Read selected");
+      assert.equal(reads.length, 0);
+      await current.click("button", "Load");
+      const request = reads[0];
+      assert.ok(request);
+      assert.deepEqual(request.selection, { submissionId: "saved-7" });
+      assert.deepEqual(request.identity, {
+        runtimeId: "stored-runtime",
+        historyId: "stored-history",
+        sessionId: "admissions",
+      });
+      if (mode === "full") {
+        const targets = renderer.output.interaction.commandTargets.filter(
+          (entry) => entry.semanticCommandId === "workspace.stop",
+        );
+        const stop = await renderer.user.keyboard({ key: "Escape" });
+        assert.ok(stop.ok);
+        assert.ok(targets.some((target) => target.commandId === stop.value.command?.commandId));
+        await current.idle();
+      } else await current.click("button", "Stop");
+      assert.deepEqual(current.stops, [
+        [
+          current.initial.stop.identity,
+          current.initial.stop.submissionId,
+          current.initial.stop.execution,
+        ],
+      ]);
+      request.resolve({
+        identity: request.identity,
+        status: "available",
+        submissionId: "saved-7",
+        profileId: "stored-7",
+        admissionSequence: "7",
+        messages: [
+          {
+            sequence: "8",
+            kind: "assistant-message",
+            offset: 0,
+            text: "HOST-OLDER-VERIFIED",
+            final: true,
+          },
+        ],
+        cursor: "text-cut",
+        nextCursor: null,
+      });
+      await current.idle();
+      assert.match(renderer.screen.captureText(), /HOST-OLDER-VERIFIED/u);
+      assert.ok(
+        renderer.native.applied.nativeFrame,
+        "selected text requires an applied native frame",
+      );
+      const staleLoad = current.retain("recordedMessages.load");
+      await current.click("button", "Close");
+      assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+      await staleLoad();
+      await current.idle();
+      assert.equal(reads.length, 1);
+      assert.deepEqual(metadata, [undefined, "older-cut"]);
+      await current.click("button", "Close");
+      assert.ok(renderer.screen.getByRole("button", { name: "Choose saved admission" }));
+      assert.equal(current.requests.length, 1);
+      await current.click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "older admission draft",
+      );
+      assert.match(renderer.screen.captureText(), /Retained transcript/u);
+      assert.deepEqual(current.effects, []);
+    } finally {
+      current.dispose();
+    }
+  }
+});
 
 void test("workspace recorded identities preserve drafts and current task cancellation", async () => {
   for (const mode of ["full", "minimal"] as const) {
