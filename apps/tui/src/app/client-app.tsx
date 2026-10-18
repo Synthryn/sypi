@@ -4,6 +4,7 @@ import { createAppSource, type AppSource, type UIActionContext, type UIElement }
 import { Button, Stack, Text, createActionBinding, cx } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
+import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
@@ -63,7 +64,7 @@ import {
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
-  readonly profilePeer: ProfileEditorPeer;
+  readonly profilePeer: ProfileEditorPeer & Pick<RemoteProfilePeer, "pageRecordedSessions">;
   readonly requestResync: (reason: string) => void;
   readonly requestCommandResync?: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
@@ -671,6 +672,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let globalSearchCommands: string[] = [];
   let globalSearchInvokerNodes: ReadonlySet<string> = new Set();
   let selectingSearchProfile = false;
+  let recordedLibrary: ReturnType<typeof createRecordedSessionLibrary> | undefined;
+  let unsubscribeRecordedLibrary: (() => void) | undefined;
+  let recordedLibraryGeneration = 0;
+  const recordedLibraryActions = new Map<
+    string,
+    (input?: UIActionContext) => void | Promise<void>
+  >();
   let profileDialogOpen = false;
   const globalSearchInvokerId = "workspace.global-search.invoker";
   const approvalView = createFileApprovalView(
@@ -698,6 +706,75 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   );
   const unsubscribeCommandApproval = commandApprovalView.source.subscribe(invalidate);
 
+  function recordedLibraryContext(): RecordedLibraryContext {
+    return {
+      connectionId: JSON.stringify(runtimeSnapshot.projection.identity),
+      profileId: runtimeSnapshot.profile.id,
+      generation: recordedLibraryGeneration,
+      connected: !disposed && transportAvailable && runtimeSnapshot.connection === "connected",
+    };
+  }
+
+  function closeRecordedLibrary(): void {
+    recordedLibraryGeneration++;
+    unsubscribeRecordedLibrary?.();
+    unsubscribeRecordedLibrary = undefined;
+    const instance = recordedLibrary;
+    recordedLibrary = undefined;
+    instance?.dispose();
+    refreshRecordedLibraryActions();
+  }
+
+  function recordedLibraryVisible(): boolean {
+    return !!recordedLibrary && view === "session" && !globalSearch?.isOpen() && !disposed;
+  }
+
+  function refreshRecordedLibraryActions(): void {
+    for (const [id, action] of recordedLibraryActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    recordedLibraryActions.clear();
+    const instance = recordedLibrary;
+    if (!instance || !recordedLibraryVisible()) return;
+    const captured = recordedLibraryContext();
+    for (const [commandId, childAction] of Object.entries(instance.actions)) {
+      const action = (input?: UIActionContext) => {
+        const live = recordedLibraryContext();
+        if (
+          !input ||
+          input.commandId !== commandId ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+          actions[commandId] !== action ||
+          instance !== recordedLibrary ||
+          !recordedLibraryVisible() ||
+          captured.connectionId !== live.connectionId ||
+          captured.profileId !== live.profileId ||
+          captured.generation !== live.generation ||
+          captured.connected !== live.connected
+        )
+          return;
+        // Keep Close and Stop responsive while an explicit page read is pending.
+        void childAction(input);
+      };
+      recordedLibraryActions.set(commandId, action);
+      actions[commandId] = action;
+    }
+  }
+
+  function showRecordedLibrary(): void {
+    if (disposed) return;
+    closeGlobalSearch();
+    closeRecordedLibrary();
+    view = "session";
+    recordedLibrary = createRecordedSessionLibrary(
+      recordedLibraryContext(),
+      options.profilePeer,
+      showSession,
+    );
+    unsubscribeRecordedLibrary = recordedLibrary.source.subscribe(invalidate);
+    invalidate();
+  }
+
   function globalSearchContext(): GlobalSearchContext {
     const identity = runtimeSnapshot.projection.identity;
     return {
@@ -706,6 +783,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       uiGeneration: JSON.stringify([
         globalSearchGeneration,
         view,
+        recordedLibraryGeneration,
         editorClosed,
         profileDialogOpen,
         approval?.approvalId,
@@ -741,7 +819,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function searchNavigationCommands() {
     return (
       [
-        ["workspace.session", "Session", view !== "session"],
+        ["workspace.session", "Session", view !== "session" || !!recordedLibrary],
+        ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
         ["workspace.profiles", "Profiles", view !== "profiles"],
         ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
         ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
@@ -865,8 +944,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function invalidate(): void {
     if (disposed) return;
+    if (view !== "session" && recordedLibrary) closeRecordedLibrary();
+    recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
     refreshSkillsActions();
+    refreshRecordedLibraryActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
   }
@@ -1350,7 +1432,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             return (
               <Stack className="col grow overflow-clip" direction="column" bindings={[stopBinding]}>
                 {view === "session"
-                  ? shell.source.render(shell.source.getSnapshot(), renderContext)
+                  ? recordedLibrary
+                    ? recordedLibrary.source.render(
+                        recordedLibrary.source.getSnapshot(),
+                        renderContext,
+                      )
+                    : shell.source.render(shell.source.getSnapshot(), renderContext)
                   : commandViewSelected
                     ? commandApprovalView.source.render(
                         commandApprovalView.source.getSnapshot(),
@@ -1360,7 +1447,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               </Stack>
             );
           };
-          if (view !== "session" || !visibleUsage) return renderView(childContext);
+          if (view !== "session" || recordedLibrary || !visibleUsage)
+            return renderView(childContext);
 
           const usageLines = visibleUsage.calls.map((call) =>
             displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
@@ -1503,10 +1591,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   <Button
                     label="Session"
                     commandId="workspace.session"
-                    disabled={view === "session"}
-                    {...buttonProps(view === "session")}
+                    disabled={view === "session" && !recordedLibrary}
+                    {...buttonProps(view === "session" && !recordedLibrary)}
                   >
-                    {showSelectionMarker && view === "session" ? selection : null}
+                    {showSelectionMarker && view === "session" && !recordedLibrary
+                      ? selection
+                      : null}
                     Session
                   </Button>
                   <Button
@@ -1624,7 +1714,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         context,
       );
       refreshGlobalSearchActions();
+      if (!globalSearch?.isOpen()) refreshTranscriptActions();
       refreshSkillsActions();
+      refreshRecordedLibraryActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
         if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
@@ -1647,6 +1739,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      closeRecordedLibrary();
       unsubscribeGlobalSearch?.();
       globalSearch?.dispose();
       transientUsage = undefined;
@@ -1664,6 +1757,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function showSession(): void {
     if (disposed) return;
     closeGlobalSearch();
+    closeRecordedLibrary();
     view = "session";
     invalidate();
   }
@@ -1716,6 +1810,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   Object.assign(actions, {
     "workspace.global-search": showGlobalSearch,
     "workspace.session": showSession,
+    "workspace.recorded-identities": showRecordedLibrary,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
@@ -1885,7 +1980,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     transcriptCommands = Object.keys(current);
     for (const [commandId, action] of Object.entries(current)) {
       actions[commandId] = () => {
-        if (!disposed && view === "session" && !approval && !commandApproval) action();
+        if (!disposed && view === "session" && !recordedLibrary && !approval && !commandApproval)
+          action();
       };
     }
   }

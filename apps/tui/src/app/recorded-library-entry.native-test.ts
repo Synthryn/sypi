@@ -1,0 +1,329 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { createClientWorkspace } from "./client-app.tsx";
+
+function capture(profileId = "work") {
+  const identity = {
+    runtimeId: "library-runtime",
+    historyId: `history-${profileId}`,
+    sessionId: `session-${profileId}`,
+  };
+  const execution = {
+    profileId,
+    runId: `run-${profileId}`,
+    generation: "1",
+    configRevision: "1",
+  };
+  const stop = {
+    identity,
+    execution,
+    submissionId: `task-${profileId}`,
+    status: "active" as const,
+  };
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity,
+      cursor: "0",
+      state: {
+        submissions: [
+          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("invalid recorded library fixture");
+  const snapshot: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: profileId, label: profileId },
+    projection: replay.projection,
+    transcript: [
+      { id: "received", kind: "assistant", status: "completed", content: "Retained transcript" },
+    ],
+  };
+  return { frame, snapshot, stop };
+}
+
+function fixture(mode: "full" | "minimal", paging = true) {
+  const initial = capture();
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(
+      ["work", "personal"].map((id) => [
+        id,
+        {
+          status: "available" as const,
+          definition: { id, displayName: id, revision: "1", sections: {} },
+        },
+      ]),
+    ),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const requests: {
+    cursor: string | undefined;
+    resolve: (page: RemoteRecordedSessionPage) => void;
+  }[] = [];
+  const stops: unknown[][] = [];
+  const effects: string[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.snapshot,
+    initialSnapshotFrame: initial.frame,
+    initialStopTarget: initial.stop,
+    presentationMode: mode,
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, "recorded-library-entry"),
+      ...(paging
+        ? {
+            pageRecordedSessions: (cursor?: string) =>
+              new Promise<RemoteRecordedSessionPage>((resolve) =>
+                requests.push({ cursor, resolve }),
+              ),
+          }
+        : {}),
+      selectProfile: async () => {
+        effects.push("selectProfile");
+        throw new Error("metadata browsing must not select a profile");
+      },
+    },
+    sendFrame: async () => {
+      effects.push("sendFrame");
+    },
+    requestResync: (reason) => {
+      throw new Error(`unexpected library resync: ${reason}`);
+    },
+    approvalPeer: {
+      stopSession: async (...args) => {
+        stops.push(args);
+      },
+      decideApproval: async () => {
+        effects.push("decideApproval");
+      },
+    },
+  });
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 120, rows: 44 },
+      actions: workspace.actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+  const idle = async () => {
+    await renderer.user.idle();
+  };
+  const click = async (role: "button" | "textbox" | "listitem", name: string) => {
+    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    await idle();
+    return receipt.value;
+  };
+  const open = async () => {
+    await click("button", "Search");
+    await click("textbox", "Scoped search");
+    assert.ok((await renderer.user.fill("@commands Recorded identities")).ok);
+    await idle();
+    await click("listitem", "Recorded identities");
+    assert.match(renderer.screen.captureText(), /Recorded session identities/u);
+  };
+  const settle = async (index: number, name: string, nextCursor: string | null = null) => {
+    const request = requests[index];
+    assert.ok(request);
+    request.resolve({
+      sessions: [{ runtimeId: "stored-runtime", historyId: "stored-history", sessionId: name }],
+      nextCursor,
+      truncated: false,
+    });
+    await idle();
+  };
+  const retain = (commandId: string) => {
+    const target = renderer.output.interaction.commandTargets.find(
+      (entry) => entry.semanticCommandId === commandId,
+    );
+    assert.ok(target);
+    const action = workspace.actions[commandId];
+    assert.ok(action);
+    const input: UIActionContext = {
+      commandId,
+      actionId: String(target.actionId),
+      nodeId: String(target.nodeId),
+      inputRoute: "pointer",
+      gesture: "activate",
+      button: "primary",
+    };
+    return () => action(input);
+  };
+  return {
+    workspace,
+    renderer,
+    initial,
+    requests,
+    stops,
+    effects,
+    idle,
+    click,
+    open,
+    settle,
+    retain,
+    dispose() {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        workspace.source.dispose();
+      }
+    },
+  };
+}
+
+void test("workspace recorded identities preserve drafts and current task cancellation", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const current = fixture(mode);
+    const { workspace, renderer, requests } = current;
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      await current.click("textbox", "Message input");
+      assert.ok((await renderer.user.text("unsent library draft")).ok);
+      await current.idle();
+      await current.open();
+      assert.equal(requests.length, 0, "opening metadata must not read or replay");
+      await current.click("button", "Refresh");
+      assert.equal(requests[0]?.cursor, undefined);
+      await current.settle(0, "first", "next-page");
+      await current.click("button", "Next");
+      assert.equal(requests[1]?.cursor, "next-page");
+      await current.settle(1, "second");
+      await current.click("button", "Previous");
+      assert.equal(requests[2]?.cursor, undefined);
+      await current.settle(2, "first");
+      await current.click("textbox", "Filter identities on this page");
+      assert.ok((await renderer.user.fill("absent")).ok);
+      await current.idle();
+      assert.match(renderer.screen.captureText(), /No identities match on this page/u);
+      assert.equal(requests.length, 3);
+      workspace.receiveNotification(
+        encodeRpcNotification("runtime.session.progress", {
+          submissionId: current.initial.stop.submissionId,
+          profileId: "work",
+          text: "Task continued while browsing",
+        }),
+      );
+      await current.idle();
+      const staleRefresh = current.retain("library.refresh");
+      await current.click("button", "Close");
+      await staleRefresh();
+      assert.equal(requests.length, 3);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "unsent library draft",
+      );
+      assert.match(renderer.screen.captureText(), /Retained transcript/u);
+      assert.match(renderer.screen.captureText(), /Task continued while browsing/u);
+
+      await current.open();
+      await current.click("button", "Refresh");
+      const replaced = capture("personal");
+      workspace.updateSnapshot(replaced.snapshot, replaced.frame, undefined, replaced.stop);
+      await current.settle(3, "stale-owner");
+      assert.doesNotMatch(renderer.screen.captureText(), /stale-owner/u);
+      assert.equal(requests.length, 4, "owner replacement must not auto-refresh");
+      await current.click("button", "Refresh");
+      await current.settle(4, "current-owner");
+      await current.click("textbox", "Filter identities on this page");
+      assert.ok((await renderer.user.fill("current")).ok);
+      await current.idle();
+      if (mode === "full") {
+        const stopTargets = renderer.output.interaction.commandTargets.filter(
+          (target) => target.semanticCommandId === "workspace.stop",
+        );
+        assert.ok(stopTargets.length > 0);
+        const escape = await renderer.user.keyboard({ key: "Escape" });
+        assert.ok(escape.ok);
+        assert.ok(
+          stopTargets.some((target) => target.commandId === escape.value.command?.commandId),
+        );
+        await current.idle();
+      } else {
+        await current.click("button", "Stop");
+      }
+      assert.deepEqual(current.stops, [
+        [replaced.stop.identity, replaced.stop.submissionId, replaced.stop.execution],
+      ]);
+      assert.match(renderer.screen.captureText(), /Stop pending/u);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node
+          ?.value,
+        "current",
+      );
+      assert.deepEqual(current.effects, []);
+      workspace.receiveNotification(
+        encodeRpcNotification("runtime.session.terminal", {
+          identity: replaced.stop.identity,
+          execution: replaced.stop.execution,
+          submissionId: replaced.stop.submissionId,
+          status: "stopped",
+          snapshot: {},
+        }),
+      );
+      await current.idle();
+      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.equal(current.stops.length, 1);
+      await current.click("button", "Refresh");
+      workspace.disconnect();
+      await current.settle(5, "stale-disconnected");
+      assert.match(renderer.screen.captureText(), /unavailable/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /stale-disconnected/u);
+      await current.click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "unsent library draft",
+      );
+    } finally {
+      current.dispose();
+    }
+  }
+  const missing = fixture("minimal", false);
+  try {
+    await missing.open();
+    assert.match(missing.renderer.screen.captureText(), /unavailable/u);
+    assert.equal(
+      missing.renderer.screen.getByRole("button", { name: "Refresh" }).node?.state.disabled,
+      true,
+    );
+    await missing.click("button", "Close");
+    assert.deepEqual(missing.effects, []);
+    assert.deepEqual(missing.stops, []);
+  } finally {
+    missing.dispose();
+  }
+});
