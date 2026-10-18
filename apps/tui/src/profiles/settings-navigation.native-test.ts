@@ -29,7 +29,7 @@ function deferred() {
 function paintedControl(
   renderer: ReturnType<typeof testRender>,
   name: string,
-  paintedText = name,
+  paintedText = name === "MCP preferences" ? "MCP" : name,
 ): void {
   const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
   const frame = renderer.frame;

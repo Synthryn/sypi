@@ -262,12 +262,16 @@ void test(
     );
     await click("Back to settings");
     assertHeader();
-    await press("MCP preferences");
-    assert.ok(renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
-    await click("Refresh");
-    assert.ok(renderer.screen.getByRole("listitem", { name: /inert: disabled · global/u }).nodeId);
-    await click("Back to settings");
-    assertHeader();
+    for (const open of [click, press]) {
+      await open("MCP preferences");
+      assert.ok(renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
+      await click("Refresh");
+      assert.ok(
+        renderer.screen.getByRole("listitem", { name: /inert: disabled · global/u }).nodeId,
+      );
+      await click("Back to settings");
+      assertHeader();
+    }
     await click("Close editor");
     assert.ok(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }));
     await click("Cancel");

@@ -1370,9 +1370,10 @@ export function createProfileEditor(
               className={cx("row", "gap-1", "bg-raised")}
               direction="row"
               gap={1}
-              {...(palette
-                ? {
-                    style: {
+              style={{
+                layout: { width: { kind: "fraction", weight: 1 } },
+                ...(palette
+                  ? {
                       paint: {
                         background: palette.raised,
                         foreground: appearanceTextColor(
@@ -1381,9 +1382,9 @@ export function createProfileEditor(
                           palette.contrast,
                         ),
                       },
-                    },
-                  }
-                : {})}
+                    }
+                  : {}),
+              }}
             >
               <Button
                 id={profileActionId("profile.search.open")}
