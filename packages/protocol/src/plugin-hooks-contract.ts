@@ -1,0 +1,736 @@
+import {
+  isPluginHostHandler,
+  isPluginHostId,
+  isPluginHostPackage,
+  isPluginHostRevision,
+  isPluginHostScope,
+  type PluginHostHandler,
+  type PluginHostId,
+  type PluginHostPackage,
+  type PluginHostRevision,
+  type PluginHostScope,
+} from "./plugin-host-contract.ts";
+
+export type PluginObserverPhase =
+  | "session.opened"
+  | "session.attached"
+  | "session.detached"
+  | "session.closed"
+  | "run.admitted"
+  | "run.started"
+  | "run.stopped"
+  | "run.settled"
+  | "message.admitted"
+  | "message.committed"
+  | "model.requested"
+  | "model.completed"
+  | "tool.completed"
+  | "tool.failed"
+  | "config.changed"
+  | "project.changed"
+  | "workflow.started"
+  | "workflow.stopped"
+  | "workflow.completed"
+  | "plugin.activated"
+  | "plugin.deactivated";
+export type PluginTransformPhase =
+  | "message.before_request"
+  | "model.before_request"
+  | "tool.before_effect";
+export type PluginHookPhase = PluginTransformPhase | "run.before_settle" | PluginObserverPhase;
+
+const observerPhases: ReadonlySet<string> = new Set([
+  "session.opened",
+  "session.attached",
+  "session.detached",
+  "session.closed",
+  "run.admitted",
+  "run.started",
+  "run.stopped",
+  "run.settled",
+  "message.admitted",
+  "message.committed",
+  "model.requested",
+  "model.completed",
+  "tool.completed",
+  "tool.failed",
+  "config.changed",
+  "project.changed",
+  "workflow.started",
+  "workflow.stopped",
+  "workflow.completed",
+  "plugin.activated",
+  "plugin.deactivated",
+]);
+
+/** Shape only: phases and identity tokens never confer authority. */
+export function isPluginObserverPhase(value: unknown): value is PluginObserverPhase {
+  return typeof value === "string" && observerPhases.has(value);
+}
+export function isPluginHookPhase(value: unknown): value is PluginHookPhase {
+  return (
+    isPluginObserverPhase(value) ||
+    value === "message.before_request" ||
+    value === "model.before_request" ||
+    value === "tool.before_effect" ||
+    value === "run.before_settle"
+  );
+}
+
+export interface PluginTextMessage {
+  readonly id: PluginHostId;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+export interface PluginTextRange {
+  readonly offset: number;
+  readonly length: number;
+}
+export type PluginHookTool =
+  | {
+      readonly kind: "command";
+      readonly callId: PluginHostId;
+      readonly executable: string;
+      readonly argv: readonly string[];
+      readonly cwd: string;
+      readonly why: string;
+    }
+  | {
+      readonly kind: "read";
+      readonly callId: PluginHostId;
+      readonly path: string;
+      readonly range: PluginTextRange | null;
+    }
+  | {
+      readonly kind: "search";
+      readonly callId: PluginHostId;
+      readonly path: string;
+      readonly query: string;
+      readonly range: PluginTextRange;
+      readonly maxResults: number;
+    }
+  | {
+      readonly kind: "edit";
+      readonly callId: PluginHostId;
+      readonly path: string;
+      readonly expectedRevision: PluginHostRevision;
+      readonly replacement: string;
+    }
+  | {
+      readonly kind: "write";
+      readonly callId: PluginHostId;
+      readonly path: string;
+      readonly mode: "create" | "replace";
+      readonly expectedRevision: PluginHostRevision | null;
+      readonly content: string;
+    }
+  | {
+      readonly kind: "skill-resource";
+      readonly callId: PluginHostId;
+      readonly skillId: PluginHostId;
+      readonly path: string;
+    };
+export type PluginContinuationCause =
+  | { readonly kind: "provider-complete"; readonly requestId: PluginHostId }
+  | { readonly kind: "tools-complete"; readonly batchId: PluginHostId }
+  | { readonly kind: "controller"; readonly continuationId: PluginHostId };
+export type PluginObserverContext =
+  | { readonly kind: "operation"; readonly scope: PluginHostScope }
+  | {
+      readonly kind: "session";
+      readonly runtimeId: PluginHostId;
+      readonly historyId: PluginHostId;
+      readonly sessionId: PluginHostId;
+    }
+  | {
+      readonly kind: "configuration";
+      readonly runtimeId: PluginHostId;
+      readonly profileId: PluginHostId;
+      readonly configRevision: PluginHostRevision;
+    }
+  | {
+      readonly kind: "project";
+      readonly runtimeId: PluginHostId;
+      readonly profileId: PluginHostId;
+      readonly projectId: PluginHostId;
+      readonly configRevision: PluginHostRevision;
+    };
+export type PluginObserverSubject =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "plugin";
+      readonly instanceId: PluginHostId;
+      readonly package: PluginHostPackage;
+      readonly generation: PluginHostId;
+      readonly transition: "activated" | "deactivated";
+    };
+export interface PluginObserverInput {
+  readonly phase: PluginObserverPhase;
+  readonly context: PluginObserverContext;
+  readonly eventId: PluginHostId;
+  readonly revision: PluginHostRevision;
+  readonly outcome: "pending" | "completed" | "failed" | "cancelled" | "unknown";
+  readonly relatedId: PluginHostId | null;
+  readonly subject: PluginObserverSubject;
+}
+export type PluginTransformInput =
+  | {
+      readonly phase: "message.before_request";
+      readonly scope: PluginHostScope;
+      readonly messages: readonly PluginTextMessage[];
+    }
+  | {
+      readonly phase: "model.before_request";
+      readonly scope: PluginHostScope;
+      readonly requestId: PluginHostId;
+      readonly instructions: readonly string[];
+    }
+  | {
+      readonly phase: "tool.before_effect";
+      readonly scope: PluginHostScope;
+      readonly batchId: PluginHostId;
+      readonly tool: PluginHookTool;
+    };
+export interface PluginControllerInput {
+  readonly phase: "run.before_settle";
+  readonly scope: PluginHostScope;
+  readonly cause: PluginContinuationCause;
+  readonly continuationId: PluginHostId;
+  readonly depth: number;
+  readonly ordinal: number;
+}
+export type PluginHookInput = PluginObserverInput | PluginTransformInput | PluginControllerInput;
+export type PluginObserverOutput = { readonly status: "observed" };
+export type PluginControllerOutput =
+  | { readonly decision: "settle" }
+  | { readonly decision: "continue"; readonly instruction: string };
+export type PluginTransformOutput =
+  | { readonly status: "unchanged" }
+  | {
+      readonly status: "refused";
+      readonly reason: "invalid-input" | "unsupported-content" | "policy";
+    }
+  | {
+      readonly status: "replaced";
+      readonly value:
+        | { readonly messages: readonly PluginTextMessage[] }
+        | { readonly instructions: readonly string[] }
+        | { readonly tool: PluginHookTool };
+    };
+export type PluginHookFailure =
+  | "exception"
+  | "timeout"
+  | "invalid-output"
+  | "stale"
+  | "cancelled"
+  | "revoked"
+  | "disabled"
+  | "disposed"
+  | "capacity"
+  | "reentry"
+  | "unsupported-contract";
+
+type Fields = Record<string, unknown>;
+function object(value: unknown): value is Fields {
+  if (value === null || typeof value !== "object") return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return (
+    (prototype === Object.prototype || prototype === null) &&
+    Reflect.ownKeys(value).every(
+      (key) =>
+        typeof key === "string" &&
+        Object.getOwnPropertyDescriptor(value, key)?.enumerable === true &&
+        "value" in (Object.getOwnPropertyDescriptor(value, key) ?? {}),
+    )
+  );
+}
+function keys(value: Fields, expected: readonly string[]): boolean {
+  return (
+    Reflect.ownKeys(value).length === expected.length &&
+    expected.every((key) => Object.hasOwn(value, key))
+  );
+}
+function integer(value: unknown, minimum: number, maximum: number): value is number {
+  return (
+    typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+  );
+}
+function text(value: unknown, nonempty = false): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length > 8192 ||
+    value.includes("\0") ||
+    (nonempty && value.length === 0)
+  )
+    return false;
+  // Reject lone surrogates rather than silently changing text during UTF-8 encoding.
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(++index);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return false;
+  }
+  return new TextEncoder().encode(value).byteLength <= 8192;
+}
+function list(value: unknown, guard: (item: unknown) => boolean): value is readonly unknown[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 128 ||
+    Object.getPrototypeOf(value) !== Array.prototype
+  )
+    return false;
+  if (Reflect.ownKeys(value).length !== value.length + 1) return false;
+  for (let index = 0; index < value.length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (
+      !descriptor ||
+      !("value" in descriptor) ||
+      !descriptor.enumerable ||
+      !guard(descriptor.value)
+    )
+      return false;
+  }
+  return true;
+}
+function range(value: unknown): value is PluginTextRange {
+  return (
+    object(value) &&
+    keys(value, ["offset", "length"]) &&
+    integer(value["offset"], 0, Number.MAX_SAFE_INTEGER) &&
+    integer(value["length"], 1, 65536)
+  );
+}
+function message(value: unknown): value is PluginTextMessage {
+  return (
+    object(value) &&
+    keys(value, ["id", "role", "text"]) &&
+    isPluginHostId(value["id"]) &&
+    (value["role"] === "user" || value["role"] === "assistant") &&
+    text(value["text"])
+  );
+}
+function tool(value: unknown): value is PluginHookTool {
+  if (!object(value) || !isPluginHostId(value["callId"])) return false;
+  switch (value["kind"]) {
+    case "command":
+      return (
+        keys(value, ["kind", "callId", "executable", "argv", "cwd", "why"]) &&
+        text(value["executable"], true) &&
+        list(value["argv"], text) &&
+        text(value["cwd"], true) &&
+        text(value["why"])
+      );
+    case "read":
+      return (
+        keys(value, ["kind", "callId", "path", "range"]) &&
+        text(value["path"], true) &&
+        (value["range"] === null || range(value["range"]))
+      );
+    case "search":
+      return (
+        keys(value, ["kind", "callId", "path", "query", "range", "maxResults"]) &&
+        text(value["path"], true) &&
+        text(value["query"]) &&
+        range(value["range"]) &&
+        integer(value["maxResults"], 1, 128)
+      );
+    case "edit":
+      return (
+        keys(value, ["kind", "callId", "path", "expectedRevision", "replacement"]) &&
+        text(value["path"], true) &&
+        isPluginHostRevision(value["expectedRevision"]) &&
+        text(value["replacement"])
+      );
+    case "write":
+      return (
+        keys(value, ["kind", "callId", "path", "mode", "expectedRevision", "content"]) &&
+        text(value["path"], true) &&
+        (value["mode"] === "create" || value["mode"] === "replace") &&
+        (value["expectedRevision"] === null || isPluginHostRevision(value["expectedRevision"])) &&
+        text(value["content"])
+      );
+    case "skill-resource":
+      return (
+        keys(value, ["kind", "callId", "skillId", "path"]) &&
+        isPluginHostId(value["skillId"]) &&
+        text(value["path"], true)
+      );
+    default:
+      return false;
+  }
+}
+function cause(value: unknown): value is PluginContinuationCause {
+  if (!object(value)) return false;
+  switch (value["kind"]) {
+    case "provider-complete":
+      return keys(value, ["kind", "requestId"]) && isPluginHostId(value["requestId"]);
+    case "tools-complete":
+      return keys(value, ["kind", "batchId"]) && isPluginHostId(value["batchId"]);
+    case "controller":
+      return keys(value, ["kind", "continuationId"]) && isPluginHostId(value["continuationId"]);
+    default:
+      return false;
+  }
+}
+function context(value: unknown): value is PluginObserverContext {
+  if (!object(value)) return false;
+  if (value["kind"] === "operation")
+    return keys(value, ["kind", "scope"]) && isPluginHostScope(value["scope"]);
+  if (!isPluginHostId(value["runtimeId"])) return false;
+  switch (value["kind"]) {
+    case "session":
+      return (
+        keys(value, ["kind", "runtimeId", "historyId", "sessionId"]) &&
+        isPluginHostId(value["historyId"]) &&
+        isPluginHostId(value["sessionId"])
+      );
+    case "configuration":
+      return (
+        keys(value, ["kind", "runtimeId", "profileId", "configRevision"]) &&
+        isPluginHostId(value["profileId"]) &&
+        isPluginHostRevision(value["configRevision"])
+      );
+    case "project":
+      return (
+        keys(value, ["kind", "runtimeId", "profileId", "projectId", "configRevision"]) &&
+        isPluginHostId(value["profileId"]) &&
+        isPluginHostId(value["projectId"]) &&
+        isPluginHostRevision(value["configRevision"])
+      );
+    default:
+      return false;
+  }
+}
+function subject(value: unknown): value is PluginObserverSubject {
+  return (
+    object(value) &&
+    ((value["kind"] === "none" && keys(value, ["kind"])) ||
+      (value["kind"] === "plugin" &&
+        keys(value, ["kind", "instanceId", "package", "generation", "transition"]) &&
+        isPluginHostId(value["instanceId"]) &&
+        isPluginHostPackage(value["package"]) &&
+        isPluginHostId(value["generation"]) &&
+        (value["transition"] === "activated" || value["transition"] === "deactivated")))
+  );
+}
+function observer(value: unknown): value is PluginObserverInput {
+  if (
+    !object(value) ||
+    !keys(value, ["phase", "context", "eventId", "revision", "outcome", "relatedId", "subject"]) ||
+    !isPluginObserverPhase(value["phase"]) ||
+    !context(value["context"]) ||
+    !isPluginHostId(value["eventId"]) ||
+    !isPluginHostRevision(value["revision"]) ||
+    (value["outcome"] !== "pending" &&
+      value["outcome"] !== "completed" &&
+      value["outcome"] !== "failed" &&
+      value["outcome"] !== "cancelled" &&
+      value["outcome"] !== "unknown") ||
+    (value["relatedId"] !== null && !isPluginHostId(value["relatedId"])) ||
+    !subject(value["subject"])
+  )
+    return false;
+  if (value["phase"] === "plugin.activated" || value["phase"] === "plugin.deactivated") {
+    return (
+      value["context"].kind === "configuration" &&
+      value["subject"].kind === "plugin" &&
+      value["phase"] === `plugin.${value["subject"].transition}` &&
+      value["relatedId"] === value["subject"].instanceId
+    );
+  }
+  if (value["subject"].kind !== "none") return false;
+  if (value["phase"].startsWith("session.")) return value["context"].kind === "session";
+  if (value["phase"] === "config.changed") return value["context"].kind === "configuration";
+  if (value["phase"] === "project.changed") return value["context"].kind === "project";
+  return value["context"].kind === "operation";
+}
+function input(value: unknown): value is PluginHookInput {
+  if (!object(value)) return false;
+  if (isPluginObserverPhase(value["phase"])) return observer(value);
+  if (!isPluginHostScope(value["scope"])) return false;
+  switch (value["phase"]) {
+    case "message.before_request":
+      return keys(value, ["phase", "scope", "messages"]) && list(value["messages"], message);
+    case "model.before_request":
+      return (
+        keys(value, ["phase", "scope", "requestId", "instructions"]) &&
+        isPluginHostId(value["requestId"]) &&
+        list(value["instructions"], text)
+      );
+    case "tool.before_effect":
+      return (
+        keys(value, ["phase", "scope", "batchId", "tool"]) &&
+        isPluginHostId(value["batchId"]) &&
+        tool(value["tool"])
+      );
+    case "run.before_settle":
+      return (
+        keys(value, ["phase", "scope", "cause", "continuationId", "depth", "ordinal"]) &&
+        cause(value["cause"]) &&
+        isPluginHostId(value["continuationId"]) &&
+        integer(value["depth"], 0, 8) &&
+        integer(value["ordinal"], 0, 32)
+      );
+    default:
+      return false;
+  }
+}
+
+/** The host frame parser must reject duplicate JSON keys and enforce negotiated aggregate limits first. */
+export function isPluginHookInput(value: unknown): value is PluginHookInput {
+  try {
+    return input(value);
+  } catch {
+    return false;
+  }
+}
+export function isPluginObserverInput(value: unknown): value is PluginObserverInput {
+  try {
+    return observer(value);
+  } catch {
+    return false;
+  }
+}
+export function isPluginControllerOutput(value: unknown): value is PluginControllerOutput {
+  try {
+    return (
+      object(value) &&
+      ((value["decision"] === "settle" && keys(value, ["decision"])) ||
+        (value["decision"] === "continue" &&
+          keys(value, ["decision", "instruction"]) &&
+          text(value["instruction"])))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function output(original: PluginHookInput, value: unknown): boolean {
+  if (!object(value)) return false;
+  if (isPluginObserverPhase(original.phase))
+    return keys(value, ["status"]) && value["status"] === "observed";
+  if (original.phase === "run.before_settle") return isPluginControllerOutput(value);
+  if (value["status"] === "unchanged") return keys(value, ["status"]);
+  if (value["status"] === "refused")
+    return (
+      keys(value, ["status", "reason"]) &&
+      (value["reason"] === "invalid-input" ||
+        value["reason"] === "unsupported-content" ||
+        value["reason"] === "policy")
+    );
+  if (
+    value["status"] !== "replaced" ||
+    !keys(value, ["status", "value"]) ||
+    !object(value["value"])
+  )
+    return false;
+  const replacement = value["value"];
+  switch (original.phase) {
+    case "message.before_request": {
+      if (!keys(replacement, ["messages"]) || !list(replacement["messages"], message)) return false;
+      const messages = replacement["messages"] as readonly PluginTextMessage[];
+      return (
+        messages.length === original.messages.length &&
+        messages.every(
+          (item, index) =>
+            item.id === original.messages[index]?.id &&
+            item.role === original.messages[index]?.role,
+        )
+      );
+    }
+    case "model.before_request":
+      return keys(replacement, ["instructions"]) && list(replacement["instructions"], text);
+    case "tool.before_effect":
+      return (
+        keys(replacement, ["tool"]) &&
+        tool(replacement["tool"]) &&
+        replacement["tool"].kind === original["tool"].kind &&
+        replacement["tool"].callId === original["tool"].callId &&
+        (original.tool.kind !== "skill-resource" ||
+          (replacement["tool"].kind === "skill-resource" &&
+            replacement["tool"].skillId === original["tool"].skillId))
+      );
+  }
+}
+
+/** Checks the original projection's identity mask, not final runtime authorization or path safety. */
+export function isPluginHookOutput(
+  original: unknown,
+  value: unknown,
+): value is PluginObserverOutput | PluginTransformOutput | PluginControllerOutput {
+  try {
+    return input(original) && output(original, value);
+  } catch {
+    return false;
+  }
+}
+
+export function capturePluginHookInput(value: unknown): PluginHookInput | undefined {
+  return isPluginHookInput(value) ? copyPluginHookValue(value) : undefined;
+}
+
+export function capturePluginHookOutput(
+  original: unknown,
+  value: unknown,
+): PluginObserverOutput | PluginTransformOutput | PluginControllerOutput | undefined {
+  return isPluginHookOutput(original, value) ? copyPluginHookValue(value) : undefined;
+}
+
+/** Copy only already-validated contract values; no plugin object references survive admission. */
+export function copyPluginHookValue<T>(value: T): T {
+  if (Array.isArray(value))
+    return Object.freeze(value.map((item: unknown) => copyPluginHookValue(item))) as T;
+  if (value !== null && typeof value === "object") {
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, copyPluginHookValue(item)]),
+      ),
+    ) as T;
+  }
+  return value;
+}
+
+export interface PluginContinuation {
+  readonly continuationId: PluginHostId;
+  readonly scope: PluginHostScope;
+  readonly handler: PluginHostHandler;
+  readonly cause: PluginContinuationCause;
+  readonly stopEpoch: PluginHostRevision;
+  readonly revocationEpoch: PluginHostRevision;
+  readonly eligibilityEpoch: PluginHostRevision;
+  readonly depth: number;
+  readonly ordinal: number;
+  readonly state: "pending" | "consumed" | "refused";
+}
+export function isPluginContinuation(value: unknown): value is PluginContinuation {
+  try {
+    return (
+      object(value) &&
+      keys(value, [
+        "continuationId",
+        "scope",
+        "handler",
+        "cause",
+        "stopEpoch",
+        "revocationEpoch",
+        "eligibilityEpoch",
+        "depth",
+        "ordinal",
+        "state",
+      ]) &&
+      isPluginHostId(value["continuationId"]) &&
+      isPluginHostScope(value["scope"]) &&
+      isPluginHostHandler(value["handler"]) &&
+      cause(value["cause"]) &&
+      isPluginHostRevision(value["stopEpoch"]) &&
+      isPluginHostRevision(value["revocationEpoch"]) &&
+      isPluginHostRevision(value["eligibilityEpoch"]) &&
+      integer(value["depth"], 0, 8) &&
+      integer(value["ordinal"], 0, 32) &&
+      (value["state"] === "pending" ||
+        value["state"] === "consumed" ||
+        value["state"] === "refused")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export interface PluginObserveParams {
+  readonly instanceId: PluginHostId;
+  readonly observationId: PluginHostId;
+  readonly handler: PluginHostHandler;
+  readonly remainingMs: number;
+  readonly event: PluginObserverInput;
+}
+export type PluginObserveResult =
+  | {
+      readonly instanceId: PluginHostId;
+      readonly observationId: PluginHostId;
+      readonly status: "observed" | "cancelled";
+    }
+  | {
+      readonly instanceId: PluginHostId;
+      readonly observationId: PluginHostId;
+      readonly status: "failed";
+      readonly reason: string;
+    };
+export interface PluginObserveCancelParams {
+  readonly instanceId: PluginHostId;
+  readonly observationId: PluginHostId;
+  readonly reason: "user" | "revoked" | "disabled" | "deadline" | "disposed";
+}
+export interface PluginObserveCancelResult {
+  readonly instanceId: PluginHostId;
+  readonly observationId: PluginHostId;
+  readonly status: "accepted" | "already-terminal";
+}
+
+/** Payload shapes only; host owns negotiation, direction, visibility, correlation and reservations. */
+export function isPluginObserveParams(value: unknown): value is PluginObserveParams {
+  try {
+    return (
+      object(value) &&
+      keys(value, ["instanceId", "observationId", "handler", "remainingMs", "event"]) &&
+      isPluginHostId(value["instanceId"]) &&
+      isPluginHostId(value["observationId"]) &&
+      isPluginHostHandler(value["handler"]) &&
+      integer(value["remainingMs"], 1, 30000) &&
+      observer(value["event"])
+    );
+  } catch {
+    return false;
+  }
+}
+export function isPluginObserveResult(value: unknown): value is PluginObserveResult {
+  try {
+    if (
+      !object(value) ||
+      !isPluginHostId(value["instanceId"]) ||
+      !isPluginHostId(value["observationId"])
+    )
+      return false;
+    if (value["status"] === "observed" || value["status"] === "cancelled")
+      return keys(value, ["instanceId", "observationId", "status"]);
+    return (
+      value["status"] === "failed" &&
+      keys(value, ["instanceId", "observationId", "status", "reason"]) &&
+      typeof value["reason"] === "string" &&
+      value["reason"].length <= 1024 &&
+      new TextEncoder().encode(value["reason"]).byteLength <= 1024
+    );
+  } catch {
+    return false;
+  }
+}
+export function isPluginObserveCancelParams(value: unknown): value is PluginObserveCancelParams {
+  try {
+    return (
+      object(value) &&
+      keys(value, ["instanceId", "observationId", "reason"]) &&
+      isPluginHostId(value["instanceId"]) &&
+      isPluginHostId(value["observationId"]) &&
+      (value["reason"] === "user" ||
+        value["reason"] === "revoked" ||
+        value["reason"] === "disabled" ||
+        value["reason"] === "deadline" ||
+        value["reason"] === "disposed")
+    );
+  } catch {
+    return false;
+  }
+}
+export function isPluginObserveCancelResult(value: unknown): value is PluginObserveCancelResult {
+  try {
+    return (
+      object(value) &&
+      keys(value, ["instanceId", "observationId", "status"]) &&
+      isPluginHostId(value["instanceId"]) &&
+      isPluginHostId(value["observationId"]) &&
+      (value["status"] === "accepted" || value["status"] === "already-terminal")
+    );
+  } catch {
+    return false;
+  }
+}
