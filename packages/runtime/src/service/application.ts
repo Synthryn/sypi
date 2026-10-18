@@ -5,6 +5,7 @@ import {
   type RecordedMessagePage,
 } from "../sessions/recorded-messages.ts";
 import { parseRecordedMessageSearchPage } from "../sessions/recorded-message-search.ts";
+import { parseRecordedSessionFilterPage } from "../sessions/recorded-session-filters.ts";
 import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
@@ -24,6 +25,7 @@ import {
 import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
 import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
 import { isConversationSearchQuery } from "../storage/conversation-search.ts";
+import { parseSessionFilter } from "../storage/session-filter-pages.ts";
 import {
   INITIAL_REQUEST_ID,
   CONTINUATION_REQUEST_ID,
@@ -1803,6 +1805,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.recorded.preview",
       "client.session.recorded.messages.page",
       "client.session.recorded.messages.search",
+      "client.session.recorded.filtered.page",
       "client.session.recorded.admissions.page",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
@@ -3149,6 +3152,52 @@ export async function startPrivateRuntimeApplication(
             return response(call, parsed);
           } catch {
             return rpcError(call, -32004, "recorded message search unavailable");
+          }
+        }
+        case "client.session.recorded.filtered.page": {
+          const params = objectParamsWithOptional(call.params, ["filter"], ["cursor"]);
+          const filter = parseSessionFilter(params?.["filter"]);
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            !filter ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const selected = session;
+          const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
+          const scope = { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID };
+          const selectedCursor = typeof cursor === "string" ? cursor : undefined;
+          try {
+            const page = await journal.pageFilteredSessions(scope, filter, selectedCursor);
+            if (
+              page.scope.runtimeId !== scope.runtimeId ||
+              page.scope.historyId !== scope.historyId ||
+              page.scope.clientId !== scope.clientId ||
+              page.filter.profileId !== filter.profileId ||
+              page.filter.recovery !== filter.recovery ||
+              (selectedCursor !== undefined && page.cursor !== selectedCursor)
+            )
+              return rpcError(call, -32004, "recorded session filters unavailable");
+            const parsed = parseRecordedSessionFilterPage({
+              scope: { runtimeId, historyId: HISTORY_ID },
+              filter: page.filter,
+              sessions: page.sessions.map((row) => ({
+                identity: { runtimeId, historyId: HISTORY_ID, sessionId: row.sessionId },
+                submissionId: row.submissionId,
+                admissionSequence: row.admissionSequence,
+                profileId: row.profileId,
+                recovery: row.recovery,
+              })),
+              cursor: page.cursor,
+              nextCursor: page.nextCursor ?? null,
+              metadataTiming: "current-records",
+            });
+            if (!parsed) return rpcError(call, -32004, "recorded session filters unavailable");
+            return response(call, parsed);
+          } catch {
+            return rpcError(call, -32004, "recorded session filters unavailable");
           }
         }
         case "client.session.recorded.preview": {

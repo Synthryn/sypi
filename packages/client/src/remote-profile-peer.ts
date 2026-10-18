@@ -10,7 +10,15 @@ import {
   parseRecordedMessageSearchPage,
   type RecordedMessageSearchPage,
 } from "../../runtime/src/sessions/recorded-message-search.ts";
+import {
+  parseRecordedSessionFilterPage,
+  type RecordedSessionFilterPage,
+} from "../../runtime/src/sessions/recorded-session-filters.ts";
 import { isConversationSearchQuery } from "../../runtime/src/storage/conversation-search.ts";
+import {
+  parseSessionFilter,
+  type SessionFilter,
+} from "../../runtime/src/storage/session-filter-pages.ts";
 import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
@@ -177,6 +185,10 @@ export interface RemoteProfilePeer {
     selection?: { readonly submissionId: string; readonly cursor?: string },
   ): Promise<RecordedMessagePage>;
   searchRecordedMessages?(query: string, cursor?: string): Promise<RecordedMessageSearchPage>;
+  pageFilteredRecordedSessions?(
+    filter: SessionFilter,
+    cursor?: string,
+  ): Promise<RecordedSessionFilterPage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getSessionOriginalRange?(
     submissionId: string,
@@ -1324,6 +1336,7 @@ export function createRemoteProfilePeer(
   let requestNumber = 0;
   let selectedProfileId: string | undefined;
   let selectionGeneration = 0;
+  let recordedSessionFilterScope: Pick<EventHistoryIdentity, "runtimeId" | "historyId"> | undefined;
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
     const requestId = `profile-${++requestNumber}`;
@@ -1336,6 +1349,7 @@ export function createRemoteProfilePeer(
       (method === "client.session.recorded.preview" ||
         method === "client.session.recorded.messages.page" ||
         method === "client.session.recorded.messages.search" ||
+        method === "client.session.recorded.filtered.page" ||
         method === "client.session.recorded.admissions.page" ||
         method === "client.session.usage.requests.page") &&
       envelope.id !== requestId
@@ -1500,6 +1514,10 @@ export function createRemoteProfilePeer(
     selectedProfileId = profile["id"];
     selectionGeneration++;
     updateProfiles(snapshot["profiles"]);
+    recordedSessionFilterScope = {
+      runtimeId: replay.projection.identity.runtimeId,
+      historyId: replay.projection.identity.historyId,
+    };
     return {
       snapshotFrame,
       runtime,
@@ -1664,6 +1682,41 @@ export function createRemoteProfilePeer(
         (cursor !== undefined && page.cursor !== cursor)
       )
         throw new Error("private runtime returned invalid recorded message search");
+      return page;
+    },
+    async pageFilteredRecordedSessions(filter, cursor): Promise<RecordedSessionFilterPage> {
+      const parsedFilter = parseSessionFilter(filter);
+      const scope = recordedSessionFilterScope;
+      if (
+        !parsedFilter ||
+        !scope ||
+        (cursor !== undefined &&
+          (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+      )
+        throw new TypeError("invalid recorded session filter selection");
+      const requestedFilter = {
+        profileId: parsedFilter.profileId,
+        recovery: parsedFilter.recovery,
+      };
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.filtered.page", {
+          filter: requestedFilter,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      } catch {
+        throw new Error("recorded session filters unavailable");
+      }
+      const page = parseRecordedSessionFilterPage(value);
+      if (
+        !page ||
+        page.scope.runtimeId !== scope.runtimeId ||
+        page.scope.historyId !== scope.historyId ||
+        page.filter.profileId !== requestedFilter.profileId ||
+        page.filter.recovery !== requestedFilter.recovery ||
+        (cursor !== undefined && page.cursor !== cursor)
+      )
+        throw new Error("private runtime returned invalid recorded session filters");
       return page;
     },
     async previewRecordedReply(identity): Promise<RecordedReplyPreview> {
