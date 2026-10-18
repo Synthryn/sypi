@@ -17,6 +17,8 @@ import {
 import { parseUsageReadback, type UsageReadback } from "../../runtime/src/usage/reported.ts";
 import {
   parseSavedSessionRequests,
+  parseSavedSessionRequestPage,
+  type SavedSessionRequestPage,
   type SavedSessionRequests,
 } from "../../runtime/src/usage/saved-requests.ts";
 import {
@@ -289,6 +291,10 @@ export interface RemoteProfilePeer {
   getCommandState(): Promise<PrivateRuntimeCommandState>;
   getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback>;
   getSavedSessionRequests?(profileId: string): Promise<SavedSessionRequests>;
+  pageSavedSessionRequests?(
+    identity: EventHistoryIdentity,
+    cursor?: string,
+  ): Promise<SavedSessionRequestPage>;
   getSessionContributors(profileId: string, submissionId: string): Promise<ContributorReadback>;
   stopSession(
     identity: EventHistoryIdentity,
@@ -1323,7 +1329,8 @@ export function createRemoteProfilePeer(
     if (
       (method === "client.session.recorded.preview" ||
         method === "client.session.recorded.messages.page" ||
-        method === "client.session.recorded.admissions.page") &&
+        method === "client.session.recorded.admissions.page" ||
+        method === "client.session.usage.requests.page") &&
       envelope.id !== requestId
     )
       throw new Error("private runtime returned a mismatched recorded reply response");
@@ -2231,6 +2238,44 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid session contributors");
       return contributors;
+    },
+    async pageSavedSessionRequests(identity, cursor): Promise<SavedSessionRequestPage> {
+      const requested = identity && {
+        runtimeId: identity.runtimeId,
+        historyId: identity.historyId,
+        sessionId: identity.sessionId,
+      };
+      if (
+        !parseSavedSessionRequestPage({
+          identity: requested,
+          profileId: requested?.sessionId,
+          requests: [],
+          cursor: cursor ?? "initial",
+          nextCursor: null,
+          metadataTiming: "current-records",
+        })
+      )
+        throw new TypeError("invalid saved request page selection");
+      let value: unknown;
+      try {
+        value = await call("client.session.usage.requests.page", {
+          profileId: requested.sessionId,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      } catch {
+        throw new Error("saved request pages unavailable");
+      }
+      const page = parseSavedSessionRequestPage(value);
+      if (
+        !page ||
+        page.identity.runtimeId !== requested.runtimeId ||
+        page.identity.historyId !== requested.historyId ||
+        page.identity.sessionId !== requested.sessionId ||
+        page.profileId !== requested.sessionId ||
+        (cursor !== undefined && page.cursor !== cursor)
+      )
+        throw new Error("private runtime returned invalid saved request page");
+      return page;
     },
     async getSavedSessionRequests(profileId: string): Promise<SavedSessionRequests> {
       const catalog = parseSavedSessionRequests(

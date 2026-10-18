@@ -16,6 +16,47 @@ export interface SavedSessionRequests {
   readonly truncated: boolean;
 }
 
+export interface SavedSessionRequestPage {
+  readonly identity: EventHistoryIdentity;
+  readonly profileId: string;
+  readonly requests: readonly SavedSessionRequest[];
+  readonly cursor: string;
+  readonly nextCursor: string | null;
+  readonly metadataTiming: "current-records";
+}
+
+export function parseSavedSessionRequestPage(value: unknown): SavedSessionRequestPage | null {
+  if (
+    !record(value) ||
+    !keys(value, ["identity", "profileId", "requests", "cursor", "nextCursor", "metadataTiming"]) ||
+    value["metadataTiming"] !== "current-records" ||
+    typeof value["cursor"] !== "string" ||
+    !/^[\x21-\x7e]{1,16384}$/u.test(value["cursor"]) ||
+    (value["nextCursor"] !== null &&
+      (typeof value["nextCursor"] !== "string" ||
+        !/^[\x21-\x7e]{1,16384}$/u.test(value["nextCursor"]) ||
+        value["nextCursor"] === value["cursor"])) ||
+    !Array.isArray(value["requests"]) ||
+    value["requests"].length > 64
+  )
+    return null;
+  const verified = parseSavedSessionRequests({
+    identity: value["identity"],
+    profileId: value["profileId"],
+    requests: value["requests"].toReversed(),
+    truncated: value["nextCursor"] !== null,
+  });
+  if (!verified) return null;
+  return {
+    identity: verified.identity,
+    profileId: verified.profileId,
+    requests: verified.requests.toReversed(),
+    cursor: value["cursor"],
+    nextCursor: value["nextCursor"],
+    metadataTiming: "current-records",
+  };
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

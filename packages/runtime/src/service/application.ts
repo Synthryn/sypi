@@ -21,7 +21,7 @@ import {
   type UsageReceiptStore,
 } from "../storage/usage-receipts.ts";
 import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
-import { savedSessionRequests } from "../usage/saved-requests.ts";
+import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
 import {
   INITIAL_REQUEST_ID,
   CONTINUATION_REQUEST_ID,
@@ -1796,6 +1796,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.original.range.get",
       "client.session.usage.get",
       "client.session.usage.requests.list",
+      "client.session.usage.requests.page",
       "client.session.recorded.page",
       "client.session.recorded.preview",
       "client.session.recorded.messages.page",
@@ -3258,6 +3259,50 @@ export async function startPrivateRuntimeApplication(
             reference: original.reference,
             origin: original.origin,
           });
+        }
+        case "client.session.usage.requests.page": {
+          const params = objectParamsWithOptional(call.params, ["profileId"], ["cursor"]);
+          const profileId = params?.["profileId"];
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            !identifier(profileId) ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const identity = sessionIdentity(stateDirectory, profileId);
+          const clientId = CLIENT_ID;
+          try {
+            const page = await journal.pageSubmissions(
+              identity,
+              clientId,
+              typeof cursor === "string" ? cursor : undefined,
+            );
+            const catalog = savedSessionRequests(
+              identity,
+              profileId,
+              clientId,
+              {
+                submissions: page.submissions.toReversed(),
+                truncated: page.nextCursor !== undefined,
+              },
+              views.loadSessionView(identity),
+            );
+            const parsed = parseSavedSessionRequestPage({
+              identity,
+              profileId,
+              requests: catalog.requests.toReversed(),
+              cursor: page.cursor,
+              nextCursor: page.nextCursor ?? null,
+              metadataTiming: "current-records",
+            });
+            if (!parsed || (cursor !== undefined && parsed.cursor !== cursor))
+              return rpcError(call, -32004, "saved request pages unavailable");
+            return response(call, parsed);
+          } catch {
+            return rpcError(call, -32004, "saved request pages unavailable");
+          }
         }
         case "client.session.usage.requests.list": {
           const params = objectParams(call.params, ["profileId"]);
