@@ -130,7 +130,12 @@ function fixture(withDecision: boolean | "file" = false) {
     initialSnapshot: snapshot,
     initialSnapshotFrame: frame,
     initialStopTarget: target,
-    profilePeer: createProfileEditorPeer(catalog, "escape-stop-test"),
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, "escape-stop-test"),
+      async listReportedModels() {
+        throw new Error("Unexpected model catalogue request");
+      },
+    },
     requestResync: (reason) => {
       throw new Error(`unexpected resync: ${reason}`);
     },

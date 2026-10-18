@@ -1519,10 +1519,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       view === "profiles" &&
       transportAvailable &&
       runtimeSnapshot.connection === "connected" &&
-      !globalSearch?.isOpen() &&
-      !approval &&
-      !commandApproval
+      !globalSearch?.isOpen()
     );
+  }
+
+  function skillsEditorVisible(): boolean {
+    return profileHostVisible() && !profileDialogOpen && !approval && !commandApproval;
   }
 
   function refreshSkillsActions(): void {
@@ -1533,7 +1535,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       runtimeSnapshot.profile.id,
       runtimeSnapshot.projection.identity,
     ]);
-    instance.setSkillsVisible(profileHostVisible(), identity);
+    instance.setSkillsVisible(skillsEditorVisible(), identity);
     for (const [commandId, childAction] of Object.entries(instance.actions)) {
       const action = (context?: UIActionContext) => {
         if (
@@ -2153,7 +2155,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             if (view === "profiles") {
               for (const [id, action] of profileActionBases) registerProfileAction(id, action);
               editor.setSkillsVisible(
-                profileHostVisible(),
+                skillsEditorVisible(),
                 JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
               );
               const rendered = editor.source.render(editor.source.getSnapshot(), renderContext);

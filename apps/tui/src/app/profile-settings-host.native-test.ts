@@ -7,9 +7,9 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { WorkspacePresentation, WorkspacePresentationFrame } from "../presentation/select.ts";
-import { createClientWorkspace } from "./client-app.tsx";
+import { createClientWorkspace, type ClientWorkspaceOptions } from "./client-app.tsx";
 
-function fixture(t: TestContext, presentation: WorkspacePresentation) {
+function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNavigation = false) {
   const identity = {
     runtimeId: "settings-runtime",
     historyId: "settings-history",
@@ -46,16 +46,25 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
   );
   const replay = replayEventProjection(frame, []);
   if (replay.status !== "applied") throw new Error("Invalid settings host fixture");
+  const profiles = [
+    { id: "work", label: "Work", revision: "1" },
+    ...(profileNavigation ? [{ id: "other", label: "Other", revision: "1" }] : []),
+  ];
   const catalog = new ProfileDraftCatalog({
-    profiles: new Map([
-      [
-        "work",
+    profiles: new Map(
+      profiles.map((profile) => [
+        profile.id,
         {
-          status: "available",
-          definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+          status: "available" as const,
+          definition: {
+            id: profile.id,
+            displayName: profile.label,
+            revision: profile.revision,
+            sections: {},
+          },
         },
-      ],
-    ]),
+      ]),
+    ),
     schemas: {
       authReferences: { kind: "object", fields: {} },
       appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
@@ -74,17 +83,21 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
     bindings: { credential: new Set<string>(), model: new Set<string>() },
   });
   const peer = createProfileEditorPeer(catalog, "settings-host");
+  const deleteProfile = peer.deleteProfile?.bind(peer);
   const saves: string[] = [];
+  const deletes: string[] = [];
   const stops: unknown[][] = [];
+  const sent: Uint8Array[] = [];
+  const initialSnapshot: ClientWorkspaceOptions["initialSnapshot"] = {
+    connection: "connected",
+    profile: { id: "work", label: "Work" },
+    projection: replay.projection,
+    transcript: [],
+  };
   const workspace = createClientWorkspace({
-    presentation,
+    ...(presentation === undefined ? {} : { presentation }),
     initialSnapshotFrame: frame,
-    initialSnapshot: {
-      connection: "connected",
-      profile: { id: "work", label: "Work" },
-      projection: replay.projection,
-      transcript: [],
-    },
+    initialSnapshot,
     initialStopTarget: target,
     profilePeer: {
       ...peer,
@@ -95,6 +108,29 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
         saves.push(id);
         return peer.saveDraft(id);
       },
+      ...(profileNavigation
+        ? {
+            listProfiles: () => profiles.filter((profile) => !deletes.includes(profile.id)),
+            profileCommandId: (id: string) => `profile.pick.${id}`,
+            async selectProfile(id: string) {
+              const profile = profiles.find((candidate) => candidate.id === id);
+              assert.ok(profile);
+              return {
+                snapshotFrame: frame,
+                runtime: { ...initialSnapshot, profile },
+                profiles: profiles.filter((candidate) => !deletes.includes(candidate.id)),
+                providerLabel: "Synthetic",
+                activeStop: target,
+              };
+            },
+            deleteProfile(id: string) {
+              assert.ok(deleteProfile);
+              const result = deleteProfile(id);
+              deletes.push(id);
+              return result;
+            },
+          }
+        : {}),
     },
     approvalPeer: {
       stopSession: async (...args) => {
@@ -104,7 +140,8 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
         throw new Error("Unexpected approval");
       },
     },
-    sendFrame: async () => {
+    sendFrame: async (submittedFrame) => {
+      sent.push(submittedFrame);
       throw new Error("Unexpected message submission");
     },
     requestResync: (reason) => {
@@ -140,7 +177,7 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
       workspace.source.dispose();
     }
   });
-  async function click(name: string, role: "button" | "switch" = "button") {
+  async function click(name: string, role: "button" | "switch" | "option" = "button") {
     assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
     await pending;
     await renderer.user.idle();
@@ -150,8 +187,97 @@ function fixture(t: TestContext, presentation: WorkspacePresentation) {
     await renderer.user.idle();
     assert.equal(renderer.native.acknowledgement.accepted, true);
   }
-  return { workspace, renderer, catalog, saves, stops, target, captured, held, click, resize };
+  return {
+    workspace,
+    renderer,
+    catalog,
+    saves,
+    deletes,
+    stops,
+    sent,
+    target,
+    captured,
+    held,
+    click,
+    resize,
+  };
 }
+
+void test(
+  "Full profile inputs cannot publish or delete a replaced owner or reopened prompt",
+  { timeout: 20_000 },
+  async (t) => {
+    const f = fixture(t, undefined, true);
+    await f.renderer.user.idle();
+    assert.equal(f.renderer.native.acknowledgement.accepted, true);
+    await f.click("Profiles");
+    await f.click("Dark appearance", "switch");
+    const draftA = structuredClone(f.catalog.getDraft("settings-host", "work"));
+    f.held.add("profile.save");
+    await f.click("Save");
+    const saveA = f.captured.get("profile.save");
+    assert.ok(saveA);
+    await f.click("Delete profile");
+    const deleteA = f.captured.get("profile.delete.request");
+    assert.ok(deleteA);
+    f.held.add("profile.delete.confirm");
+    await f.click("Confirm delete");
+    const confirmA = f.captured.get("profile.delete.confirm");
+    assert.ok(confirmA);
+    await f.click("Keep profile");
+    await f.click("Delete profile");
+    const reopenedConfirm = f.workspace.actions["profile.delete.confirm"];
+    assert.ok(reopenedConfirm);
+    await reopenedConfirm(confirmA);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.deletes, []);
+    assert.ok(f.renderer.screen.getByRole("dialog", { name: "Delete profile" }));
+    await f.click("Keep profile");
+    await f.click("Saved profiles");
+    await f.click("Other", "option");
+    assert.match(f.renderer.screen.captureText(), /Profile: Other/u);
+    const saveB = f.workspace.actions["profile.save"];
+    const deleteB = f.workspace.actions["profile.delete.request"];
+    assert.ok(saveB);
+    assert.ok(deleteB);
+    await saveB(saveA);
+    await deleteB(deleteA);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.saves, []);
+    assert.deepEqual(f.deletes, []);
+    assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
+    await f.click("Dark appearance", "switch");
+    await f.click("Save");
+    assert.deepEqual(f.saves, ["other"]);
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "other"), false);
+    assert.equal(
+      f.catalog.resolve("settings-host", "other").sections.appearance.values["theme"],
+      "dark",
+    );
+    await f.click("Delete profile");
+    const confirmB = f.workspace.actions["profile.delete.confirm"];
+    assert.ok(confirmB);
+    await confirmB(confirmA);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.deletes, []);
+    assert.ok(f.renderer.screen.getByRole("dialog", { name: "Delete profile" }));
+    await f.click("Confirm delete");
+    assert.deepEqual(f.deletes, ["other"]);
+    assert.throws(
+      () => f.catalog.openDraft("deleted-profile-check", "other"),
+      /profile other is deleted/u,
+    );
+    assert.deepEqual(structuredClone(f.catalog.getDraft("settings-host", "work")), draftA);
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+    assert.equal(
+      f.catalog.resolve("settings-host", "work").sections.appearance.values["theme"],
+      "dark",
+    );
+    await f.click("Stop");
+    assert.deepEqual(f.stops, [[f.target.identity, f.target.submissionId, f.target.execution]]);
+    assert.deepEqual(f.sent, []);
+  },
+);
 
 void test(
   "supplied profile presentation rejects hidden origins and restores fresh controls",
