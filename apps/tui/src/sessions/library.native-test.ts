@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "./library.tsx";
 
 const identity = (id: string) => ({
@@ -13,6 +14,20 @@ const page = (id: string, nextCursor: string | null = null): RemoteRecordedSessi
   sessions: [identity(id)],
   nextCursor,
   truncated: false,
+});
+const replyPreview = (
+  selected: ReturnType<typeof identity>,
+  text: string | null,
+  overrides: Partial<RecordedReplyPreview> = {},
+): RecordedReplyPreview => ({
+  identity: selected,
+  status: text === null ? "unavailable" : "available",
+  submissionId: text === null ? null : "saved-submission",
+  profileId: text === null ? null : "stored-profile",
+  admissionSequence: text === null ? null : "17",
+  text,
+  truncated: false,
+  ...overrides,
 });
 
 void test("user browses recorded identity pages without replay or stale publication", async () => {
@@ -328,5 +343,624 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.equal(effects, 0);
   } finally {
     disposal.dispose();
+  }
+});
+
+void test("recorded reply preview stays read-only and rejects stale selected-session results", async () => {
+  const context: RecordedLibraryContext = {
+    connectionId: "private-connection",
+    profileId: "request-profile",
+    generation: 1,
+    connected: true,
+  };
+  const pages: {
+    cursor: string | undefined;
+    resolve: (value: RemoteRecordedSessionPage) => void;
+  }[] = [];
+  const previews: {
+    selected: ReturnType<typeof identity>;
+    resolve: (value: RecordedReplyPreview) => void;
+    reject: (cause: Error) => void;
+  }[] = [];
+  let effects = 0;
+  const peer = {
+    pageRecordedSessions(cursor?: string) {
+      return new Promise<RemoteRecordedSessionPage>((resolve) => pages.push({ cursor, resolve }));
+    },
+    previewRecordedReply(selected: ReturnType<typeof identity>) {
+      return new Promise<RecordedReplyPreview>((resolve, reject) =>
+        previews.push({ selected, resolve, reject }),
+      );
+    },
+    async openWorkspace() {
+      effects++;
+      throw new Error("must not attach");
+    },
+    async selectProfile() {
+      effects++;
+      throw new Error("must not change active profile");
+    },
+    async getSessionOriginal() {
+      effects++;
+      throw new Error("must not read originals");
+    },
+    async stopSession() {
+      effects++;
+      throw new Error("must not change active run");
+    },
+  };
+  const library = createRecordedSessionLibrary(context, peer, () => {});
+  const renderer = testRender(library.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: {
+      ...library.actions,
+      "library.refresh": () => {
+        void library.actions["library.refresh"]();
+      },
+      "library.next": () => {
+        void library.actions["library.next"]();
+      },
+      "library.previous": () => {
+        void library.actions["library.previous"]();
+      },
+    },
+  });
+  async function idle() {
+    await renderer.user.idle();
+    await library.source.whenIdle();
+  }
+  async function click(name: string, commandId: string) {
+    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    assert.equal(receipt.value.command?.commandId, commandId);
+    await idle();
+  }
+  async function select(id: string) {
+    const name = `recorded-runtime / recorded-history / ${id}`;
+    const target = renderer.screen.getByRole("listitem", {
+      name,
+    });
+    const commandTargets = renderer.output.interaction.commandTargets.filter(
+      (item) =>
+        String(item.nodeId) === target.nodeId && item.semanticCommandId === "library.select",
+    );
+    assert.equal(commandTargets.length, 1);
+    const commandTarget = commandTargets[0];
+    assert.ok(commandTarget);
+    const receipt = await renderer.user.clickTarget(target);
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    assert.notEqual(receipt.value.targetId, null);
+    assert.ok(receipt.value.command);
+    assert.equal(receipt.value.command.commandId, commandTarget.commandId);
+    assert.equal(receipt.value.command.targetId, commandTarget.nodeId);
+    assert.equal(receipt.value.command.actionId, String(commandTarget.actionId));
+    assert.equal(receipt.value.command.inputRoute, "pointer");
+    await idle();
+    assert.equal(renderer.screen.getByRole("listitem", { name }).node?.state.selected, true);
+    assert.ok(
+      renderer.screen
+        .captureText()
+        .includes(`Selected identity: recorded-runtime / recorded-history / ${id}`),
+    );
+  }
+  async function settlePage(index: number, value: RemoteRecordedSessionPage) {
+    const request = pages[index];
+    assert.ok(request);
+    request.resolve(value);
+    await idle();
+  }
+  async function settlePreview(index: number, value: RecordedReplyPreview) {
+    const request = previews[index];
+    assert.ok(request);
+    request.resolve(value);
+    await idle();
+  }
+  async function rejectPreview(index: number, cause: Error) {
+    const request = previews[index];
+    assert.ok(request);
+    request.reject(cause);
+    await idle();
+  }
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(pages.length, 0, "mount must not page in the background");
+    assert.equal(previews.length, 0, "mount must not preview in the background");
+    await click("Refresh", "library.refresh");
+    await settlePage(0, {
+      sessions: [identity("first"), identity("second")],
+      nextCursor: "next-page",
+      truncated: false,
+    });
+    assert.equal(previews.length, 0);
+
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
+    );
+    const filtered = await renderer.user.fill("first");
+    assert.ok(filtered.ok);
+    await idle();
+    assert.equal(pages.length, 1, "filter edits do not page the runtime");
+    assert.equal(previews.length, 0, "filter edits do not preview the runtime");
+    const unfiltered = await renderer.user.fill("");
+    assert.ok(unfiltered.ok);
+    await idle();
+
+    await select("first");
+    assert.equal(previews.length, 0, "selection does not read saved replies");
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 1);
+    assert.deepEqual(previews[0]?.selected, identity("first"));
+    assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
+    library.actions["library.preview"]();
+    assert.equal(previews.length, 1, "a pending preview cannot dispatch twice");
+
+    await select("second");
+    assert.doesNotMatch(renderer.screen.captureText(), /Reading saved assistant reply/u);
+    await settlePreview(0, replyPreview(identity("first"), "late first reply must stay hidden"));
+    assert.doesNotMatch(renderer.screen.captureText(), /late first reply must stay hidden/u);
+
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 2);
+    assert.deepEqual(previews[1]?.selected, identity("second"));
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
+    );
+    const filterWhilePending = await renderer.user.fill("second");
+    assert.ok(filterWhilePending.ok);
+    await idle();
+    assert.doesNotMatch(renderer.screen.captureText(), /Reading saved assistant reply/u);
+    await settlePreview(
+      1,
+      replyPreview(identity("second"), "late filtered reply must stay hidden"),
+    );
+    assert.doesNotMatch(renderer.screen.captureText(), /late filtered reply must stay hidden/u);
+    const clearFilter = await renderer.user.fill("");
+    assert.ok(clearFilter.ok);
+    await idle();
+    await select("second");
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 3);
+    assert.deepEqual(previews[2]?.selected, identity("second"));
+    await settlePreview(
+      2,
+      replyPreview(identity("second"), "canonical saved reply\n/run remains plain data", {
+        truncated: true,
+      }),
+    );
+    const painted = renderer.screen.captureText();
+    assert.match(painted, /canonical saved reply/u);
+    assert.match(painted, /\/run remains plain data/u);
+    assert.match(painted, /Latest admission at request time/u);
+    assert.match(painted, /Request profile: request-profile/u);
+    assert.match(painted, /Stored profile: stored-profile/u);
+    assert.match(painted, /Submission: saved-submission/u);
+    assert.match(painted, /Admission: 17/u);
+    assert.match(painted, /Bounded excerpt; may be incomplete/u);
+    assert.match(painted, /Read-only reply; not a transcript/u);
+    assert.equal(effects, 0, "reply text never invokes an active-session action");
+
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 4);
+    await click("Next", "library.next");
+    assert.equal(pages.length, 2, "page navigation stays responsive during a reply read");
+    assert.equal(pages[1]?.cursor, "next-page");
+    await settlePage(1, page("third-page"));
+    await settlePreview(3, replyPreview(identity("second"), "late page reply must stay hidden"));
+    assert.doesNotMatch(renderer.screen.captureText(), /late page reply must stay hidden/u);
+
+    await select("third-page");
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 5);
+    library.updateContext(
+      {
+        connectionId: "new-connection",
+        profileId: "new-profile",
+        generation: 2,
+        connected: true,
+      },
+      peer,
+    );
+    await idle();
+    await settlePreview(
+      4,
+      replyPreview(identity("third-page"), "late context reply must stay hidden"),
+    );
+    assert.doesNotMatch(renderer.screen.captureText(), /late context reply must stay hidden/u);
+
+    library.updateContext(context, peer);
+    await idle();
+    await click("Refresh", "library.refresh");
+    await settlePage(2, page("mismatch"));
+    await select("mismatch");
+    await click("Preview saved reply", "library.preview");
+    await settlePreview(5, {
+      ...replyPreview(identity("mismatch"), "invalid DTO must stay hidden"),
+      profileId: null,
+    });
+    assert.match(renderer.screen.captureText(), /Saved reply response invalid/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /invalid DTO must stay hidden/u);
+    await click("Preview saved reply", "library.preview");
+    await settlePreview(
+      6,
+      replyPreview(identity("other"), "wrong identity reply must stay hidden"),
+    );
+    assert.match(renderer.screen.captureText(), /Saved reply response invalid/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /wrong identity reply must stay hidden/u);
+    await click("Preview saved reply", "library.preview");
+    await rejectPreview(7, new Error("private backend diagnostic must not leak"));
+    assert.match(renderer.screen.captureText(), /Preview failed; select to retry/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /private backend diagnostic/u);
+    await click("Preview saved reply", "library.preview");
+    const malformedRequest = previews[8];
+    assert.ok(malformedRequest);
+    // Exercise malformed runtime data at the peer response boundary.
+    Reflect.apply(malformedRequest.resolve, undefined, [undefined]);
+    await idle();
+    assert.match(renderer.screen.captureText(), /Saved reply response invalid/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /Reading saved assistant reply/u);
+    await click("Preview saved reply", "library.preview");
+    assert.equal(previews.length, 10, "an invalid response leaves explicit retry usable");
+    await settlePreview(
+      9,
+      replyPreview(identity("mismatch"), "valid reply after malformed result"),
+    );
+    assert.match(renderer.screen.captureText(), /valid reply after malformed result/u);
+    assert.equal(effects, 0);
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      library.dispose();
+    }
+  }
+});
+
+void test("recorded reply preview fits native compact layouts and legacy peers remain usable", async () => {
+  const context: RecordedLibraryContext = {
+    connectionId: "private-connection",
+    profileId: "r".repeat(256),
+    generation: "generation-one",
+    connected: true,
+  };
+  const viewports = [
+    { columns: 80, rows: 24 },
+    { columns: 60, rows: 18 },
+    { columns: 40, rows: 24 },
+  ] as const;
+  for (const viewport of viewports) {
+    let pageReads = 0;
+    let replyReads = 0;
+    const peer = {
+      async pageRecordedSessions() {
+        pageReads++;
+        return {
+          sessions: [identity("selected"), identity("unavailable")],
+          nextCursor: null,
+          truncated: false,
+        };
+      },
+      async previewRecordedReply(selected: ReturnType<typeof identity>) {
+        replyReads++;
+        return selected.sessionId === "unavailable"
+          ? replyPreview(selected, null)
+          : replyPreview(selected, "Saved reply excerpt begins.\n".repeat(12), {
+              submissionId: "s".repeat(256),
+              profileId: "p".repeat(256),
+              admissionSequence: "9".repeat(128),
+            });
+      },
+    };
+    const library = createRecordedSessionLibrary(context, peer, () => {});
+    const renderer = testRender(library.source, { viewport, actions: library.actions });
+    async function idle() {
+      await renderer.user.idle();
+      await library.source.whenIdle();
+    }
+    async function click(name: string, commandId: string) {
+      const receipt = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name }),
+      );
+      assert.ok(
+        receipt.ok,
+        `${name} must remain available at ${viewport.columns}×${viewport.rows}`,
+      );
+      assert.equal(receipt.value.command?.commandId, commandId);
+      await idle();
+    }
+    function visibleBounds(role: "button" | "listitem" | "list" | "document", name: string) {
+      const bounds = renderer.screen.getByRole(role, { name }).node?.bounds;
+      assert.ok(bounds, `${name} must have native bounds at ${viewport.columns}×${viewport.rows}`);
+      assert.ok(bounds.width > 0 && bounds.height > 0);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= viewport.columns);
+      assert.ok(bounds.row + bounds.height <= viewport.rows);
+    }
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      assert.equal(pageReads, 0, "mount must not read recorded identities");
+      assert.equal(replyReads, 0, "mount must not read saved replies");
+      await click("Refresh", "library.refresh");
+      assert.equal(pageReads, 1);
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("listitem", {
+          name: "recorded-runtime / recorded-history / selected",
+        }),
+      );
+      await idle();
+      assert.equal(replyReads, 0, "row selection must not fetch the reply");
+      if (viewport.columns === 80) {
+        const target = renderer.screen.getByRole("button", { name: "Preview saved reply" });
+        for (let tabs = 0; tabs < 12 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
+          const tab = await renderer.user.keyboard({ key: "Tab" });
+          assert.ok(tab.ok);
+          await idle();
+        }
+        assert.equal(renderer.screen.queryFocused(), target.nodeId);
+        const activated = await renderer.user.keyboard({ key: "Enter" });
+        assert.ok(activated.ok);
+        assert.equal(activated.value.command?.commandId, "library.preview");
+        await idle();
+      } else {
+        await click("Preview saved reply", "library.preview");
+      }
+      assert.equal(replyReads, 1);
+      const screen = renderer.screen.captureText();
+      assert.match(screen, /Saved reply excerpt begins/u);
+      assert.match(screen, /Bounded excerpt; may be incomplete/u);
+      assert.match(screen, /Request profile: r+…/u);
+      assert.match(screen, /Stored profile: p+…/u);
+      assert.match(screen, /Submission: s+…/u);
+      assert.match(screen, /Admission: 9+…/u);
+      visibleBounds("button", "Close");
+      visibleBounds("button", "Preview saved reply");
+      visibleBounds("document", "Recorded reply provenance");
+      visibleBounds("document", "Saved assistant reply excerpt");
+      visibleBounds("list", "Recorded identities");
+      visibleBounds("listitem", "recorded-runtime / recorded-history / selected");
+
+      if (viewport.columns === 80) {
+        const unavailable = await renderer.user.clickTarget(
+          renderer.screen.getByRole("listitem", {
+            name: "recorded-runtime / recorded-history / unavailable",
+          }),
+        );
+        assert.ok(unavailable.ok);
+        await idle();
+        await click("Preview saved reply", "library.preview");
+        assert.match(renderer.screen.captureText(), /Saved assistant reply unavailable/u);
+        assert.match(renderer.screen.captureText(), /unknown/u);
+        assert.equal(renderer.screen.captureText().includes("Saved reply excerpt begins"), false);
+      }
+    } finally {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        library.dispose();
+      }
+    }
+  }
+
+  const legacyPeer = {
+    async pageRecordedSessions() {
+      return page("legacy");
+    },
+  };
+  const legacy = createRecordedSessionLibrary(context, legacyPeer, () => {});
+  const legacyRenderer = testRender(legacy.source, {
+    viewport: { columns: 60, rows: 18 },
+    actions: legacy.actions,
+  });
+  try {
+    await legacy.actions["library.refresh"]();
+    await legacyRenderer.user.idle();
+    await legacy.source.whenIdle();
+    const selection = await legacyRenderer.user.clickTarget(
+      legacyRenderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / legacy",
+      }),
+    );
+    assert.ok(selection.ok);
+    await legacyRenderer.user.idle();
+    await legacy.source.whenIdle();
+    const preview = await legacyRenderer.user.clickTarget(
+      legacyRenderer.screen.getByRole("button", { name: "Preview saved reply" }),
+    );
+    assert.ok(preview.ok);
+    assert.equal(preview.value.command?.commandId, "library.preview");
+    await legacyRenderer.user.idle();
+    await legacy.source.whenIdle();
+    assert.match(legacyRenderer.screen.captureText(), /Saved reply unavailable for this peer/u);
+    assert.ok(
+      legacyRenderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / legacy",
+      }),
+    );
+    const close = await legacyRenderer.user.clickTarget(
+      legacyRenderer.screen.getByRole("button", { name: "Close" }),
+    );
+    assert.ok(close.ok);
+    assert.equal(close.value.command?.commandId, "library.close");
+  } finally {
+    try {
+      assert.equal(legacyRenderer.dispose().ok, true);
+    } finally {
+      legacy.dispose();
+    }
+  }
+});
+
+void test("recorded reply reads stop at close or disposal and reopen only by explicit action", async () => {
+  const context: RecordedLibraryContext = {
+    connectionId: "private-connection",
+    profileId: "request-profile",
+    generation: 1,
+    connected: true,
+  };
+  const pending: ((value: RecordedReplyPreview) => void)[] = [];
+  let closes = 0;
+  const peer = {
+    async pageRecordedSessions() {
+      return page("selected");
+    },
+    previewRecordedReply() {
+      return new Promise<RecordedReplyPreview>((resolve) => pending.push(resolve));
+    },
+  };
+  const library = createRecordedSessionLibrary(context, peer, () => closes++);
+  const renderer = testRender(library.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: library.actions,
+  });
+  async function idle() {
+    await renderer.user.idle();
+    await library.source.whenIdle();
+  }
+  async function selectAndPreview() {
+    await library.actions["library.refresh"]();
+    await idle();
+    const selection = await renderer.user.clickTarget(
+      renderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / selected",
+      }),
+    );
+    assert.ok(selection.ok);
+    assert.equal(selection.value.command?.commandId, "library.select");
+    await idle();
+    const preview = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Preview saved reply" }),
+    );
+    assert.ok(preview.ok);
+    assert.equal(preview.value.command?.commandId, "library.preview");
+    await idle();
+  }
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    await selectAndPreview();
+    assert.equal(pending.length, 1);
+    assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
+    const close = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close" }),
+    );
+    assert.ok(close.ok);
+    assert.equal(close.value.command?.commandId, "library.close");
+    assert.equal(closes, 1);
+    const beforeLateClose = renderer.screen.captureText();
+    const lateClose = pending[0];
+    assert.ok(lateClose);
+    lateClose(replyPreview(identity("selected"), "late closed reply must stay hidden"));
+    await idle();
+    assert.equal(renderer.screen.captureText(), beforeLateClose);
+    assert.doesNotMatch(renderer.screen.captureText(), /late closed reply must stay hidden/u);
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      library.dispose();
+    }
+  }
+
+  let reopenedCalls = 0;
+  const reopenedPeer = {
+    async pageRecordedSessions() {
+      return page("selected");
+    },
+    async previewRecordedReply(selected: ReturnType<typeof identity>) {
+      reopenedCalls++;
+      return replyPreview(selected, "fresh explicit preview");
+    },
+  };
+  const reopened = createRecordedSessionLibrary(context, reopenedPeer, () => {});
+  const reopenedRenderer = testRender(reopened.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: reopened.actions,
+  });
+  try {
+    assert.equal(reopenedRenderer.native.acknowledgement.accepted, true);
+    assert.equal(reopenedRenderer.screen.captureText().includes("fresh explicit preview"), false);
+    await reopened.actions["library.refresh"]();
+    await reopenedRenderer.user.idle();
+    await reopened.source.whenIdle();
+    const selection = await reopenedRenderer.user.clickTarget(
+      reopenedRenderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / selected",
+      }),
+    );
+    assert.ok(selection.ok);
+    await reopenedRenderer.user.idle();
+    await reopened.source.whenIdle();
+    const preview = await reopenedRenderer.user.clickTarget(
+      reopenedRenderer.screen.getByRole("button", { name: "Preview saved reply" }),
+    );
+    assert.ok(preview.ok);
+    assert.equal(preview.value.command?.commandId, "library.preview");
+    await reopenedRenderer.user.idle();
+    await reopened.source.whenIdle();
+    assert.match(reopenedRenderer.screen.captureText(), /fresh explicit preview/u);
+    assert.equal(reopenedCalls, 1);
+    reopened.actions["library.preview"]();
+    reopened.actions["library.close"]();
+    await reopenedRenderer.user.idle();
+    await reopened.source.whenIdle();
+    assert.equal(reopenedCalls, 1, "close before the queued read dispatch prevents the peer call");
+  } finally {
+    try {
+      assert.equal(reopenedRenderer.dispose().ok, true);
+    } finally {
+      reopened.dispose();
+    }
+  }
+
+  const disposedPending: ((value: RecordedReplyPreview) => void)[] = [];
+  const disposalPeer = {
+    async pageRecordedSessions() {
+      return page("selected");
+    },
+    previewRecordedReply() {
+      return new Promise<RecordedReplyPreview>((resolve) => disposedPending.push(resolve));
+    },
+  };
+  const disposal = createRecordedSessionLibrary(context, disposalPeer, () => {});
+  const disposalRenderer = testRender(disposal.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: disposal.actions,
+  });
+  try {
+    await disposal.actions["library.refresh"]();
+    await disposalRenderer.user.idle();
+    await disposal.source.whenIdle();
+    const row = await disposalRenderer.user.clickTarget(
+      disposalRenderer.screen.getByRole("listitem", {
+        name: "recorded-runtime / recorded-history / selected",
+      }),
+    );
+    assert.ok(row.ok);
+    await disposalRenderer.user.idle();
+    await disposal.source.whenIdle();
+    const preview = await disposalRenderer.user.clickTarget(
+      disposalRenderer.screen.getByRole("button", { name: "Preview saved reply" }),
+    );
+    assert.ok(preview.ok);
+    await disposalRenderer.user.idle();
+    assert.equal(disposedPending.length, 1);
+    const beforeDispose = disposalRenderer.screen.captureText();
+    disposal.dispose();
+    const lateDispose = disposedPending[0];
+    assert.ok(lateDispose);
+    lateDispose(replyPreview(identity("selected"), "late disposed reply must stay hidden"));
+    await disposalRenderer.user.idle();
+    await disposal.source.whenIdle();
+    assert.equal(disposalRenderer.screen.captureText(), beforeDispose);
+    assert.doesNotMatch(
+      disposalRenderer.screen.captureText(),
+      /late disposed reply must stay hidden/u,
+    );
+  } finally {
+    try {
+      assert.equal(disposalRenderer.dispose().ok, true);
+    } finally {
+      disposal.dispose();
+    }
   }
 });

@@ -73,7 +73,10 @@ export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly profilePeer: ProfileEditorPeer &
-    Pick<RemoteProfilePeer, "getAdmissionMetadata" | "pageRecordedSessions"> &
+    Pick<
+      RemoteProfilePeer,
+      "getAdmissionMetadata" | "pageRecordedSessions" | "previewRecordedReply"
+    > &
     Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
     Partial<
       Pick<

@@ -5,17 +5,41 @@ import {
   Input,
   List,
   ListController,
+  RichText,
   Stack,
   Text,
   TextInputController,
+  createRichTextModel,
   dispatchControllerAction,
+  wrapRichTextLines,
 } from "sytui/ui";
 import type {
   RemoteProfilePeer,
   RemoteRecordedSessionPage,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
+import {
+  parseRecordedReplyPreview,
+  type RecordedReplyPreview,
+} from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+
+type RecordedSessionPeer = Pick<RemoteProfilePeer, "pageRecordedSessions" | "previewRecordedReply">;
+
+interface RecordedReplyRequest {
+  readonly identity: EventHistoryIdentity;
+  readonly context: RecordedLibraryContext;
+  readonly peer: RecordedSessionPeer;
+}
+
+type RecordedReplyState =
+  | { readonly kind: "pending"; readonly request: RecordedReplyRequest }
+  | {
+      readonly kind: "result";
+      readonly request: RecordedReplyRequest;
+      readonly value: RecordedReplyPreview;
+    }
+  | { readonly kind: "unsupported" | "invalid" | "error"; readonly request: RecordedReplyRequest };
 
 export interface RecordedLibraryContext {
   readonly connectionId: string;
@@ -35,11 +59,24 @@ const rowLabel = (identity: EventHistoryIdentity) =>
       return `${points.slice(0, 15).join("")}…${points.slice(-15).join("")}`;
     })
     .join(" / ");
+const sameIdentity = (left: EventHistoryIdentity, right: EventHistoryIdentity) =>
+  left.runtimeId === right.runtimeId &&
+  left.historyId === right.historyId &&
+  left.sessionId === right.sessionId;
+function displayLine(text: string, columns: number) {
+  const lines = wrapRichTextLines(createRichTextModel([{ text }]), Math.max(1, columns - 1));
+  const truncated = lines.length > 1;
+  return {
+    text: `${lines[0]?.text ?? ""}${truncated ? "…" : ""}`,
+    truncated,
+  };
+}
+const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 
 /** Private read-only view; the caller supplies live connection identity updates. */
 export function createRecordedSessionLibrary(
   initialContext: RecordedLibraryContext,
-  initialPeer: Pick<RemoteProfilePeer, "pageRecordedSessions"> | undefined,
+  initialPeer: RecordedSessionPeer | undefined,
   onClose: () => void,
 ) {
   const listId = allocateNodeId();
@@ -48,12 +85,14 @@ export function createRecordedSessionLibrary(
   let disposed = false;
   let closed = false;
   let revision = 0;
+  let previewRevision = 0;
   let loading = false;
   let status = "Use Refresh to browse recorded identities";
   let page: RemoteRecordedSessionPage | undefined;
   let cursor: string | undefined;
   let previous: (string | undefined)[] = [];
   let selected: EventHistoryIdentity | undefined;
+  let recordedReply: RecordedReplyState | undefined;
   const filter = new TextInputController({ maxLength: 256 });
   const selection = new ListController({
     items: [],
@@ -81,13 +120,88 @@ export function createRecordedSessionLibrary(
     render: (_state, renderContext) => {
       const columns = renderContext?.viewport.columns ?? 80;
       const rows = renderContext?.viewport.rows ?? 24;
-      const compact = columns < 80 || rows < 24;
+      const compact = columns < 80 || rows <= 24;
+      const toolbarRows = columns < 60 ? 4 : 1;
+      const hasList = Boolean(page && !loading && available());
+      const hasSelection = Boolean(selected && available());
+      const searchNotice = hasList && !recordedReply;
+      const boundedResults = hasList && (page?.truncated || (page?.sessions.length ?? 0) > 64);
+      const previewResult = recordedReply?.kind === "result" ? recordedReply.value : undefined;
+      const previewLines =
+        previewResult?.status === "available"
+          ? wrapRichTextLines(
+              createRichTextModel([{ text: previewResult.text ?? "" }]),
+              Math.max(1, columns - 2),
+            )
+          : [];
+      const selectedLine = selected
+        ? displayLine(`Selected identity: ${label(selected)} · metadata only`, columns)
+        : undefined;
+      const provenance =
+        recordedReply?.kind === "result"
+          ? [
+              displayLine(
+                `Request profile: ${recordedReply.request.context.profileId}`,
+                columns - 2,
+              ),
+              displayLine(
+                `Stored profile: ${recordedReply.value.profileId ?? "unknown"}`,
+                columns - 2,
+              ),
+              displayLine(
+                `Submission: ${recordedReply.value.submissionId ?? "unknown"}`,
+                columns - 2,
+              ),
+              displayLine(
+                `Admission: ${recordedReply.value.admissionSequence ?? "unknown"}`,
+                columns - 2,
+              ),
+            ]
+          : [];
+      const pendingProfile =
+        recordedReply?.kind === "pending"
+          ? displayLine(`Request profile: ${recordedReply.request.context.profileId}`, columns)
+          : undefined;
+      const previewStatusRows =
+        recordedReply?.kind === "result" || recordedReply?.kind === "pending"
+          ? 2
+          : recordedReply
+            ? 1
+            : 0;
+      // Every display/control row below is one cell; reserve a real List viewport.
+      const fixedRows =
+        2 + // heading and read-only notice
+        1 + // filter
+        toolbarRows +
+        1 + // paging status
+        Number(searchNotice) +
+        (hasSelection ? 2 + previewStatusRows + provenance.length : 0) +
+        Number(hasList) + // identity count
+        Number(boundedResults);
+      const bodyCapacity = Math.max(1, Math.min(3, rows - fixedRows - Number(hasList)));
+      const excerptTruncated =
+        previewResult?.status === "available" &&
+        (previewResult.truncated || previewLines.length > bodyCapacity);
+      const excerptLines = previewLines.slice(
+        0,
+        Math.max(1, Math.min(3, rows - fixedRows - Number(hasList) - Number(excerptTruncated))),
+      );
+      // Bound group flow too: clipped hard-break content must not reserve extra rows.
+      const previewRows =
+        previewStatusRows + provenance.length + excerptLines.length + Number(excerptTruncated);
+      const maxVisibleItems = Math.max(
+        1,
+        Math.min(64, rows - fixedRows - excerptLines.length - Number(excerptTruncated)),
+      );
       if (rows < 10) {
         return (
           <Stack direction="column" gap={0} className="grow min-h-0">
-            <Text text="Recorded session identities" className="bold" />
-            <Text text="Resize to 60×18 to browse; page, filter and selection are kept." />
-            <Button label="Close" commandId="library.close">
+            <Text text="Recorded session identities" className="bold" style={rowStyle} />
+            <Text
+              text="Resize to 60×18 to browse; page, filter and selection are kept."
+              style={rowStyle}
+            />
+            <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
             </Button>
           </Stack>
@@ -95,18 +209,25 @@ export function createRecordedSessionLibrary(
       }
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
-          <Text text="Recorded session identities" className="bold" />
-          <Text text="Read-only metadata. No attach, resume or replay." />
+          <Text text="Recorded session identities" className="bold" style={rowStyle} />
+          <Text text="Read-only metadata. No attach, resume or replay." style={rowStyle} />
           <Input
+            style={rowStyle}
             controller={filter}
             label="Filter identities on this page"
             disabled={!available() || loading}
           />
           <Stack direction={columns < 60 ? "column" : "row"} gap={compact ? 0 : 1}>
-            <Button label="Refresh" commandId="library.refresh" disabled={!available() || loading}>
+            <Button
+              label="Refresh"
+              commandId="library.refresh"
+              disabled={!available() || loading}
+              style={rowStyle}
+            >
               Refresh
             </Button>
             <Button
+              style={rowStyle}
               label="Previous"
               commandId="library.previous"
               disabled={!available() || loading || previous.length === 0}
@@ -114,18 +235,20 @@ export function createRecordedSessionLibrary(
               Previous
             </Button>
             <Button
+              style={rowStyle}
               label="Next"
               commandId="library.next"
               disabled={!available() || loading || !page?.nextCursor}
             >
               Next
             </Button>
-            <Button label="Close" commandId="library.close">
+            <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
             </Button>
           </Stack>
           <Stack direction="column" gap={0}>
             <Text
+              style={rowStyle}
               text={
                 closed
                   ? "Library closed"
@@ -136,14 +259,106 @@ export function createRecordedSessionLibrary(
                       : status
               }
             />
-            {page && !loading && available() ? <Text text="not title or message search" /> : null}
+            {searchNotice ? <Text text="not title or message search" style={rowStyle} /> : null}
           </Stack>
           {selected && available() ? (
-            <Text text={`Selected identity: ${label(selected)} · metadata only`} />
+            <Stack
+              direction="column"
+              gap={0}
+              style={{ layout: { height: { kind: "cells", value: 2 + previewRows }, padding: 0 } }}
+            >
+              <Text text={selectedLine?.text ?? "Selected identity"} style={rowStyle} />
+              <Button
+                style={rowStyle}
+                label="Preview saved reply"
+                commandId="library.preview"
+                disabled={recordedReply?.kind === "pending"}
+              >
+                Preview saved reply
+              </Button>
+              {recordedReply?.kind === "pending" ? (
+                <Stack
+                  direction="column"
+                  gap={0}
+                  style={{
+                    layout: { height: { kind: "cells", value: previewStatusRows }, padding: 0 },
+                  }}
+                >
+                  <Text text="Reading saved assistant reply" style={rowStyle} />
+                  <Text
+                    text={pendingProfile?.text ?? "Request profile: unknown"}
+                    style={rowStyle}
+                  />
+                </Stack>
+              ) : null}
+              {recordedReply?.kind === "unsupported" ? (
+                <Text text="Saved reply unavailable for this peer." style={rowStyle} />
+              ) : null}
+              {recordedReply?.kind === "invalid" ? (
+                <Text text="Saved reply response invalid." style={rowStyle} />
+              ) : null}
+              {recordedReply?.kind === "error" ? (
+                <Text text="Preview failed; select to retry." style={rowStyle} />
+              ) : null}
+              {recordedReply?.kind === "result" ? (
+                <Stack
+                  direction="column"
+                  gap={0}
+                  style={{ layout: { height: { kind: "cells", value: previewRows }, padding: 0 } }}
+                >
+                  <Text
+                    style={rowStyle}
+                    text={
+                      previewResult?.status === "available"
+                        ? "Read-only reply; not a transcript."
+                        : "Saved assistant reply unavailable."
+                    }
+                  />
+                  <Text text="Latest admission at request time." style={rowStyle} />
+                  {previewResult?.status === "available" && excerptTruncated ? (
+                    <Text text="Bounded excerpt; may be incomplete." style={rowStyle} />
+                  ) : null}
+                  <RichText
+                    label="Recorded reply provenance"
+                    columns={Math.max(1, columns - 2)}
+                    wrap={false}
+                    gap={0}
+                    partStyles={{ paragraph: { style: rowStyle } }}
+                    style={{
+                      layout: { height: { kind: "cells", value: provenance.length }, padding: 0 },
+                    }}
+                    blocks={provenance.map((line) => ({
+                      kind: "paragraph" as const,
+                      text: line.text,
+                    }))}
+                  />
+                  {previewResult?.status === "available" ? (
+                    <RichText
+                      label="Saved assistant reply excerpt"
+                      columns={Math.max(1, columns - 2)}
+                      wrap={false}
+                      gap={0}
+                      partStyles={{ paragraph: { style: rowStyle } }}
+                      style={{
+                        layout: {
+                          height: { kind: "cells", value: excerptLines.length },
+                          padding: 0,
+                        },
+                      }}
+                      blocks={excerptLines.map((line) => ({
+                        kind: "paragraph" as const,
+                        runs: line.spans,
+                      }))}
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
+            </Stack>
           ) : null}
           {page && !loading && available() ? (
             <>
               <Text
+                style={rowStyle}
                 text={
                   visible().length === 0
                     ? page.sessions.length === 0
@@ -156,7 +371,7 @@ export function createRecordedSessionLibrary(
                 id={listId}
                 label="Recorded identities"
                 controller={selection}
-                maxVisibleItems={Math.max(1, Math.min(64, rows - (compact ? 17 : 16)))}
+                maxVisibleItems={maxVisibleItems}
                 scrollCommandId="library.scroll"
                 focusAllItems
                 items={visible().map(({ id, identity }) => ({
@@ -164,10 +379,16 @@ export function createRecordedSessionLibrary(
                   label: rowLabel(identity),
                   commandId: "library.select",
                 }))}
-                className="grow min-h-0"
+                style={{
+                  layout: { height: { kind: "cells", value: maxVisibleItems }, padding: 0 },
+                }}
+                partStyles={{ item: { style: rowStyle } }}
               />
-              {page.truncated || page.sessions.length > 64 ? (
-                <Text text="Results bounded · use Next for another page when available" />
+              {boundedResults ? (
+                <Text
+                  text="Results bounded · use Next for another page when available"
+                  style={rowStyle}
+                />
               ) : null}
             </>
           ) : null}
@@ -181,13 +402,72 @@ export function createRecordedSessionLibrary(
     const nextValue = filter.snapshot.value;
     if (nextValue === filterValue) return;
     filterValue = nextValue;
+    clearPreview();
+    selected = undefined;
     updateRows();
   });
+  function clearPreview() {
+    previewRevision++;
+    recordedReply = undefined;
+  }
+  function isCurrentPreview(request: RecordedReplyRequest, requestRevision: number) {
+    return (
+      requestRevision === previewRevision &&
+      !disposed &&
+      !closed &&
+      available() &&
+      peer === request.peer &&
+      context.connectionId === request.context.connectionId &&
+      context.profileId === request.context.profileId &&
+      context.generation === request.context.generation &&
+      context.connected === request.context.connected &&
+      selected !== undefined &&
+      sameIdentity(selected, request.identity)
+    );
+  }
+  function previewSelectedReply() {
+    if (!available() || loading || !selected || recordedReply?.kind === "pending" || !peer) return;
+    const request: RecordedReplyRequest = Object.freeze({
+      identity: Object.freeze({ ...selected }),
+      context: Object.freeze({ ...context }),
+      peer,
+    });
+    const requestRevision = ++previewRevision;
+    recordedReply = { kind: "pending", request };
+    appSource.invalidate();
+    const preview = request.peer.previewRecordedReply;
+    if (!preview) {
+      recordedReply = { kind: "unsupported", request };
+      appSource.invalidate();
+      return;
+    }
+    void Promise.resolve()
+      .then(() => {
+        if (!isCurrentPreview(request, requestRevision)) return;
+        return preview.call(request.peer, request.identity);
+      })
+      .then((value) => {
+        if (!isCurrentPreview(request, requestRevision)) return;
+        const parsed = parseRecordedReplyPreview(value);
+        recordedReply =
+          parsed && sameIdentity(parsed.identity, request.identity)
+            ? { kind: "result", request, value: parsed }
+            : { kind: "invalid", request };
+        appSource.invalidate();
+        return;
+      })
+      .catch(() => {
+        if (!isCurrentPreview(request, requestRevision)) return;
+        recordedReply = { kind: "error", request };
+        appSource.invalidate();
+      });
+  }
   async function read(target: string | undefined, history: (string | undefined)[]) {
     const requestPeer = peer;
     if (!available() || loading || !requestPeer || !requestPeer.pageRecordedSessions) return;
     const request = ++revision;
     loading = true;
+    clearPreview();
     selected = undefined;
     appSource.invalidate();
     try {
@@ -213,6 +493,7 @@ export function createRecordedSessionLibrary(
   }
   function clear() {
     revision++;
+    clearPreview();
     loading = false;
     page = undefined;
     previous = [];
@@ -251,9 +532,11 @@ export function createRecordedSessionLibrary(
           commandId: "selection.select",
         });
         if (!result.ok) return;
+        clearPreview();
         selected = visible().find(({ id }) => id === result.value.snapshot.selectedId)?.identity;
         appSource.invalidate();
       },
+      "library.preview": () => previewSelectedReply(),
       "library.close": () => {
         if (disposed || closed) return;
         closed = true;
@@ -261,10 +544,7 @@ export function createRecordedSessionLibrary(
         onClose();
       },
     },
-    updateContext(
-      next: RecordedLibraryContext,
-      nextPeer: Pick<RemoteProfilePeer, "pageRecordedSessions"> | undefined,
-    ) {
+    updateContext(next: RecordedLibraryContext, nextPeer: RecordedSessionPeer | undefined) {
       if (disposed || closed) return;
       const changed =
         next.connectionId !== context.connectionId ||
@@ -280,6 +560,7 @@ export function createRecordedSessionLibrary(
       if (disposed) return;
       disposed = true;
       revision++;
+      clearPreview();
       unsubscribe();
       source.dispose();
       filter.dispose();

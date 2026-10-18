@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
-import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type {
+  RemoteProfilePeer,
+  RemoteRecordedSessionPage,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -59,7 +63,11 @@ function capture(profileId = "work") {
   return { frame, snapshot, stop };
 }
 
-function fixture(mode: "full" | "minimal", paging = true) {
+function fixture(
+  mode: "full" | "minimal",
+  paging = true,
+  previewRecordedReply?: NonNullable<RemoteProfilePeer["previewRecordedReply"]>,
+) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(
@@ -101,6 +109,7 @@ function fixture(mode: "full" | "minimal", paging = true) {
     presentationMode: mode,
     profilePeer: {
       ...createProfileEditorPeer(catalog, "recorded-library-entry"),
+      ...(previewRecordedReply ? { previewRecordedReply } : {}),
       ...(paging
         ? {
             pageRecordedSessions: (cursor?: string) =>
@@ -109,6 +118,10 @@ function fixture(mode: "full" | "minimal", paging = true) {
               ),
           }
         : {}),
+      listReportedModels: async () => {
+        effects.push("listReportedModels");
+        throw new Error("recorded browsing must not discover provider models");
+      },
       selectProfile: async () => {
         effects.push("selectProfile");
         throw new Error("metadata browsing must not select a profile");
@@ -325,5 +338,153 @@ void test("workspace recorded identities preserve drafts and current task cancel
     assert.deepEqual(missing.stops, []);
   } finally {
     missing.dispose();
+  }
+});
+
+void test("workspace recorded replies open explicitly in Full and Minimal without replay", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const reads: {
+      identity: Parameters<NonNullable<RemoteProfilePeer["previewRecordedReply"]>>[0];
+      resolve: (value: RecordedReplyPreview) => void;
+    }[] = [];
+    const current = fixture(
+      mode,
+      true,
+      (identity) =>
+        new Promise<RecordedReplyPreview>((resolve) => reads.push({ identity, resolve })),
+    );
+    const { renderer } = current;
+    async function preview() {
+      const button = renderer.screen.getByRole("button", { name: "Preview saved reply" });
+      if (mode === "full") {
+        for (let tabs = 0; tabs < 20 && renderer.screen.queryFocused() !== button.nodeId; tabs++) {
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          await current.idle();
+        }
+        assert.equal(renderer.screen.queryFocused(), button.nodeId);
+      }
+      const targets = renderer.output.interaction.commandTargets.filter(
+        (entry) =>
+          String(entry.nodeId) === button.nodeId && entry.semanticCommandId === "library.preview",
+      );
+      assert.equal(targets.length, 1);
+      const target = targets[0];
+      assert.ok(target);
+      if (mode === "full") {
+        const receipt = await renderer.user.keyboard({ key: "Enter" });
+        assert.ok(receipt.ok);
+        assert.equal(receipt.value.command?.commandId, target.commandId);
+        assert.equal(receipt.value.command?.inputRoute, "keyboard");
+        await current.idle();
+      } else {
+        const receipt = await current.click("button", "Preview saved reply");
+        assert.equal(receipt.command?.commandId, target.commandId);
+        assert.equal(receipt.command?.inputRoute, "pointer");
+      }
+    }
+    async function settleReply(index: number, sessionId: string, text: string) {
+      const request = reads[index];
+      assert.ok(request);
+      const identity = { runtimeId: "stored-runtime", historyId: "stored-history", sessionId };
+      assert.deepEqual(request.identity, identity);
+      request.resolve({
+        identity,
+        status: "available",
+        submissionId: `reply-${sessionId}`,
+        profileId: "stored-profile",
+        admissionSequence: "17",
+        text,
+        truncated: false,
+      });
+      await current.idle();
+    }
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      await current.click("textbox", "Message input");
+      assert.ok((await renderer.user.text("unsent reply draft")).ok);
+      await current.idle();
+      await current.open();
+      assert.equal(current.requests.length, 0, "opening does not page saved identities");
+      assert.equal(reads.length, 0, "opening does not fetch a reply");
+      await current.click("button", "Refresh");
+      await current.settle(0, "selected");
+      await current.click("listitem", "stored-runtime / stored-history / selected");
+      assert.equal(reads.length, 0, "selection does not fetch a reply");
+      await preview();
+      assert.equal(reads.length, 1);
+      assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
+      await settleReply(0, "selected", "Saved host reply; /run stays inert.");
+      const painted = renderer.screen.captureText();
+      assert.match(painted, /Saved host reply; \/run stays inert\./u);
+      assert.match(painted, /Read-only reply; not a transcript/u);
+      assert.match(painted, /Request profile: work/u);
+      assert.match(painted, /Stored profile: stored-profile/u);
+      assert.match(painted, /Submission: reply-selected/u);
+      assert.match(painted, /Admission: 17/u);
+      assert.deepEqual(current.effects, []);
+
+      const stalePreview = current.retain("library.preview");
+      await preview();
+      assert.equal(reads.length, 2);
+      assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
+      if (mode === "full") {
+        const targets = renderer.output.interaction.commandTargets.filter(
+          (entry) => entry.semanticCommandId === "workspace.stop",
+        );
+        assert.ok(targets.length > 0);
+        const stopped = await renderer.user.keyboard({ key: "Escape" });
+        assert.ok(stopped.ok);
+        assert.ok(targets.some((target) => target.commandId === stopped.value.command?.commandId));
+        await current.idle();
+      } else {
+        await current.click("button", "Stop");
+      }
+      assert.deepEqual(current.stops, [
+        [
+          current.initial.stop.identity,
+          current.initial.stop.submissionId,
+          current.initial.stop.execution,
+        ],
+      ]);
+      await current.click("button", "Close");
+      await stalePreview();
+      await current.idle();
+      assert.equal(reads.length, 2);
+      assert.doesNotMatch(renderer.screen.captureText(), /Recorded session identities/u);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "unsent reply draft",
+      );
+      assert.match(renderer.screen.captureText(), /Retained transcript/u);
+
+      await current.open();
+      assert.equal(current.requests.length, 1, "reopening does not auto-refresh");
+      assert.equal(reads.length, 2, "reopening does not auto-preview");
+      await stalePreview();
+      await current.idle();
+      assert.equal(reads.length, 2, "a retained callback cannot target the reopened view");
+      await settleReply(1, "selected", "Late closed host reply must stay hidden");
+      assert.doesNotMatch(renderer.screen.captureText(), /Late closed host reply/u);
+      assert.equal(renderer.screen.queryByRole("button", { name: "Preview saved reply" }), null);
+      await current.click("button", "Refresh");
+      await current.settle(1, "fresh");
+      assert.equal(reads.length, 2);
+      await current.click("listitem", "stored-runtime / stored-history / fresh");
+      assert.equal(reads.length, 2);
+      await preview();
+      assert.equal(reads.length, 3);
+      await settleReply(2, "fresh", "Fresh explicit host reply");
+      assert.match(renderer.screen.captureText(), /Fresh explicit host reply/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /Late closed host reply/u);
+      assert.deepEqual(current.effects, []);
+      assert.equal(current.stops.length, 1);
+      await current.click("button", "Close");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "unsent reply draft",
+      );
+    } finally {
+      current.dispose();
+    }
   }
 });
