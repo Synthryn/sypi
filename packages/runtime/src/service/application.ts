@@ -1,5 +1,9 @@
 import { createOriginalStore } from "../artifacts/originals.ts";
 import {
+  parseRecordedMessagePage,
+  type RecordedMessagePage,
+} from "../sessions/recorded-messages.ts";
+import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../sessions/recorded-reply.ts";
@@ -1793,6 +1797,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.requests.list",
       "client.session.recorded.page",
       "client.session.recorded.preview",
+      "client.session.recorded.messages.page",
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
       "client.approval.decide",
@@ -2976,6 +2981,86 @@ export async function startPrivateRuntimeApplication(
             submissionId: params["submissionId"],
             ...metadata,
           });
+        }
+        case "client.session.recorded.messages.page": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["sessionId"],
+            ["submissionId", "cursor"],
+          );
+          const submissionId = params?.["submissionId"];
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            !identifier(params["sessionId"]) ||
+            (Object.hasOwn(params, "submissionId") && !identifier(submissionId)) ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" ||
+                !/^[\x21-\x7e]{1,16384}$/u.test(cursor) ||
+                !identifier(submissionId)))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          const identity = { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] };
+          const unavailable: RecordedMessagePage = {
+            identity,
+            status: "unavailable",
+            submissionId: null,
+            profileId: null,
+            admissionSequence: null,
+            messages: [],
+            cursor: null,
+            nextCursor: null,
+          };
+          try {
+            const latest =
+              submissionId === undefined
+                ? (await journal.discoverSubmissions(identity, CLIENT_ID)).submissions.at(-1)
+                : undefined;
+            const selected =
+              typeof submissionId === "string" ? submissionId : latest?.scope.submissionId;
+            if (!selected) return response(call, unavailable);
+            const scope = { identity, clientId: CLIENT_ID, submissionId: selected };
+            const admission = await journal.readSubmission(scope);
+            if (
+              !admission ||
+              (latest && latest.admissionSequence !== admission.admissionSequence) ||
+              admission.scope.clientId !== CLIENT_ID ||
+              admission.scope.submissionId !== selected ||
+              !sameHistoryIdentity(admission.scope.identity, identity)
+            )
+              return response(call, unavailable);
+            const view = views.readSessionView(identity, CLIENT_ID, selected);
+            if (
+              !view ||
+              view.sequence !== admission.admissionSequence ||
+              view.clientId !== CLIENT_ID ||
+              view.submissionId !== selected ||
+              !sameHistoryIdentity(view.identity, identity)
+            )
+              return response(call, unavailable);
+            const page = await journal.pageConversationText(
+              { ...scope, profileId: view.profileId },
+              typeof cursor === "string" ? cursor : undefined,
+            );
+            if (!page) return response(call, unavailable);
+            const parsed = parseRecordedMessagePage({
+              identity,
+              status: "available",
+              submissionId: selected,
+              profileId: view.profileId,
+              admissionSequence: admission.admissionSequence,
+              messages: page.messages,
+              cursor: page.cursor,
+              nextCursor: page.nextCursor ?? null,
+            });
+            if (!parsed || (cursor !== undefined && parsed.cursor !== cursor))
+              return response(call, unavailable);
+            return response(call, parsed);
+          } catch {
+            // Retained evidence cannot authorize replay or a fallback to another admission.
+            return response(call, unavailable);
+          }
         }
         case "client.session.recorded.preview": {
           const params = objectParams(call.params, ["sessionId"]);

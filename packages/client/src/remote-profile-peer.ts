@@ -1,4 +1,8 @@
 import {
+  parseRecordedMessagePage,
+  type RecordedMessagePage,
+} from "../../runtime/src/sessions/recorded-messages.ts";
+import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../../runtime/src/sessions/recorded-reply.ts";
@@ -153,6 +157,10 @@ export interface RemoteProfilePeer {
   getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   previewRecordedReply?(identity: EventHistoryIdentity): Promise<RecordedReplyPreview>;
+  pageRecordedMessages?(
+    identity: EventHistoryIdentity,
+    selection?: { readonly submissionId: string; readonly cursor?: string },
+  ): Promise<RecordedMessagePage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
   getSessionOriginalRange?(
     submissionId: string,
@@ -1304,7 +1312,11 @@ export function createRemoteProfilePeer(
     );
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
-    if (method === "client.session.recorded.preview" && envelope.id !== requestId)
+    if (
+      (method === "client.session.recorded.preview" ||
+        method === "client.session.recorded.messages.page") &&
+      envelope.id !== requestId
+    )
       throw new Error("private runtime returned a mismatched recorded reply response");
     if (
       (method.startsWith("client.skills.settings.") ||
@@ -1528,6 +1540,49 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid admission metadata");
       return value;
+    },
+    async pageRecordedMessages(identity, selection): Promise<RecordedMessagePage> {
+      if (
+        !identity ||
+        !stopIdentifier(identity.runtimeId) ||
+        !stopIdentifier(identity.historyId) ||
+        !stopIdentifier(identity.sessionId) ||
+        (selection !== undefined &&
+          (!stopIdentifier(selection.submissionId) ||
+            (selection.cursor !== undefined &&
+              (typeof selection.cursor !== "string" ||
+                !/^[\x21-\x7e]{1,16384}$/u.test(selection.cursor)))))
+      )
+        throw new TypeError("invalid recorded message selection");
+      const requested = {
+        runtimeId: identity.runtimeId,
+        historyId: identity.historyId,
+        sessionId: identity.sessionId,
+      };
+      const submissionId = selection?.submissionId;
+      const cursor = selection?.cursor;
+      let value: unknown;
+      try {
+        value = await call("client.session.recorded.messages.page", {
+          sessionId: requested.sessionId,
+          ...(submissionId === undefined ? {} : { submissionId }),
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      } catch {
+        throw new Error("recorded messages unavailable");
+      }
+      const page = parseRecordedMessagePage(value);
+      if (
+        !page ||
+        page.identity.runtimeId !== requested.runtimeId ||
+        page.identity.historyId !== requested.historyId ||
+        page.identity.sessionId !== requested.sessionId ||
+        (page.status === "available" &&
+          ((submissionId !== undefined && page.submissionId !== submissionId) ||
+            (cursor !== undefined && page.cursor !== cursor)))
+      )
+        throw new Error("private runtime returned invalid recorded messages");
+      return page;
     },
     async previewRecordedReply(identity): Promise<RecordedReplyPreview> {
       if (
