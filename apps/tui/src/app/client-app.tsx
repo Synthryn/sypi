@@ -1,7 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
-import { Button, Dialog, Stack, Text, createActionBinding, cx } from "sytui/ui";
+import { Button, Dialog, RichText, Stack, Text, createActionBinding, cx } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
@@ -866,22 +866,37 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  function renderMcpTaskControls(): UIElement {
+  function renderMcpTaskControls(columns: number): UIElement {
     return (
-      <Stack direction="column">
-        <Text>Escape closes preferences · Stop current task cancels admitted work</Text>
+      <Stack direction="row" gap={1}>
         <Button
           label="Stop current task"
           commandId="workspace.stop"
           disabled={currentTaskStopDisabled()}
-        />
-        <Text
-          text={
-            currentTaskStopStatus() ||
-            (currentTaskStopDisabled()
-              ? "No cancellable current task"
-              : "Current task active · Stop available")
-          }
+          style={{
+            layout: {
+              height: { kind: "cells", value: 1 },
+              padding: 0,
+              width: { kind: "cells", value: 18 },
+            },
+          }}
+        >
+          Stop current task
+        </Button>
+        <RichText
+          columns={Math.max(1, columns - 19)}
+          wrap
+          gap={0}
+          blocks={[
+            {
+              kind: "paragraph",
+              text:
+                currentTaskStopStatus() ||
+                (currentTaskStopDisabled()
+                  ? "No cancellable current task"
+                  : "Current task active · Stop available"),
+            },
+          ]}
         />
       </Stack>
     );
@@ -945,9 +960,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         closeCommandId="mcp.close"
         closeLabel="Close"
         closeId={mcpUnavailableCloseId}
+        style={{ layout: { padding: 0, gap: 0 } }}
+        partStyles={{
+          close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
+        }}
       >
         <Stack direction="column">
-          {renderMcpTaskControls()}
+          {renderMcpTaskControls(context?.viewport.columns ?? 80)}
           <Text>Unavailable · this connection does not support MCP settings methods.</Text>
           <Text>Preferences do not grant permission, connect, or activate servers.</Text>
         </Stack>

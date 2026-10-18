@@ -12,6 +12,7 @@ import {
   Input,
   List,
   ListController,
+  RichText,
   Stack,
   Text,
   TextInputController,
@@ -51,7 +52,7 @@ export function createMcpSettingsEditor(options: {
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
   readonly invokerId: string;
-  readonly renderTaskControls?: () => UIElement;
+  readonly renderTaskControls?: (columns: number) => UIElement;
 }) {
   let captured = { ...options.getIdentity() };
   let settings: EffectiveMcpSettings | undefined;
@@ -90,6 +91,7 @@ export function createMcpSettingsEditor(options: {
     controlled: true,
   });
   const actions: Record<string, Action> = {};
+  const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   function rows() {
     return Object.entries(settings?.servers ?? {}).map(([id, value]) => ({
       id,
@@ -172,6 +174,8 @@ export function createMcpSettingsEditor(options: {
         selected !== undefined &&
         scopeOrder.indexOf(scope) >= scopeOrder.indexOf(selected.source);
       const canClear = canSave && selected?.source === scope;
+      const columns = context?.viewport.columns ?? 80;
+      const compact = columns <= 80 || (context?.viewport.rows ?? 24) <= 24;
       const visibleSettings = settings;
       const items = rows().map((item) => {
         const commandId = `mcp.server.${item.id}`;
@@ -191,40 +195,56 @@ export function createMcpSettingsEditor(options: {
           open={!closed && captured.open}
           label="MCP preferences"
           title="MCP preferences"
-          columns={context?.viewport.columns ?? 80}
+          columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{ close: { style: controlStyle } }}
           invokerId={options.invokerId}
           dismissible
           closeCommandId="mcp.close"
           closeLabel="Close"
           closeId={controlIds.close}
         >
-          <Stack direction="column">
-            {options.renderTaskControls?.() ?? null}
+          <Stack direction="column" gap={0}>
+            {options.renderTaskControls?.(columns) ?? null}
             <Text>Enablement is a preference, not permission or a connection.</Text>
-            <Text>
-              Transport and authentication editing unavailable. Stored hidden scope layers
-              unavailable.
-            </Text>
-            <Text>
-              {!captured.connected
-                ? "Unavailable · disconnected"
-                : busy
-                  ? "Loading preferences"
-                  : status}
-            </Text>
-            <Button
-              id={controlIds.refresh}
-              label="Refresh"
-              commandId="mcp.refresh"
-              disabled={!available() || busy}
-            />
+            <Text>Transport/authentication and hidden-layer editing unavailable.</Text>
+            <Stack direction="row" gap={1}>
+              <Button
+                id={controlIds.refresh}
+                label="Refresh"
+                commandId="mcp.refresh"
+                disabled={!available() || busy}
+                style={{ layout: { ...controlStyle.layout, width: { kind: "cells", value: 9 } } }}
+              >
+                Refresh
+              </Button>
+              <RichText
+                columns={Math.max(1, columns - 10)}
+                wrap
+                gap={0}
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: !captured.connected
+                      ? "Unavailable · disconnected"
+                      : busy
+                        ? "Loading preferences"
+                        : status,
+                  },
+                ]}
+              />
+            </Stack>
             <List
               id={listId}
               controller={selection}
               label="Effective servers"
-              maxVisibleItems={4}
+              maxVisibleItems={compact ? 2 : 4}
               items={items}
               emptyLabel="No effective servers loaded"
+              partStyles={{
+                root: { style: { layout: { padding: 0 } } },
+                item: { style: { layout: { padding: 0 } } },
+              }}
             />
             <Stack direction="row">
               <Button
@@ -232,37 +252,59 @@ export function createMcpSettingsEditor(options: {
                 label="Previous server"
                 commandId="selection.previous"
                 disabled={!available() || busy || items.length === 0}
-              />
+                style={controlStyle}
+              >
+                Previous server
+              </Button>
               <Button
                 id={controlIds.next}
                 label="Next server"
                 commandId="selection.next"
                 disabled={!available() || busy || items.length === 0}
-              />
+                style={controlStyle}
+              >
+                Next server
+              </Button>
             </Stack>
-            {serverIdRef.attach(
-              <Input
-                label="Existing server ID"
-                controller={serverId}
-                disabled={!available() || busy}
-              />,
-            )}
-            <Text>
-              {selected
-                ? `Effective ${serverId.snapshot.value}: ${selected.definition.enabled ? "enabled" : "disabled"} · source ${selected.source}`
-                : "Select an existing server"}
-            </Text>
-            <Text>
-              {settings ? `Settings revision: ${settings.revision}` : "Settings revision: unread"}
-            </Text>
-            <Text>
-              {selected && scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
-                ? "Save and clear unavailable · selected scope is below the effective source"
-                : selected && selected.source !== scope
-                  ? "Save creates an override from the effective definition; clearing this scope is unavailable"
-                  : "Editing the visible stored layer only"}
-            </Text>
-            <Text>{`Write scope: ${scope} · draft: ${enabled ? "enabled" : "disabled"}`}</Text>
+            <Stack direction="row" gap={1}>
+              <Text
+                text="Existing server ID:"
+                style={{ layout: { width: { kind: "cells", value: 19 } } }}
+              />
+              {serverIdRef.attach(
+                <Input
+                  label="Existing server ID"
+                  controller={serverId}
+                  disabled={!available() || busy}
+                  style={controlStyle}
+                />,
+              )}
+            </Stack>
+            <RichText
+              columns={columns}
+              wrap
+              gap={0}
+              blocks={[
+                {
+                  kind: "paragraph",
+                  text: selected
+                    ? `Effective ${serverId.snapshot.value}: ${selected.definition.enabled ? "enabled" : "disabled"} · source ${selected.source}`
+                    : "Select an existing server",
+                },
+              ]}
+            />
+            {selected ? (
+              <Text
+                text={
+                  scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
+                    ? "Save/clear unavailable · scope is below the effective source"
+                    : selected.source !== scope
+                      ? "Save creates this scope's override; Clear is unavailable."
+                      : "Clear override restores inheritance."
+                }
+              />
+            ) : null}
+            <Text>{`Write scope: ${scope} · draft: ${enabled ? "enabled" : "disabled"} · revision: ${settings?.revision ?? "unread"}`}</Text>
             <Stack direction="row">
               {scopeOrder.map((value) => (
                 <Button
@@ -270,7 +312,10 @@ export function createMcpSettingsEditor(options: {
                   label={`Scope ${value}`}
                   commandId={`mcp.scope.${value}`}
                   disabled={!available() || busy}
-                />
+                  style={controlStyle}
+                >
+                  {`Scope ${value}`}
+                </Button>
               ))}
             </Stack>
             <Stack direction="row">
@@ -279,20 +324,37 @@ export function createMcpSettingsEditor(options: {
                 label="Enable preference"
                 commandId="mcp.enable"
                 disabled={!available() || busy}
-              />
+                style={controlStyle}
+              >
+                Enable preference
+              </Button>
               <Button
                 id={controlIds.disable}
                 label="Disable preference"
                 commandId="mcp.disable"
                 disabled={!available() || busy}
-              />
-              <Button id={controlIds.save} label="Save" commandId="mcp.save" disabled={!canSave} />
+                style={controlStyle}
+              >
+                Disable preference
+              </Button>
+              <Button
+                id={controlIds.save}
+                label="Save"
+                commandId="mcp.save"
+                disabled={!canSave}
+                style={controlStyle}
+              >
+                Save
+              </Button>
               <Button
                 id={controlIds.clear}
                 label="Clear override"
                 commandId="mcp.clear"
                 disabled={!canClear}
-              />
+                style={controlStyle}
+              >
+                Clear override
+              </Button>
             </Stack>
           </Stack>
         </Dialog>

@@ -19,6 +19,67 @@ import type {
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { createMcpSettingsEditor, type McpEditorIdentity } from "./settings-editor.tsx";
 
+function assertPaintedControl(
+  renderer: ReturnType<typeof testRender>,
+  role: "button" | "listitem",
+  name: string,
+): void {
+  const bounds = renderer.screen.getByRole(role, { name }).node?.bounds;
+  const frame = renderer.frame;
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+  assert.ok(bounds.column >= 0 && bounds.row >= 0);
+  assert.ok(bounds.column + bounds.width <= frame.columns);
+  assert.ok(bounds.row + bounds.height <= frame.rows);
+  const spans = frame.spans
+    .filter((span) => {
+      if (
+        span.row < bounds.row ||
+        span.row >= bounds.row + bounds.height ||
+        span.startColumn < bounds.column ||
+        span.startColumn + span.width > bounds.column + bounds.width
+      )
+        return false;
+      for (let column = span.startColumn; column < span.startColumn + span.width; column++) {
+        const cell = frame.cells[span.row * frame.columns + column];
+        if (!cell || cell.kind === "empty" || cell.spanId !== span.id) return false;
+      }
+      return true;
+    })
+    .toSorted((left, right) => left.row - right.row || left.startColumn - right.startColumn);
+  assert.ok(
+    spans
+      .map(({ text }) => text)
+      .join("")
+      .includes(name),
+    `Unpainted control: ${name}`,
+  );
+}
+
+function assertCompactControls(renderer: ReturnType<typeof testRender>): void {
+  assert.equal(renderer.frame.columns, 80);
+  assert.equal(renderer.frame.rows, 24);
+  for (const name of [
+    "Refresh",
+    "Previous server",
+    "Next server",
+    "Scope global",
+    "Scope project",
+    "Scope profile",
+    "Enable preference",
+    "Disable preference",
+    "Save",
+    "Clear override",
+    "Close",
+  ])
+    assertPaintedControl(renderer, "button", name);
+  const bounds = renderer.screen.getByRole("textbox", { name: "Existing server ID" }).node?.bounds;
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+  assert.ok(bounds.column >= 0 && bounds.row >= 0);
+  assert.ok(bounds.column + bounds.width <= renderer.frame.columns);
+  assert.ok(bounds.row + bounds.height <= renderer.frame.rows);
+  assert.ok(renderer.screen.captureText().includes("Existing server ID:"));
+}
+
 function requiredAction(
   actions: ReturnType<typeof createMcpSettingsEditor>["actions"],
   name: string,
@@ -31,7 +92,7 @@ function requiredAction(
 function renderEditor(editor: ReturnType<typeof createMcpSettingsEditor>) {
   try {
     return testRender(editor.source, {
-      viewport: { columns: 100, rows: 36 },
+      viewport: { columns: 80, rows: 24 },
       actions: editor.actions,
     });
   } catch (error) {
@@ -143,17 +204,23 @@ await test("user edits scoped MCP preferences without activating or granting ser
     });
     const renderer = renderEditor(editor);
     async function click(name: string): Promise<void> {
+      assertPaintedControl(renderer, "button", name);
       const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
       assert.equal(result.ok, true);
       await renderer.user.idle();
+      if (renderer.screen.queryByRole("dialog", { name: "MCP preferences" }))
+        assertCompactControls(renderer);
     }
     async function action(name: string): Promise<void> {
       const run = editor.actions[name];
       assert.ok(run);
       await run();
       await renderer.user.idle();
+      if (renderer.screen.queryByRole("dialog", { name: "MCP preferences" }))
+        assertCompactControls(renderer);
     }
     async function pressButton(name: string): Promise<void> {
+      assertPaintedControl(renderer, "button", name);
       for (let step = 0; step < 16; step++) {
         const target = renderer.screen.getByRole("button", { name });
         if (renderer.screen.queryFocused() === target.nodeId) break;
@@ -164,9 +231,12 @@ await test("user edits scoped MCP preferences without activating or granting ser
       renderer.screen.assertFocus(target.nodeId);
       assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
       await renderer.user.idle();
+      if (renderer.screen.queryByRole("dialog", { name: "MCP preferences" }))
+        assertCompactControls(renderer);
     }
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
+      assertCompactControls(renderer);
       assert.equal(reads, 0);
       await click("Refresh");
       await renderer.screen.waitForText(/Preferences loaded/u);
@@ -179,6 +249,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       const writesBeforeNavigation = writes;
       for (let step = 0; step < 4; step++) await pressButton("Next server");
       assert.ok(renderer.screen.captureText().includes("Effective later-5: enabled"));
+      assertPaintedControl(renderer, "listitem", "later-5: enabled · global");
       await pressButton("Disable preference");
       assert.equal(writes, writesBeforeNavigation);
       assert.deepEqual(await peer.getMcpSettings(profileId), beforeNavigation);
@@ -195,6 +266,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       await click("Next server");
       await click("Previous server");
       assert.ok(renderer.screen.captureText().includes("Effective later-5: disabled"));
+      assertPaintedControl(renderer, "listitem", "later-6: enabled · global");
       assert.equal(
         (
           await renderer.user.clickTarget(
