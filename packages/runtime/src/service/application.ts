@@ -1156,12 +1156,17 @@ function visibleTranscriptEntries(
       title:
         view.status === "completed" || view.status === "stopped" ? "assistant" : "saved run status",
       content:
-        (view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(0, MAX_HISTORY_TEXT) ??
-        (view.effectStatus === "outcome-unknown"
-          ? "Operation outcome unknown. No automatic replay was attempted."
-          : view.status === "provider-failed"
-            ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
-            : view.status),
+        view.status === "stopped" && !view.text
+          ? "Stopped before any reply"
+          : ((view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(
+              0,
+              MAX_HISTORY_TEXT,
+            ) ??
+            (view.effectStatus === "outcome-unknown"
+              ? "Operation outcome unknown. No automatic replay was attempted."
+              : view.status === "provider-failed"
+                ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+                : view.status)),
     },
   }));
   for (const submission of recovery?.submissions ?? []) {

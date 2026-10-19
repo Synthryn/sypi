@@ -3576,8 +3576,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
     const bView = viewStore
       .loadSessionView(bTarget["identity"] as unknown as EventHistoryIdentity)
       .find((view) => view.submissionId === "fallback-stopped");
-    expect(bView).toMatchObject({ status: "reconciliation-required" });
-    expect(bView).not.toHaveProperty("text");
+    expect(bView).toMatchObject({ status: "stopped", text: fallbackText });
     expect(transcript(object(bNotice["snapshot"]))).toContainEqual(
       expect.objectContaining({ content: fallbackText }),
     );
@@ -3619,7 +3618,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
       const snapshot = object(result(await rpc(connection, "client.runtime.open", {})));
       expect(object(snapshot["profile"])["id"]).toBe(profileB);
       expect(transcript(snapshot)).toContainEqual(
-        expect.objectContaining({ status: "failed", content: fallbackText }),
+        expect.objectContaining({ status: "cancelled", content: fallbackText }),
       );
       expect(transcript(snapshot).some((entry) => object(entry)["content"] === deletedText)).toBe(
         false,
@@ -3910,24 +3909,14 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       const firstSavedView = savedViews
         .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
         .find((view) => view.submissionId === firstId);
-      expect(firstSavedView).toMatchObject({ status: "reconciliation-required" });
-      expect(firstSavedView).not.toHaveProperty("text");
-      const expectedStoppedDisplay =
-        format === "responses"
-          ? progress
-          : "Operation outcome unknown. No automatic replay was attempted.";
+      expect(firstSavedView).toMatchObject({ status: "stopped", text: progress });
       const firstJournal = await journalSubmission(firstTarget, firstId);
       expect(firstJournal?.recovery).toBe("outcome-unknown");
       expect(firstJournal?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
       expect(firstJournal?.effects.some((effect) => effect.outcome === null)).toBe(true);
       expect(
         transcript(object(firstTerminalNotice.params)["snapshot"] as ControlObject),
-      ).toContainEqual(
-        expect.objectContaining({
-          status: "failed",
-          content: expectedStoppedDisplay,
-        }),
-      );
+      ).toContainEqual(expect.objectContaining({ status: "cancelled", content: progress }));
 
       const pendingSelection = object(
         result(await rpc(controlClient, "client.profile.select", { profileId: pendingProfileId })),
@@ -4156,18 +4145,18 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         ),
       );
       expect(transcript(reopenedOriginal)).toContainEqual(
-        expect.objectContaining({ status: "failed", content: expectedStoppedDisplay }),
+        expect.objectContaining({ status: "cancelled", content: progress }),
       );
       expect(
         savedViews
           .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
           .find((view) => view.submissionId === firstId),
-      ).not.toHaveProperty("text");
+      ).toMatchObject({ status: "stopped", text: progress });
       const reopenedPending = object(
         result(await rpc(client, "client.profile.select", { profileId: pendingProfileId })),
       );
       expect(transcript(reopenedPending)).toContainEqual(
-        expect.objectContaining({ content: "reconciliation-required" }),
+        expect.objectContaining({ status: "cancelled", content: "Stopped before any reply" }),
       );
       const reopenedIndependent = object(
         result(await rpc(client, "client.profile.select", { profileId: independentProfileId })),
