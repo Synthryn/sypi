@@ -365,7 +365,7 @@ it("bedrock file loop preserves native history and current authority", async () 
   }
 });
 
-it("stopped Bedrock text remains canonical without settling unknown effects", async () => {
+it("stopped Bedrock text continues in the next message without settling unknown effects", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
   let journal: Journal | undefined;
   try {
@@ -465,8 +465,7 @@ it("stopped Bedrock text remains canonical without settling unknown effects", as
     expect(runAdmittedBedrockConverseFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
     expect(turn).toMatchObject({
-      status: "reconciliation-required",
-      reason: "provider-outcome",
+      status: "stopped",
       toolResults: [],
       responses: [{ status: "unknown", text: "Stopped Bedrock text." }],
     });
@@ -499,7 +498,7 @@ it("stopped Bedrock text remains canonical without settling unknown effects", as
         accountBindingId: selection.accountId,
         requestId: "__sypi_bedrock_converse_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toMatchObject({
       ...conversationScope,
       kind: "assistant-message",
@@ -525,7 +524,7 @@ it("stopped Bedrock text remains canonical without settling unknown effects", as
   }
 });
 
-it("oversized stopped Bedrock text preserves unknown reconciliation without a canonical record", async () => {
+it("oversized stopped Bedrock text closes the turn without a canonical record", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
   const largeText = "x".repeat(600_000);
   let journal: Journal | undefined;
@@ -605,10 +604,7 @@ it("oversized stopped Bedrock text preserves unknown reconciliation without a ca
     const turnPromise = runAdmittedBedrockConverseFileLoop(input);
     expect(runAdmittedBedrockConverseFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
-    expect(turn.status).toBe("reconciliation-required");
-    if (turn.status !== "reconciliation-required")
-      throw new Error("stopped large text did not require reconciliation");
-    expect(turn.reason).toBe("provider-outcome");
+    expect(turn.status).toBe("stopped");
     expect(turn.toolResults).toEqual([]);
     expect(turn.responses[0]?.status).toBe("unknown");
     expect(turn.responses[0]?.text.length).toBe(largeText.length);
@@ -641,7 +637,7 @@ it("oversized stopped Bedrock text preserves unknown reconciliation without a ca
         accountBindingId: selection.accountId,
         requestId: "__sypi_bedrock_converse_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toBeUndefined();
     await expect(
       openedJournal.conversation.readLatestAssistantText({
@@ -1068,12 +1064,11 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
             ? "context-unavailable"
             : mode === "unselected" || mode === "duplicate-call"
               ? "invalid-tool-batch"
-              : mode === "prior" ||
-                  mode === "cancel-before" ||
-                  mode === "cancel" ||
-                  mode === "unknown"
-                ? "reconciliation-required"
-                : "completed",
+              : mode === "cancel-before"
+                ? "stopped"
+                : mode === "prior" || mode === "cancel" || mode === "unknown"
+                  ? "reconciliation-required"
+                  : "completed",
       );
       expect(invocationAuthorizations).toEqual(
         invocationAuthorizations.map(() => expectedAuthorization),

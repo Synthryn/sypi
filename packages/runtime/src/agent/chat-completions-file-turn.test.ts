@@ -4518,7 +4518,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
   }
 });
 
-it("stopped Chat Completions text remains canonical without settling unknown effects", async () => {
+it("stopped Chat Completions text continues in the next message without settling unknown effects", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
   let journal: Journal | undefined;
   try {
@@ -4622,8 +4622,7 @@ it("stopped Chat Completions text remains canonical without settling unknown eff
     expect(runAdmittedChatCompletionsFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
     expect(turn).toMatchObject({
-      status: "reconciliation-required",
-      reason: "provider-outcome",
+      status: "stopped",
       toolResults: [],
       responses: [{ status: "unknown", text: "Stopped Chat Completions text." }],
     });
@@ -4657,7 +4656,7 @@ it("stopped Chat Completions text remains canonical without settling unknown eff
         accountBindingId: stoppedSelection.accountId,
         requestId: "__sypi_chat_completions_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toMatchObject({
       ...conversationScope,
       kind: "assistant-message",
@@ -4680,13 +4679,43 @@ it("stopped Chat Completions text remains canonical without settling unknown eff
     ).rejects.toThrow("conversation submission is already bound to another profile");
     expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
     expect(requests).toBe(1);
+
+    const followupBodies: ControlObject[] = [];
+    const followup = await runAdmittedChatCompletionsFileLoop({
+      admitted: await admit(runtime, "after-stop", "session-stopped-chat"),
+      selection: stoppedSelection,
+      journal: monitoredJournal,
+      maxModelRequests: 1,
+      service: "deepseek",
+      thinking: { enabled: true, effort: "high" },
+      fetcher: async (_url, init): Promise<Response> => {
+        followupBodies.push(JSON.parse(String(init?.body)) as ControlObject);
+        const chunk = chatChunk(
+          {
+            index: 0,
+            delta: { role: "assistant", reasoning_content: "next", content: "Continued." },
+            finish_reason: "stop",
+          },
+          "continued-chat",
+        );
+        return new Response(`${sse(chunk)}data: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+    expect(followup).toMatchObject({ status: "completed", text: "Continued." });
+    expect(followupBodies).toHaveLength(1);
+    expect(JSON.stringify(followupBodies[0]?.["messages"])).toContain(
+      "Stopped Chat Completions text.",
+    );
+    expect((await openedJournal.readSubmission(submissionScope))?.effects[0]?.outcome).toBeNull();
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 });
 
-it("oversized stopped Chat Completions text preserves unknown reconciliation without a canonical record", async () => {
+it("oversized stopped Chat Completions text closes the turn without a canonical record", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
   const largeText = "x".repeat(600_000);
   let journal: Journal | undefined;
@@ -4765,10 +4794,7 @@ it("oversized stopped Chat Completions text preserves unknown reconciliation wit
     const turnPromise = runAdmittedChatCompletionsFileLoop(input);
     expect(runAdmittedChatCompletionsFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
-    expect(turn.status).toBe("reconciliation-required");
-    if (turn.status !== "reconciliation-required")
-      throw new Error("stopped large text did not require reconciliation");
-    expect(turn.reason).toBe("provider-outcome");
+    expect(turn.status).toBe("stopped");
     expect(turn.toolResults).toEqual([]);
     expect(turn.responses[0]?.status).toBe("unknown");
     expect(turn.responses[0]?.text.length).toBe(largeText.length);
@@ -4802,7 +4828,7 @@ it("oversized stopped Chat Completions text preserves unknown reconciliation wit
         accountBindingId: stoppedSelection.accountId,
         requestId: "__sypi_chat_completions_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toBeUndefined();
     await expect(
       openedJournal.conversation.readLatestAssistantText({
