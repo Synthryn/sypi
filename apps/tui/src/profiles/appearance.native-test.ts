@@ -121,6 +121,8 @@ function createHeldProfileConnection(connection: PrivateLocalConnection) {
 }
 
 function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
+  const cancellations = new Set<unknown>();
+  const observations: Array<Promise<{ cause?: unknown }>> = [];
   let loadedProfileDrafts = new Set<string>();
   let failedProfileDraftLoads = new Map<string, unknown>();
   let profileDraftWaiters = new Map<
@@ -132,7 +134,7 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
     if (loadedProfileDrafts.has(profileId)) return Promise.resolve();
     if (failedProfileDraftLoads.has(profileId))
       return Promise.reject(failedProfileDraftLoads.get(profileId));
-    return new Promise<void>((resolve, reject) => {
+    const waiting = new Promise<void>((resolve, reject) => {
       const waiters = profileDraftWaiters.get(profileId) ?? [];
       const cleanup = (): void => {
         clearTimeout(timer);
@@ -159,6 +161,13 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
       waiters.push(waiter);
       profileDraftWaiters.set(profileId, waiters);
     });
+    observations.push(
+      waiting.then(
+        () => ({}),
+        (cause: unknown) => ({ cause }),
+      ),
+    );
+    return waiting;
   }
 
   function markProfileDraftLoaded(profileId: string): void {
@@ -192,13 +201,55 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
     },
   };
 
+  function cancel(profileId: string, cause: unknown): void {
+    cancellations.add(cause);
+    const waiters = Array.from(profileDraftWaiters.get(profileId) ?? []);
+    for (const waiter of waiters) waiter.reject(cause);
+  }
+
+  function expectNextProfileDraft(profileId: string): Promise<void> {
+    loadedProfileDrafts.delete(profileId);
+    failedProfileDraftLoads.delete(profileId);
+    return waitForProfileDraft(profileId);
+  }
+
   return {
     editorPeer,
     waitForProfileDraft,
-    expectNextProfileDraft(profileId: string): Promise<void> {
-      loadedProfileDrafts.delete(profileId);
-      failedProfileDraftLoads.delete(profileId);
-      return waitForProfileDraft(profileId);
+    expectNextProfileDraft,
+    async activate<T>(profileId: string, action: () => Promise<T>): Promise<T> {
+      const waiting = expectNextProfileDraft(profileId);
+      try {
+        const result = await action();
+        await waiting;
+        return result;
+      } catch (cause) {
+        cancel(profileId, cause);
+        const [settled] = await Promise.allSettled([waiting]);
+        if (settled?.status === "rejected" && settled.reason !== cause) {
+          const failure = new AggregateError(
+            [cause, settled.reason],
+            "Profile activation and draft load failed",
+            { cause },
+          );
+          throw failure;
+        }
+        throw cause;
+      }
+    },
+    async dispose(): Promise<void> {
+      const cancellation = new Error("Profile readiness disposed before activation completed");
+      const profiles = Array.from(profileDraftWaiters.keys());
+      for (const profileId of profiles) cancel(profileId, cancellation);
+      const results = await Promise.all(observations);
+      const failures = results.filter(
+        (result) => "cause" in result && !cancellations.has(result.cause),
+      );
+      if (failures.length)
+        throw new AggregateError(
+          failures.map((result) => result.cause),
+          "Profile draft readiness failed",
+        );
     },
   };
 }
@@ -233,186 +284,344 @@ function assertProfilePalette(
   );
 }
 
+function createAppearanceFixture() {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-appearance-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  let application: PrivateRuntimeApplication | undefined;
+  let connection: PrivateLocalConnection | undefined;
+  let peer: RemoteProfilePeerWithTransfer | undefined;
+  let profileReadiness: ReturnType<typeof createProfileLoadReadiness> | undefined;
+  let initialProfileId: string | undefined;
+  let workspace: ReturnType<typeof createClientWorkspace> | undefined;
+  let renderer: ReturnType<typeof testRender> | undefined;
+  const ownedReadiness: ReturnType<typeof createProfileLoadReadiness>[] = [];
+  let step = "initializing";
+
+  function createReadiness(activePeer: RemoteProfilePeerWithTransfer) {
+    const readiness = createProfileLoadReadiness(activePeer);
+    ownedReadiness.push(readiness);
+    return readiness;
+  }
+
+  async function start(
+    presentation: "full" | "minimal",
+    holdProfileOpen = false,
+    prepare?: (activePeer: RemoteProfilePeerWithTransfer) => Promise<void>,
+    observeDiscard?: (
+      args: Parameters<RemoteProfilePeerWithTransfer["discardProfileEditor"]>,
+      request: ReturnType<RemoteProfilePeerWithTransfer["discardProfileEditor"]>,
+    ) => void,
+  ) {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    const rawConnection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const held = holdProfileOpen ? createHeldProfileConnection(rawConnection) : undefined;
+    connection = held?.connection ?? rawConnection;
+    const activeConnection = connection;
+    const activePeer = createRemoteProfilePeer(activeConnection);
+    peer = activePeer;
+    const initial = await activePeer.openWorkspace();
+    initialProfileId = initial.runtime.profile.id;
+    if (prepare) await prepare(activePeer);
+    profileReadiness = createReadiness(activePeer);
+    let editorPeer = profileReadiness.editorPeer;
+    if (observeDiscard) {
+      const observe = observeDiscard;
+      const originalEditorPeer = editorPeer;
+      const discard = originalEditorPeer.discardProfileEditor?.bind(originalEditorPeer);
+      if (discard)
+        editorPeer = {
+          ...originalEditorPeer,
+          discardProfileEditor(
+            ...args: Parameters<RemoteProfilePeerWithTransfer["discardProfileEditor"]>
+          ) {
+            const request = discard(...args);
+            observe(args, request);
+            return request;
+          },
+        };
+    }
+    const activeWorkspace = createClientWorkspace({
+      initialSnapshotFrame: initial.snapshotFrame,
+      initialSnapshot: initial.runtime,
+      profilePeer: editorPeer,
+      requestResync: (reason) => {
+        throw new Error(`unexpected runtime resynchronization: ${reason}`);
+      },
+      sendFrame: async (frame) => {
+        const response = parseRpcEnvelope(await activeConnection.sendFrame(frame));
+        if (response.kind !== "response") throw new Error("runtime omitted submission response");
+        if ("error" in response) throw new Error(response.error.message);
+        const result = response.result;
+        if (
+          isRecord(result) &&
+          result["status"] === "reconciliation-required" &&
+          typeof result["sequenceId"] === "string"
+        ) {
+          return { status: "reconciliation-required", sequenceId: result["sequenceId"] };
+        }
+        if (isRecord(result) && result["status"] === "admitted") return;
+        throw new Error("runtime did not admit the submission");
+      },
+      presentationMode: presentation,
+      presentation: selectPresentation(presentation),
+    });
+    workspace = activeWorkspace;
+    renderer = testRender(createNonOwningRenderSource(activeWorkspace.source), {
+      viewport: { columns: 100, rows: 32 },
+      actions: workspace.actions,
+    });
+    return held;
+  }
+
+  async function clickButton(name: string, commandId: string): Promise<void> {
+    if (!renderer || !workspace) throw new Error("native workspace is unavailable");
+    const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+    assert.ok(result.ok, `${name} could not be activated: ${renderer.screen.captureText()}`);
+    assert.equal(result.value.command?.commandId, commandId);
+    assert.equal(result.value.pointer?.activated, true);
+    assert.ok((await renderer.user.idle()).ok);
+  }
+
+  async function fillTextbox(name: string, value: string): Promise<void> {
+    if (!renderer || !workspace) throw new Error("native workspace is unavailable");
+    const input = await renderer.screen.waitFor(() => {
+      const candidate = renderer?.screen.queryByRole("textbox", { name });
+      return candidate?.node?.state.disabled === false ? candidate : null;
+    });
+    assert.ok(input, `${name} is unavailable: ${renderer.screen.captureText()}`);
+    assert.ok((await renderer.user.clickTarget(input)).ok);
+    assert.ok((await renderer.user.fill(value)).ok);
+    assert.ok((await renderer.user.idle()).ok);
+    assert.equal(renderer.screen.getByRole("textbox", { name }).node?.value, value);
+  }
+
+  async function showProfiles(theme: "light" | "dark"): Promise<void> {
+    if (!renderer || !profileReadiness || !initialProfileId)
+      throw new Error("native workspace profile readiness is unavailable");
+    await clickButton("Profiles", "workspace.profiles");
+    await profileReadiness.waitForProfileDraft(initialProfileId);
+    assert.ok((await renderer.user.idle()).ok);
+    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    assertProfilePalette(renderer, theme);
+  }
+
+  async function toggleTheme(theme: "light" | "dark"): Promise<void> {
+    if (!renderer) throw new Error("native workspace is unavailable");
+    const action = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    assert.ok(action.ok, `appearance switch failed: ${renderer.screen.captureText()}`);
+    assert.equal(action.value.command?.commandId, "profile.theme.toggle");
+    assert.ok(action.value.pointer?.activated);
+    await renderer.user.idle();
+    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    assertProfilePalette(renderer, theme);
+  }
+
+  async function selectProfile(profileId: string, name: string, theme: "light" | "dark") {
+    if (!renderer || !workspace || !peer || !profileReadiness)
+      throw new Error("native workspace profile readiness is unavailable");
+    const currentProfileId = workspace.session.snapshot?.profile.id;
+    assert.ok(currentProfileId);
+    if (!peer.getProfileEditorState(currentProfileId)?.guard) {
+      await profileReadiness.activate(currentProfileId, () =>
+        clickButton("Open profile editor", "profile.editor.open"),
+      );
+      await renderer.user.idle();
+      assert.ok(peer.getProfileEditorState(currentProfileId)?.guard);
+    }
+    await clickButton("Saved profiles", "profile.select.open");
+    const option = await renderer.screen.waitFor(
+      () => renderer?.screen.queryByRole("option", { name }) ?? null,
+    );
+    assert.ok(option, `${name} is missing from the profile selector`);
+    const alreadySelected = renderer.screen.captureText().includes(`ID: ${profileId}`);
+    const activeRenderer = renderer;
+    const activePeer = peer;
+    const activate = async (): Promise<void> => {
+      const selected = await activeRenderer.user.clickTarget(option);
+      assert.ok(
+        selected.ok,
+        `${name} could not be selected (${selected.ok ? "ok" : selected.error.code}): ${activeRenderer.screen.captureText()}`,
+      );
+      assert.equal(selected.value.command?.commandId, activePeer.profileCommandId(profileId));
+      assert.ok(selected.value.pointer?.activated);
+    };
+    if (alreadySelected) await activate();
+    else await profileReadiness.activate(profileId, activate);
+    await renderer.user.idle();
+    await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
+    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    assertProfilePalette(renderer, theme);
+  }
+
+  async function createProfile(name: string): Promise<string> {
+    if (!renderer || !peer || !profileReadiness)
+      throw new Error("native workspace profile readiness is unavailable");
+    await fillTextbox("New profile name", name);
+    await clickButton("Create profile", "profile.create");
+    await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
+    const profile = peer.listProfiles().find(({ label }) => label === name);
+    assert.ok(profile, `${name} was not published to the profile list`);
+    await profileReadiness.waitForProfileDraft(profile.id);
+    assert.ok((await renderer.user.idle()).ok);
+    await renderer.screen.waitForText(/Appearance: light/u);
+    return profile.id;
+  }
+
+  async function stop(): Promise<void> {
+    if (renderer) {
+      assert.equal(renderer.dispose().ok, true);
+      renderer = undefined;
+    }
+    workspace?.source.dispose();
+    workspace = undefined;
+    await connection?.close();
+    connection = undefined;
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+      application = undefined;
+    }
+  }
+
+  return {
+    start,
+    stop,
+    clickButton,
+    showProfiles,
+    toggleTheme,
+    selectProfile,
+    createProfile,
+    createReadiness,
+    stateDirectory,
+    workspaceDirectory,
+    setStep(name: string): void {
+      step = name;
+    },
+    get peer() {
+      assert.ok(peer, "profile peer is unavailable");
+      return peer;
+    },
+    get renderer() {
+      assert.ok(renderer, "native renderer is unavailable");
+      return renderer;
+    },
+    get workspace() {
+      assert.ok(workspace, "workspace is unavailable");
+      return workspace;
+    },
+    get readiness() {
+      assert.ok(profileReadiness, "profile readiness is unavailable");
+      return profileReadiness;
+    },
+    get initialProfileId() {
+      assert.ok(initialProfileId, "initial profile is unavailable");
+      return initialProfileId;
+    },
+    async createProfileDefinition(name: string): Promise<string> {
+      assert.ok(peer);
+      const created = await peer.createProfile(name);
+      assert.ok(created.status === "created");
+      return created.profile.id;
+    },
+    diagnose(context: { diagnostic(message: string): void }, cause: unknown): void {
+      context.diagnostic(
+        JSON.stringify({
+          step,
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          viewport: renderer
+            ? { columns: renderer.frame.columns, rows: renderer.frame.rows }
+            : null,
+          frame: renderer?.screen.captureText() ?? null,
+        }),
+      );
+    },
+    async dispose(): Promise<void> {
+      const failures: unknown[] = [];
+      for (const readiness of ownedReadiness) {
+        try {
+          await readiness.dispose();
+        } catch (cause) {
+          failures.push(cause);
+        }
+      }
+      try {
+        await stop();
+      } catch (cause) {
+        failures.push(cause);
+      }
+      try {
+        rmSync(temporary, { recursive: true, force: true });
+      } catch (cause) {
+        failures.push(cause);
+      }
+      if (failures.length) throw new AggregateError(failures, "Appearance fixture cleanup failed");
+    },
+  };
+}
+
+async function withAppearanceFixture(
+  context: { diagnostic(message: string): void },
+  run: (fixture: ReturnType<typeof createAppearanceFixture>) => Promise<void>,
+): Promise<void> {
+  const fixture = createAppearanceFixture();
+  let failed = false;
+  let primaryFailure: unknown;
+  const secondaryFailures: unknown[] = [];
+  try {
+    await run(fixture);
+  } catch (cause) {
+    failed = true;
+    primaryFailure = cause;
+    try {
+      fixture.diagnose(context, cause);
+    } catch (diagnosticFailure) {
+      secondaryFailures.push(diagnosticFailure);
+    }
+  }
+  try {
+    await fixture.dispose();
+  } catch (cause) {
+    secondaryFailures.push(cause);
+  }
+  if (secondaryFailures.length)
+    throw new AggregateError(
+      failed ? [primaryFailure, ...secondaryFailures] : secondaryFailures,
+      "Appearance scenario or cleanup failed",
+      { cause: failed ? primaryFailure : secondaryFailures[0] },
+    );
+  if (failed) throw primaryFailure;
+}
+
 void test(
-  "profile appearance preview stays isolated and survives save reopen",
+  "profile appearance inheritance and user edits stay isolated through Discard",
   { timeout: 15_000 },
   async (context) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-appearance-"));
-    const diagnosticStartedAt = process.hrtime.bigint();
-    const stateDirectory = join(temporary, "state");
-    const workspaceDirectory = join(temporary, "workspace");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    mkdirSync(workspaceDirectory, { mode: 0o700 });
-
-    let application: PrivateRuntimeApplication | undefined;
-    let connection: PrivateLocalConnection | undefined;
-    let peer: RemoteProfilePeerWithTransfer | undefined;
-    let profileReadiness: ReturnType<typeof createProfileLoadReadiness> | undefined;
-    let initialProfileId: string | undefined;
-    let workspace: ReturnType<typeof createClientWorkspace> | undefined;
-    let renderer: ReturnType<typeof testRender> | undefined;
-    let step = "initializing";
-
-    function recordCheckpoint(name: string): void {
-      const elapsedMs = Number(process.hrtime.bigint() - diagnosticStartedAt) / 1_000_000;
-      context.diagnostic(JSON.stringify({ step: name, elapsedMs }));
-    }
-
-    async function start(presentation: "full" | "minimal", holdProfileOpen = false) {
-      application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
-      const rawConnection = await connectPrivateLocalService({
-        socketPath: application.socketPath,
-        credentialPath: application.credentialPaths.user,
-      });
-      const held = holdProfileOpen ? createHeldProfileConnection(rawConnection) : undefined;
-      connection = held?.connection ?? rawConnection;
-      const activeConnection = connection;
-      const activePeer = createRemoteProfilePeer(activeConnection);
-      peer = activePeer;
-      const initial = await activePeer.openWorkspace();
-      initialProfileId = initial.runtime.profile.id;
-      profileReadiness = createProfileLoadReadiness(activePeer);
-      const activeWorkspace = createClientWorkspace({
-        initialSnapshotFrame: initial.snapshotFrame,
-        initialSnapshot: initial.runtime,
-        profilePeer: profileReadiness.editorPeer,
-        requestResync: (reason) => {
-          throw new Error(`unexpected runtime resynchronization: ${reason}`);
-        },
-        sendFrame: async (frame) => {
-          const response = parseRpcEnvelope(await activeConnection.sendFrame(frame));
-          if (response.kind !== "response") throw new Error("runtime omitted submission response");
-          if ("error" in response) throw new Error(response.error.message);
-          const result = response.result;
-          if (
-            isRecord(result) &&
-            result["status"] === "reconciliation-required" &&
-            typeof result["sequenceId"] === "string"
-          ) {
-            return { status: "reconciliation-required", sequenceId: result["sequenceId"] };
-          }
-          if (isRecord(result) && result["status"] === "admitted") return;
-          throw new Error("runtime did not admit the submission");
-        },
-        presentationMode: presentation,
-        presentation: selectPresentation(presentation),
-      });
-      workspace = activeWorkspace;
-      renderer = testRender(createNonOwningRenderSource(activeWorkspace.source), {
-        viewport: { columns: 100, rows: 32 },
-        actions: workspace.actions,
-      });
-      return held;
-    }
-
-    async function clickButton(name: string, commandId: string): Promise<void> {
-      if (!renderer || !workspace) throw new Error("native workspace is unavailable");
-      const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
-      assert.ok(result.ok, `${name} could not be activated: ${renderer.screen.captureText()}`);
-      assert.equal(result.value.command?.commandId, commandId);
-      assert.equal(result.value.pointer?.activated, true);
-      assert.ok((await renderer.user.idle()).ok);
-    }
-
-    async function fillTextbox(name: string, value: string): Promise<void> {
-      if (!renderer || !workspace) throw new Error("native workspace is unavailable");
-      const input = await renderer.screen.waitFor(() => {
-        const candidate = renderer?.screen.queryByRole("textbox", { name });
-        return candidate?.node?.state.disabled === false ? candidate : null;
-      });
-      assert.ok(input, `${name} is unavailable: ${renderer.screen.captureText()}`);
-      assert.ok((await renderer.user.clickTarget(input)).ok);
-      assert.ok((await renderer.user.fill(value)).ok);
-      assert.ok((await renderer.user.idle()).ok);
-      assert.equal(renderer.screen.getByRole("textbox", { name }).node?.value, value);
-    }
-
-    async function showProfiles(theme: "light" | "dark"): Promise<void> {
-      if (!renderer || !profileReadiness || !initialProfileId)
-        throw new Error("native workspace profile readiness is unavailable");
-      await clickButton("Profiles", "workspace.profiles");
-      await profileReadiness.waitForProfileDraft(initialProfileId);
-      assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-      assertProfilePalette(renderer, theme);
-    }
-
-    async function toggleTheme(theme: "light" | "dark"): Promise<void> {
-      if (!renderer) throw new Error("native workspace is unavailable");
-      const action = await renderer.user.clickTarget(
-        renderer.screen.getByRole("switch", { name: "Dark appearance" }),
-      );
-      assert.ok(action.ok, `appearance switch failed: ${renderer.screen.captureText()}`);
-      assert.equal(action.value.command?.commandId, "profile.theme.toggle");
-      assert.ok(action.value.pointer?.activated);
-      await renderer.user.idle();
-      await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-      assertProfilePalette(renderer, theme);
-    }
-
-    async function selectProfile(profileId: string, name: string, theme: "light" | "dark") {
-      if (!renderer || !workspace || !peer || !profileReadiness)
-        throw new Error("native workspace profile readiness is unavailable");
-      await clickButton("Saved profiles", "profile.select.open");
-      const option = await renderer.screen.waitFor(
-        () => renderer?.screen.queryByRole("option", { name }) ?? null,
-      );
-      assert.ok(option, `${name} is missing from the profile selector`);
-      const alreadySelected = renderer.screen.captureText().includes(`ID: ${profileId}`);
-      const profileLoad = alreadySelected
-        ? undefined
-        : profileReadiness.expectNextProfileDraft(profileId);
-      const selected = await renderer.user.clickTarget(option);
-      assert.ok(selected.ok, `${name} could not be selected: ${renderer.screen.captureText()}`);
-      assert.equal(selected.value.command?.commandId, peer.profileCommandId(profileId));
-      assert.ok(selected.value.pointer?.activated);
-      await profileLoad;
-      await renderer.user.idle();
-      await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
-      await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-      assertProfilePalette(renderer, theme);
-    }
-
-    async function createProfile(name: string): Promise<string> {
-      if (!renderer || !peer || !profileReadiness)
-        throw new Error("native workspace profile readiness is unavailable");
-      await fillTextbox("New profile name", name);
-      await clickButton("Create profile", "profile.create");
-      await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
-      const profile = peer.listProfiles().find(({ label }) => label === name);
-      assert.ok(profile, `${name} was not published to the profile list`);
-      await profileReadiness.waitForProfileDraft(profile.id);
-      assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(/Appearance: light/u);
-      return profile.id;
-    }
-
-    async function stop(): Promise<void> {
-      if (renderer) {
-        assert.equal(renderer.dispose().ok, true);
-        renderer = undefined;
-      }
-      workspace?.source.dispose();
-      workspace = undefined;
-      await connection?.close();
-      connection = undefined;
-      if (application) {
-        await application.waitForActiveDispatches();
-        await application.close();
-        application = undefined;
-      }
-    }
-
-    try {
-      step = "open Full with the existing Default profile";
-      const held = await start("full", true);
-      assert.ok(peer);
-      assert.ok(renderer);
+    await withAppearanceFixture(context, async (f) => {
+      f.setStep("open Full with the existing Default profile");
+      await f.start("full");
+      const peer = f.peer;
+      const renderer = f.renderer;
+      const {
+        createProfile,
+        toggleTheme,
+        selectProfile,
+        clickButton,
+        stateDirectory,
+        workspaceDirectory,
+      } = f;
       const defaultProfile = peer.listProfiles().find(({ label }) => label === "Default");
       assert.ok(defaultProfile);
-      await showProfiles("light");
-
-      step = "save a light appearance source and follow it from Night";
+      await f.showProfiles("light");
+      f.setStep("save a light appearance source and follow it from Night");
       const sourceId = await createProfile("Night source");
       await peer.setAppearanceTheme(sourceId, "light");
       const sourceSave = await peer.saveDraft(sourceId);
@@ -426,13 +635,13 @@ void test(
       assert.equal(peer.getAppearanceSourceKind(nightId), "follow");
       assert.equal(peer.getAppearanceFollowSourceId(nightId), sourceId);
 
-      step = "preview Night's inherited light appearance as an unsaved dark override";
+      f.setStep("preview Night's inherited light appearance as an unsaved dark override");
       await toggleTheme("dark");
       assert.equal(peer.hasUnsavedChanges(nightId), true);
       assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
       assert.equal(peer.resolveDraft(sourceId).sections.appearance.values["theme"], "light");
 
-      step = "switch to Default without painting Night's draft";
+      f.setStep("switch to Default without painting Night's draft");
       await selectProfile(defaultProfile.id, "Default", "light");
       assert.equal(
         peer.resolveDraft(defaultProfile.id).sections.appearance.values["theme"],
@@ -440,24 +649,99 @@ void test(
       );
       assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
 
-      step = "create Day and hold Night's late profile projection";
+      f.setStep("create Day without sharing Night's draft");
       const dayId = await createProfile("Day");
       assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
-      if (!held || !profileReadiness || !workspace)
-        throw new Error("held profile readiness is unavailable");
+      f.setStep("discard Night's draft back to its saved light appearance");
+      await selectProfile(nightId, "Night", "dark");
+      await clickButton("Discard ALL profile changes", "profile.discard");
+      await renderer.screen.waitForText(/Discarded ALL profile changes/u);
+      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
+      assert.ok((await renderer.user.idle()).ok);
+      await renderer.screen.waitForText(/Appearance: light/u);
+      assertProfilePalette(renderer, "light");
+      assert.equal(peer.hasUnsavedChanges(nightId), false);
+      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
+      const savedNight = openPrivateProfileStore({
+        stateDirectory,
+        workspaceDirectory,
+      }).loadProfile(nightId);
+      assert.ok(savedNight?.status === "available");
+      assert.deepEqual(
+        { ...savedNight.definition.sections.appearance?.source },
+        {
+          kind: "follow",
+          profileId: sourceId,
+          section: "appearance",
+        },
+      );
+      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
+      assert.equal(
+        peer.resolveDraft(nightId).sections.appearance.provenance["/theme"]?.profileId,
+        sourceId,
+      );
+      assert.ok(renderer.screen.captureText().includes(sourceId));
+
+      f.setStep("explicitly reenter the completed draft before permitted profile selection");
+      await selectProfile(dayId, "Day", "light");
+      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
+      assert.equal(peer.hasUnsavedChanges(nightId), false);
+    });
+  },
+);
+
+void test(
+  "profile appearance held replies preserve refusal and authoritative owner isolation",
+  { timeout: 15_000 },
+  async (context) => {
+    await withAppearanceFixture(context, async (f) => {
+      f.setStep("prepare real followed profiles for held-owner boundaries");
+      let nightId: string | undefined;
+      let dayId: string | undefined;
+      const held = await f.start("full", true, async (activePeer) => {
+        const sourceId = await f.createProfileDefinition("Night source");
+        await activePeer.setAppearanceTheme(sourceId, "light");
+        assert.equal((await activePeer.saveDraft(sourceId)).status, "saved");
+        nightId = await f.createProfileDefinition("Night");
+        assert.equal(
+          (await activePeer.setAppearanceFollowSource(nightId, sourceId)).status,
+          "updated",
+        );
+        assert.equal((await activePeer.saveDraft(nightId)).status, "saved");
+        await activePeer.setAppearanceTheme(nightId, "dark");
+        dayId = await f.createProfileDefinition("Day");
+      });
+      assert.ok(nightId);
+      assert.ok(dayId);
+      const peer = f.peer;
+      const renderer = f.renderer;
+      const workspace = f.workspace;
+      const profileReadiness = f.readiness;
+      const { selectProfile, clickButton } = f;
+      await f.showProfiles("light");
+      assert.match(renderer.screen.captureText(), /Profile: Default/u);
+      await selectProfile(dayId, "Day", "light");
+      if (!held) throw new Error("held profile readiness is unavailable");
       held.holdNextOpen(nightId);
       await clickButton("Saved profiles", "profile.select.open");
       const nightOption = await renderer.screen.waitFor(
         () => renderer?.screen.queryByRole("option", { name: "Night" }) ?? null,
       );
       assert.ok(nightOption);
-      const nightDraftLoad = profileReadiness.expectNextProfileDraft(nightId);
-      const selectNight = renderer.user.clickTarget(nightOption);
-      await held.waitForHeldOpen();
+      const selectNight = profileReadiness.activate(nightId, async () => {
+        const selection = await renderer.user.clickTarget(nightOption);
+        assert.ok(
+          selection.ok,
+          `Night selection failed (${selection.ok ? "ok" : selection.error.code})`,
+        );
+        return selection;
+      });
+      const heldOpen = held.waitForHeldOpen();
+      await Promise.race([heldOpen, selectNight.then(() => heldOpen)]);
       let nightOpenIsHeld = true;
       try {
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
-        step = "refuse UI and originless Day selection while Night open is held";
+        f.setStep("refuse UI and originless Day selection while Night open is held");
         assert.equal(
           renderer.screen.getByRole("button", { name: "Saved profiles" }).node?.state.disabled,
           true,
@@ -471,7 +755,7 @@ void test(
         assert.equal(peer.hasUnsavedChanges(nightId), true);
         held.releaseOpen();
         nightOpenIsHeld = false;
-        const [nightSelection] = await Promise.all([selectNight, nightDraftLoad]);
+        const nightSelection = await selectNight;
         assert.ok(nightSelection.ok);
         assert.equal(nightSelection.value.command?.commandId, peer.profileCommandId(nightId));
         await renderer.user.idle();
@@ -484,9 +768,10 @@ void test(
       await renderer.screen.waitForText(/Appearance: light/u);
       assertProfilePalette(renderer, "light");
 
-      step =
-        "late real Night response cannot paint a standalone editor after authoritative Day replacement";
-      const staleReadiness = createProfileLoadReadiness(peer);
+      f.setStep(
+        "late real Night response cannot paint a standalone editor after authoritative Day replacement",
+      );
+      const staleReadiness = f.createReadiness(peer);
       held.holdNextOpen(nightId);
       const staleNightLoad = staleReadiness.expectNextProfileDraft(nightId);
       const staleEditor = createProfileEditor(
@@ -541,35 +826,27 @@ void test(
           staleEditor.dispose();
         }
       }
+    });
+  },
+);
 
-      step = "discard Night's draft back to its saved light appearance";
-      await selectProfile(nightId, "Night", "dark");
-      await clickButton("Discard ALL profile changes", "profile.discard");
-      await renderer.screen.waitForText(/Discarded ALL profile changes/u);
-      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
-      assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(/Appearance: light/u);
-      assertProfilePalette(renderer, "light");
-      assert.equal(peer.hasUnsavedChanges(nightId), false);
-      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
-      const savedNight = openPrivateProfileStore({
-        stateDirectory,
-        workspaceDirectory,
-      }).loadProfile(nightId);
-      assert.ok(savedNight?.status === "available");
-      assert.deepEqual(savedNight.definition.sections.appearance?.source, {
-        kind: "follow",
-        profileId: sourceId,
-        section: "appearance",
+void test(
+  "profile appearance Save survives runtime restart and Minimal discard exit",
+  { timeout: 15_000 },
+  async (context) => {
+    await withAppearanceFixture(context, async (f) => {
+      f.setStep("prepare Day for the real Full Save and runtime restart journey");
+      let dayId: string | undefined;
+      await f.start("full", false, async () => {
+        dayId = await f.createProfileDefinition("Day");
       });
-      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
-      assert.equal(
-        peer.resolveDraft(nightId).sections.appearance.provenance["/theme"]?.profileId,
-        sourceId,
-      );
-      assert.ok(renderer.screen.captureText().includes(sourceId));
-
-      step = "save Day's dark appearance and close the owning runtime";
+      assert.ok(dayId);
+      let peer = f.peer;
+      let renderer = f.renderer;
+      const { start, stop, selectProfile, toggleTheme, clickButton } = f;
+      await f.showProfiles("light");
+      assert.match(renderer.screen.captureText(), /Profile: Default/u);
+      f.setStep("save Day's dark appearance and close the owning runtime");
       await selectProfile(dayId, "Day", "light");
       await toggleTheme("dark");
       await clickButton("Save ALL profile changes", "profile.save");
@@ -580,12 +857,44 @@ void test(
       assert.equal(peer.hasUnsavedChanges(dayId), false);
       await stop();
 
-      step = "reopen the real runtime and restore Day's saved appearance in Minimal";
-      await start("minimal");
+      f.setStep("reopen the real runtime and restore Day's saved appearance in Minimal");
+      type DiscardCall = {
+        sequence: number;
+        args: Parameters<RemoteProfilePeerWithTransfer["discardProfileEditor"]>;
+        request: ReturnType<RemoteProfilePeerWithTransfer["discardProfileEditor"]>;
+        settled: "pending" | "fulfilled" | "rejected";
+        failure?: unknown;
+      };
+      let discardSequence = 0;
+      let latestDiscard: DiscardCall | undefined;
+      let publishDiscard: ((call: DiscardCall) => void) | undefined;
+      await start("minimal", false, undefined, (args, request) => {
+        const call: DiscardCall = {
+          sequence: ++discardSequence,
+          args,
+          request,
+          settled: "pending",
+        };
+        latestDiscard = call;
+        void request.then(
+          () => {
+            call.settled = "fulfilled";
+            return undefined;
+          },
+          (cause: unknown) => {
+            call.settled = "rejected";
+            call.failure = cause;
+            return undefined;
+          },
+        );
+        publishDiscard?.(call);
+      });
+      peer = f.peer;
+      renderer = f.renderer;
+      const profileReadiness = f.readiness;
+      const initialProfileId = f.initialProfileId;
       assert.ok(peer);
       assert.ok(renderer);
-      if (!profileReadiness || !initialProfileId)
-        throw new Error("reopened profile readiness is unavailable");
       await clickButton("Profiles", "workspace.profiles");
       await profileReadiness.waitForProfileDraft(initialProfileId);
       assert.ok((await renderer.user.idle()).ok);
@@ -599,50 +908,107 @@ void test(
       await renderer.screen.waitForText(/Appearance: dark/u);
       assertProfilePalette(renderer, "dark");
 
-      step = "preview light and discard back to persisted dark appearance";
+      f.setStep("preview light and discard back to persisted dark appearance");
       await toggleTheme("light");
-      recordCheckpoint("before-close");
       await clickButton("Close editor", "profile.close.request");
       await renderer.screen.waitForText(/Save changes before closing\?/u);
-      recordCheckpoint("before-discard-changes");
-      await clickButton("Discard ALL profile changes and close", "profile.close.discard");
-      assert.ok((await renderer.user.idle()).ok);
+      const expectedGuard = peer.getProfileEditorState(dayId)?.guard;
+      assert.ok(expectedGuard);
+      assert.equal(expectedGuard.profileId, dayId);
+      assert.equal(f.workspace.session.snapshot?.profile.id, dayId);
       assert.equal(
-        renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
-        null,
+        renderer.screen.getByRole("button", { name: "Discard ALL profile changes and close" }).node
+          ?.state.disabled,
+        false,
       );
+      const previousDiscardSequence = discardSequence;
+      let entryTimer: ReturnType<typeof setTimeout> | undefined;
+      let requestTimer: ReturnType<typeof setTimeout> | undefined;
+      let cancelEntry!: (cause: unknown) => void;
+      const entered = new Promise<DiscardCall>((resolve, reject) => {
+        publishDiscard = (call) => {
+          clearTimeout(entryTimer);
+          resolve(call);
+        };
+        cancelEntry = (cause) => {
+          clearTimeout(entryTimer);
+          publishDiscard = undefined;
+          reject(cause);
+        };
+        entryTimer = setTimeout(
+          () => cancelEntry(new Error("Minimal Discard consumer entry missing within 5000ms")),
+          5000,
+        );
+      });
+      const entryOutcome: Promise<{ call: DiscardCall } | { failure: unknown }> = entered.then(
+        (call) => ({ call }),
+        (failure: unknown) => ({ failure }),
+      );
+      try {
+        await clickButton("Discard ALL profile changes and close", "profile.close.discard");
+        const outcome = await entryOutcome;
+        if ("failure" in outcome) throw outcome.failure;
+        const call = outcome.call;
+        assert.equal(call.sequence, previousDiscardSequence + 1);
+        assert.equal(call.args[0], dayId);
+        assert.deepEqual(call.args[1], expectedGuard);
+        const reply = await Promise.race([
+          call.request,
+          new Promise<never>((_resolve, reject) => {
+            requestTimer = setTimeout(
+              () => reject(new Error("Minimal Discard consumer reply missing within 5000ms")),
+              5000,
+            );
+          }),
+        ]);
+        assert.ok("result" in reply);
+        assert.equal(reply.result.status, "discarded");
+        assert.equal(reply.result.editorState?.profileId, dayId);
+        assert.equal(reply.result.editorState?.guard, null);
+      } catch (cause) {
+        cancelEntry(cause);
+        await entryOutcome;
+        const failures: unknown[] = [cause];
+        if (latestDiscard?.settled === "rejected" && latestDiscard.failure !== cause)
+          failures.push(latestDiscard.failure);
+        try {
+          context.diagnostic(
+            JSON.stringify({
+              phase: "Minimal Discard consumer join",
+              invocation: latestDiscard?.sequence ?? null,
+              settled: latestDiscard?.settled ?? "not-entered",
+            }),
+          );
+        } catch (diagnosticFailure) {
+          failures.push(diagnosticFailure);
+        }
+        if (failures.length > 1) {
+          const failure = new AggregateError(
+            failures,
+            "Native Discard, consumer or diagnostic failed",
+            { cause },
+          );
+          throw failure;
+        }
+        throw cause;
+      } finally {
+        publishDiscard = undefined;
+        clearTimeout(entryTimer);
+        clearTimeout(requestTimer);
+      }
+      assert.ok((await renderer.user.idle()).ok);
       const sessionInput = await renderer.screen.waitFor(
         () => renderer?.screen.queryByRole("textbox", { name: "Message input" }) ?? null,
       );
       assert.ok(sessionInput);
+      assert.equal(
+        renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
+        null,
+      );
       assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
-      recordCheckpoint("after-discard-profile-completion");
       assertProfilePalette(renderer, "dark", "Session");
-      recordCheckpoint("after-session-readback");
       assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
       assert.equal(peer.hasUnsavedChanges(dayId), false);
-    } catch (cause) {
-      context.diagnostic(
-        JSON.stringify(
-          {
-            step,
-            failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
-            viewport: renderer
-              ? { columns: renderer.frame.columns, rows: renderer.frame.rows }
-              : null,
-            frame: renderer?.screen.captureText() ?? null,
-          },
-          null,
-          2,
-        ),
-      );
-      throw cause;
-    } finally {
-      try {
-        await stop();
-      } finally {
-        rmSync(temporary, { recursive: true, force: true });
-      }
-    }
+    });
   },
 );

@@ -286,6 +286,7 @@ void test(
       assert.ok(replay.status === "applied");
       return {
         snapshotFrame: frame,
+        savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
         runtime: {
           connection: "connected",
           profile: { id: profileId, label: profileId === "profile-work" ? "Work" : "Research" },
@@ -351,7 +352,7 @@ void test(
         const result = await renderer.user.clickTarget(
           renderer.screen.getByRole("button", { name }),
         );
-        assert.ok(result.ok, JSON.stringify(result));
+        assert.ok(result.ok, `Native ${name} action failed`);
         assert.equal(result.value.route, "pointer");
         assert.equal(result.value.command?.commandId, commandId);
         assert.equal(result.value.pointer?.activated, true);
@@ -463,6 +464,7 @@ void test(
       assert.ok(replay.status === "applied");
       const a: RemoteWorkspaceSnapshot = {
         snapshotFrame: frame,
+        savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
         runtime: {
           connection: "connected",
           profile: { id: "profile-work", label: "Work" },
@@ -587,7 +589,7 @@ void test(
         const result = await renderer.user.clickTarget(
           renderer.screen.getByRole("button", { name }),
         );
-        assert.ok(result.ok, JSON.stringify(result));
+        assert.ok(result.ok, `Native ${name} action failed`);
         assert.equal(result.value.route, "pointer");
         assert.equal(result.value.command?.commandId, commandId);
         assert.equal(result.value.pointer?.activated, true);
@@ -612,7 +614,7 @@ void test(
           Promise.race([
             nameEntered,
             typing.then((result) => {
-              assert.ok(result.ok, JSON.stringify(result));
+              assert.ok(result.ok, "Native profile name input failed");
               return nameEntered;
             }),
           ]),

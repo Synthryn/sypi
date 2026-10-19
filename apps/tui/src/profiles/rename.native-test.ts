@@ -52,6 +52,7 @@ function snapshot(profile: ProfileDefinition, profiles: readonly ProfileDefiniti
   if (replay.status !== "applied") throw new Error("profile selector snapshot was rejected");
   return {
     snapshotFrame,
+    savedSidebar: { status: "unavailable", reason: "producer-unavailable" } as const,
     runtime: {
       connection: "connected" as const,
       profile: { id: profile.id, label: profile.displayName },
