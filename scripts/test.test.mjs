@@ -701,6 +701,7 @@ async function s00Fixture() {
       "tests/platform",
       "bench",
       "plugins/memory/test",
+      "plugins/notifications/test",
     ]) {
       await mkdir(join(root, path), { recursive: true });
     }
@@ -840,6 +841,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     "tests/platform",
     "bench",
     "plugins/memory/test",
+    "plugins/notifications/test",
   ];
   const selections = lanes.map((lane) => {
     const file = `${lane}/selected.test.ts`;
