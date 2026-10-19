@@ -403,3 +403,38 @@ void test("client draft survives runtime events and disconnection", async (testC
 
   assert.equal(renderer.snapshot.status, "disposed");
 });
+
+void test("wrapped transcript text stays beside the sidebar without losing characters", () => {
+  const content =
+    "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu";
+  const initial: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: "profile-1", label: "Work" },
+    projection: runtimeProjection(firstExecution, false),
+    transcript: [{ id: "long", kind: "assistant", status: "running", title: "assistant", content }],
+  };
+  for (const [columns, rows] of [
+    [120, 40],
+    [80, 24],
+  ] as const) {
+    const shell = createRuntimeClientShell(initial, () => Promise.resolve());
+    const renderer = testRender(shell.source, {
+      viewport: { columns, rows },
+      actions: {},
+    });
+    try {
+      const lines = renderer.screen.captureText().split(/\r?\n/u);
+      // The sidebar owns the first 20 cells; transcript text must be complete to its right.
+      const column = lines
+        .map((line) => line.slice(20))
+        .join("")
+        .replace(/\s+/gu, "");
+      assert.ok(
+        column.includes(content.replace(/\s+/gu, "")),
+        `transcript lost characters at ${columns}x${rows}`,
+      );
+    } finally {
+      renderer.dispose();
+    }
+  }
+});

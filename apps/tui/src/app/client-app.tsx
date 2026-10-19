@@ -37,6 +37,7 @@ import {
   displayAppearanceText,
   selectPresentation,
   type PresentationMode,
+  packToolbarRows,
   type PresentationPalette,
   type WorkspacePresentation,
   type WorkspacePresentationFrame,
@@ -589,6 +590,8 @@ function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
 } {
   return { snapshotFrame: snapshot.snapshotFrame, runtime: snapshot.runtime };
 }
+
+const toolbarText = (key: string, value: string) => ({ key, width: value.length });
 
 function nextDestinationLabel(destination: PrivateNextDestination | undefined): string {
   if (!destination) return "Next: unknown";
@@ -2828,6 +2831,64 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           : undefined;
       const selectedPalette = currentPalette();
       const showToolbarUsage = view === "session" && !recordedLibrary;
+      const preferredToolbarGap =
+        selectedPalette?.spacing === "compact"
+          ? 0
+          : selectedPalette?.spacing === "comfortable"
+            ? 2
+            : 1;
+      const toolbarGap =
+        viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
+      const toolbarRowGap = viewport.columns < 48 ? toolbarGap : toolbarGap + 1;
+      const savedUsageLabel =
+        options.profilePeer.getSessionUsage &&
+        (savedUsageEntries.length ||
+          options.profilePeer.getSavedSessionRequests ||
+          options.profilePeer.pageSavedSessionRequests)
+          ? "Usage"
+          : options.profilePeer.getSessionUsage
+            ? "Usage unavailable · no completed request"
+            : "Usage unavailable · unsupported peer";
+      const presentationMode = options.presentationMode ?? "full";
+      // Controls flow left to right and wrap by their label widths.
+      const toolbarLayout = (
+        mode: PresentationMode,
+        region?: "navigation" | "priority" | "menu",
+      ) => {
+        const textDisplay = (selectedPalette ?? FULL_PALETTE).textDisplay;
+        const marked = mode === "full" || textDisplay !== undefined;
+        const control = (key: string, label: string, selected = false) => ({
+          key,
+          width: label.length + (marked && selected ? 1 : 0),
+        });
+        const menu = [
+          control("search", mode === "minimal" ? "Menu" : "Search"),
+          control("session", "Session", sessionViewSelected),
+          control("profiles", "Profiles", view === "profiles"),
+        ];
+        const priority = [
+          control("approvals", "Approvals", fileApprovalViewSelected),
+          ...(options.commandPeer || commandApproval
+            ? [control("commands", "Commands", commandViewSelected)]
+            : []),
+          control("stop", "Stop"),
+          ...(showToolbarUsage ? [control("usage", savedUsageLabel)] : []),
+          toolbarText(
+            "next",
+            displayAppearanceText(nextDestinationLabel(shownDestination), textDisplay),
+          ),
+        ];
+        const available = Math.max(1, viewport.columns - (mode === "full" ? 2 : 0));
+        const wanted = region === "priority" ? [] : menu;
+        const rest = region === "menu" || region === "navigation" ? [] : priority;
+        const rows = packToolbarRows([...wanted, ...rest], available, toolbarRowGap);
+        // Transient notices keep their own row so they read as messages, not controls.
+        if (region === "menu" || region === "navigation") return rows;
+        if (stopStatus)
+          rows.push([toolbarText("stopStatus", displayAppearanceText(stopStatus, textDisplay))]);
+        if (continuationNotice) rows.push([toolbarText("continuation", continuationNotice)]);
+        return rows;
+      };
       const frame: WorkspacePresentationFrame = {
         viewport,
         ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
@@ -2973,7 +3034,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return content;
         },
         toolbarRows:
-          3 + (showToolbarUsage ? 1 : 0) + (stopStatus ? 1 : 0) + (continuationNotice ? 1 : 0),
+          presentationMode === "minimal"
+            ? toolbarLayout("minimal", "menu").length + toolbarLayout("minimal", "priority").length
+            : toolbarLayout("full").length,
         renderToolbar: (mode: PresentationMode, region) => {
           const surface = `${mode}:${region ?? "all"}`;
           if (!collectingPresentation || disposed) return toolbarSnapshots.get(surface) ?? <></>;
@@ -2992,7 +3055,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           }
           const palette = selectedPalette ?? FULL_PALETTE;
           const applyPalette = mode === "full" || selectedPalette !== undefined;
-          const toolbarButtonLayout = { height: { kind: "cells" as const, value: 1 }, padding: 0 };
+          const toolbarButtonLayout = {
+            width: { kind: "auto" as const },
+            height: { kind: "cells" as const, value: 1 },
+            padding: 0,
+          };
           const buttonProps = (active: boolean) =>
             applyPalette
               ? {
@@ -3041,21 +3108,25 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             />
           );
           const showSelectionMarker = mode === "full" || palette.textDisplay !== undefined;
-          const preferredToolbarGap =
-            palette.spacing === "compact" ? 0 : palette.spacing === "comfortable" ? 2 : 1;
-          const toolbarGap =
-            viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
-          const savedUsageLabel =
-            options.profilePeer.getSessionUsage &&
-            (savedUsageEntries.length ||
-              options.profilePeer.getSavedSessionRequests ||
-              options.profilePeer.pageSavedSessionRequests)
-              ? "Usage"
-              : options.profilePeer.getSessionUsage
-                ? "Usage unavailable · no completed request"
-                : "Usage unavailable · unsupported peer";
-          const menuControls = (
-            <>
+          const stopStatusPaint = applyPalette
+            ? {
+                style: {
+                  ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
+                  paint: {
+                    foreground: appearanceTextColor(
+                      stopRequest?.status === "unknown" ? palette.coral : palette.muted,
+                      palette.surface,
+                      palette.contrast,
+                    ),
+                  },
+                },
+              }
+            : {
+                className: "fg-muted",
+                tone: stopRequest?.status === "unknown" ? ("danger" as const) : ("muted" as const),
+              };
+          const nodes: Record<string, UIElement | null> = {
+            search: (
               <Button
                 id={globalSearchInvokerId}
                 label="Search"
@@ -3065,6 +3136,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               >
                 {mode === "minimal" ? "Menu" : "Search"}
               </Button>
+            ),
+            session: (
               <Button
                 label="Session"
                 commandId="workspace.session"
@@ -3074,6 +3147,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 {showSelectionMarker && sessionViewSelected ? selection : null}
                 Session
               </Button>
+            ),
+            profiles: (
               <Button
                 label="Profiles"
                 commandId="workspace.profiles"
@@ -3083,10 +3158,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 {showSelectionMarker && view === "profiles" ? selection : null}
                 Profiles
               </Button>
-            </>
-          );
-          const priorityControls = (
-            <>
+            ),
+            approvals: (
               <Button
                 label="Approvals"
                 commandId="workspace.approvals"
@@ -3096,7 +3169,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 {showSelectionMarker && fileApprovalViewSelected ? selection : null}
                 Approvals
               </Button>
-              {options.commandPeer || commandApproval ? (
+            ),
+            commands:
+              options.commandPeer || commandApproval ? (
                 <Button
                   label="Commands"
                   commandId="workspace.commands"
@@ -3106,7 +3181,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   {showSelectionMarker && commandViewSelected ? selection : null}
                   Commands
                 </Button>
-              ) : null}
+              ) : null,
+            stop: (
               <Button
                 id={toolbarControls.button}
                 label="Stop"
@@ -3132,55 +3208,37 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               >
                 Stop
               </Button>
-            </>
-          );
-          const toolbarDetails = (
-            <>
-              {showToolbarUsage ? (
-                <Button
-                  id={savedUsageInvokerId}
-                  label={savedUsageLabel}
-                  commandId="workspace.saved-usage"
-                  disabled={
-                    !savedUsageAvailable() ||
-                    !options.profilePeer.getSessionUsage ||
-                    (!savedUsageEntries.length &&
-                      !options.profilePeer.getSavedSessionRequests &&
-                      !options.profilePeer.pageSavedSessionRequests)
-                  }
-                  {...buttonProps(false)}
-                >
-                  {savedUsageLabel}
-                </Button>
-              ) : null}
-              {stopStatus ? (
-                <Text
-                  text={displayAppearanceText(stopStatus, palette.textDisplay)}
-                  {...(applyPalette
-                    ? {
-                        style: {
-                          ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
-                          paint: {
-                            foreground: appearanceTextColor(
-                              stopRequest?.status === "unknown" ? palette.coral : palette.muted,
-                              palette.surface,
-                              palette.contrast,
-                            ),
-                          },
-                        },
-                      }
-                    : {
-                        className: "fg-muted",
-                        tone: stopRequest?.status === "unknown" ? "danger" : "muted",
-                      })}
-                />
-              ) : null}
-              {continuationNotice ? (
-                <Text
-                  text={continuationNotice}
-                  {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
-                />
-              ) : null}
+            ),
+            usage: showToolbarUsage ? (
+              <Button
+                id={savedUsageInvokerId}
+                label={savedUsageLabel}
+                commandId="workspace.saved-usage"
+                disabled={
+                  !savedUsageAvailable() ||
+                  !options.profilePeer.getSessionUsage ||
+                  (!savedUsageEntries.length &&
+                    !options.profilePeer.getSavedSessionRequests &&
+                    !options.profilePeer.pageSavedSessionRequests)
+                }
+                {...buttonProps(false)}
+              >
+                {savedUsageLabel}
+              </Button>
+            ) : null,
+            stopStatus: stopStatus ? (
+              <Text
+                text={displayAppearanceText(stopStatus, palette.textDisplay)}
+                {...stopStatusPaint}
+              />
+            ) : null,
+            continuation: continuationNotice ? (
+              <Text
+                text={continuationNotice}
+                {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
+              />
+            ) : null,
+            next: (
               <Text
                 text={displayAppearanceText(
                   nextDestinationLabel(shownDestination),
@@ -3201,8 +3259,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                     }
                   : { className: "fg-muted", tone: "muted" })}
               />
-            </>
-          );
+            ),
+          };
           const toolbar = (
             <Stack
               id={toolbarControls.keys}
@@ -3220,44 +3278,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                     },
                   }
                 : {})}
-              className={cx(
-                mode === "full" ? "col" : "row",
-                mode === "full" || toolbarGap === 0 ? undefined : `gap-${toolbarGap}`,
-                applyPalette ? "bg-surface" : undefined,
-              )}
-              direction={mode === "full" ? "column" : "row"}
-              gap={mode === "full" ? 0 : toolbarGap}
+              className={cx("col", "w-full", applyPalette ? "bg-surface" : undefined)}
+              direction="column"
+              gap={0}
               bindings={
                 view === "profiles" || region === "menu" || region === "navigation"
                   ? []
                   : [stopBinding]
               }
             >
-              {mode === "full"
-                ? [
-                    region !== "priority" ? (
-                      <Stack direction="row" gap={toolbarGap}>
-                        {menuControls.children}
-                      </Stack>
-                    ) : null,
-                    region !== "menu" && region !== "navigation" ? (
-                      <Stack direction="column" gap={0}>
-                        <Stack direction="row" gap={toolbarGap}>
-                          {priorityControls.children}
-                        </Stack>
-                        {toolbarDetails.children}
-                      </Stack>
-                    ) : null,
-                  ]
-                : [
-                    region !== "priority" ? menuControls : null,
-                    region !== "menu" && region !== "navigation" ? (
-                      <>
-                        {priorityControls.children}
-                        {toolbarDetails.children}
-                      </>
-                    ) : null,
-                  ]}
+              {toolbarLayout(mode, region).map((row) => (
+                <Stack
+                  className={cx("row", toolbarRowGap === 0 ? undefined : `gap-${toolbarRowGap}`)}
+                  direction="row"
+                  gap={toolbarRowGap}
+                >
+                  {row.map((item) => nodes[item.key] ?? null)}
+                </Stack>
+              ))}
             </Stack>
           );
           toolbarSnapshots.set(surface, toolbar);

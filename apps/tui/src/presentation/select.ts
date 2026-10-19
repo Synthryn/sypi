@@ -67,6 +67,27 @@ export function displayAppearanceText(
   return text.replaceAll("·", " | ").replaceAll("▸", ">").replaceAll("…", "...");
 }
 
+/** Greedy left-to-right row packing; an oversized item still gets its own row. */
+export function packToolbarRows<T extends { readonly width: number }>(
+  items: readonly T[],
+  available: number,
+  gap: number,
+): T[][] {
+  const rows: T[][] = [];
+  let used = 0;
+  for (const item of items) {
+    const current = rows[rows.length - 1];
+    if (current !== undefined && used + gap + item.width <= available) {
+      current.push(item);
+      used += gap + item.width;
+    } else {
+      rows.push([item]);
+      used = item.width;
+    }
+  }
+  return rows;
+}
+
 export interface WorkspacePresentationFrame {
   readonly toolbarRows?: number;
   readonly viewport: UIViewport;

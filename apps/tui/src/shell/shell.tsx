@@ -1,5 +1,6 @@
 /** @jsxImportSource sytui */
 
+import { resolveViewportTree } from "@sytui/jsx";
 import { createAppSource, createControllerSource } from "sytui";
 import { randomUUID } from "node:crypto";
 import {
@@ -70,6 +71,13 @@ function activeExecution(projection: EventProjection): ExecutionIdentity | null 
           !projection.completedStreams.some((completed) => sameExecution(execution, completed)),
       )?.execution ?? null
   );
+}
+
+/** Raw UUIDs are noise in narrow panels; other identifiers stay verbatim. */
+function shortId(id: string): string {
+  return /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu.test(id)
+    ? id.slice(0, 8)
+    : id;
 }
 
 export function createRuntimeClientShell(
@@ -192,6 +200,11 @@ export function createRuntimeClientShell(
         getSavedSidebar && sidebarState?.status !== "ready"
           ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
           : undefined;
+      // Markdown wraps at the resolved viewport, not its container, so resolve it at the column width.
+      const fitTranscript = (width: number, height: number) =>
+        resolveViewportTree(transcript.view(width, height), {
+          viewport: { columns: width, rows: Math.max(1, height) },
+        });
       const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
@@ -232,16 +245,19 @@ export function createRuntimeClientShell(
             {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
             text={current.profile.label}
           />
-          <Text {...textProps(palette.muted, "fg-muted", "muted")} text={current.profile.id} />
+          <Text
+            {...textProps(palette.muted, "fg-muted", "muted")}
+            text={shortId(current.profile.id)}
+          />
           <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
           <Text
             {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-            text={execution?.runId ?? "none"}
+            text={execution ? shortId(execution.runId) : "none"}
           />
           <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
           <Text
             {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-            text={execution?.generation ?? "none"}
+            text={execution ? shortId(execution.generation) : "none"}
           />
         </Panel>
       );
@@ -335,7 +351,7 @@ export function createRuntimeClientShell(
               className="col grow overflow-clip"
               label="conversation"
             >
-              {transcript.view(columns, Math.max(0, rows - 10 - (sidebarNotice ? 1 : 0)))}
+              {fitTranscript(columns, Math.max(0, rows - 10 - (sidebarNotice ? 1 : 0)))}
             </Panel>
             <Panel
               {...fullSurfaceStyle(palette.surface)}
@@ -457,7 +473,7 @@ export function createRuntimeClientShell(
                 {
                   id: "run",
                   label: "run",
-                  value: execution?.runId ?? "none",
+                  value: execution ? shortId(execution.runId) : "none",
                   ...(!applyPalette ? { tone: "muted" as const } : {}),
                 },
               ]}
@@ -518,7 +534,7 @@ export function createRuntimeClientShell(
                 )}
                 label="conversation"
               >
-                {transcript.view(contentColumns, transcriptRows)}
+                {fitTranscript(contentColumns, transcriptRows)}
               </Panel>
               <Panel
                 {...fullSurfaceStyle(palette.surface)}

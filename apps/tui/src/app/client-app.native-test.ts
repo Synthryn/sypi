@@ -1816,7 +1816,9 @@ void test("native client sends publish admitted runtime turn results", async (co
 
 void test("Full toolbar preserves its content viewport and Stop controls", async () => {
   for (const viewport of [
+    { columns: 120, rows: 40 },
     { columns: 100, rows: 32 },
+    { columns: 80, rows: 24 },
     { columns: 40, rows: 24 },
   ]) {
     const frame = initialSnapshotFrame();
@@ -1884,25 +1886,28 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         );
         return bounds;
       };
-      const menu = ["Search", "Session", "Profiles"].map(boundsFor);
-      const priority = ["Approvals", "Commands", "Stop"].map(boundsFor);
-      for (const lane of [menu, priority]) {
-        for (let index = 1; index < lane.length; index++) {
-          const current = lane[index];
-          const previous = lane[index - 1];
-          assert.ok(current && previous);
-          assert.equal(current.row, lane[0]?.row, "controls share a horizontal lane");
+      const controls = ["Search", "Session", "Profiles", "Approvals", "Commands", "Stop"].map(
+        boundsFor,
+      );
+      for (let index = 0; index < controls.length; index++) {
+        for (const other of controls.slice(index + 1)) {
+          const current = controls[index];
+          assert.ok(current && other);
           assert.ok(
-            current.column >= previous.column + previous.width,
+            current.row !== other.row ||
+              current.column + current.width <= other.column ||
+              other.column + other.width <= current.column,
             "control hit targets do not overlap",
           );
         }
       }
-      const firstPriority = priority[0];
-      const firstMenu = menu[0];
-      assert.ok(firstPriority && firstMenu);
-      assert.ok(firstPriority.row > firstMenu.row);
-      assert.ok(firstPriority.row < 5, "required controls stay inside baseline chrome");
+      const toolbarRows = new Set(controls.map((bounds) => bounds.row));
+      // Controls flow across the full width: one row when wide, at most two at 80 columns.
+      assert.ok(
+        toolbarRows.size <= (viewport.columns >= 100 ? 1 : viewport.columns >= 80 ? 2 : 3),
+        `toolbar controls use ${toolbarRows.size} rows`,
+      );
+      assert.ok(Math.max(...toolbarRows) < 5, "required controls stay inside baseline chrome");
       const assertContentVisible = () => {
         const composer = renderer.screen.getByRole("textbox", { name: "Message input" }).node
           ?.bounds;
