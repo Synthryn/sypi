@@ -65,7 +65,6 @@ import {
   privateRuntimeCommandSettings,
   type RemoteActiveStopTarget,
   type RemoteProfilePeer,
-  type RemoteProfilePeerWithProviderBindings,
   type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 
@@ -83,7 +82,6 @@ export interface ClientWorkspaceOptions {
       | "searchRecordedMessages"
       | "pageFilteredRecordedSessions"
     > &
-    Pick<RemoteProfilePeerWithProviderBindings, "listReportedModels"> &
     Partial<
       Pick<
         RemoteProfilePeer,
