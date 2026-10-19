@@ -1299,6 +1299,35 @@ it("stopped Messages text continues in the next message without settling unknown
     expect(persistedAssistantRecord?.provider?.opaque).toEqual([
       { type: "text", text: "Stopped Messages text." },
     ]);
+
+    const followupBodies: Record<string, unknown>[] = [];
+    const next = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-stopped-messages" },
+        clientId: "client-messages",
+        execution,
+      },
+    })(submitFrame("messages-after-stop", "after the stop"));
+    expect(submissionStatus(next.response)).toBe("admitted");
+    if (!next.admitted) throw new Error("Messages follow-up did not retain its admission");
+    const followup = await runAdmittedMessagesFileLoop({
+      admitted: next.admitted,
+      selection,
+      journal: monitoredJournal,
+      maxModelRequests: 1,
+      maxOutputTokens: 32,
+      fetcher: async (_url, init): Promise<Response> => {
+        followupBodies.push(requestBody(init));
+        return syntheticMessagesResponse("message-continued", [
+          { type: "text", text: "Continued." },
+        ]);
+      },
+    });
+    expect(followup).toMatchObject({ status: "completed" });
+    expect(followupBodies).toHaveLength(1);
+    expect(JSON.stringify(followupBodies[0]?.["messages"])).toContain("Stopped Messages text.");
+    expect((await openedJournal.readSubmission(submissionScope))?.effects[0]?.outcome).toBeNull();
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

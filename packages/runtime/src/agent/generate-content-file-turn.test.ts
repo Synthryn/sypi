@@ -770,6 +770,35 @@ it("stopped Generate Content text continues in the next message without settling
       role: "model",
       parts: [{ text: "Stopped Generate Content text." }],
     });
+
+    const followupBodies: Record<string, unknown>[] = [];
+    const next = await createClientSubmitHandler({
+      runtime,
+      trusted: {
+        identity: { ...identity, sessionId: "session-stopped-generate-content" },
+        clientId: "client-generate-content",
+        execution,
+      },
+    })(submitFrame("generate-content-after-stop", "after the stop"));
+    expect(submissionStatus(next.response)).toBe("admitted");
+    if (!next.admitted) throw new Error("GenerateContent follow-up did not retain its admission");
+    const followup = await runAdmittedGenerateContentFileLoop({
+      admitted: next.admitted,
+      selection,
+      journal: monitoredJournal,
+      maxModelRequests: 1,
+      maxOutputTokens: 32,
+      fetcher: async (_url, init): Promise<Response> => {
+        followupBodies.push(requestBody(init));
+        return streamedResponse([candidateEvent([{ text: "Continued." }])]);
+      },
+    });
+    expect(followup).toMatchObject({ status: "completed" });
+    expect(followupBodies).toHaveLength(1);
+    expect(JSON.stringify(followupBodies[0]?.["contents"])).toContain(
+      "Stopped Generate Content text.",
+    );
+    expect((await openedJournal.readSubmission(submissionScope))?.effects[0]?.outcome).toBeNull();
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
