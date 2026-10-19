@@ -1,4 +1,4 @@
-import { createConnection, type Socket } from "node:net";
+import { createConnection, Socket } from "node:net";
 import { once } from "node:events";
 import {
   existsSync,
@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlObject,
@@ -76,6 +76,101 @@ const dispatchSocketPathControl: PrivateLocalDispatcher = async (frame, principa
   }
   return encodeRpcResponse(call.id, { result: { accepted: true } });
 };
+
+it("private user saved notice channel survives dispatch and expires with connection", async () => {
+  const temporary = realpathSync(mkdtempSync(join("/tmp", "sypi-notice-")));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let sendNotice: ((frame: Uint8Array) => boolean) | undefined;
+  let sendDispatch: ((frame: Uint8Array) => boolean) | undefined;
+  let registered = 0;
+  let rejectRegistration = false;
+  const service = await startPrivateLocalService({
+    stateDirectory,
+    workspaceDirectory,
+    onUserNoticeChannel: (_id, sender) => {
+      registered++;
+      if (rejectRegistration) throw new Error("optional channel unavailable");
+      sendNotice = sender;
+    },
+    dispatch: async (frame, _principal, sender) => {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") return undefined;
+      sendDispatch = sender;
+      return encodeRpcResponse(call.id, { result: { opened: true } });
+    },
+  });
+  const clients: Awaited<ReturnType<typeof connectPrivateLocalService>>[] = [];
+  let stopped = false;
+  try {
+    const user = await connectPrivateLocalService({
+      socketPath: service.socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    clients.push(user);
+    await user.sendFrame(encodeRpcRequest("client.runtime.open", "open", {}));
+    for (const principal of ["model", "plugin"] as const)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: service.socketPath,
+          credentialPath: service.credentialPaths[principal],
+        }),
+      );
+    expect(registered).toBe(1);
+    const frame = encodeRpcNotification("runtime.profile.saved.changed", {
+      producer: { epoch: "12345678-1234-4234-8234-123456789abc", sequence: 1 },
+    });
+    expect(sendDispatch?.(frame)).toBe(false);
+    expect(sendNotice?.(encodeRpcResponse("forbidden", { result: {} }))).toBe(false);
+    expect(sendNotice?.(new Uint8Array(MAX_CONTROL_FRAME_BYTES + 1))).toBe(false);
+    const observed = new Promise<Uint8Array>((resolve) => {
+      user.onFrame(resolve);
+    });
+    expect(sendNotice?.(frame)).toBe(true);
+    expect(parseRpcEnvelope(await observed)).toMatchObject({
+      kind: "notification",
+      method: "runtime.profile.saved.changed",
+    });
+    rejectRegistration = true;
+    const noChannel = await connectPrivateLocalService({
+      socketPath: service.socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    clients.push(noChannel);
+    expect(
+      parseRpcEnvelope(
+        await noChannel.sendFrame(encodeRpcRequest("client.runtime.open", "no-channel", {})),
+      ),
+    ).toMatchObject({ kind: "response", result: { opened: true } });
+    const fullQueue = vi
+      .spyOn(Socket.prototype, "writableLength", "get")
+      .mockReturnValue(MAX_CONTROL_FRAME_BYTES);
+    try {
+      expect(sendNotice?.(frame)).toBe(false);
+    } finally {
+      fullQueue.mockRestore();
+    }
+    await user.close();
+    expect(sendNotice?.(frame)).toBe(false);
+    rejectRegistration = false;
+    const last = await connectPrivateLocalService({
+      socketPath: service.socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    clients.push(last);
+    await last.sendFrame(encodeRpcRequest("client.runtime.open", "last", {}));
+    const closing = service.close();
+    expect(sendNotice?.(frame)).toBe(false);
+    await closing;
+    stopped = true;
+  } finally {
+    for (const client of clients) await client.close();
+    if (!stopped) await service.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("private local service rejects oversized socket paths without startup effects", async () => {
   const temporary = realpathSync(mkdtempSync(join("/tmp", "sypi-socket-path-")));

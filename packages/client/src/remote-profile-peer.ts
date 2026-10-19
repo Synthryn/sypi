@@ -77,6 +77,9 @@ import type {
 import type { ExecutionIdentity } from "../../protocol/src/handshake-contract.ts";
 import {
   parsePrivateProfileDraftGuard,
+  parsePrivateSavedSidebarRead,
+  parseSavedSidebarProducer,
+  type PrivateSavedSidebarRead,
   type ProfileDraftAuthReferencesDetachResult,
   type GuardedReply,
   type PrivateProfileDraftGuard,
@@ -145,6 +148,15 @@ export interface RemoteSkillSettingsMutation {
 }
 
 export interface RemoteWorkspaceSnapshot {
+  readonly savedSidebar:
+    | PrivateSavedSidebarRead
+    | {
+        readonly status: "unavailable";
+        readonly reason:
+          | "producer-unavailable"
+          | "invalid-producer-response"
+          | "transport-unavailable";
+      };
   readonly snapshotFrame: Uint8Array;
   readonly runtime: RuntimeClientSnapshot;
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
@@ -179,6 +191,8 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  getSavedSidebar?(profileId: string): PrivateSavedSidebarRead | undefined;
+  subscribeSavedSidebarChanges?(listener: () => void): () => void;
   pageRecordedAdmissions?(
     identity: EventHistoryIdentity,
     cursor?: string,
@@ -1395,7 +1409,78 @@ export function createRemoteProfilePeer(
     }
   >();
   let peerEpoch = 0;
-  connection.onDisconnect?.(() => {
+  let disconnected = false;
+  let savedGeneration = 0;
+  let savedProducer: PrivateSavedSidebarRead["producer"] | undefined;
+  let bootstrapOverflow = false;
+  const deferredSavedNotices = new Map<string, number>();
+  const savedSidebar = new Map<string, PrivateSavedSidebarRead>();
+  const savedListeners = new Set<() => void>();
+  const savedCuts = new WeakMap<object, number>();
+  function invalidateSaved(): void {
+    savedGeneration++;
+    savedSidebar.clear();
+  }
+  function announceSaved(): void {
+    const listeners = Array.from(savedListeners);
+    for (const listener of listeners) {
+      try {
+        const result: unknown = listener();
+        if (
+          result !== null &&
+          (typeof result === "object" || typeof result === "function") &&
+          "then" in result
+        )
+          void Promise.resolve(result).catch(() => {
+            savedListeners.delete(listener);
+          });
+      } catch {
+        savedListeners.delete(listener);
+      }
+    }
+  }
+  const removeSavedFrameListener = connection.onFrame((frame) => {
+    if (disconnected) return;
+    try {
+      const envelope = parseRpcEnvelope(frame);
+      if (
+        envelope.kind !== "notification" ||
+        envelope.method !== "runtime.profile.saved.changed" ||
+        !record(envelope.params) ||
+        Object.keys(envelope.params).length !== 1 ||
+        Buffer.byteLength(JSON.stringify(envelope.params), "utf8") > 128
+      )
+        return;
+      const producer = parseSavedSidebarProducer(envelope.params["producer"]);
+      if (!producer) return;
+      if (!savedProducer) {
+        if (!deferredSavedNotices.has(producer.epoch) && deferredSavedNotices.size >= 4) {
+          bootstrapOverflow = true;
+          return;
+        }
+        deferredSavedNotices.set(
+          producer.epoch,
+          Math.max(deferredSavedNotices.get(producer.epoch) ?? 0, producer.sequence),
+        );
+        return;
+      }
+      if (producer.epoch !== savedProducer.epoch || producer.sequence <= savedProducer.sequence)
+        return;
+      savedProducer = producer;
+      invalidateSaved();
+      announceSaved();
+    } catch {
+      /* Invalid notification frames never establish producer authority. */
+    }
+  });
+  const observeClose = connection.onClose ?? connection.onDisconnect;
+  observeClose?.(() => {
+    disconnected = true;
+    removeSavedFrameListener();
+    invalidateSaved();
+    savedListeners.clear();
+    savedProducer = undefined;
+    deferredSavedNotices.clear();
     peerEpoch++;
     views.clear();
     editorStates.clear();
@@ -1409,6 +1494,7 @@ export function createRemoteProfilePeer(
   }
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (disconnected) throw new StaleProfileReply();
     const requestId = `profile-${++requestNumber}`;
     const sequence = requestNumber;
     const workspaceRequest = [
@@ -1418,6 +1504,21 @@ export function createRemoteProfilePeer(
       "client.profile.delete",
     ].includes(method);
     if (workspaceRequest) workspaceIssued = sequence;
+    if (
+      [
+        "client.profile.save",
+        "client.profile.create",
+        "client.profile.copy",
+        "client.profile.import",
+        "client.profile.delete",
+      ].includes(method)
+    )
+      invalidateSaved();
+    const savedCut = savedGeneration;
+    if (method === "client.runtime.open" && bootstrapOverflow) {
+      bootstrapOverflow = false;
+      deferredSavedNotices.clear();
+    }
     const profileId =
       method.startsWith("client.profile.") && typeof params["profileId"] === "string"
         ? params["profileId"]
@@ -1427,10 +1528,41 @@ export function createRemoteProfilePeer(
     if (profileId !== undefined) issued.set(profileId, sequence);
     const cut = new Map(issued);
     const epochCut = new Map(epochs);
-    const frame = await connection.sendFrame(
-      encodeRpcRequest(method, requestId, wireParams(params)),
-    );
-    const envelope = parseRpcEnvelope(frame);
+    const selectedAtIssue = selectedProfileId;
+    const assertCallFence = (): void => {
+      if (
+        epoch !== peerEpoch ||
+        (workspaceRequest && workspaceIssued !== sequence) ||
+        (profileId !== undefined &&
+          (issued.get(profileId) !== sequence || (epochs.get(profileId) ?? 0) !== profileEpoch))
+      )
+        throw new StaleProfileReply();
+      if (
+        workspaceRequest &&
+        selectedAtIssue !== undefined &&
+        (issued.get(selectedAtIssue) !== cut.get(selectedAtIssue) ||
+          (epochs.get(selectedAtIssue) ?? 0) !== (epochCut.get(selectedAtIssue) ?? 0))
+      )
+        throw new StaleProfileReply();
+    };
+    let transport:
+      | { readonly status: "received"; readonly frame: Uint8Array }
+      | { readonly status: "transport-unavailable" };
+    try {
+      transport = {
+        status: "received",
+        frame: await connection.sendFrame(encodeRpcRequest(method, requestId, wireParams(params))),
+      };
+    } catch (error) {
+      if (!workspaceRequest) throw error;
+      transport = { status: "transport-unavailable" };
+    }
+    if (transport.status === "transport-unavailable") {
+      assertCallFence();
+      if (savedGeneration === savedCut) savedSidebar.clear();
+      throw new Error("private runtime workspace unavailable");
+    }
+    const envelope = parseRpcEnvelope(transport.frame);
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
     if (
       (method === "client.session.recorded.preview" ||
@@ -1448,7 +1580,17 @@ export function createRemoteProfilePeer(
       envelope.id !== requestId
     )
       throw new Error("private runtime returned a mismatched Skill response");
-    if ("error" in envelope) throw new Error(envelope.error.message);
+    if ((workspaceRequest || method.startsWith("client.profile.")) && envelope.id !== requestId)
+      throw new Error("private runtime returned a mismatched profile response");
+    if ("error" in envelope) {
+      if (workspaceRequest) {
+        assertCallFence();
+        if (savedGeneration === savedCut) savedSidebar.clear();
+      }
+      throw new Error(
+        workspaceRequest ? "private runtime workspace unavailable" : envelope.error.message,
+      );
+    }
     if (
       epoch !== peerEpoch ||
       (workspaceRequest && workspaceIssued !== sequence) ||
@@ -1456,8 +1598,6 @@ export function createRemoteProfilePeer(
         (issued.get(profileId) !== sequence || (epochs.get(profileId) ?? 0) !== profileEpoch))
     )
       throw new StaleProfileReply();
-    if (method.startsWith("client.profile.") && envelope.id !== requestId)
-      throw new Error("private runtime returned a mismatched profile response");
     if (record(envelope.result)) {
       const result = envelope.result;
       const workspaceValue = workspaceRequest
@@ -1543,6 +1683,7 @@ export function createRemoteProfilePeer(
         };
         replyFences.set(result, fence);
         if (record(workspaceValue)) replyFences.set(workspaceValue, fence);
+        if (record(workspaceValue)) savedCuts.set(workspaceValue, savedCut);
       }
     }
     return envelope.result;
@@ -1792,6 +1933,38 @@ export function createRemoteProfilePeer(
     const pendingApproval = privateRuntimeApproval(snapshot["pendingApproval"]);
     const activeStop = privateRuntimeActiveStop(snapshot["activeStop"]);
     const nextDestination = parsePrivateNextDestination(snapshot["nextDestination"], profile["id"]);
+    let saved: RemoteWorkspaceSnapshot["savedSidebar"] = {
+      status: "unavailable",
+      reason: "producer-unavailable",
+    };
+    if (Object.hasOwn(snapshot, "savedSidebar")) {
+      const checked = parsePrivateSavedSidebarRead(snapshot["savedSidebar"], profile["id"]);
+      saved = { status: "unavailable", reason: "invalid-producer-response" };
+      if (checked && !bootstrapOverflow && savedCuts.get(snapshot) === savedGeneration) {
+        if (!savedProducer) {
+          const noticeSequence = deferredSavedNotices.get(checked.producer.epoch) ?? 0;
+          deferredSavedNotices.clear();
+          savedProducer = {
+            epoch: checked.producer.epoch,
+            sequence: Math.max(noticeSequence, checked.producer.sequence),
+          };
+          if (noticeSequence > checked.producer.sequence) {
+            invalidateSaved();
+            queueMicrotask(() => {
+              if (!disconnected) announceSaved();
+            });
+          } else saved = checked;
+        } else if (
+          checked.producer.epoch === savedProducer.epoch &&
+          checked.producer.sequence >= savedProducer.sequence
+        ) {
+          savedProducer = checked.producer;
+          saved = checked;
+        }
+      }
+    }
+    savedSidebar.delete(profile["id"]);
+    if ("producer" in saved) savedSidebar.set(profile["id"], saved);
     const cached = views.get(profile["id"]);
     if (cached) {
       views.set(
@@ -1808,6 +1981,7 @@ export function createRemoteProfilePeer(
     };
     return {
       snapshotFrame,
+      savedSidebar: saved,
       runtime,
       profiles,
       providerLabel: snapshot["providerLabel"],
@@ -1826,6 +2000,13 @@ export function createRemoteProfilePeer(
   return {
     async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.runtime.open", {}));
+    },
+    getSavedSidebar: (profileId) => savedSidebar.get(profileId),
+    subscribeSavedSidebarChanges: (listener) => {
+      if (!disconnected) savedListeners.add(listener);
+      return () => {
+        savedListeners.delete(listener);
+      };
     },
     openProfileEditor: (profileId, expectedGuard) =>
       guardedCall(

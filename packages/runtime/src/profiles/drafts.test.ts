@@ -51,6 +51,77 @@ function available(
 
 const followTheme = { kind: "follow", profileId: "theme", section: "appearance" } as const;
 
+it("saved sidebar projection ignores same client unsaved drafts and preserves guard", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      ["layout", available("layout", "Original", "saved:original", {})],
+      ["parent", available("parent", "Parent", "saved:parent", {})],
+    ]),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true }, ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS },
+      },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: { credentialReference: "account", modelReference: "model" },
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+  });
+  expect(catalog.readSavedSidebar("layout")).toMatchObject({
+    status: "ready",
+    value: null,
+    localOverridePresent: false,
+  });
+  expect(catalog.getDraft("editor", "layout")).toBeUndefined();
+  catalog.openDraft("editor", "layout");
+  catalog.updateDraft("editor", "layout", {
+    appearance: { local: { sidebar: { version: 1, modules: [] } } },
+  });
+  catalog.updateDraftName("editor", "layout", "Unsaved name");
+  expect(catalog.setAppearanceFollowSource("editor", "layout", "parent").status).toBe("updated");
+  const guard = catalog.getDraftGuard("editor", "layout");
+  const draft = catalog.getDraft("editor", "layout");
+  const admission = catalog.admit("editor", "layout");
+  expect(catalog.readSavedSidebar("layout")).toEqual({
+    profileId: "layout",
+    status: "ready",
+    basis: {
+      savedRevision: "saved:original",
+      builtinRevision: "builtin",
+      configuredRevision: null,
+      revisions: [{ profileId: "layout", status: "available", revision: "saved:original" }],
+    },
+    value: null,
+    localOverridePresent: false,
+    provenance: {},
+    warnings: [],
+  });
+  expect(catalog.getDraft("editor", "layout")).toBe(draft);
+  expect(catalog.getDraftGuard("editor", "layout")).toEqual(guard);
+  expect(admission.status).toBe("admitted");
+  if (!guard) throw new Error("guard missing");
+  expect(catalog.checkDraftGuard("editor", "layout", guard)).toEqual({ status: "ready" });
+  expect(catalog.saveDraft("editor", "layout").status).toBe("saved");
+  expect(catalog.readSavedSidebar("layout")).toMatchObject({
+    status: "ready",
+    value: { version: 1, modules: [] },
+    localOverridePresent: true,
+  });
+  if (admission.status !== "admitted") throw new Error("profile admission unavailable");
+  expect(admission.snapshot.profile.sections.appearance.values["sidebar"]).toEqual({
+    version: 1,
+    modules: [],
+  });
+});
+
 it("sidebar guarded lifetime name edit saved base and replacement reject stale effects", () => {
   const input: ResolutionInput = {
     profileId: "layout",

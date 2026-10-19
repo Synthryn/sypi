@@ -73,6 +73,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import {
   type ProfileDraftCatalog,
+  type PrivateSavedSidebarRead,
   parsePrivateProfileDraftGuard,
   type ProfileDraftAuthReferencesDetachResult,
   type ProfileDraftAuthReferencesFreezeResult,
@@ -284,6 +285,7 @@ export interface PrivateRuntimeProfileSummary {
 }
 
 export interface PrivateRuntimeSnapshot {
+  readonly savedSidebar: PrivateSavedSidebarRead;
   readonly frame: string;
   readonly profile: { readonly id: string; readonly label: string };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
@@ -677,7 +679,40 @@ function response(
   call: Extract<RpcCallEnvelope, { kind: "request" }>,
   result: unknown,
 ): Uint8Array {
-  return encodeRpcResponse(call.id, { result: controlValue(result) });
+  try {
+    return encodeRpcResponse(call.id, { result: controlValue(result) });
+  } catch (error) {
+    const fallback = compactSavedSidebar(result);
+    if (fallback === result) throw error;
+    try {
+      return encodeRpcResponse(call.id, { result: controlValue(fallback) });
+    } catch {
+      /* The workspace itself is too large. */
+    }
+    return rpcError(call, -32010, "private runtime snapshot unavailable");
+  }
+}
+
+function compactSavedSidebar(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const saved = value["savedSidebar"];
+  if (isRecord(saved) && isRecord(saved["state"]))
+    return {
+      ...value,
+      savedSidebar: {
+        producer: saved["producer"],
+        state: {
+          profileId: saved["state"]["profileId"],
+          status: "unavailable",
+          reason: "projection-too-large",
+        },
+      },
+    };
+  if (isRecord(value["snapshot"])) {
+    const snapshot = compactSavedSidebar(value["snapshot"]);
+    if (snapshot !== value["snapshot"]) return { ...value, snapshot };
+  }
+  return value;
 }
 
 function rpcError(
@@ -693,7 +728,17 @@ function notify(
   method: string,
   params: unknown,
 ): boolean {
-  return sendFrame(encodeRpcNotification(method, controlValue(params) as ControlObject));
+  try {
+    return sendFrame(encodeRpcNotification(method, controlValue(params) as ControlObject));
+  } catch (error) {
+    const fallback = compactSavedSidebar(params);
+    if (fallback === params) throw error;
+    try {
+      return sendFrame(encodeRpcNotification(method, controlValue(fallback) as ControlObject));
+    } catch {
+      return false;
+    }
+  }
 }
 
 function asJsonFrame(value: unknown): Uint8Array {
@@ -1253,6 +1298,7 @@ function makeSnapshotFor(
   views: SessionViewStore,
   providers: readonly PrivateRuntimeProvider[],
   profileDraftClientId: string,
+  producer: PrivateSavedSidebarRead["producer"],
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
   recovery?: JournalDiscoveryBatch,
@@ -1265,10 +1311,39 @@ function makeSnapshotFor(
     admission.status === "admitted"
       ? providerBindingFor(admission.snapshot.profile, providers)
       : undefined;
+  let savedSidebar: PrivateSavedSidebarRead = {
+    producer,
+    state: catalog.readSavedSidebar(session.profile.id),
+  };
+  if (Buffer.byteLength(JSON.stringify(savedSidebar), "utf8") > 16_384)
+    savedSidebar = {
+      producer,
+      state: {
+        profileId: session.profile.id,
+        status: "unavailable",
+        reason: "projection-too-large",
+      },
+    };
+  let profiles: readonly PrivateRuntimeProfileSummary[];
+  try {
+    profiles = catalog.listProfiles().map(profileSummary);
+  } catch {
+    profiles = catalog.listKnownSavedProfiles().map(profileSummary);
+    if (savedSidebar.state.status === "ready")
+      savedSidebar = {
+        producer,
+        state: {
+          profileId: session.profile.id,
+          status: "unavailable",
+          reason: "runtime-unavailable",
+        },
+      };
+  }
   return {
+    savedSidebar,
     frame: new TextDecoder().decode(currentFrame),
     profile: { id: session.profile.id, label: session.profile.displayName },
-    profiles: catalog.listProfiles().map(profileSummary),
+    profiles,
     transcript: transcript(
       persisted,
       new Set(session.projection.submissions.map((submission) => submission.submissionId)),
@@ -1432,6 +1507,31 @@ export async function startPrivateRuntimeApplication(
     workspaceDirectory,
   });
   const generatedConversationProfiles = new Set<string>();
+  const savedEpoch = randomUUID();
+  let savedSequence = 0;
+  const savedNoticeChannels = new Map<string, (frame: Uint8Array) => boolean>();
+  const savedSubscribers = new Set<string>();
+  const publishSavedChange = (): void => {
+    savedSequence++;
+    let frame: Uint8Array;
+    try {
+      frame = encodeRpcNotification("runtime.profile.saved.changed", {
+        producer: { epoch: savedEpoch, sequence: savedSequence },
+      });
+    } catch {
+      return;
+    }
+    const recipients = Array.from(savedSubscribers);
+    for (const id of recipients) {
+      try {
+        if (savedNoticeChannels.get(id)?.(frame)) continue;
+      } catch {
+        /* One recipient cannot change a committed result or suppress others. */
+      }
+      savedSubscribers.delete(id);
+      savedNoticeChannels.delete(id);
+    }
+  };
   if (profileCatalog.listProfiles().length === 0) {
     const initial = profileCatalog.createProfile(
       randomUUID(),
@@ -1440,6 +1540,7 @@ export async function startPrivateRuntimeApplication(
     );
     if (initial.status !== "created")
       throw new Error("could not create the initial private profile");
+    publishSavedChange();
     generatedConversationProfiles.add(initial.profile.id);
   }
 
@@ -1538,6 +1639,7 @@ export async function startPrivateRuntimeApplication(
       viewStore,
       configuredProviders,
       profileDraftClientId,
+      { epoch: savedEpoch, sequence: savedSequence },
       pendingApproval,
       activeStop,
       startupRecovery.get(session.profile.id),
@@ -1681,6 +1783,8 @@ export async function startPrivateRuntimeApplication(
     clearDetachTimer();
   };
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
+    savedSubscribers.delete(connectionId);
+    savedNoticeChannels.delete(connectionId);
     if (
       closing ||
       principal !== "user" ||
@@ -1875,6 +1979,17 @@ export async function startPrivateRuntimeApplication(
     try {
       if (
         [
+          "client.profile.save",
+          "client.profile.create",
+          "client.profile.copy",
+          "client.profile.import",
+          "client.profile.delete",
+        ].includes(call.method) &&
+        savedSequence > Number.MAX_SAFE_INTEGER - (call.method === "client.profile.delete" ? 2 : 1)
+      )
+        return rpcError(call, -32010, "private runtime saved publication unavailable");
+      if (
+        [
           "client.profile.open",
           "client.profile.save",
           "client.profile.discard",
@@ -1956,6 +2071,7 @@ export async function startPrivateRuntimeApplication(
                       },
               });
             status = "saved";
+            publishSavedChange();
             skillSettingsGeneration++;
           } else if (call.method === "client.profile.discard") {
             profileCatalog.discardDraft(connectionId, profileId);
@@ -2042,9 +2158,9 @@ export async function startPrivateRuntimeApplication(
       }
       switch (call.method) {
         case "client.runtime.open":
-        case "client.profile.list":
+        case "client.profile.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-          return response(
+          const outgoing = response(
             call,
             snapshotFor(
               session,
@@ -2056,6 +2172,16 @@ export async function startPrivateRuntimeApplication(
               activeStopSnapshot(),
             ),
           );
+          const encoded = parseRpcEnvelope(outgoing);
+          if (
+            call.method === "client.runtime.open" &&
+            encoded.kind === "response" &&
+            "result" in encoded &&
+            savedNoticeChannels.has(connectionId)
+          )
+            savedSubscribers.add(connectionId);
+          return outgoing;
+        }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
         case "client.mcp.settings.clear": {
@@ -2878,7 +3004,10 @@ export async function startPrivateRuntimeApplication(
             connectionId,
             params["profileId"],
           );
-          if (result.status === "saved") skillSettingsGeneration++;
+          if (result.status === "saved") {
+            publishSavedChange();
+            skillSettingsGeneration++;
+          }
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2905,6 +3034,7 @@ export async function startPrivateRuntimeApplication(
         case "client.profile.import.preview":
         case "client.profile.import": {
           const importing = call.method === "client.profile.import";
+          let committedImport = false;
           const params = objectParams(
             call.params,
             importing ? ["document", "displayName"] : ["document"],
@@ -2938,6 +3068,8 @@ export async function startPrivateRuntimeApplication(
             );
             if (result.status !== "created")
               return rpcError(call, -32602, "profile import unavailable");
+            committedImport = true;
+            publishSavedChange();
             generatedConversationProfiles.add(result.profile.id);
             return response(call, {
               status: "created",
@@ -2946,6 +3078,12 @@ export async function startPrivateRuntimeApplication(
               profiles: profileCatalog.listProfiles().map(profileSummary),
             });
           } catch {
+            if (committedImport)
+              return rpcError(
+                call,
+                -32010,
+                "private runtime request unavailable; inspect saved status before retrying",
+              );
             return rpcError(call, -32602, "invalid portable core profile");
           }
         }
@@ -2957,7 +3095,10 @@ export async function startPrivateRuntimeApplication(
             randomUUID(),
             params["displayName"],
           );
-          if (result.status === "created") generatedConversationProfiles.add(result.profile.id);
+          if (result.status === "created") {
+            publishSavedChange();
+            generatedConversationProfiles.add(result.profile.id);
+          }
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2977,7 +3118,10 @@ export async function startPrivateRuntimeApplication(
             randomUUID(),
             params["displayName"],
           );
-          if (result.status === "copied") generatedConversationProfiles.add(result.profile.id);
+          if (result.status === "copied") {
+            publishSavedChange();
+            generatedConversationProfiles.add(result.profile.id);
+          }
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
@@ -2988,6 +3132,7 @@ export async function startPrivateRuntimeApplication(
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           profileCatalog.deleteProfile(params["profileId"]);
+          publishSavedChange();
           generatedConversationProfiles.delete(params["profileId"]);
           skillSettingsGeneration++;
           if (selectedId === params["profileId"]) {
@@ -3000,6 +3145,7 @@ export async function startPrivateRuntimeApplication(
               );
               if (result.status !== "created")
                 return rpcError(call, -32005, "default profile could not be created");
+              publishSavedChange();
               generatedConversationProfiles.add(result.profile.id);
               selectedId = result.profile.id;
             } else selectedId = fallback.id;
@@ -4073,8 +4219,15 @@ export async function startPrivateRuntimeApplication(
       workspaceDirectory,
       dispatch,
       onConnectionAuthenticated: connectionAuthenticated,
+      onUserNoticeChannel: (connectionId, sendNotice) => {
+        savedNoticeChannels.set(connectionId, sendNotice);
+      },
       onConnectionClosed: connectionClosed,
-      onConnectionSettled: (connectionId) => profileCatalog.releaseClientDrafts(connectionId),
+      onConnectionSettled: (connectionId) => {
+        savedSubscribers.delete(connectionId);
+        savedNoticeChannels.delete(connectionId);
+        profileCatalog.releaseClientDrafts(connectionId);
+      },
     });
   } catch (error) {
     await journal.close().catch(() => undefined);

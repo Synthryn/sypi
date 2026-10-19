@@ -104,6 +104,197 @@ export type ProfileRevision =
   | { readonly profileId: string; readonly status: "available"; readonly revision: string }
   | { readonly profileId: string; readonly status: Exclude<RevisionStatus, "available"> };
 
+export type PrivateSavedSidebarState =
+  | {
+      readonly profileId: string;
+      readonly status: "ready";
+      readonly basis: {
+        readonly savedRevision: string;
+        readonly builtinRevision: string;
+        readonly configuredRevision: string | null;
+        readonly revisions: readonly ProfileRevision[];
+      };
+      readonly value: SidebarLayoutV1 | null;
+      readonly localOverridePresent: boolean;
+      readonly provenance: Readonly<Record<string, FieldProvenance>>;
+      readonly warnings: readonly {
+        readonly profileId: string;
+        readonly reason: "deleted-source";
+      }[];
+    }
+  | {
+      readonly profileId: string;
+      readonly status: "invalid";
+      readonly reason: "invalid-sidebar" | "unsupported-sidebar-version" | "invalid-saved-profile";
+    }
+  | {
+      readonly profileId: string;
+      readonly status: "unavailable";
+      readonly reason:
+        | "profile-missing"
+        | "profile-deleted"
+        | "profile-corrupt"
+        | "profile-unreadable"
+        | "dependency-unavailable"
+        | "runtime-unavailable"
+        | "projection-too-large";
+    };
+
+export interface PrivateSavedSidebarRead {
+  readonly producer: { readonly epoch: string; readonly sequence: number };
+  readonly state: PrivateSavedSidebarState;
+}
+
+function savedText(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    !value.includes("\0") &&
+    !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value) &&
+    Buffer.byteLength(value, "utf8") <= 1024
+  );
+}
+
+function savedObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+export function parseSavedSidebarProducer(
+  value: unknown,
+): PrivateSavedSidebarRead["producer"] | undefined {
+  if (
+    !savedObject(value, ["epoch", "sequence"]) ||
+    typeof value["epoch"] !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value["epoch"]) ||
+    !Number.isSafeInteger(value["sequence"]) ||
+    (value["sequence"] as number) < 0
+  )
+    return undefined;
+  return value as unknown as PrivateSavedSidebarRead["producer"];
+}
+
+export function parsePrivateSavedSidebarRead(
+  value: unknown,
+  profileId: string,
+): PrivateSavedSidebarRead | undefined {
+  if (
+    !savedObject(value, ["producer", "state"]) ||
+    !parseSavedSidebarProducer(value["producer"]) ||
+    Buffer.byteLength(JSON.stringify(value), "utf8") > 16_384
+  )
+    return undefined;
+  const state = value["state"];
+  if (
+    !savedObject(state, ["profileId", "status", "reason"]) &&
+    !savedObject(state, [
+      "profileId",
+      "status",
+      "basis",
+      "value",
+      "localOverridePresent",
+      "provenance",
+      "warnings",
+    ])
+  )
+    return undefined;
+  if (!savedText(state["profileId"]) || state["profileId"] !== profileId) return undefined;
+  if (state["status"] !== "ready") {
+    if (!savedObject(state, ["profileId", "status", "reason"])) return undefined;
+    const reasons =
+      state["status"] === "invalid"
+        ? ["invalid-sidebar", "unsupported-sidebar-version", "invalid-saved-profile"]
+        : state["status"] === "unavailable"
+          ? [
+              "profile-missing",
+              "profile-deleted",
+              "profile-corrupt",
+              "profile-unreadable",
+              "dependency-unavailable",
+              "runtime-unavailable",
+              "projection-too-large",
+            ]
+          : [];
+    return reasons.includes(state["reason"] as string)
+      ? (value as unknown as PrivateSavedSidebarRead)
+      : undefined;
+  }
+  const basis = state["basis"];
+  if (
+    !savedObject(basis, ["savedRevision", "builtinRevision", "configuredRevision", "revisions"]) ||
+    !savedText(basis["savedRevision"]) ||
+    !savedText(basis["builtinRevision"]) ||
+    (basis["configuredRevision"] !== null && !savedText(basis["configuredRevision"])) ||
+    !Array.isArray(basis["revisions"]) ||
+    basis["revisions"].length > 32 ||
+    typeof state["localOverridePresent"] !== "boolean"
+  )
+    return undefined;
+  let previous: string | undefined;
+  let root = false;
+  for (const entry of basis["revisions"] as unknown[]) {
+    if (
+      !savedObject(entry, ["profileId", "status", "revision"]) &&
+      !savedObject(entry, ["profileId", "status"])
+    )
+      return undefined;
+    const id = entry["profileId"];
+    if (!savedText(id) || (previous !== undefined && previous >= id)) return undefined;
+    previous = id;
+    if (entry["status"] === "available") {
+      if (!savedObject(entry, ["profileId", "status", "revision"]) || !savedText(entry["revision"]))
+        return undefined;
+      if (id === profileId) root = entry["revision"] === basis["savedRevision"];
+    } else if (!savedObject(entry, ["profileId", "status"]) || entry["status"] !== "deleted")
+      return undefined;
+  }
+  if (!root) return undefined;
+  const layout = validateSidebarLayout(state["value"] === null ? undefined : state["value"]);
+  if (layout.status === "invalid" || (state["value"] !== null && layout.status !== "valid"))
+    return undefined;
+  const provenance = state["provenance"];
+  if (
+    provenance === null ||
+    typeof provenance !== "object" ||
+    Array.isArray(provenance) ||
+    Object.keys(provenance).length > 3
+  )
+    return undefined;
+  for (const [pointer, source] of Object.entries(provenance)) {
+    if (
+      !["/sidebar", "/sidebar/version", "/sidebar/modules"].includes(pointer) ||
+      !savedObject(source, ["kind", "profileId", "revision", "state"]) ||
+      !["builtin", "configured", "saved"].includes(source["kind"] as string) ||
+      (source["profileId"] !== null && !savedText(source["profileId"])) ||
+      !savedText(source["revision"]) ||
+      !["value", "removed"].includes(source["state"] as string)
+    )
+      return undefined;
+  }
+  if (!Array.isArray(state["warnings"]) || state["warnings"].length > 32) return undefined;
+  const warnings = new Set<string>();
+  for (const warning of state["warnings"] as unknown[]) {
+    if (
+      !savedObject(warning, ["profileId", "reason"]) ||
+      !savedText(warning["profileId"]) ||
+      warning["reason"] !== "deleted-source" ||
+      warnings.has(warning["profileId"]) ||
+      !(basis["revisions"] as ProfileRevision[]).some(
+        (entry) => entry.profileId === warning["profileId"] && entry.status === "deleted",
+      )
+    )
+      return undefined;
+    warnings.add(warning["profileId"]);
+  }
+  return value as unknown as PrivateSavedSidebarRead;
+}
+
 export interface ProfileAdmissionSnapshot {
   readonly profile: ResolvedProfile;
   readonly revisions: readonly ProfileRevision[];
@@ -409,6 +600,88 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  readSavedSidebar(profileId: string): PrivateSavedSidebarState {
+    return this.readSavedSidebarFrom(profileId, this.#profiles);
+  }
+
+  listKnownSavedProfiles(): readonly ProfileDefinition[] {
+    return Object.freeze(
+      [...this.#profiles.values()]
+        .filter(
+          (entry): entry is Extract<ProfileEntry, { status: "available" }> =>
+            entry.status === "available",
+        )
+        .map((entry) => entry.definition),
+    );
+  }
+
+  protected readSavedSidebarFrom(
+    profileId: string,
+    profiles: ReadonlyMap<string, ProfileEntry>,
+  ): PrivateSavedSidebarState {
+    const entry = profiles.get(profileId);
+    if (entry?.status !== "available")
+      return { profileId, status: "unavailable", reason: `profile-${entry?.status ?? "missing"}` };
+    if (entry.definition.id !== profileId)
+      return { profileId, status: "invalid", reason: "invalid-saved-profile" };
+    try {
+      const revisions = this.#revisionList(
+        this.#captureRevisions(profileId, entry.definition.sections, undefined, profiles, 32),
+      );
+      if (revisions.some((revision) => !["available", "deleted"].includes(revision.status)))
+        return { profileId, status: "unavailable", reason: "dependency-unavailable" };
+      const resolved = this.#resolve(profileId, undefined, profiles);
+      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
+      if (checked.status === "invalid") return { profileId, ...checked };
+      const state: PrivateSavedSidebarState = {
+        profileId,
+        status: "ready",
+        basis: {
+          savedRevision: entry.definition.revision,
+          builtinRevision: this.#builtin.revision,
+          configuredRevision: this.#configured?.revision ?? null,
+          revisions,
+        },
+        value: checked.status === "valid" ? checked.value : null,
+        localOverridePresent: Object.hasOwn(
+          entry.definition.sections.appearance?.local ?? {},
+          "sidebar",
+        ),
+        provenance: Object.fromEntries(
+          Object.entries(resolved.sections.appearance.provenance).filter(
+            ([path]) => path === "/sidebar" || path.startsWith("/sidebar/"),
+          ),
+        ),
+        warnings: [
+          ...new Set(
+            resolved.warnings
+              .filter((warning) => warning.section === "appearance")
+              .map((warning) => warning.profileId),
+          ),
+        ].map((id) => ({ profileId: id, reason: "deleted-source" as const })),
+      };
+      const read = {
+        producer: { epoch: "00000000-0000-4000-8000-000000000000", sequence: 0 },
+        state,
+      };
+      return parsePrivateSavedSidebarRead(read, profileId)
+        ? frozenCopy(state)
+        : { profileId, status: "unavailable", reason: "projection-too-large" };
+    } catch (error) {
+      if (error instanceof RangeError)
+        return { profileId, status: "unavailable", reason: "projection-too-large" };
+      return {
+        profileId,
+        status: "invalid",
+        reason:
+          error instanceof TypeError &&
+          (error.message === "invalid-sidebar" || error.message === "unsupported-sidebar-version")
+            ? error.message
+            : "invalid-saved-profile",
+      };
+    }
   }
 
   getDraftGuard(clientId: string, profileId: string): PrivateProfileDraftGuard | null {
@@ -1349,7 +1622,11 @@ export class ProfileDraftCatalog {
     return { status: "ready", record };
   }
 
-  #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {
+  #resolve(
+    profileId: string,
+    draft?: ProfileDraft,
+    profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
+  ): ResolvedProfile {
     const entryForSidebar = profiles.get(profileId);
     if (entryForSidebar?.status === "available") {
       this.#assertSidebarLayers(profileId, entryForSidebar.definition.sections, profiles);
@@ -1426,13 +1703,15 @@ export class ProfileDraftCatalog {
     rootProfileId: string,
     rootSections: ProfileDefinition["sections"],
     previous?: ReadonlyMap<string, ProfileRevision>,
-    profiles = this.#profiles,
+    profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
+    limit = Number.POSITIVE_INFINITY,
   ): ReadonlyMap<string, ProfileRevision> {
     const revisions = new Map<string, ProfileRevision>();
     const visited = new Set<string>();
     const observe = (profileId: string): ProfileRevision => {
       const existing = revisions.get(profileId);
       if (existing) return existing;
+      if (revisions.size >= limit) throw new RangeError("saved projection revision limit");
       const revision = previous?.get(profileId) ?? this.#currentRevision(profileId, profiles);
       revisions.set(profileId, revision);
       return revision;
@@ -1471,7 +1750,10 @@ export class ProfileDraftCatalog {
     return sections;
   }
 
-  #currentRevision(profileId: string, profiles = this.#profiles): ProfileRevision {
+  #currentRevision(
+    profileId: string,
+    profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
+  ): ProfileRevision {
     const entry = profiles.get(profileId);
     if (!entry) return { profileId, status: "missing" };
     if (entry.status !== "available") return { profileId, status: entry.status };

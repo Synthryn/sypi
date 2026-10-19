@@ -18,6 +18,8 @@ export interface PrivateLocalConnection {
   sendFrame(frame: Uint8Array): Promise<Uint8Array>;
   onFrame(listener: (frame: Uint8Array) => void): () => void;
   onDisconnect?(this: void, listener: () => void): () => void;
+  /** Terminal close, intentional or unexpected; onDisconnect remains unexpected-only. */
+  onClose?(this: void, listener: () => void): () => void;
   close(): Promise<void>;
 }
 
@@ -144,6 +146,7 @@ export async function connectPrivateLocalService(input: {
   const pending = new Map<RpcId, PendingResponse>();
   const listeners = new Set<(frame: Uint8Array) => void>();
   const disconnectListeners = new Set<() => void>();
+  const closeListeners = new Set<() => void>();
   let authenticated = false;
   let closed = false;
   let disconnectError: Error | undefined;
@@ -161,7 +164,8 @@ export async function connectPrivateLocalService(input: {
     for (const request of pending.values()) request.reject(error);
     pending.clear();
     listeners.clear();
-    const observers = notifyDisconnect ? [...disconnectListeners] : [];
+    const observers = [...closeListeners, ...(notifyDisconnect ? disconnectListeners : [])];
+    closeListeners.clear();
     disconnectListeners.clear();
     socket.destroy();
     for (const listener of observers) {
@@ -266,6 +270,20 @@ export async function connectPrivateLocalService(input: {
       if (closed) return () => {};
       disconnectListeners.add(listener);
       return () => disconnectListeners.delete(listener);
+    },
+    onClose(listener): () => void {
+      if (closed) {
+        try {
+          listener();
+        } catch {
+          /* Terminal observers cannot reopen the transport. */
+        }
+        return () => {};
+      }
+      closeListeners.add(listener);
+      return () => {
+        closeListeners.delete(listener);
+      };
     },
     close(): Promise<void> {
       closePromise ??= socket.closed

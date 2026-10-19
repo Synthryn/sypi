@@ -65,6 +65,7 @@ function selectedProfileSnapshot(
   const replay = replayEventProjection(snapshotFrame, []);
   if (replay.status !== "applied") throw new Error("profile selector snapshot was rejected");
   return {
+    savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
     snapshotFrame,
     runtime: {
       connection: "connected",

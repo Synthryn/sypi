@@ -262,6 +262,10 @@ export async function startPrivateLocalService(input: {
     principal: PrivateLocalPrincipal | undefined,
   ) => void;
   readonly onConnectionSettled?: (connectionId: string) => void;
+  readonly onUserNoticeChannel?: (
+    connectionId: string,
+    sendNotice: (frame: Uint8Array) => boolean,
+  ) => void;
 }): Promise<PrivateLocalService> {
   const { statePath, uid } = await resolveDirectories(
     input.stateDirectory,
@@ -342,6 +346,29 @@ export async function startPrivateLocalService(input: {
           if (!writeBounded(socket, responseFor(call.id, { authenticated: true })))
             throw new Error("private runtime authentication response could not be sent");
           input.onConnectionAuthenticated?.(connectionId, principal);
+          if (principal === "user") {
+            const sendNotice = (outgoing: Uint8Array): boolean => {
+              if (
+                closed ||
+                stopping ||
+                principal !== "user" ||
+                socket.destroyed ||
+                !socket.writable
+              )
+                return false;
+              try {
+                if (parseRpcEnvelope(outgoing).kind !== "notification") return false;
+                return writeBounded(socket, outgoing);
+              } catch {
+                return false;
+              }
+            };
+            try {
+              input.onUserNoticeChannel?.(connectionId, sendNotice);
+            } catch {
+              // Optional notification registration cannot undo authenticated requests.
+            }
+          }
           return;
         }
         if (call.kind === "request" && call.method === AUTH_METHOD) {

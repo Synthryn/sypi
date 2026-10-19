@@ -9,7 +9,11 @@ import {
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
-import { ProfileDraftCatalog, type ProfileRevision } from "./drafts.ts";
+import {
+  ProfileDraftCatalog,
+  type ProfileRevision,
+  type PrivateSavedSidebarState,
+} from "./drafts.ts";
 import {
   REMOVE,
   PROFILE_SECTIONS,
@@ -41,6 +45,25 @@ type StoredProfileState =
   | { readonly status: "missing" }
   | { readonly status: "available"; readonly revision: string }
   | { readonly status: "deleted"; readonly revision: string };
+
+class SavedProfileReadMap extends Map<string, ProfileEntry> {
+  readonly #read: (profileId: string) => ProfileEntry | undefined;
+  readonly #loaded = new Set<string>();
+
+  constructor(read: (profileId: string) => ProfileEntry | undefined) {
+    super();
+    this.#read = read;
+  }
+
+  override get(profileId: string): ProfileEntry | undefined {
+    if (!this.#loaded.has(profileId)) {
+      const entry = this.#read(profileId);
+      this.#loaded.add(profileId);
+      if (entry) this.set(profileId, entry);
+    }
+    return super.get(profileId);
+  }
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -274,6 +297,33 @@ export class PrivateProfileStore {
     return new Map([...records].map(([id, record]) => [id, this.#entry(record)]));
   }
 
+  savedProfileReadMap(): ReadonlyMap<string, ProfileEntry> {
+    // Canonical resolution discovers dependencies; each durable ID is read once per projection.
+    return new SavedProfileReadMap((profileId) => {
+      if (!validId(profileId)) return undefined;
+      const path = profilePath(this.#directory, profileId);
+      let raw: unknown;
+      try {
+        raw = readPrivateJson(path, PROFILE_FILE_LIMIT);
+      } catch (error) {
+        return {
+          status:
+            error instanceof SyntaxError ||
+            error instanceof RangeError ||
+            (error instanceof TypeError && error.message === "private state is not valid UTF-8")
+              ? "corrupt"
+              : "unreadable",
+        };
+      }
+      if (raw === undefined) return undefined;
+      try {
+        return validateRecord(path, raw).entry;
+      } catch {
+        return { status: "corrupt" };
+      }
+    });
+  }
+
   create(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[] {
     if (!this.#observed) this.loadProfiles();
     const path = profilePath(this.#directory, profile.id);
@@ -429,6 +479,14 @@ export class PrivateProfileCatalog extends ProfileDraftCatalog {
 
   loadProfile(profileId: string): ProfileEntry | undefined {
     return this.#store.loadProfile(profileId);
+  }
+
+  override readSavedSidebar(profileId: string): PrivateSavedSidebarState {
+    try {
+      return this.readSavedSidebarFrom(profileId, this.#store.savedProfileReadMap());
+    } catch {
+      return { profileId, status: "unavailable", reason: "runtime-unavailable" };
+    }
   }
 }
 

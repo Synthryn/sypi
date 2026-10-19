@@ -28,8 +28,12 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { ProfileDraftCatalog } from "../profiles/drafts.ts";
-import { openPrivateProfileCatalog, openPrivateProfileStore } from "../profiles/private-store.ts";
+import { ProfileDraftCatalog, parsePrivateSavedSidebarRead } from "../profiles/drafts.ts";
+import {
+  PrivateProfileCatalog,
+  openPrivateProfileCatalog,
+  openPrivateProfileStore,
+} from "../profiles/private-store.ts";
 import {
   REMOVE,
   type ProfileDefinition,
@@ -47,6 +51,7 @@ import {
   ProviderRequestContextError,
 } from "../context/request-context.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import * as localService from "./local-service.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -80,6 +85,673 @@ const after = "after\n";
 const progress = "Checking the selected file.";
 const finalText = "Updated the approved file.";
 const maxOutputTokens = 41;
+
+it("saved sidebar workspace projection preserves invalid bytes and private user authority", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-private-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  const definition: ProfileDefinition = {
+    id: "layout",
+    displayName: "Layout",
+    revision: "saved:1",
+    sections: {},
+  };
+  expect(store.create(definition, [])).toEqual([]);
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    const user = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(user);
+    const peer = createRemoteProfilePeer(user);
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "ready", value: null },
+    });
+    expect(peer.getProfileEditorState("layout")).toBeUndefined();
+    await peer.openProfileEditor("layout");
+    await peer.updateDraftName("layout", "Unsaved name stays private");
+    const originalEditorGuard = peer.getProfileEditorState("layout")?.guard;
+    expect(
+      store.create(
+        { id: "unrelated", displayName: "Unrelated", revision: "unrelated:1", sections: {} },
+        [],
+      ),
+    ).toEqual([]);
+    const unrelatedPath = join(
+      stateDirectory,
+      "profiles",
+      `${createHash("sha256").update("unrelated").digest("hex")}.json`,
+    );
+    const unrelatedBytes = readFileSync(unrelatedPath);
+    writeFileSync(unrelatedPath, "{broken unrelated profile", { mode: 0o600 });
+    expect(store.savedProfileReadMap().get("layout")).toMatchObject({
+      status: "available",
+      definition: { id: "layout" },
+    });
+    const catalogUnavailable = await peer.openWorkspace();
+    expect(catalogUnavailable.runtime.profile.id).toBe("layout");
+    expect(catalogUnavailable.savedSidebar).toMatchObject({
+      state: { profileId: "layout", status: "unavailable", reason: "runtime-unavailable" },
+    });
+    await expect(peer.createProfile("Must not succeed through corrupt catalog")).rejects.toThrow(
+      "private runtime request failed",
+    );
+    expect(readFileSync(unrelatedPath, "utf8")).toBe("{broken unrelated profile");
+    writeFileSync(unrelatedPath, unrelatedBytes, { mode: 0o600 });
+    expect(store.delete("unrelated")).toBe(true);
+    const path = join(
+      stateDirectory,
+      "profiles",
+      `${createHash("sha256").update("layout").digest("hex")}.json`,
+    );
+    expect(
+      store.save(
+        {
+          ...definition,
+          revision: "saved:2",
+          sections: { appearance: { local: { sidebar: { version: 2, modules: [] } } } },
+        },
+        [{ profileId: "layout", status: "available", revision: "saved:1" }],
+      ),
+    ).toEqual([]);
+    const original = readFileSync(path);
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "invalid", reason: "unsupported-sidebar-version" },
+    });
+    expect(readFileSync(path)).toEqual(original);
+    for (const principal of ["model", "plugin"] as const) {
+      const client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths[principal],
+      });
+      clients.push(client);
+      let notices = 0;
+      client.onFrame(() => {
+        notices++;
+      });
+      expect(await rpc(client, "client.runtime.open", {})).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+      expect(notices).toBe(0);
+    }
+    writeFileSync(path, "{not valid JSON", { mode: 0o600 });
+    const corruptWorkspace = await peer.openWorkspace();
+    expect(corruptWorkspace.savedSidebar).toMatchObject({
+      state: { status: "unavailable", reason: "profile-corrupt" },
+    });
+    expect(corruptWorkspace.runtime.profile).toEqual({ id: "layout", label: "Layout" });
+    expect(corruptWorkspace.profiles).toEqual([
+      { id: "layout", label: "Layout", revision: "saved:1" },
+    ]);
+    expect(peer.getProfileEditorState("layout")?.guard).toEqual(originalEditorGuard);
+    expect(peer.getDraftName("layout")).toBe("Unsaved name stays private");
+    expect(readFileSync(path, "utf8")).toBe("{not valid JSON");
+    writeFileSync(path, original, { mode: 0o600 });
+    expect(
+      store.save(
+        {
+          ...definition,
+          revision: "saved:3",
+          sections: {
+            appearance: { source: { kind: "follow", profileId: "missing", section: "appearance" } },
+          },
+        },
+        [{ profileId: "layout", status: "available", revision: "saved:2" }],
+      ),
+    ).toEqual([]);
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "unavailable", reason: "dependency-unavailable" },
+    });
+    expect(
+      store.create(
+        {
+          id: "parent",
+          displayName: "Parent",
+          revision: "parent:1",
+          sections: { appearance: { local: { sidebar: { version: 2, modules: [] } } } },
+        },
+        [],
+      ),
+    ).toEqual([]);
+    expect(
+      store.save(
+        {
+          ...definition,
+          revision: "saved:4",
+          sections: {
+            appearance: {
+              source: { kind: "follow", profileId: "parent", section: "appearance" },
+              local: { sidebar: { version: 1, modules: [] } },
+            },
+          },
+        },
+        [{ profileId: "layout", status: "available", revision: "saved:3" }],
+      ),
+    ).toEqual([]);
+    const hiddenInvalidBytes = readFileSync(path);
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "invalid", reason: "unsupported-sidebar-version" },
+    });
+    expect(readFileSync(path)).toEqual(hiddenInvalidBytes);
+    const parentPath = join(
+      stateDirectory,
+      "profiles",
+      `${createHash("sha256").update("parent").digest("hex")}.json`,
+    );
+    const parentBytes = readFileSync(parentPath);
+    writeFileSync(parentPath, "{broken followed source", { mode: 0o600 });
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "unavailable", reason: "dependency-unavailable" },
+    });
+    expect(readFileSync(parentPath, "utf8")).toBe("{broken followed source");
+    expect(readFileSync(path)).toEqual(hiddenInvalidBytes);
+    writeFileSync(parentPath, parentBytes, { mode: 0o600 });
+    expect(store.delete("layout")).toBe(true);
+    expect(
+      store.create({ ...definition, id: "replacement", revision: "replacement:1" }, []),
+    ).toEqual([]);
+    const deleted = await peer.openWorkspace();
+    expect(deleted.runtime.profile.id).toBe("layout");
+    expect(deleted.savedSidebar).toMatchObject({
+      state: { profileId: "layout", status: "unavailable", reason: "profile-deleted" },
+    });
+  } finally {
+    for (const client of clients) await client.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("saved sidebar followed source publication invalidates subscribed user workspaces", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-follow-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: "parent",
+        displayName: "Parent",
+        revision: "parent:1",
+        sections: { appearance: { local: { sidebar: { version: 1, modules: [] } } } },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    store.create(
+      {
+        id: "child",
+        displayName: "Child",
+        revision: "child:1",
+        sections: {
+          appearance: { source: { kind: "follow", profileId: "parent", section: "appearance" } },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const writer = clients[0];
+    const observer = clients[1];
+    if (!writer || !observer) throw new Error("clients missing");
+    const peer = createRemoteProfilePeer(writer);
+    const watched = createRemoteProfilePeer(observer);
+    await peer.selectProfile("child");
+    await peer.openWorkspace();
+    const beforePublication = await watched.openWorkspace();
+    let noticeCount = 0;
+    let changed!: () => void;
+    const noticed = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    watched.subscribeSavedSidebarChanges?.(() => {
+      noticeCount++;
+      changed();
+    });
+    await peer.openProfileEditor("parent");
+    const guard = peer.getProfileEditorState("parent")?.guard;
+    if (!guard) throw new Error("parent guard missing");
+    await peer.setSidebarLayout("parent", guard, null);
+    expect(noticeCount).toBe(0);
+    const edited = peer.getProfileEditorState("parent")?.guard;
+    if (!edited) throw new Error("edited guard missing");
+    expect(await peer.saveProfileEditor("parent", guard)).toMatchObject({
+      result: { status: "conflict" },
+    });
+    expect(noticeCount).toBe(0);
+    expect(await peer.saveProfileEditor("parent", edited)).toMatchObject({
+      result: { status: "saved" },
+    });
+    await noticed;
+    expect(watched.getSavedSidebar?.("child")).toBeUndefined();
+    const afterPublication = await watched.openWorkspace();
+    expect(afterPublication.savedSidebar).toMatchObject({
+      state: {
+        profileId: "child",
+        status: "ready",
+        value: null,
+        basis: { savedRevision: "child:1" },
+      },
+    });
+    if (
+      !("producer" in beforePublication.savedSidebar) ||
+      !("producer" in afterPublication.savedSidebar)
+    )
+      throw new Error("producer missing");
+    expect(afterPublication.savedSidebar.producer.sequence).toBeGreaterThan(
+      beforePublication.savedSidebar.producer.sequence,
+    );
+    expect(noticeCount).toBe(1);
+    const deletedNotice = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    await peer.deleteProfile("parent");
+    await deletedNotice;
+    const deletedSource = await watched.openWorkspace();
+    expect(deletedSource.savedSidebar).toMatchObject({
+      state: {
+        status: "ready",
+        value: null,
+        warnings: [{ profileId: "parent", reason: "deleted-source" }],
+        basis: {
+          revisions: [
+            { profileId: "child", status: "available", revision: "child:1" },
+            { profileId: "parent", status: "deleted" },
+          ],
+        },
+      },
+    });
+    if (!("producer" in deletedSource.savedSidebar)) throw new Error("warning control missing");
+    expect(
+      parsePrivateSavedSidebarRead(
+        {
+          ...deletedSource.savedSidebar,
+          state: {
+            ...deletedSource.savedSidebar.state,
+            warnings: Array.from({ length: 33 }, (_, index) => ({
+              profileId: `deleted-${index}`,
+              reason: "deleted-source",
+            })),
+          },
+        },
+        "child",
+      ),
+    ).toBeUndefined();
+  } finally {
+    for (const client of clients) await client.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("saved sidebar projection bounds preserve useful workspace and original bytes", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-bounds-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  for (let index = 0; index < 33; index++) {
+    expect(
+      store.create(
+        {
+          id: `p${index.toString().padStart(2, "0")}`,
+          displayName: `Profile ${index}`,
+          revision: `revision:${index}`,
+          sections:
+            index === 32
+              ? {}
+              : {
+                  appearance: {
+                    source: {
+                      kind: "follow",
+                      profileId: `p${(index + 1).toString().padStart(2, "0")}`,
+                      section: "appearance",
+                    },
+                  },
+                },
+        },
+        [],
+      ),
+    ).toEqual([]);
+  }
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connection = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(connection);
+    const within = await peer.selectProfile("p01");
+    expect(within.savedSidebar).toMatchObject({
+      state: { status: "ready", basis: { savedRevision: "revision:1" } },
+    });
+    if (!("producer" in within.savedSidebar) || within.savedSidebar.state.status !== "ready")
+      throw new Error("bounded control unavailable");
+    expect(within.savedSidebar.state.basis.revisions).toHaveLength(32);
+    const path = join(
+      stateDirectory,
+      "profiles",
+      `${createHash("sha256").update("p00").digest("hex")}.json`,
+    );
+    const original = readFileSync(path);
+    const refused = await peer.selectProfile("p00");
+    await peer.openProfileEditor("p00");
+    const originalGuard = peer.getProfileEditorState("p00")?.guard;
+    expect(refused.runtime.profile.id).toBe("p00");
+    expect(refused.savedSidebar).toMatchObject({
+      state: { status: "unavailable", reason: "projection-too-large" },
+    });
+    expect(readFileSync(path)).toEqual(original);
+    const field = within.savedSidebar;
+    const fieldState = field.state;
+    if (fieldState.status !== "ready") throw new Error("bounded saved state unavailable");
+    for (const revision of ["r".repeat(257), "bad\0revision", "\ud800"])
+      expect(
+        parsePrivateSavedSidebarRead(
+          {
+            ...field,
+            state: { ...fieldState, basis: { ...fieldState.basis, savedRevision: revision } },
+          },
+          "p01",
+        ),
+      ).toBeUndefined();
+    for (const provenance of [
+      { "/unknown": { kind: "saved", profileId: "p01", revision: "r", state: "value" } },
+      { "/sidebar": { kind: "draft", profileId: "p01", revision: "r", state: "value" } },
+    ])
+      expect(
+        parsePrivateSavedSidebarRead({ ...field, state: { ...field.state, provenance } }, "p01"),
+      ).toBeUndefined();
+    expect(originalGuard).toBeDefined();
+    expect(peer.getProfileEditorState("p00")?.guard).toEqual(originalGuard);
+    const longEntry = store.loadProfile("p32");
+    if (longEntry?.status !== "available") throw new Error("root missing");
+    expect(
+      store.save({ ...longEntry.definition, revision: "界".repeat(256) }, [
+        { profileId: "p32", status: "available", revision: longEntry.definition.revision },
+      ]),
+    ).toEqual([]);
+    expect((await peer.selectProfile("p32")).savedSidebar).toMatchObject({
+      state: { status: "ready", basis: { savedRevision: "界".repeat(256) } },
+    });
+    await peer.selectProfile("p01");
+    const bounded = await peer.openWorkspace();
+    if (!("producer" in bounded.savedSidebar) || bounded.savedSidebar.state.status !== "ready")
+      throw new Error("field missing");
+    let remaining = 16_384 - Buffer.byteLength(JSON.stringify(bounded.savedSidebar), "utf8");
+    for (const revision of bounded.savedSidebar.state.basis.revisions) {
+      if (revision.profileId === "p01" || revision.status !== "available" || remaining === 0)
+        continue;
+      const entry = store.loadProfile(revision.profileId);
+      if (entry?.status !== "available") throw new Error("dependency missing");
+      const oldBytes = Buffer.byteLength(entry.definition.revision, "utf8");
+      const delta = Math.min(remaining, 768 - oldBytes);
+      if (delta <= 0) continue;
+      const bytes = oldBytes + delta;
+      const triples = Math.max(0, Math.floor((bytes - 256) / 2));
+      const double = bytes > 256 ? (bytes - 256) % 2 : 0;
+      const next =
+        "界".repeat(triples) + "é".repeat(double) + "r".repeat(bytes - triples * 3 - double * 2);
+      expect(Buffer.byteLength(next, "utf8")).toBe(bytes);
+      const updated = { ...entry.definition, revision: next };
+      expect(
+        store.save(updated, [
+          {
+            profileId: revision.profileId,
+            status: "available",
+            revision: entry.definition.revision,
+          },
+        ]),
+      ).toEqual([]);
+      remaining -= delta;
+    }
+    expect(remaining).toBe(0);
+    const exact = await peer.openWorkspace();
+    expect(exact.savedSidebar).toMatchObject({ state: { status: "ready" } });
+    expect(Buffer.byteLength(JSON.stringify(exact.savedSidebar), "utf8")).toBe(16_384);
+    const boundaryEntry = bounded.savedSidebar.state.basis.revisions
+      .map((revision) => store.loadProfile(revision.profileId))
+      .find(
+        (entry) =>
+          entry?.status === "available" &&
+          entry.definition.id !== "p01" &&
+          Buffer.byteLength(entry.definition.revision, "utf8") < 768,
+      );
+    if (boundaryEntry?.status !== "available") throw new Error("boundary dependency missing");
+    const lastChanged = boundaryEntry.definition;
+    const tooLong =
+      lastChanged.revision.length < 256
+        ? `${lastChanged.revision}r`
+        : lastChanged.revision.replace("r", "é");
+    expect(
+      Buffer.byteLength(tooLong, "utf8") - Buffer.byteLength(lastChanged.revision, "utf8"),
+    ).toBe(1);
+    expect(
+      store.save({ ...lastChanged, revision: tooLong }, [
+        { profileId: lastChanged.id, status: "available", revision: lastChanged.revision },
+      ]),
+    ).toEqual([]);
+    expect((await peer.openWorkspace()).savedSidebar).toMatchObject({
+      state: { status: "unavailable", reason: "projection-too-large" },
+    });
+    await peer.selectProfile("p32");
+    const request = encodeRpcRequest("client.runtime.open", "frame-boundary", {});
+    const baseline = await connection.sendFrame(request);
+    const current = store.loadProfile("p32");
+    if (current?.status !== "available") throw new Error("frame root missing");
+    const labelLength = current.definition.displayName.length + 1_048_576 - baseline.byteLength;
+    expect(
+      store.save({ ...current.definition, displayName: "L".repeat(labelLength) }, [
+        { profileId: "p32", status: "available", revision: current.definition.revision },
+      ]),
+    ).toEqual([]);
+    const exactFrame = await connection.sendFrame(request);
+    expect(exactFrame.byteLength).toBe(1_048_576);
+    const exactResult = object(result(parseRpcEnvelope(exactFrame)));
+    expect(exactResult["savedSidebar"]).toMatchObject({ state: { status: "ready" } });
+    expect(
+      store.save({ ...current.definition, displayName: "L".repeat(labelLength + 1) }, [
+        { profileId: "p32", status: "available", revision: current.definition.revision },
+      ]),
+    ).toEqual([]);
+    expect(result(parseRpcEnvelope(await connection.sendFrame(request)))).toMatchObject({
+      savedSidebar: { state: { status: "unavailable", reason: "projection-too-large" } },
+    });
+    expect(
+      store.save({ ...current.definition, displayName: "L".repeat(labelLength + 2048) }, [
+        { profileId: "p32", status: "available", revision: current.definition.revision },
+      ]),
+    ).toEqual([]);
+    expect(parseRpcEnvelope(await connection.sendFrame(request))).toMatchObject({
+      kind: "response",
+      error: { code: -32010 },
+    });
+  } finally {
+    await connection.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("saved sidebar committed publications survive recipient and later response failures", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-commit-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const startService = localService.startPrivateLocalService;
+  let channels = 0;
+  const senderFailure = vi
+    .spyOn(localService, "startPrivateLocalService")
+    .mockImplementation((input) =>
+      startService({
+        ...input,
+        onUserNoticeChannel: (id, sender) => {
+          const channel = ++channels;
+          input.onUserNoticeChannel?.(id, (frame) => {
+            if (channel !== 2 && channel % 2 === 1) return false;
+            if (channel !== 2) throw new Error("recipient failed");
+            return sender(frame);
+          });
+        },
+      }),
+    );
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const first = clients[0];
+    const second = clients[1];
+    if (!first || !second) throw new Error("clients missing");
+    const writer = createRemoteProfilePeer(first);
+    const observer = createRemoteProfilePeer(second);
+    const initial = await writer.openWorkspace();
+    await observer.openWorkspace();
+    let notices = 0;
+    let changed!: () => void;
+    observer.subscribeSavedSidebarChanges?.(() => {
+      notices++;
+      changed?.();
+    });
+    let noticed = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    const created = await writer.createProfile("Known created despite false recipient");
+    expect(created.status).toBe("created");
+    await noticed;
+    if (created.status !== "created") throw new Error("created control missing");
+    expect(notices).toBe(1);
+    const third = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(third);
+    await createRemoteProfilePeer(third).openWorkspace();
+    noticed = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    await writer.openProfileEditor(created.profile.id);
+    const guard = writer.getProfileEditorState(created.profile.id)?.guard;
+    if (!guard) throw new Error("save guard missing");
+    expect(await writer.saveProfileEditor(created.profile.id, guard)).toMatchObject({
+      result: { status: "saved" },
+    });
+    await noticed;
+    expect(notices).toBe(2);
+    const fourth = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(fourth);
+    await createRemoteProfilePeer(fourth).openWorkspace();
+    noticed = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    await writer.deleteProfile(created.profile.id);
+    await noticed;
+    const beforeDelete = notices;
+    const beforeDeleteRead = await observer.openWorkspace();
+    if (!("producer" in beforeDeleteRead.savedSidebar)) throw new Error("delete baseline missing");
+    noticed = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    const create = vi
+      .spyOn(ProfileDraftCatalog.prototype, "createProfile")
+      .mockImplementationOnce(() => {
+        throw new Error("fallback unavailable");
+      });
+    try {
+      const reply = await rpc(first, "client.profile.delete", {
+        profileId: initial.runtime.profile.id,
+      });
+      expect(reply).toMatchObject({ kind: "response", error: { code: -32010 } });
+      await noticed;
+      expect(
+        openPrivateProfileStore({ stateDirectory, workspaceDirectory }).loadProfile(
+          initial.runtime.profile.id,
+        ),
+      ).toEqual({ status: "deleted" });
+      expect(notices).toBeGreaterThan(beforeDelete);
+      expect(observer.getSavedSidebar?.(initial.runtime.profile.id)).toBeUndefined();
+      const afterDelete = await observer.openWorkspace();
+      if (!("producer" in afterDelete.savedSidebar))
+        throw new Error("committed delete read missing");
+      expect(afterDelete.savedSidebar.producer.sequence).toBe(
+        beforeDeleteRead.savedSidebar.producer.sequence + 1,
+      );
+    } finally {
+      create.mockRestore();
+    }
+    const recovered = await writer.createProfile("Explicit recovery");
+    expect(recovered.status).toBe("created");
+    expect(
+      openPrivateProfileStore({ stateDirectory, workspaceDirectory }).listProfiles(),
+    ).toHaveLength(1);
+    if (recovered.status !== "created") throw new Error("recovery missing");
+    await writer.selectProfile(recovered.profile.id);
+    const beforeFallback = await observer.openWorkspace();
+    if (!("producer" in beforeFallback.savedSidebar)) throw new Error("fallback baseline missing");
+    const loadFailure = vi
+      .spyOn(PrivateProfileCatalog.prototype, "loadProfile")
+      .mockImplementationOnce(() => {
+        throw new Error("post-fallback view unavailable");
+      });
+    try {
+      const expectedNotices = notices + 2;
+      const bothNoticed = new Promise<void>((resolve) => {
+        changed = () => {
+          if (notices >= expectedNotices) resolve();
+        };
+      });
+      const reply = await rpc(first, "client.profile.delete", { profileId: recovered.profile.id });
+      expect(reply).toMatchObject({ kind: "response", error: { code: -32010 } });
+      const stored = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+      expect(stored.loadProfile(recovered.profile.id)).toEqual({ status: "deleted" });
+      expect(stored.listProfiles()).toHaveLength(1);
+      await bothNoticed;
+      const read = await observer.openWorkspace();
+      expect(read.savedSidebar).toMatchObject({
+        state: { status: "unavailable", reason: "profile-deleted" },
+      });
+      if (!("producer" in read.savedSidebar)) throw new Error("fallback publication read missing");
+      expect(read.savedSidebar.producer.sequence).toBe(
+        beforeFallback.savedSidebar.producer.sequence + 2,
+      );
+    } finally {
+      loadFailure.mockRestore();
+    }
+  } finally {
+    senderFailure.mockRestore();
+    for (const client of clients) await client.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("sidebar guarded whole profile save and discard disclose instructions name and layout scope", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-sidebar-editor-"));
