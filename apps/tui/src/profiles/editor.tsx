@@ -1471,7 +1471,10 @@ export function createProfileEditor(
       return (
         <AppShell
           style={{
-            layout: { height: { kind: "cells", value: rows } },
+            layout: {
+              width: { kind: "cells", value: columns },
+              height: { kind: "cells", value: rows },
+            },
             ...(palette
               ? {
                   paint: {

@@ -4,6 +4,8 @@ import { createAppSource, createControllerSource } from "sytui";
 import { randomUUID } from "node:crypto";
 import {
   AppShell,
+  Button,
+  Dialog,
   Panel,
   Stack,
   StatusBar,
@@ -15,6 +17,9 @@ import {
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+import type { PrivateSavedSidebarRead } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { selectSidebarModules } from "./sidebar-layout.ts";
+import { allocateNodeId } from "../presentation/node-id.ts";
 import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
 import { createTranscriptNavigation } from "../transcript/navigation.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
@@ -74,6 +79,7 @@ export function createRuntimeClientShell(
   getPalette: () => PresentationPalette | undefined = () => undefined,
   presentation: "full" | "minimal" = "full",
   submitKey?: MultilineComposerOptions["submitKey"],
+  getSavedSidebar?: () => PrivateSavedSidebarRead | undefined,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -91,6 +97,8 @@ export function createRuntimeClientShell(
   let sendError = false;
   let sending = false;
   let disposed = false;
+  let contextDetailsOpen = false;
+  const contextDetailsInvoker = allocateNodeId();
   let admissionObserved = false;
   let observeAdmission: ((next: RuntimeClientSnapshot) => void) | undefined;
   let pendingAdmission:
@@ -172,6 +180,18 @@ export function createRuntimeClientShell(
           : {};
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
+      const savedSidebar = getSavedSidebar?.();
+      const sidebarState = savedSidebar?.state;
+      const runtimeModule =
+        !getSavedSidebar || sidebarState?.status === "ready"
+          ? selectSidebarModules(
+              sidebarState?.status === "ready" ? sidebarState.value?.modules : undefined,
+            )[0]
+          : undefined;
+      const sidebarNotice =
+        getSavedSidebar && sidebarState?.status !== "ready"
+          ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
+          : undefined;
       const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
@@ -224,6 +244,35 @@ export function createRuntimeClientShell(
             text={execution?.generation ?? "none"}
           />
         </Panel>
+      );
+      const detailsButton = (
+        <Button
+          id={contextDetailsInvoker}
+          label="Runtime context details"
+          commandId="session.context.details"
+          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+        />
+      );
+      const contextModule = runtimeModule?.effectiveVisible ? (
+        runtimeModule.preference.expanded && !contextDetailsOpen ? (
+          runtimePanel
+        ) : (
+          <Panel label="Runtime context">{detailsButton}</Panel>
+        )
+      ) : null;
+      const detailsDialog = (
+        <Dialog
+          open={contextDetailsOpen}
+          label="Runtime context details"
+          title="Runtime context details"
+          columns={columns}
+          invokerId={contextDetailsInvoker}
+          closeCommandId="session.context.close"
+          closeOnEscape={true}
+        >
+          {runtimePanel}
+          <Button label="Close runtime context details" commandId="session.context.close" />
+        </Dialog>
       );
       const approvalsPanel = (
         <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
@@ -279,12 +328,14 @@ export function createRuntimeClientShell(
                 palette.textDisplay,
               )}
             />
+            {sidebarNotice ? <Text text={sidebarNotice} /> : null}
+            {detailsButton}
             <Panel
               {...fullSurfaceStyle(palette.canvas)}
               className="col grow overflow-clip"
               label="conversation"
             >
-              {transcript.view(columns, Math.max(0, rows - 9))}
+              {transcript.view(columns, Math.max(0, rows - 10 - (sidebarNotice ? 1 : 0)))}
             </Panel>
             <Panel
               {...fullSurfaceStyle(palette.surface)}
@@ -299,6 +350,7 @@ export function createRuntimeClientShell(
                 />
               )}
             </Panel>
+            {detailsDialog}
           </Stack>
         );
       }
@@ -348,23 +400,8 @@ export function createRuntimeClientShell(
             </Stack>
           }
           navbarLabel="runtime client header"
-          {...(sidebarVisible
-            ? {
-                sidebar: (
-                  <Stack
-                    {...fullSurfaceStyle(palette.surface)}
-                    className={cx("col", "gap-1", "bg-surface")}
-                    direction="column"
-                    gap={1}
-                  >
-                    {runtimePanel}
-                    {approvalsPanel}
-                  </Stack>
-                ),
-              }
-            : {})}
           sidebarLabel="session details"
-          sidebarOpen={sidebarVisible}
+          sidebarOpen={false}
           sidebarWidth={20}
           sidebarNarrowMode="drawer"
           contentLabel="runtime session content"
@@ -428,87 +465,89 @@ export function createRuntimeClientShell(
           }
           statusBarLabel="session status"
         >
-          <Stack
-            className={cx(
-              "col",
-              compactContent || gap === 0 ? undefined : `gap-${gap}`,
-              "h-full",
-              "overflow-clip",
-            )}
-            direction="column"
-            gap={compactContent ? 0 : gap}
-          >
-            {compactContent ? (
-              <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
-                <Panel label="runtime context">
-                  <Text
-                    style={compactLineStyle}
-                    text={displayAppearanceText(
-                      `Profile: ${current.profile.label} · ${current.profile.id}`,
-                      palette.textDisplay,
-                    )}
-                  />
-                  <Text
-                    style={compactLineStyle}
-                    text={displayAppearanceText(
-                      `Run: ${execution?.runId ?? "none"} · generation: ${execution?.generation ?? "none"}`,
-                      palette.textDisplay,
-                    )}
-                  />
-                </Panel>
-                <Panel label="approvals">
-                  <Text
-                    style={compactLineStyle}
-                    text={displayAppearanceText(
-                      pending.length === 0
-                        ? "No pending approvals · Info only"
-                        : `${pending.length} pending · ${firstPending?.approvalId ?? "unknown"} · run ${firstPending?.execution.runId ?? "unknown"}${pending.length > 1 ? ` · +${pending.length - 1} more` : ""} · Info only`,
-                      palette.textDisplay,
-                    )}
-                  />
-                </Panel>
-              </Stack>
-            ) : !sidebarVisible ? (
-              <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
-                {runtimePanel}
+          <Stack direction="row" className="row grow h-full overflow-clip">
+            {sidebarVisible && runtimeModule?.preference.side !== "right" ? (
+              <Stack direction="column" style={{ layout: { width: { kind: "cells", value: 20 } } }}>
+                {contextModule}
                 {approvalsPanel}
               </Stack>
             ) : null}
-            <Panel
-              {...fullSurfaceStyle(palette.surface)}
+            <Stack
               className={cx(
                 "col",
-                compactContent ? undefined : "gap-1",
-                compactContent ? undefined : "py-1",
-                "bg-surface",
-                "border-border",
                 "grow",
+                compactContent || gap === 0 ? undefined : `gap-${gap}`,
+                "h-full",
                 "overflow-clip",
               )}
-              label="conversation"
+              direction="column"
+              gap={compactContent ? 0 : gap}
             >
-              {transcript.view(contentColumns, transcriptRows)}
-            </Panel>
-            <Panel
-              {...fullSurfaceStyle(palette.surface)}
-              className={cx(
-                "col",
-                compactContent ? undefined : "gap-1",
-                compactContent ? undefined : "py-1",
-                "bg-surface",
-                "border-border",
-              )}
-              label="message composer"
-            >
-              {composer.source.render(composer.source.getSnapshot(), context)}
-              {displayedComposerMessage === undefined ? null : (
-                <Text
-                  {...textProps(palette.coral, undefined, "muted")}
-                  text={displayedComposerMessage}
-                />
-              )}
-            </Panel>
+              {sidebarNotice ? <Text text={sidebarNotice} /> : null}
+              {compactContent ? (
+                <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
+                  {detailsButton}
+                  <Panel label="approvals">
+                    <Text
+                      style={compactLineStyle}
+                      text={displayAppearanceText(
+                        pending.length === 0
+                          ? "No pending approvals · Info only"
+                          : `${pending.length} pending · ${firstPending?.approvalId ?? "unknown"} · run ${firstPending?.execution.runId ?? "unknown"}${pending.length > 1 ? ` · +${pending.length - 1} more` : ""} · Info only`,
+                        palette.textDisplay,
+                      )}
+                    />
+                  </Panel>
+                </Stack>
+              ) : !sidebarVisible ? (
+                <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
+                  {detailsButton}
+                  {approvalsPanel}
+                </Stack>
+              ) : null}
+              <Panel
+                {...fullSurfaceStyle(palette.surface)}
+                className={cx(
+                  "col",
+                  compactContent ? undefined : "gap-1",
+                  compactContent ? undefined : "py-1",
+                  "bg-surface",
+                  "border-border",
+                  "grow",
+                  "overflow-clip",
+                )}
+                label="conversation"
+              >
+                {transcript.view(contentColumns, transcriptRows)}
+              </Panel>
+              <Panel
+                {...fullSurfaceStyle(palette.surface)}
+                className={cx(
+                  "col",
+                  compactContent ? undefined : "gap-1",
+                  compactContent ? undefined : "py-1",
+                  "bg-surface",
+                  "border-border",
+                )}
+                label="message composer"
+              >
+                {composer.source.render(composer.source.getSnapshot(), context)}
+                {displayedComposerMessage === undefined ? null : (
+                  <Text
+                    {...textProps(palette.coral, undefined, "muted")}
+                    text={displayedComposerMessage}
+                  />
+                )}
+              </Panel>
+            </Stack>
+            {sidebarVisible && runtimeModule?.preference.side === "right" ? (
+              <Stack direction="column" style={{ layout: { width: { kind: "cells", value: 20 } } }}>
+                {contextModule}
+                {approvalsPanel}
+              </Stack>
+            ) : null}
           </Stack>
+          {detailsDialog}
         </AppShell>
       );
     },
@@ -646,7 +685,22 @@ export function createRuntimeClientShell(
       transcript.revealCapturedEntry(entry),
     source,
     get actions() {
-      return { ...transcript.actions, ...composer.actions };
+      return {
+        ...transcript.actions,
+        ...composer.actions,
+        "session.context.details": () => {
+          if (!disposed) {
+            contextDetailsOpen = true;
+            source.invalidate();
+          }
+        },
+        "session.context.close": () => {
+          if (!disposed) {
+            contextDetailsOpen = false;
+            source.invalidate();
+          }
+        },
+      };
     },
     submit,
     updateSnapshot(next: RuntimeClientSnapshot): void {
@@ -661,6 +715,7 @@ export function createRuntimeClientShell(
         !sameExecution(activeExecution(snapshot.projection), activeExecution(next.projection))
       ) {
         contextRevision++;
+        contextDetailsOpen = false;
       }
       snapshot = next;
       transcript.updateSnapshot(next);

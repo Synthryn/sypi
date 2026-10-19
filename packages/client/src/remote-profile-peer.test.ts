@@ -77,6 +77,472 @@ const savedField = (profileId: string, sequence: number, revision = "saved:1"): 
   },
 });
 
+function savedReaderHarness() {
+  const requests: {
+    method: string;
+    reply: (value: ControlObject) => void;
+    fail: () => void;
+    settled: Promise<void>;
+  }[] = [];
+  const entries = new Set<() => void>();
+  let closed: (() => void) | undefined;
+  let notify: ((frame: Uint8Array) => void) | undefined;
+  const connection: PrivateLocalConnection = {
+    sendFrame(frame) {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind !== "request") throw new Error("request missing");
+      let observed!: () => void;
+      const settled = new Promise<void>((resolve) => {
+        observed = resolve;
+      });
+      return new Promise((resolve, reject) => {
+        requests.push({
+          method: envelope.method,
+          settled,
+          reply: (value) => {
+            resolve(encodeRpcResponse(envelope.id, { result: value }));
+            observed();
+          },
+          fail: () => {
+            reject(new Error("private transport detail"));
+            observed();
+          },
+        });
+        const listeners = Array.from(entries);
+        for (const listener of listeners) listener();
+      });
+    },
+    onFrame(listener) {
+      notify = listener;
+      return () => {
+        notify = undefined;
+      };
+    },
+    onClose(listener) {
+      closed = listener;
+      return () => {
+        closed = undefined;
+      };
+    },
+    async close() {
+      closed?.();
+    },
+  };
+  const peer = createRemoteProfilePeer(connection);
+  function request(index: number) {
+    const pending = requests[index];
+    if (!pending) throw new Error(`request ${index} missing`);
+    return pending;
+  }
+  function refresh(profileId = "layout", runtimeId = "runtime", signal?: AbortSignal) {
+    const read = peer.refreshSavedSidebar?.bind(peer);
+    if (!read) throw new Error("saved reader missing");
+    return read({ runtimeId, profileId }, signal);
+  }
+  function entered(index: number): Promise<(typeof requests)[number]> {
+    return new Promise((resolve, reject) => {
+      const listener = (): void => {
+        const current = requests[index];
+        if (!current) return;
+        entries.delete(listener);
+        clearTimeout(timer);
+        resolve(current);
+      };
+      const timer = setTimeout(() => {
+        entries.delete(listener);
+        reject(new Error(`saved reader request ${index} did not enter`));
+      }, 5000);
+      entries.add(listener);
+      listener();
+    });
+  }
+  return {
+    peer,
+    connection,
+    requests,
+    request,
+    refresh,
+    entered,
+    savedNotice(sequence: number) {
+      notify?.(
+        encodeRpcNotification("runtime.profile.saved.changed", {
+          producer: { epoch: savedEpoch, sequence },
+        }),
+      );
+    },
+  };
+}
+
+it("saved sidebar notification before save acknowledgment waits for the accepted save cut", async () => {
+  const f = savedReaderHarness();
+  const initial = f.peer.openWorkspace();
+  f.request(0).reply({
+    ...workspaceView("layout", "initial"),
+    savedSidebar: savedField("layout", 1),
+  });
+  await initial;
+  const open = f.peer.openProfileEditor("layout");
+  f.request(1).reply(view("layout", "Original", "draft:1"));
+  await open;
+  const state = f.peer.getProfileEditorState("layout");
+  const guard = state?.guard;
+  if (!state || !guard) throw new Error("initial guarded editor missing");
+  let consumerRead: Promise<void> | undefined;
+  const unsubscribe = f.peer.subscribeSavedSidebarChanges?.(() => {
+    consumerRead = f.refresh();
+  });
+  try {
+    const save = f.peer.saveProfileEditor("layout", guard);
+    f.savedNotice(2);
+    expect(consumerRead).toBeDefined();
+    expect(f.requests).toHaveLength(3);
+    const savedEditor = view("layout", "Original", "draft:1")["editorState"];
+    if (!savedEditor || typeof savedEditor !== "object" || !("profileId" in savedEditor))
+      throw new Error("saved wire editor missing");
+    f.request(2).reply({
+      result: {
+        status: "saved",
+        editorState: { ...savedEditor, guard: null, savedRevision: "saved:2" },
+      },
+    });
+    const saved = await save;
+    expect(saved).toMatchObject({ result: { status: "saved", editorState: { guard: null } } });
+    const acceptedRead = consumerRead;
+    if (!acceptedRead) throw new Error("notice did not request a saved read");
+    const readRequest = await f.entered(3);
+    readRequest.reply({
+      ...workspaceView("layout", "not-adopted"),
+      savedSidebar: savedField("layout", 2, "saved:2"),
+    });
+    await acceptedRead;
+    expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+      state: { basis: { savedRevision: "saved:2" } },
+    });
+    expect(f.peer.getProfileEditorState("layout")?.guard).toBeNull();
+    expect(f.peer.getNextDestination("layout")).toBeNull();
+    const obsolete = f.refresh();
+    const selected = f.peer.selectProfile("other");
+    f.request(5).reply({
+      ...workspaceView("other", "current-owner"),
+      savedSidebar: savedField("other", 2),
+    });
+    expect((await selected).nextDestination).toMatchObject({
+      profileId: "other",
+      model: "current-owner",
+    });
+    f.request(4).reply({
+      ...workspaceView("layout", "obsolete"),
+      savedSidebar: savedField("layout", 2, "obsolete:1"),
+    });
+    await expect(obsolete).rejects.toMatchObject({ status: "stale" });
+    expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+      state: { basis: { savedRevision: "saved:2" } },
+    });
+    const current = f.refresh("other");
+    const currentRequest = await f.entered(6);
+    currentRequest.reply({
+      ...workspaceView("other", "not-adopted"),
+      savedSidebar: savedField("other", 2, "current:3"),
+    });
+    await current;
+    expect(f.peer.getSavedSidebar?.("other")).toMatchObject({
+      state: { profileId: "other", basis: { savedRevision: "current:3" } },
+    });
+  } finally {
+    unsubscribe?.();
+  }
+});
+
+it("saved sidebar background refresh preserves foreground workspace outcomes", async () => {
+  const f = savedReaderHarness();
+  const opened = f.peer.openWorkspace();
+  const deferred = f.refresh();
+  expect(f.requests).toHaveLength(1);
+  f.request(0).reply({
+    ...workspaceView("layout", "foreground"),
+    savedSidebar: savedField("layout", 1),
+  });
+  const snapshot = await opened;
+  expect(snapshot.runtime.profile.id).toBe("layout");
+  expect(snapshot.nextDestination).toMatchObject({ profileId: "layout", model: "foreground" });
+  f.request(1).reply({
+    ...workspaceView("layout", "must-not-publish"),
+    profiles: [],
+    savedSidebar: savedField("layout", 1, "external:2"),
+  });
+  await deferred;
+  expect(f.peer.listProfiles().map((profile) => profile.id)).toEqual(["layout", "other"]);
+  expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+    state: { basis: { savedRevision: "external:2" } },
+  });
+  const editor = f.peer.openProfileEditor("layout");
+  f.request(2).reply(view("layout", "Original", "draft:1"));
+  await editor;
+  const guard = f.peer.getProfileEditorState("layout")?.guard;
+  const isolated = f.refresh();
+  f.request(3).reply({
+    ...workspaceView("layout", "not-destination"),
+    profiles: [],
+    savedSidebar: savedField("layout", 1),
+  });
+  await isolated;
+  expect(f.peer.getNextDestination("layout")).toBeNull();
+  expect(f.peer.getProfileEditorState("layout")?.guard).toEqual(guard);
+  expect(f.peer.listProfiles().map((profile) => profile.id)).toEqual(["layout", "other"]);
+  const background = f.refresh();
+  const selected = f.peer.selectProfile("other");
+  f.request(5).reply({
+    ...workspaceView("other", "selected"),
+    savedSidebar: savedField("other", 2),
+  });
+  expect((await selected).nextDestination).toMatchObject({ profileId: "other", model: "selected" });
+  f.request(4).reply({
+    ...workspaceView("layout", "obsolete"),
+    savedSidebar: savedField("layout", 1),
+  });
+  await expect(background).rejects.toMatchObject({ status: "stale" });
+  expect(f.peer.getProfileEditorState("layout")?.guard).toEqual(guard);
+  expect(f.peer.getNextDestination("layout")).toBeNull();
+  const deleted = f.peer.deleteProfile("layout");
+  const afterDelete = f.refresh("other");
+  expect(f.requests).toHaveLength(7);
+  f.request(6).reply({
+    deleted: true,
+    snapshot: { ...workspaceView("other", "after-delete"), savedSidebar: savedField("other", 3) },
+  });
+  const deletedSnapshot = await deleted;
+  expect(deletedSnapshot.runtime.profile.id).toBe("other");
+  expect(deletedSnapshot.nextDestination).toMatchObject({
+    model: "after-delete",
+    profileId: "other",
+  });
+  expect(f.peer.getProfileEditorState("layout")).toBeUndefined();
+  f.request(7).reply({
+    ...workspaceView("other", "not-adopted"),
+    savedSidebar: savedField("other", 3, "after-delete:4"),
+  });
+  await afterDelete;
+  expect(f.peer.getSavedSidebar?.("other")).toMatchObject({
+    state: { basis: { savedRevision: "after-delete:4" } },
+  });
+});
+
+it("late saved-only replies preserve newer foreground and saved state", async () => {
+  const f = savedReaderHarness();
+  const old = f.refresh();
+  const fresh = f.peer.openWorkspace();
+  f.request(1).reply({
+    ...workspaceView("layout", "current"),
+    savedSidebar: savedField("layout", 2, "new:2"),
+  });
+  expect((await fresh).runtime.profile.id).toBe("layout");
+  const saved = f.peer.getSavedSidebar?.("layout");
+  f.request(0).fail();
+  await expect(old).rejects.toMatchObject({ status: "stale" });
+  expect(f.peer.getSavedSidebar?.("layout")).toBe(saved);
+  const sameSequence = f.refresh();
+  f.request(2).reply({
+    ...workspaceView("layout", "not-destination"),
+    savedSidebar: savedField("layout", 2, "external:3"),
+  });
+  await sameSequence;
+  expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+    state: { basis: { savedRevision: "external:3" } },
+  });
+});
+
+it("saved sidebar refresh validates owner and producer cuts", async () => {
+  const f = savedReaderHarness();
+  const wrongOwner = f.refresh("other");
+  f.request(0).reply({ ...workspaceView("layout", "wrong"), savedSidebar: savedField("other", 1) });
+  await expect(wrongOwner).rejects.toMatchObject({ status: "stale" });
+  expect(f.peer.getSavedSidebar?.("other")).toBeUndefined();
+  const wrongRuntime = f.refresh("layout", "replacement-runtime");
+  f.request(1).reply({
+    ...workspaceView("layout", "wrong-runtime"),
+    savedSidebar: savedField("layout", 1),
+  });
+  await expect(wrongRuntime).rejects.toMatchObject({ status: "stale" });
+  const accepted = f.refresh();
+  f.request(2).reply({
+    ...workspaceView("layout", "valid"),
+    savedSidebar: savedField("layout", 1),
+  });
+  await accepted;
+  const supersededByEditor = f.refresh();
+  const editor = f.peer.openProfileEditor("layout");
+  f.request(4).reply(view("layout", "Original", "draft:editor"));
+  await editor;
+  const guard = f.peer.getProfileEditorState("layout")?.guard;
+  f.request(3).reply({
+    ...workspaceView("layout", "before-editor"),
+    savedSidebar: savedField("layout", 1),
+  });
+  await expect(supersededByEditor).rejects.toMatchObject({ status: "stale" });
+  expect(f.peer.getProfileEditorState("layout")?.guard).toEqual(guard);
+  const invalidProducer = f.refresh();
+  f.request(5).reply({
+    ...workspaceView("layout", "invalid"),
+    savedSidebar: {
+      ...savedField("layout", 1),
+      producer: { epoch: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", sequence: 1 },
+    },
+  });
+  await invalidProducer;
+  expect(f.peer.getSavedSidebar?.("layout")).toBeUndefined();
+  const recovered = f.refresh();
+  f.request(6).reply({
+    ...workspaceView("layout", "valid"),
+    savedSidebar: savedField("layout", 1, "recovered:2"),
+  });
+  await recovered;
+  expect(f.peer.getSavedSidebar?.("layout")?.state.status).toBe("ready");
+});
+
+it("saved sidebar refresh retires pending demand on close", async () => {
+  const f = savedReaderHarness();
+  const foreground = f.peer.openWorkspace();
+  const deferred = f.refresh();
+  const outcome = Promise.allSettled([foreground, deferred]);
+  await f.connection.close();
+  f.request(0).reply({
+    ...workspaceView("layout", "closed"),
+    savedSidebar: savedField("layout", 1),
+  });
+  expect((await outcome).map((result) => result.status)).toEqual(["rejected", "rejected"]);
+  expect(f.requests).toHaveLength(1);
+  expect(f.peer.getSavedSidebar?.("layout")).toBeUndefined();
+  await expect(f.refresh()).rejects.toMatchObject({ status: "stale" });
+  expect(f.requests).toHaveLength(1);
+});
+
+it("saved sidebar demand reconciles the latest owner after foreground settlement", async () => {
+  const f = savedReaderHarness();
+  const selected = f.peer.selectProfile("other");
+  const obsolete = f.refresh("layout");
+  const obsoleteOutcome = Promise.allSettled([obsolete]);
+  const latest = f.refresh("other");
+  const coalesced = f.refresh("other");
+  expect(f.requests).toHaveLength(1);
+  f.request(0).reply({
+    ...workspaceView("other", "selected"),
+    savedSidebar: savedField("other", 1),
+  });
+  expect((await selected).runtime.profile.id).toBe("other");
+  expect((await obsoleteOutcome)[0]?.status).toBe("rejected");
+  expect(f.requests).toHaveLength(2);
+  f.request(1).reply({
+    ...workspaceView("other", "read-only"),
+    savedSidebar: savedField("other", 1, "external:2"),
+  });
+  await latest;
+  await coalesced;
+  expect(f.peer.getSavedSidebar?.("layout")).toBeUndefined();
+  expect(f.peer.getSavedSidebar?.("other")).toMatchObject({
+    state: { profileId: "other", basis: { savedRevision: "external:2" } },
+  });
+  expect(f.peer.listProfiles().map((profile) => profile.id)).toEqual(["layout", "other"]);
+});
+
+it("saved sidebar refresh cancellation withdraws only its owning demand", async () => {
+  const f = savedReaderHarness();
+  const alreadyWithdrawn = new AbortController();
+  alreadyWithdrawn.abort();
+  await expect(f.refresh("layout", "runtime", alreadyWithdrawn.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(f.requests).toHaveLength(0);
+  const foreground = f.peer.openWorkspace();
+  const first = new AbortController();
+  const second = new AbortController();
+  const withdrawn = f.refresh("layout", "runtime", first.signal);
+  const live = f.refresh("layout", "runtime", second.signal);
+  first.abort();
+  await expect(withdrawn).rejects.toMatchObject({ name: "AbortError" });
+  f.request(0).reply({
+    ...workspaceView("layout", "foreground"),
+    savedSidebar: savedField("layout", 1),
+  });
+  expect((await foreground).nextDestination).toMatchObject({ model: "foreground" });
+  expect(f.requests).toHaveLength(2);
+  f.request(1).reply({
+    ...workspaceView("layout", "not-adopted"),
+    savedSidebar: savedField("layout", 1, "shared:2"),
+  });
+  await live;
+  second.abort();
+  const shared = f.peer.getSavedSidebar?.("layout");
+  expect(shared).toMatchObject({ state: { basis: { savedRevision: "shared:2" } } });
+
+  const heldForeground = f.peer.openWorkspace();
+  const sole = new AbortController();
+  const queued = f.refresh("layout", "runtime", sole.signal);
+  sole.abort();
+  await expect(queued).rejects.toMatchObject({ name: "AbortError" });
+  f.request(2).reply({
+    ...workspaceView("layout", "still-permitted"),
+    savedSidebar: savedField("layout", 1, "foreground:3"),
+  });
+  expect((await heldForeground).runtime.profile.id).toBe("layout");
+  expect(f.requests).toHaveLength(3);
+  const previous = f.peer.getSavedSidebar?.("layout");
+
+  const inflightOwner = new AbortController();
+  const inflight = f.refresh("layout", "runtime", inflightOwner.signal);
+  inflightOwner.abort();
+  await expect(inflight).rejects.toMatchObject({ name: "AbortError" });
+  const replacement = f.refresh();
+  expect(f.requests).toHaveLength(4);
+  f.request(3).reply({
+    ...workspaceView("layout", "withdrawn"),
+    savedSidebar: savedField("layout", 1, "must-not-publish"),
+  });
+  await f.request(3).settled;
+  expect(f.peer.getSavedSidebar?.("layout")).toBe(previous);
+  const replacementRequest = await f.entered(4);
+  replacementRequest.reply({
+    ...workspaceView("layout", "fresh"),
+    savedSidebar: savedField("layout", 1, "replacement:4"),
+  });
+  await replacement;
+  const replacementCut = f.peer.getSavedSidebar?.("layout");
+  expect(replacementCut).toMatchObject({ state: { basis: { savedRevision: "replacement:4" } } });
+  const failureOwner = new AbortController();
+  const failure = f.refresh("layout", "runtime", failureOwner.signal);
+  const failureRequest = await f.entered(5);
+  failureOwner.abort();
+  await expect(failure).rejects.toMatchObject({ name: "AbortError" });
+  failureRequest.fail();
+  await failureRequest.settled;
+  expect(f.peer.getSavedSidebar?.("layout")).toBe(replacementCut);
+  const current = f.refresh();
+  const currentRequest = await f.entered(6);
+  currentRequest.reply({
+    ...workspaceView("layout", "current"),
+    savedSidebar: savedField("layout", 1, "current:4"),
+  });
+  await current;
+  expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+    state: { basis: { savedRevision: "current:4" } },
+  });
+  const sharedAbort = new AbortController();
+  const sharedRemain = new AbortController();
+  const activeWithdrawn = f.refresh("layout", "runtime", sharedAbort.signal);
+  const activeLive = f.refresh("layout", "runtime", sharedRemain.signal);
+  expect(f.requests).toHaveLength(8);
+  sharedAbort.abort();
+  await expect(activeWithdrawn).rejects.toMatchObject({ name: "AbortError" });
+  f.request(7).reply({
+    ...workspaceView("layout", "shared-live"),
+    savedSidebar: savedField("layout", 1, "shared:5"),
+  });
+  await activeLive;
+  expect(f.requests).toHaveLength(8);
+  expect(f.peer.getSavedSidebar?.("layout")).toMatchObject({
+    state: { basis: { savedRevision: "shared:5" } },
+  });
+});
+
 it("saved sidebar replies cannot cross newer saves selections disconnects or editor guards", async () => {
   const pending: ((value: ControlObject) => void)[] = [];
   let notify: ((frame: Uint8Array) => void) | undefined;

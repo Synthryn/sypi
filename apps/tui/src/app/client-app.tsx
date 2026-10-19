@@ -92,6 +92,9 @@ export interface ClientWorkspaceOptions {
         | "getSessionContributors"
         | "getSavedSessionRequests"
         | "pageSavedSessionRequests"
+        | "getSavedSidebar"
+        | "subscribeSavedSidebarChanges"
+        | "refreshSavedSidebar"
       >
     >;
   readonly requestResync: (reason: string) => void;
@@ -721,12 +724,95 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     currentPalette,
     options.presentationMode ?? "full",
     options.submitKey,
+    () => {
+      if (
+        disposed ||
+        !transportAvailable ||
+        runtimeSnapshot.connection !== "connected" ||
+        runtimeSnapshot.projection.identity.runtimeId !==
+          options.initialSnapshot.projection.identity.runtimeId
+      )
+        return undefined;
+      const read = options.profilePeer.getSavedSidebar?.(runtimeSnapshot.profile.id);
+      return read?.state.profileId === runtimeSnapshot.profile.id ? read : undefined;
+    },
   );
+  let savedSidebarRead: Promise<void> | undefined;
+  let savedSidebarReadOwner: string | undefined;
+  let savedSidebarInterest: AbortController | undefined;
+  let savedSidebarDirty = false;
+  let savedSidebarReady = false;
+  function withdrawSavedSidebar(): void {
+    const interest = savedSidebarInterest;
+    savedSidebarInterest = undefined;
+    savedSidebarRead = undefined;
+    savedSidebarReadOwner = undefined;
+    savedSidebarDirty = false;
+    interest?.abort();
+  }
+  function refreshSavedSidebar(): void {
+    if (disposed || !transportAvailable || runtimeSnapshot.connection !== "connected") return;
+    shell.source.invalidate?.();
+    if (
+      runtimeSnapshot.projection.identity.runtimeId !==
+      options.initialSnapshot.projection.identity.runtimeId
+    )
+      return;
+    if (options.profilePeer.getSavedSidebar?.(runtimeSnapshot.profile.id)) return;
+    savedSidebarDirty = true;
+    const ownerKey = `${runtimeSnapshot.projection.identity.runtimeId}\0${runtimeSnapshot.profile.id}`;
+    if (savedSidebarRead && savedSidebarReadOwner === ownerKey) return;
+    const refresh = options.profilePeer.refreshSavedSidebar?.bind(options.profilePeer);
+    if (!refresh || !options.profilePeer.getSavedSidebar) return;
+    savedSidebarDirty = false;
+    const profileId = runtimeSnapshot.profile.id;
+    const runtimeId = runtimeSnapshot.projection.identity.runtimeId;
+    const interest = new AbortController();
+    savedSidebarInterest = interest;
+    let request: Promise<void>;
+    try {
+      request = refresh({ runtimeId, profileId }, interest.signal);
+    } catch {
+      withdrawSavedSidebar();
+      savedSidebarDirty = false;
+      return;
+    }
+    savedSidebarRead = request;
+    savedSidebarReadOwner = ownerKey;
+    const settled = (): void => {
+      if (savedSidebarRead !== request) return;
+      savedSidebarRead = undefined;
+      if (savedSidebarInterest === interest) savedSidebarInterest = undefined;
+      if (disposed || !transportAvailable || runtimeSnapshot.connection !== "connected") return;
+      if (
+        runtimeSnapshot.profile.id === profileId &&
+        runtimeSnapshot.projection.identity.runtimeId === runtimeId
+      )
+        shell.source.invalidate?.();
+      if (savedSidebarDirty) refreshSavedSidebar();
+    };
+    // The peer owns producer/cache fencing. Never apply a sidebar refresh as a session snapshot.
+    void request.then(
+      () => {
+        settled();
+        return undefined;
+      },
+      () => {
+        settled();
+        return undefined;
+      },
+    );
+  }
   const session = createClientSession(
     (snapshot) => {
       if (disposed) return;
+      const ownerChanged =
+        runtimeSnapshot.profile.id !== snapshot.profile.id ||
+        runtimeSnapshot.projection.identity.runtimeId !== snapshot.projection.identity.runtimeId;
+      if (ownerChanged) withdrawSavedSidebar();
       runtimeSnapshot = snapshot;
       shell.updateSnapshot(snapshot);
+      if (savedSidebarReady && ownerChanged) refreshSavedSidebar();
     },
     (reason) => {
       if (!disposed) options.requestResync(reason);
@@ -3256,6 +3342,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       globalSearch?.dispose();
       transientUsage = undefined;
       unsubscribeShell();
+      unsubscribeSavedSidebar?.();
+      withdrawSavedSidebar();
       stopEditor();
       appSource.dispose();
       shell.dispose();
@@ -3312,6 +3400,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     detachSavedUsage();
     closeAdmissionPreview();
     transportAvailable = false;
+    withdrawSavedSidebar();
     session.setConnection("disconnected");
     if (approval) {
       approvalStatus = approvalPending
@@ -3531,7 +3620,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     refreshTranscriptActions();
     invalidate();
   });
+  const unsubscribeSavedSidebar =
+    options.profilePeer.subscribeSavedSidebarChanges?.(refreshSavedSidebar);
   createEditor();
+  savedSidebarReady = true;
+  refreshSavedSidebar();
 
   return {
     actions,
@@ -3796,6 +3889,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     ): void {
       if (disposed) return;
       const runtime = transportAvailable ? next : { ...next, connection: "disconnected" as const };
+      const ownerChanged =
+        runtimeSnapshot.profile.id !== runtime.profile.id ||
+        runtimeSnapshot.projection.identity.runtimeId !== runtime.projection.identity.runtimeId;
       const result = session.replaceSnapshot(frame, runtime);
       if (result.status !== "applied") {
         options.requestResync("runtime-snapshot-rejected");
@@ -3807,6 +3903,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       else if (nextStop) stopProjectionNeedsResync = true;
       nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
       shell.updateSnapshot(runtime);
+      if (!ownerChanged) refreshSavedSidebar();
       if (pendingApproval) {
         view = "approval";
         setApproval(
