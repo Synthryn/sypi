@@ -2058,6 +2058,7 @@ void test("workspace Stop targets current request and waits for terminal", async
         submissionId,
         execution: { ...execution },
         status: "stopped",
+        outcomeUnknown: true,
         snapshot: {},
       }),
     );
@@ -2111,7 +2112,7 @@ void test("workspace Stop targets current request and waits for terminal", async
       { identity: history, submissionId: "submission-work", execution: firstExecution },
     ]);
     assert.match(renderer.screen.captureText(), /Requesting stop/u);
-    assert.doesNotMatch(renderer.screen.captureText(), /Stopped · reconcile/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /Stopped · outcome unknown/u);
     receiveStopState("submission-work", firstExecution, "stopping");
     await renderer.user.idle();
     assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
@@ -2142,7 +2143,7 @@ void test("workspace Stop targets current request and waits for terminal", async
 
     receiveStoppedTerminal("submission-work", firstExecution);
     await renderer.user.idle();
-    assert.match(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
+    assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
     assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
 
     assert.deepEqual(
@@ -2172,7 +2173,7 @@ void test("workspace Stop targets current request and waits for terminal", async
       { identity: history, submissionId: "submission-research", execution: secondExecution },
     ]);
     assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
-    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
+    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
     receiveStopState("submission-research", secondExecution, "stopping");
     await renderer.user.idle();
     assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
@@ -2180,12 +2181,12 @@ void test("workspace Stop targets current request and waits for terminal", async
     receiveStoppedTerminal("submission-work", firstExecution);
     await renderer.user.idle();
     assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
-    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
+    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
 
     receiveStoppedTerminal("submission-research", secondExecution);
     await renderer.user.idle();
-    assert.match(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
-    assert.match(renderer.screen.captureText(), /failed: Stopped · reconcile status/u);
+    assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
+    assert.match(renderer.screen.captureText(), /failed: Stopped · outcome unknown/u);
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {
     assert.equal(renderer.dispose().ok, true);

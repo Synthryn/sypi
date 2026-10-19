@@ -292,7 +292,7 @@ export interface PrivateRuntimeSnapshot {
   readonly transcript: readonly {
     readonly id: string;
     readonly kind: "assistant";
-    readonly status: "completed" | "failed";
+    readonly status: "completed" | "failed" | "cancelled";
     readonly title: string;
     readonly content: string;
   }[];
@@ -1147,8 +1147,14 @@ function visibleTranscriptEntries(
     entry: {
       id: `assistant-${view.submissionId}`,
       kind: "assistant" as const,
-      status: view.status === "completed" ? ("completed" as const) : ("failed" as const),
-      title: view.status === "completed" ? "assistant" : "saved run status",
+      status:
+        view.status === "completed"
+          ? ("completed" as const)
+          : view.status === "stopped"
+            ? ("cancelled" as const)
+            : ("failed" as const),
+      title:
+        view.status === "completed" || view.status === "stopped" ? "assistant" : "saved run status",
       content:
         (view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(0, MAX_HISTORY_TEXT) ??
         (view.effectStatus === "outcome-unknown"
@@ -4052,17 +4058,26 @@ export async function startPrivateRuntimeApplication(
               });
             }
             const result = outcome;
-            const stopped = activeTurn.controller.signal.aborted || result?.status === "stopped";
+            const stopped = result?.status === "stopped";
+            const interrupted = stopped || activeTurn.controller.signal.aborted;
             const status = stopped
-              ? "reconciliation-required"
-              : (result?.status ?? "reconciliation-required");
+              ? "stopped"
+              : interrupted
+                ? "reconciliation-required"
+                : (result?.status ?? "reconciliation-required");
             const text =
-              result?.status === "completed" ? result.text : stopped ? capturedText : undefined;
+              result?.status === "completed"
+                ? result.text
+                : stopped
+                  ? (capturedText ?? "")
+                  : interrupted
+                    ? capturedText
+                    : undefined;
             const saved = await storeView(
               current,
               admitted,
               status,
-              status === "completed" ? text : undefined,
+              status === "completed" || status === "stopped" ? text : undefined,
               journal,
               views,
             );
@@ -4072,10 +4087,11 @@ export async function startPrivateRuntimeApplication(
                 current,
                 admitted,
                 actualExecution,
-                stopped ? "cancelled" : "failed",
+                interrupted ? "cancelled" : "failed",
                 text,
                 sendFrame,
                 connectionId,
+                interrupted && !stopped,
               );
               return admittedResult.response;
             }
@@ -4083,10 +4099,11 @@ export async function startPrivateRuntimeApplication(
               current,
               admitted,
               actualExecution,
-              stopped ? "cancelled" : status === "completed" ? "completed" : "failed",
+              interrupted ? "cancelled" : status === "completed" ? "completed" : "failed",
               text,
               sendFrame,
               connectionId,
+              interrupted && !stopped,
             );
             return admittedResult.response;
           } catch {
@@ -4139,6 +4156,7 @@ export async function startPrivateRuntimeApplication(
       | "invalid-tool-batch"
       | "continuation-required"
       | "reconciliation-required"
+      | "stopped"
       | "context-unavailable",
     text: string | undefined,
     currentJournal: Journal,
@@ -4172,6 +4190,7 @@ export async function startPrivateRuntimeApplication(
     text: string | undefined,
     sendFrame: (frame: Uint8Array) => boolean,
     connectionId: string,
+    outcomeUnknown = false,
   ): void {
     const submissionId = admitted.admission.scope.submissionId;
     appendEvent(current, { kind: "submission.terminal", submissionId, outcome }, sendFrame);
@@ -4201,6 +4220,7 @@ export async function startPrivateRuntimeApplication(
       execution,
       status: outcome === "cancelled" ? "stopped" : outcome,
       ...(text === undefined ? {} : { text }),
+      ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
       snapshot: snapshotFor(
         current,
         profileCatalog,

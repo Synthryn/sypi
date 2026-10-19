@@ -142,6 +142,7 @@ interface StopTarget {
 interface StopRequest {
   readonly target: StopTarget;
   readonly status: "sending" | "pending" | "unknown" | "stopped";
+  readonly outcomeUnknown?: boolean;
 }
 
 type CommandRecoveryTarget =
@@ -2337,7 +2338,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (stopRequest?.status === "unknown") return "Stop unconfirmed";
     if (stopRequest?.status === "sending") return "Requesting stop";
     if (stopRequest?.status === "pending") return "Stop pending";
-    if (stopRequest?.status === "stopped") return "Stopped · reconcile";
+    if (stopRequest?.status === "stopped")
+      return stopRequest.outcomeUnknown ? "Stopped · outcome unknown" : "Stopped";
     if (options.approvalPeer) return "Run active · Stop available";
     return "No active run";
   }
@@ -2620,7 +2622,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             ? "Stop unconfirmed"
             : stopRequest?.status === "stopped" &&
                 (!activeStop || sameStopTarget(stopRequest.target, activeStop))
-              ? "Stopped · reconcile"
+              ? stopRequest.outcomeUnknown
+                ? "Stopped · outcome unknown"
+                : "Stopped"
               : activeStop && !options.approvalPeer
                 ? "Stop unavailable"
                 : "";
@@ -3719,7 +3723,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
           stopRequest =
             params["status"] === "stopped"
-              ? { target: settledTarget, status: "stopped" }
+              ? {
+                  target: settledTarget,
+                  status: "stopped",
+                  outcomeUnknown: params["outcomeUnknown"] === true,
+                }
               : undefined;
         }
         if (settlesApproval) setApproval(null, "File decision settled");
@@ -3732,11 +3740,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
         const id = `assistant-${settledTarget.submissionId}`;
         const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
+        const stoppedCleanly = params["status"] === "stopped" && params["outcomeUnknown"] !== true;
         const content =
-          typeof params["text"] === "string"
+          typeof params["text"] === "string" && params["text"] !== ""
             ? params["text"]
             : params["status"] === "stopped"
-              ? "Stopped · reconcile status"
+              ? stoppedCleanly
+                ? "Stopped before any reply"
+                : "Stopped · outcome unknown"
               : (existing?.content ?? "Run finished without a saved reply");
         const next: RuntimeClientSnapshot = {
           ...runtimeSnapshot,
@@ -3745,7 +3756,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             {
               id,
               kind: "assistant",
-              status: params["status"] === "completed" ? "completed" : "failed",
+              status:
+                params["status"] === "completed"
+                  ? "completed"
+                  : stoppedCleanly
+                    ? "cancelled"
+                    : "failed",
               title: "assistant",
               content,
             },

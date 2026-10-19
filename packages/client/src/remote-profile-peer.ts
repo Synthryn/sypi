@@ -525,12 +525,12 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
         throw new Error("private runtime returned an invalid transcript entry");
       }
       const status = entry["status"];
-      if (status !== "completed" && status !== "failed")
+      if (status !== "completed" && status !== "failed" && status !== "cancelled")
         throw new Error("private runtime returned an invalid transcript status");
       return {
         id: entry["id"],
         kind: "assistant" as const,
-        status: status as "completed" | "failed",
+        status: status as "completed" | "failed" | "cancelled",
         title: entry["title"],
         content: entry["content"],
       };

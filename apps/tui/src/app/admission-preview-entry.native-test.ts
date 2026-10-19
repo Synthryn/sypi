@@ -423,11 +423,12 @@ void test("workspace admission preview preserves current work and drafts", async
           execution: { ...initial.stop.execution },
           submissionId: initial.stop.submissionId,
           status: "stopped",
+          outcomeUnknown: true,
           snapshot: {},
         }),
       );
       await current.idle();
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       assert.match(renderer.screen.captureText(), /Admission preview/u);
       await current.activateButtonByKeyboard("Close", "session.admission.preview.close");
       assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);

@@ -209,13 +209,14 @@ function fixture(withDecision: boolean | "file" = false) {
         ).ok,
       );
     },
-    terminal(submissionId: string) {
+    terminal(submissionId: string, stoppedText?: string) {
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.terminal", {
           identity,
           execution,
           submissionId,
           status: "stopped",
+          ...(stoppedText === undefined ? { outcomeUnknown: true } : { text: stoppedText }),
           snapshot: {},
         }),
       );
@@ -269,7 +270,7 @@ void test(
       assert.equal(current.stops.length, 1);
       current.terminal(target.submissionId);
       await renderer.user.idle();
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       assert.equal(current.stops.length, 1);
       assert.deepEqual(current.decisions, []);
       const nextExecution = {
@@ -466,7 +467,7 @@ void test(
       assert.deepEqual(current.decisions, []);
       current.terminal(target.submissionId);
       await renderer.user.idle();
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       await assertCommandDisclosure();
       assert.deepEqual(current.decisions, []);
       workspace.disconnect();
@@ -516,6 +517,13 @@ void test(
       await renderer.user.keyboard({ key: "Escape" });
       await renderer.user.idle();
       assert.equal(current.stops.length, 1);
+      current.terminal(target.submissionId, "Partial answer before stop");
+      await renderer.user.idle();
+      const settled = renderer.screen.captureText();
+      assert.match(settled, /^\s*Stopped\s*$/mu);
+      assert.doesNotMatch(settled, /outcome unknown/u);
+      assert.match(settled, /cancelled: Partial answer before stop/u);
+      assert.match(settled, /retain toolbar draft/u);
     } finally {
       current.dispose();
     }
@@ -556,7 +564,7 @@ void test(
       current.terminal(target.submissionId);
       await renderer.user.idle();
       assert.equal(workspace.getPendingApproval(), null);
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       assert.deepEqual(current.decisions, []);
       assert.deepEqual(current.sent, []);
       await current.click("Session");

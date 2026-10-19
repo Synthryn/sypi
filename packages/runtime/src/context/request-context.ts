@@ -1563,6 +1563,22 @@ export async function completeConversationSubmission(
   if (!completed) return;
 }
 
+/**
+ * Closes a user-stopped turn so the next message continues its context. The interrupted model
+ * request keeps its unknown outcome; any other effect without an outcome keeps the submission open.
+ */
+export async function closeStoppedConversation(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+  interruptedRequestId?: string,
+): Promise<boolean> {
+  try {
+    return await journal.conversation.completeSubmission(scopeOf(admitted), interruptedRequestId);
+  } catch {
+    return false;
+  }
+}
+
 export async function completeRefusedConversationIfSafe(
   journal: OpenJournal,
   admitted: AdmittedSubmission,

@@ -972,11 +972,20 @@ export async function openJournal(databasePath: string): Promise<
       });
       return decodeConversationRecord(record);
     },
-    completeSubmission: async (unverifiedScope) => {
+    completeSubmission: async (unverifiedScope, interruptedEffectId) => {
       const scope = prepareConversationScope(unverifiedScope);
+      if (
+        interruptedEffectId !== undefined &&
+        (typeof interruptedEffectId !== "string" ||
+          interruptedEffectId.length === 0 ||
+          interruptedEffectId.length > 256 ||
+          interruptedEffectId.includes("\0"))
+      )
+        throw new TypeError("interrupted effect identity is invalid");
       const completion = await request<ConversationCompletion>({
         type: "conversation-complete",
         scope,
+        ...(interruptedEffectId === undefined ? {} : { interruptedEffectId }),
       });
       return completion.completed;
     },

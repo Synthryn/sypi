@@ -242,6 +242,7 @@ void test(
           execution,
           submissionId: target.submissionId,
           status: "stopped",
+          outcomeUnknown: true,
           snapshot: {},
           text: "original A result",
           ...overrides,
@@ -297,7 +298,7 @@ void test(
       terminal();
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /No pending file approval/u);
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       assert.doesNotMatch(renderer.screen.captureText(), /original A result/u);
       assert.deepEqual(decisions, []);
       assert.ok(resyncs.includes("invalid-runtime-terminal-target"));

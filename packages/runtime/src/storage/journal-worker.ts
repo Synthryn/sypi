@@ -192,7 +192,11 @@ export type JournalCommand =
       readonly afterSessionId: string | null;
     }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
-  | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
+  | {
+      readonly type: "conversation-complete";
+      readonly scope: ConversationScope;
+      readonly interruptedEffectId?: string;
+    }
   | { readonly type: "conversation-read-assistant-text"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
   | {
@@ -1655,9 +1659,12 @@ function appendConversationRecord(
   });
 }
 
+// A user-stopped turn may close while its interrupted model request stays outcome-unknown; any
+// other unresolved effect still blocks completion.
 function completeConversationSubmission(
   database: Database,
   scope: ConversationScope,
+  interruptedEffectId?: string,
 ): ConversationCompletion {
   return transaction(database, () => {
     const submission = conversationSubmission(database, scope);
@@ -1682,9 +1689,9 @@ function completeConversationSubmission(
       .prepare(
         `SELECT 1 AS present FROM journal_effects
          WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
-           AND submission_id = ? AND outcome IS NULL LIMIT 1`,
+           AND submission_id = ? AND outcome IS NULL AND effect_id IS NOT ? LIMIT 1`,
       )
-      .get(...identityValues(scope));
+      .get(...identityValues(scope), interruptedEffectId ?? null);
     if (unresolvedEffect) conflict("conversation submission has an effect with unknown outcome");
     const updated = database
       .prepare(
@@ -2285,7 +2292,11 @@ async function startWorker(databasePath: string): Promise<void> {
             value = appendConversationRecord(database, message.write);
             break;
           case "conversation-complete":
-            value = completeConversationSubmission(database, message.scope);
+            value = completeConversationSubmission(
+              database,
+              message.scope,
+              message.interruptedEffectId,
+            );
             break;
           case "conversation-capture-cut":
             value = captureConversationCut(database, message.request);

@@ -195,11 +195,11 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
           ]);
         },
       });
-      expect(turn).toMatchObject({
-        status: "reconciliation-required",
-        reason: "provider-outcome",
-        toolResults: [],
-      });
+      expect(turn).toMatchObject(
+        stopped
+          ? { status: "stopped", toolResults: [] }
+          : { status: "reconciliation-required", reason: "provider-outcome", toolResults: [] },
+      );
       expect(turn.responses[0]).toMatchObject({
         status: "unknown",
         text: "Safe received text",
@@ -240,7 +240,11 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
           providerId: "responses",
           accountBindingId: "account",
         }),
-      ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+      ).rejects.toThrow(
+        stopped
+          ? "completed conversation submissions cannot start another request"
+          : "conversation request cut cannot include an unknown effect outcome",
+      );
       const safeSubmit = createClientSubmitHandler({
         runtime,
         trusted: {
@@ -292,9 +296,7 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
       });
       expect(safeRequests).toBe(2);
       expect(safe).toMatchObject(
-        stopped
-          ? { status: "reconciliation-required", reason: "provider-outcome" }
-          : { status: "completed", text: "Safe continuation" },
+        stopped ? { status: "stopped" } : { status: "completed", text: "Safe continuation" },
       );
       expect(
         await journal.conversation.readLatestAssistantText({

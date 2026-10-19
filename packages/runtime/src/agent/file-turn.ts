@@ -26,6 +26,7 @@ import {
   appendToolResults,
   buildProviderRequestIntent,
   captureProviderRequestContext,
+  closeStoppedConversation as closeStoppedSubmission,
   completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
   completeConversationSubmission,
@@ -55,6 +56,11 @@ export type AdmittedResponsesFileTurnResult =
   | {
       readonly status: "completed";
       readonly text: string;
+      readonly responses: readonly ResponsesResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "stopped";
       readonly responses: readonly ResponsesResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -438,7 +444,6 @@ function runFileTurn(
     ),
     [selection.apiKey],
   );
-  let stoppedConversationClosed = false;
   return runSharedFileTurn({
     admitted,
     journal,
@@ -491,13 +496,9 @@ function runFileTurn(
         input.recordUsage,
         input.recordContributors,
         mcpTools,
-        () => {
-          stoppedConversationClosed = true;
-        },
       ),
     shouldSuspend: (turn) =>
-      !stoppedConversationClosed &&
-      (turn.status === "continuation-required" || turn.status === "reconciliation-required"),
+      turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
     conflictResult: ({ sameProvider, previous }) => {
       const prior = sameProvider ? (previous as AdmittedResponsesFileTurnResult) : undefined;
@@ -526,7 +527,6 @@ async function executeTurn(
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
   mcpTools: readonly SelectedMcpTool[],
-  closeStoppedConversation: () => void,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider =
@@ -549,6 +549,15 @@ async function executeTurn(
       ? result("context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
+  const stop = async (interruptedRequestId?: string): Promise<AdmittedResponsesFileTurnResult> => {
+    const details = {
+      responses: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await closeStoppedSubmission(journal, admitted, interruptedRequestId))
+      ? result("stopped", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
     !isObject(message) ||
@@ -560,13 +569,7 @@ async function executeTurn(
   }
 
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
-    if (signal?.aborted) {
-      return result("reconciliation-required", {
-        reason: "provider-outcome",
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
-    }
+    if (signal?.aborted) return stop();
     const bounded = mode === "bounded";
     const requestId = bounded
       ? roundNumber === 1
@@ -672,31 +675,15 @@ async function executeTurn(
             text: stoppedResponse.text,
             opaque: [{ role: "assistant", content: stoppedResponse.text }],
           });
-          // A known first text-only response has no native-call continuation to reconcile.
-          if (
-            roundNumber === 1 &&
-            round.status === "response" &&
-            stoppedResponse.status === "completed" &&
-            stoppedResponse.toolCalls.length === 0
-          ) {
-            try {
-              await completeConversationSubmission(journal, admitted);
-              closeStoppedConversation();
-            } catch {
-              // Persistence failure or an unresolved effect keeps this session suspended.
-            }
-          }
         } catch (error) {
           if (error instanceof ProviderRequestContextError) return refuseContext();
           throw error;
         }
       }
       if (round.response) responses.push(round.response);
-      return result("reconciliation-required", {
-        reason: "provider-outcome",
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
+      return stop(
+        round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
+      );
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);

@@ -49,7 +49,8 @@ export interface ConversationRequestCut extends ConversationRequestCutInput {
 export interface ConversationStore {
   readLatestAssistantText(scope: ConversationScope): Promise<string | undefined>;
   appendRecord(input: ConversationRecordInput): Promise<ConversationRecord>;
-  completeSubmission(scope: ConversationScope): Promise<boolean>;
+  /** `interruptedEffectId` names a stopped model request allowed to remain outcome-unknown. */
+  completeSubmission(scope: ConversationScope, interruptedEffectId?: string): Promise<boolean>;
   captureRequestCut(input: ConversationRequestCutInput): Promise<ConversationRequestCut>;
   readRequestCut(
     scope: ConversationScope,

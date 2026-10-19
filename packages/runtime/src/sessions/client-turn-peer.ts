@@ -49,6 +49,26 @@ export type ClientTurnDisplayResult =
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
     });
 
+type TurnOutcome =
+  | { readonly status: "completed"; readonly text: string }
+  | { readonly status: "stopped" }
+  | { readonly status: "context-unavailable" }
+  | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
+
+// Only a loop that closed its submission reports stopped; an abort that left an effect open
+// still needs reconciliation.
+function turnOutcome(
+  turn:
+    | { readonly status: "completed"; readonly text: string }
+    | { readonly status: Exclude<TurnOutcome["status"], "completed"> },
+  signal: AbortSignal | undefined,
+): TurnOutcome {
+  if (turn.status === "completed") return { status: "completed", text: turn.text };
+  if (turn.status === "stopped") return { status: "stopped" };
+  if (signal?.aborted) return { status: "reconciliation-required" };
+  return { status: turn.status } as TurnOutcome;
+}
+
 export type ClientTurnProgress = ClientTurnDisplayIdentity & {
   readonly actualExecution: ManagedFileExecution;
   readonly status: "progress";
@@ -272,11 +292,7 @@ export function createRuntimeClientPeer(
         // Presentation failure does not change or replay admitted provider work.
       }
     };
-    let outcome:
-      | { readonly status: "completed"; readonly text: string }
-      | { readonly status: "stopped" }
-      | { readonly status: "context-unavailable" }
-      | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
+    let outcome: TurnOutcome;
     try {
       await appendAdmittedUserMessage(journal, admitted);
       if (provider === "chat-completions") {
@@ -333,11 +349,7 @@ export function createRuntimeClientPeer(
           ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(chatCompletionsUsageCalls(turn.responses));
-        outcome = signal?.aborted
-          ? { status: "stopped" }
-          : turn.status === "completed"
-            ? { status: "completed", text: turn.text }
-            : { status: turn.status };
+        outcome = turnOutcome(turn, signal);
       } else if (provider === "messages") {
         if (maxOutputTokens === undefined) {
           throw new TypeError("Messages peer requires a maximum output token count");
@@ -360,11 +372,7 @@ export function createRuntimeClientPeer(
           ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(messagesUsageCalls(turn.messages));
-        outcome = signal?.aborted
-          ? { status: "stopped" }
-          : turn.status === "completed"
-            ? { status: "completed", text: turn.text }
-            : { status: turn.status };
+        outcome = turnOutcome(turn, signal);
       } else if (provider === "bedrock-converse") {
         if (maxOutputTokens === undefined) {
           throw new TypeError("Bedrock Converse peer requires a maximum output token count");
@@ -388,11 +396,7 @@ export function createRuntimeClientPeer(
           ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(bedrockConverseUsageCalls(turn.responses));
-        outcome = signal?.aborted
-          ? { status: "stopped" }
-          : turn.status === "completed"
-            ? { status: "completed", text: turn.text }
-            : { status: turn.status };
+        outcome = turnOutcome(turn, signal);
       } else {
         if (provider === "generate-content") {
           if (maxOutputTokens === undefined) {
@@ -417,11 +421,7 @@ export function createRuntimeClientPeer(
             ...(signal === undefined ? {} : { signal }),
           });
           reportUsage(generateContentUsageCalls(turn.responses));
-          outcome = signal?.aborted
-            ? { status: "stopped" }
-            : turn.status === "completed"
-              ? { status: "completed", text: turn.text }
-              : { status: turn.status };
+          outcome = turnOutcome(turn, signal);
         } else {
           const { runAdmittedResponsesFileLoop } = await import("../agent/file-turn.ts");
           const turn = await runAdmittedResponsesFileLoop({
@@ -440,20 +440,14 @@ export function createRuntimeClientPeer(
             ...(signal === undefined ? {} : { signal }),
           });
           reportUsage(responsesUsageCalls(turn.responses));
-          outcome = signal?.aborted
-            ? { status: "stopped" }
-            : turn.status === "completed"
-              ? { status: "completed", text: turn.text }
-              : { status: turn.status };
+          outcome = turnOutcome(turn, signal);
         }
       }
     } catch (error) {
       outcome =
         error instanceof ProviderRequestContextError
           ? { status: "context-unavailable" }
-          : signal?.aborted
-            ? { status: "stopped" }
-            : { status: "reconciliation-required" };
+          : { status: "reconciliation-required" };
     }
     if (disposed || publishedTurns.has(admitted.admission)) return;
 

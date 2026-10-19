@@ -447,11 +447,12 @@ void test("workspace recorded identities preserve drafts and current task cancel
           execution: replaced.stop.execution,
           submissionId: replaced.stop.submissionId,
           status: "stopped",
+          outcomeUnknown: true,
           snapshot: {},
         }),
       );
       await current.idle();
-      assert.match(renderer.screen.captureText(), /Stopped · reconcile/u);
+      assert.match(renderer.screen.captureText(), /Stopped · outcome unknown/u);
       assert.equal(current.stops.length, 1);
       await current.click("button", "Refresh");
       workspace.disconnect();

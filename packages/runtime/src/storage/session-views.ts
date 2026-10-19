@@ -25,6 +25,7 @@ const STATUSES = new Set([
   "invalid-tool-batch",
   "continuation-required",
   "reconciliation-required",
+  "stopped",
 ]);
 const RECOVERY_STATES = new Set<RecoveryState>([
   "pending",
@@ -46,7 +47,8 @@ export interface SessionViewInput {
     | "provider-failed"
     | "invalid-tool-batch"
     | "continuation-required"
-    | "reconciliation-required";
+    | "reconciliation-required"
+    | "stopped";
   readonly text?: string;
   readonly journal: JournalSubmission;
 }
@@ -163,7 +165,8 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
   }
   if (input.status === "completed") {
     if (typeof input.text !== "string") throw new TypeError("completed session view requires text");
-  } else if (input.text !== undefined) {
+  } else if (input.text !== undefined && input.status !== "stopped") {
+    // Only completed text or the partial text retained by a user stop is saved.
     throw new TypeError("incomplete session view cannot contain completed text");
   }
   const submission = input.journal;

@@ -2300,7 +2300,6 @@ it("foreground file loops queue captured profiles per session", async () => {
     const crossBindingResults: { status: string; fetches: number }[] = [];
     for (const stoppedText of ["received before Stop", "", "received with native call"] as const) {
       const hasNativeCall = stoppedText === "received with native call";
-      const canContinue = stoppedText.length > 0 && !hasNativeCall;
       const stoppedSession = `session-stopped-${stoppedText.length}`;
       const stoppedAdmission = await admit(
         submitFor(stoppedSession, "client-stopped"),
@@ -2340,10 +2339,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       };
       const stoppedPromise = runAdmittedResponsesFileLoop(stoppedInput);
       const stoppedResult = await stoppedPromise;
-      expect(stoppedResult).toMatchObject({
-        status: "reconciliation-required",
-        reason: "provider-outcome",
-      });
+      expect(stoppedResult).toMatchObject({ status: "stopped" });
       expect(
         (await observedJournal.readSubmission(stoppedAdmission.admission.scope))?.effects,
       ).toMatchObject([{ outcome: "completed" }]);
@@ -2363,7 +2359,7 @@ it("foreground file loops queue captured profiles per session", async () => {
           nextFetches++;
           expect(requestBody(init)["input"]).toEqual([
             { role: "user", content: "start a stoppable reply" },
-            { role: "assistant", content: stoppedText },
+            ...(stoppedText.length > 0 ? [{ role: "assistant", content: stoppedText }] : []),
             { role: "user", content: "continue from the received reply" },
           ]);
           return syntheticResponse("continued", [
@@ -2371,34 +2367,33 @@ it("foreground file loops queue captured profiles per session", async () => {
           ]);
         },
       });
-      expect(nextResult).toMatchObject(
-        canContinue
-          ? { status: "completed", text: "continued safely" }
-          : { status: "reconciliation-required", reason: "session-suspended" },
-      );
-      expect(nextFetches).toBe(canContinue ? 1 : 0);
+      expect(nextResult).toMatchObject({ status: "completed", text: "continued safely" });
+      expect(nextFetches).toBe(1);
       expect(stoppedFetches).toBe(1);
-      if (canContinue) {
-        const otherOwner = await admit(
-          submitFor(stoppedSession, "client-other-owner"),
-          "stopped-other-binding",
-          "do not reinterpret the stopped projection",
-        );
-        let otherFetches = 0;
-        const otherResult = await runAdmittedResponsesFileLoop({
-          admitted: otherOwner,
-          selection: { ...selection, accountId: "other-account" },
-          journal: observedJournal,
-          maxModelRequests: 3,
-          fetcher: async () => {
-            otherFetches++;
-            return syntheticResponse("wrong-owner", [messageItem("wrong-owner", "wrong")]);
-          },
-        });
-        crossBindingResults.push({ status: otherResult.status, fetches: otherFetches });
-      }
+      const otherOwner = await admit(
+        submitFor(stoppedSession, "client-other-owner"),
+        "stopped-other-binding",
+        "do not reinterpret the stopped projection",
+      );
+      let otherFetches = 0;
+      const otherResult = await runAdmittedResponsesFileLoop({
+        admitted: otherOwner,
+        selection: { ...selection, accountId: "other-account" },
+        journal: observedJournal,
+        maxModelRequests: 3,
+        fetcher: async () => {
+          otherFetches++;
+          return syntheticResponse("wrong-owner", [messageItem("wrong-owner", "wrong")]);
+        },
+      });
+      crossBindingResults.push({ status: otherResult.status, fetches: otherFetches });
     }
-    expect(crossBindingResults).toEqual([{ status: "context-unavailable", fetches: 0 }]);
+    // Empty stopped text retains nothing bound to the first account, so only retained text refuses.
+    expect(crossBindingResults).toEqual([
+      { status: "context-unavailable", fetches: 0 },
+      { status: "completed", fetches: 1 },
+      { status: "context-unavailable", fetches: 0 },
+    ]);
 
     const unknownAdmission = await admit(
       submitFor("session-unknown", "client-unknown"),
