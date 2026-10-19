@@ -1292,6 +1292,140 @@ void test("native client sends publish admitted runtime turn results", async (co
   assert.equal(renderer.snapshot.status, "disposed");
 });
 
+void test("Full toolbar preserves its content viewport and Stop controls", async () => {
+  for (const viewport of [
+    { columns: 100, rows: 32 },
+    { columns: 40, rows: 24 },
+  ]) {
+    const frame = initialSnapshotFrame();
+    const replay = replayEventProjection(frame, []);
+    assert.equal(replay.status, "applied");
+    if (replay.status !== "applied") throw new Error("initial runtime snapshot is invalid");
+    const stopCalls: ControlObject[] = [];
+    const peer = createRemoteProfilePeer({
+      sendFrame(outgoing) {
+        const call = parseRpcEnvelope(outgoing);
+        if (call.kind !== "request" || call.method !== "client.session.stop")
+          throw new Error("unexpected toolbar control request");
+        const params = plainControlObject(call.params);
+        stopCalls.push(params);
+        return Promise.resolve(
+          encodeRpcResponse(call.id, { result: { status: "pending", ...params } }),
+        );
+      },
+      onFrame: () => () => {},
+      close: async () => {},
+    });
+    const workspace = createClientWorkspace({
+      initialSnapshotFrame: frame,
+      initialSnapshot: {
+        connection: "connected",
+        profile: { id: "profile-work", label: "Work" },
+        projection: replay.projection,
+        transcript: [
+          {
+            id: "toolbar-content",
+            kind: "assistant",
+            status: "running",
+            title: "assistant",
+            content: "Toolbar body remains visible",
+          },
+        ],
+      },
+      profilePeer: profilePeer(createCatalog()),
+      presentationMode: "full",
+      commandPeer: peer,
+      approvalPeer: peer,
+      initialStopTarget: {
+        identity: history,
+        submissionId: "submission-work",
+        execution: firstExecution,
+        status: "active",
+      },
+      requestResync: (reason) => {
+        throw new Error(`unexpected resync: ${reason}`);
+      },
+      sendFrame: async () => {
+        throw new Error("toolbar must not submit a message");
+      },
+    });
+    const renderer = testRender(workspace.source, { viewport, actions: workspace.actions });
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      const boundsFor = (name: string) => {
+        const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
+        assert.ok(bounds, `${name} has native bounds`);
+        assert.equal(bounds.height, 1, `${name} occupies one toolbar row`);
+        assert.ok(
+          bounds.column >= 0 && bounds.column + bounds.width <= viewport.columns,
+          `${name} fits horizontally`,
+        );
+        return bounds;
+      };
+      const menu = ["Search", "Session", "Profiles"].map(boundsFor);
+      const priority = ["Approvals", "Commands", "Stop"].map(boundsFor);
+      for (const lane of [menu, priority]) {
+        for (let index = 1; index < lane.length; index++) {
+          const current = lane[index];
+          const previous = lane[index - 1];
+          assert.ok(current && previous);
+          assert.equal(current.row, lane[0]?.row, "controls share a horizontal lane");
+          assert.ok(
+            current.column >= previous.column + previous.width,
+            "control hit targets do not overlap",
+          );
+        }
+      }
+      const firstPriority = priority[0];
+      const firstMenu = menu[0];
+      assert.ok(firstPriority && firstMenu);
+      assert.ok(firstPriority.row > firstMenu.row);
+      assert.ok(firstPriority.row < 5, "required controls stay inside baseline chrome");
+      const assertContentVisible = () => {
+        const composer = renderer.screen.getByRole("textbox", { name: "Message input" }).node
+          ?.bounds;
+        assert.ok(composer);
+        assert.ok(
+          composer.row >= 5 && composer.row + composer.height <= viewport.rows,
+          "message input stays within the outer viewport",
+        );
+        const painted = renderer.screen.captureText();
+        assert.match(painted, /Toolbar body remains visible/u);
+        assert.match(painted, /runtime.*connected/u);
+        assert.match(painted, /Next: unknown/u);
+      };
+      assertContentVisible();
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+        false,
+      );
+      assert.equal(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Stop" }))).ok,
+        true,
+      );
+      await renderer.user.idle();
+      assert.equal(stopCalls.length, 1);
+      assert.deepEqual({ ...plainControlObject(stopCalls[0]?.["identity"]) }, history);
+      assert.equal(stopCalls[0]?.["submissionId"], "submission-work");
+      assert.deepEqual({ ...plainControlObject(stopCalls[0]?.["execution"]) }, firstExecution);
+      assertContentVisible();
+      assert.equal(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
+          .ok,
+        true,
+      );
+      await renderer.user.idle();
+      assert.match(renderer.screen.captureText(), /Profile: Work/u);
+    } finally {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        workspace.source.dispose();
+      }
+    }
+  }
+});
+
 void test("workspace Stop targets current request and waits for terminal", async () => {
   const frame = wireFrame({
     kind: "snapshot",
@@ -1376,7 +1510,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     viewport: { columns: 60, rows: 36 },
     actions: workspace.actions,
   });
-  const workspaceHeader = (): string => renderer.screen.captureText().split("\n", 1)[0] ?? "";
+  const workspacePaint = (): string => renderer.screen.captureText();
   function receiveStopState(
     submissionId: string,
     execution: ExecutionIdentity,
@@ -1458,7 +1592,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.doesNotMatch(renderer.screen.captureText(), /Stopped · reconcile/u);
     receiveStopState("submission-work", firstExecution, "stopping");
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
 
     assert.deepEqual(
       workspace.session.receiveEventFrames([
@@ -1481,12 +1615,12 @@ void test("workspace Stop targets current request and waits for terminal", async
     await renderer.user.idle();
     acknowledgeFirst();
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
     assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
 
     receiveStoppedTerminal("submission-work", firstExecution);
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stopped · reconcile/u);
+    assert.match(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
     assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
 
     assert.deepEqual(
@@ -1515,20 +1649,20 @@ void test("workspace Stop targets current request and waits for terminal", async
       { identity: history, submissionId: "submission-work", execution: firstExecution },
       { identity: history, submissionId: "submission-research", execution: secondExecution },
     ]);
-    assert.match(workspaceHeader(), /Stop pending/u);
-    assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
+    assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
+    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
     receiveStopState("submission-research", secondExecution, "stopping");
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
 
     receiveStoppedTerminal("submission-work", firstExecution);
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stop pending/u);
-    assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
+    assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
+    assert.doesNotMatch(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
 
     receiveStoppedTerminal("submission-research", secondExecution);
     await renderer.user.idle();
-    assert.match(workspaceHeader(), /Stopped · reconcile/u);
+    assert.match(workspacePaint(), /^\s*Stopped · reconcile\s*$/mu);
     assert.match(renderer.screen.captureText(), /failed: Stopped · reconcile status/u);
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {

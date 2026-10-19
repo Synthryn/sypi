@@ -68,6 +68,7 @@ export function displayAppearanceText(
 }
 
 export interface WorkspacePresentationFrame {
+  readonly toolbarRows?: number;
   readonly viewport: UIViewport;
   readonly palette?: PresentationPalette;
   readonly renderToolbar: (

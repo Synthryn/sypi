@@ -133,7 +133,7 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const inset = framed && frame.palette?.spacing !== "compact" ? 1 : 0;
   const content = frame.renderContent({
     columns: Math.max(1, columns - inset * 2),
-    rows: Math.max(1, rows - 4 - (showBrand ? 1 : 0) - inset * 2),
+    rows: Math.max(1, rows - (frame.toolbarRows ?? 4) - (showBrand ? 1 : 0) - inset * 2),
   });
   const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
   const surfaceForeground = appearanceTextColor(palette.mist, palette.surface, palette.contrast);

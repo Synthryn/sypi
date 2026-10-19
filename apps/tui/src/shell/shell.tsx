@@ -303,6 +303,13 @@ export function createRuntimeClientShell(
         );
       }
 
+      const compactContent = !sidebarVisible && rows < 28;
+      const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
+      // Reserve two shell rows, three information rows, and eight ordinary composer rows.
+      const transcriptRows = compactContent
+        ? Math.max(0, rows - 2 - 3 - 8)
+        : Math.max(0, rows - (sidebarVisible ? 10 : 20));
+
       return (
         <AppShell
           {...(applyPalette
@@ -315,7 +322,12 @@ export function createRuntimeClientShell(
                 },
               }
             : {})}
-          className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "h-full", "bg-canvas")}
+          className={cx(
+            "col",
+            compactContent || gap === 0 ? undefined : `gap-${gap}`,
+            "h-full",
+            "bg-canvas",
+          )}
           columns={columns}
           rows={rows}
           label="SyPi runtime client"
@@ -417,11 +429,46 @@ export function createRuntimeClientShell(
           statusBarLabel="session status"
         >
           <Stack
-            className={cx("col", gap === 0 ? undefined : `gap-${gap}`, "h-full", "overflow-clip")}
+            className={cx(
+              "col",
+              compactContent || gap === 0 ? undefined : `gap-${gap}`,
+              "h-full",
+              "overflow-clip",
+            )}
             direction="column"
-            gap={gap}
+            gap={compactContent ? 0 : gap}
           >
-            {!sidebarVisible ? (
+            {compactContent ? (
+              <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
+                <Panel label="runtime context">
+                  <Text
+                    style={compactLineStyle}
+                    text={displayAppearanceText(
+                      `Profile: ${current.profile.label} · ${current.profile.id}`,
+                      palette.textDisplay,
+                    )}
+                  />
+                  <Text
+                    style={compactLineStyle}
+                    text={displayAppearanceText(
+                      `Run: ${execution?.runId ?? "none"} · generation: ${execution?.generation ?? "none"}`,
+                      palette.textDisplay,
+                    )}
+                  />
+                </Panel>
+                <Panel label="approvals">
+                  <Text
+                    style={compactLineStyle}
+                    text={displayAppearanceText(
+                      pending.length === 0
+                        ? "No pending approvals · Info only"
+                        : `${pending.length} pending · ${firstPending?.approvalId ?? "unknown"} · run ${firstPending?.execution.runId ?? "unknown"}${pending.length > 1 ? ` · +${pending.length - 1} more` : ""} · Info only`,
+                      palette.textDisplay,
+                    )}
+                  />
+                </Panel>
+              </Stack>
+            ) : !sidebarVisible ? (
               <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
                 {runtimePanel}
                 {approvalsPanel}
@@ -431,8 +478,8 @@ export function createRuntimeClientShell(
               {...fullSurfaceStyle(palette.surface)}
               className={cx(
                 "col",
-                "gap-1",
-                "py-1",
+                compactContent ? undefined : "gap-1",
+                compactContent ? undefined : "py-1",
                 "bg-surface",
                 "border-border",
                 "grow",
@@ -440,11 +487,17 @@ export function createRuntimeClientShell(
               )}
               label="conversation"
             >
-              {transcript.view(contentColumns, Math.max(0, rows - (sidebarVisible ? 10 : 20)))}
+              {transcript.view(contentColumns, transcriptRows)}
             </Panel>
             <Panel
               {...fullSurfaceStyle(palette.surface)}
-              className={cx("col", "gap-1", "py-1", "bg-surface", "border-border")}
+              className={cx(
+                "col",
+                compactContent ? undefined : "gap-1",
+                compactContent ? undefined : "py-1",
+                "bg-surface",
+                "border-border",
+              )}
               label="message composer"
             >
               {composer.source.render(composer.source.getSnapshot(), context)}

@@ -2711,6 +2711,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           ? currentDestination
           : undefined;
       const selectedPalette = currentPalette();
+      const showToolbarUsage = view === "session" && !recordedLibrary;
       const frame: WorkspacePresentationFrame = {
         viewport,
         ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
@@ -2855,6 +2856,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           contentSnapshot = content;
           return content;
         },
+        toolbarRows:
+          3 + (showToolbarUsage ? 1 : 0) + (stopStatus ? 1 : 0) + (continuationNotice ? 1 : 0),
         renderToolbar: (mode: PresentationMode, region) => {
           const surface = `${mode}:${region ?? "all"}`;
           if (!collectingPresentation || disposed) return toolbarSnapshots.get(surface) ?? <></>;
@@ -2873,16 +2876,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           }
           const palette = selectedPalette ?? FULL_PALETTE;
           const applyPalette = mode === "full" || selectedPalette !== undefined;
-          const minimalButtonLayout =
-            mode === "minimal"
-              ? { height: { kind: "cells" as const, value: 1 }, padding: 0 }
-              : undefined;
+          const toolbarButtonLayout = { height: { kind: "cells" as const, value: 1 }, padding: 0 };
           const buttonProps = (active: boolean) =>
             applyPalette
               ? {
                   ...(active ? { className: "bold" } : {}),
                   style: {
-                    ...(minimalButtonLayout ? { layout: minimalButtonLayout } : {}),
+                    layout: toolbarButtonLayout,
                     paint: active
                       ? {
                           background: palette.indigo,
@@ -2903,7 +2903,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : {
                   className: active ? "fg-accent bold" : "fg-muted",
-                  ...(minimalButtonLayout ? { style: { layout: minimalButtonLayout } } : {}),
+                  style: { layout: toolbarButtonLayout },
                 };
           const selection = (
             <Text
@@ -2938,6 +2938,155 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               : options.profilePeer.getSessionUsage
                 ? "Usage unavailable · no completed request"
                 : "Usage unavailable · unsupported peer";
+          const menuControls = (
+            <>
+              <Button
+                id={globalSearchInvokerId}
+                label="Search"
+                commandId="workspace.global-search"
+                disabled={!globalSearchContext().connected || selectingSearchProfile}
+                {...buttonProps(false)}
+              >
+                {mode === "minimal" ? "Menu" : "Search"}
+              </Button>
+              <Button
+                label="Session"
+                commandId="workspace.session"
+                disabled={sessionViewSelected}
+                {...buttonProps(sessionViewSelected)}
+              >
+                {showSelectionMarker && sessionViewSelected ? selection : null}
+                Session
+              </Button>
+              <Button
+                label="Profiles"
+                commandId="workspace.profiles"
+                disabled={view === "profiles"}
+                {...buttonProps(view === "profiles")}
+              >
+                {showSelectionMarker && view === "profiles" ? selection : null}
+                Profiles
+              </Button>
+            </>
+          );
+          const priorityControls = (
+            <>
+              <Button
+                label="Approvals"
+                commandId="workspace.approvals"
+                disabled={fileApprovalViewSelected}
+                {...buttonProps(fileApprovalViewSelected)}
+              >
+                {showSelectionMarker && fileApprovalViewSelected ? selection : null}
+                Approvals
+              </Button>
+              {options.commandPeer || commandApproval ? (
+                <Button
+                  label="Commands"
+                  commandId="workspace.commands"
+                  disabled={fileApprovalViewSelected || commandViewSelected}
+                  {...buttonProps(commandViewSelected)}
+                >
+                  {showSelectionMarker && commandViewSelected ? selection : null}
+                  Commands
+                </Button>
+              ) : null}
+              <Button
+                id={toolbarControls.button}
+                label="Stop"
+                commandId="workspace.stop"
+                disabled={stopDisabled}
+                {...(applyPalette
+                  ? {
+                      style: {
+                        layout: toolbarButtonLayout,
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
+                  : {
+                      className: "fg-muted",
+                      style: { layout: toolbarButtonLayout },
+                    })}
+              >
+                Stop
+              </Button>
+            </>
+          );
+          const toolbarDetails = (
+            <>
+              {showToolbarUsage ? (
+                <Button
+                  id={savedUsageInvokerId}
+                  label={savedUsageLabel}
+                  commandId="workspace.saved-usage"
+                  disabled={
+                    !savedUsageAvailable() ||
+                    !options.profilePeer.getSessionUsage ||
+                    (!savedUsageEntries.length &&
+                      !options.profilePeer.getSavedSessionRequests &&
+                      !options.profilePeer.pageSavedSessionRequests)
+                  }
+                  {...buttonProps(false)}
+                >
+                  {savedUsageLabel}
+                </Button>
+              ) : null}
+              {stopStatus ? (
+                <Text
+                  text={displayAppearanceText(stopStatus, palette.textDisplay)}
+                  {...(applyPalette
+                    ? {
+                        style: {
+                          ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
+                          paint: {
+                            foreground: appearanceTextColor(
+                              stopRequest?.status === "unknown" ? palette.coral : palette.muted,
+                              palette.surface,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      }
+                    : {
+                        className: "fg-muted",
+                        tone: stopRequest?.status === "unknown" ? "danger" : "muted",
+                      })}
+                />
+              ) : null}
+              {continuationNotice ? (
+                <Text
+                  text={continuationNotice}
+                  {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
+                />
+              ) : null}
+              <Text
+                text={displayAppearanceText(
+                  nextDestinationLabel(shownDestination),
+                  palette.textDisplay,
+                )}
+                {...(applyPalette
+                  ? {
+                      style: {
+                        ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.surface,
+                            palette.contrast,
+                          ),
+                        },
+                      },
+                    }
+                  : { className: "fg-muted", tone: "muted" })}
+              />
+            </>
+          );
           const toolbar = (
             <Stack
               id={toolbarControls.keys}
@@ -2956,158 +3105,43 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   }
                 : {})}
               className={cx(
-                "row",
-                toolbarGap === 0 ? undefined : `gap-${toolbarGap}`,
+                mode === "full" ? "col" : "row",
+                mode === "full" || toolbarGap === 0 ? undefined : `gap-${toolbarGap}`,
                 applyPalette ? "bg-surface" : undefined,
               )}
-              direction="row"
-              gap={toolbarGap}
+              direction={mode === "full" ? "column" : "row"}
+              gap={mode === "full" ? 0 : toolbarGap}
               bindings={
                 view === "profiles" || region === "menu" || region === "navigation"
                   ? []
                   : [stopBinding]
               }
             >
-              {region !== "priority" ? (
-                <>
-                  <Button
-                    id={globalSearchInvokerId}
-                    label="Search"
-                    commandId="workspace.global-search"
-                    disabled={!globalSearchContext().connected || selectingSearchProfile}
-                    {...buttonProps(false)}
-                  >
-                    {mode === "minimal" ? "Menu" : "Search"}
-                  </Button>
-                  <Button
-                    label="Session"
-                    commandId="workspace.session"
-                    disabled={sessionViewSelected}
-                    {...buttonProps(sessionViewSelected)}
-                  >
-                    {showSelectionMarker && sessionViewSelected ? selection : null}
-                    Session
-                  </Button>
-                  <Button
-                    label="Profiles"
-                    commandId="workspace.profiles"
-                    disabled={view === "profiles"}
-                    {...buttonProps(view === "profiles")}
-                  >
-                    {showSelectionMarker && view === "profiles" ? selection : null}
-                    Profiles
-                  </Button>
-                </>
-              ) : null}
-              {region !== "menu" && region !== "navigation" ? (
-                <>
-                  <Button
-                    label="Approvals"
-                    commandId="workspace.approvals"
-                    disabled={fileApprovalViewSelected}
-                    {...buttonProps(fileApprovalViewSelected)}
-                  >
-                    {showSelectionMarker && fileApprovalViewSelected ? selection : null}
-                    Approvals
-                  </Button>
-                  {options.commandPeer || commandApproval ? (
-                    <Button
-                      label="Commands"
-                      commandId="workspace.commands"
-                      disabled={fileApprovalViewSelected || commandViewSelected}
-                      {...buttonProps(commandViewSelected)}
-                    >
-                      {showSelectionMarker && commandViewSelected ? selection : null}
-                      Commands
-                    </Button>
-                  ) : null}
-                  <Button
-                    id={toolbarControls.button}
-                    label="Stop"
-                    commandId="workspace.stop"
-                    disabled={stopDisabled}
-                    {...(applyPalette
-                      ? {
-                          style: {
-                            ...(minimalButtonLayout ? { layout: minimalButtonLayout } : {}),
-                            paint: {
-                              foreground: appearanceTextColor(
-                                palette.muted,
-                                palette.surface,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        }
-                      : {
-                          className: "fg-muted",
-                          ...(minimalButtonLayout
-                            ? { style: { layout: minimalButtonLayout } }
-                            : {}),
-                        })}
-                  >
-                    Stop
-                  </Button>
-                  {view === "session" && !recordedLibrary ? (
-                    <Button
-                      id={savedUsageInvokerId}
-                      label={savedUsageLabel}
-                      commandId="workspace.saved-usage"
-                      disabled={
-                        !savedUsageAvailable() ||
-                        !options.profilePeer.getSessionUsage ||
-                        (!savedUsageEntries.length &&
-                          !options.profilePeer.getSavedSessionRequests &&
-                          !options.profilePeer.pageSavedSessionRequests)
-                      }
-                      {...buttonProps(false)}
-                    >
-                      {savedUsageLabel}
-                    </Button>
-                  ) : null}
-                  {stopStatus ? (
-                    <Text
-                      text={displayAppearanceText(stopStatus, palette.textDisplay)}
-                      {...(applyPalette
-                        ? {
-                            style: {
-                              paint: {
-                                foreground: appearanceTextColor(
-                                  stopRequest?.status === "unknown" ? palette.coral : palette.muted,
-                                  palette.surface,
-                                  palette.contrast,
-                                ),
-                              },
-                            },
-                          }
-                        : {
-                            className: "fg-muted",
-                            tone: stopRequest?.status === "unknown" ? "danger" : "muted",
-                          })}
-                    />
-                  ) : null}
-                  {continuationNotice ? <Text text={continuationNotice} /> : null}
-                  <Text
-                    text={displayAppearanceText(
-                      nextDestinationLabel(shownDestination),
-                      palette.textDisplay,
-                    )}
-                    {...(applyPalette
-                      ? {
-                          style: {
-                            paint: {
-                              foreground: appearanceTextColor(
-                                palette.muted,
-                                palette.surface,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        }
-                      : { className: "fg-muted", tone: "muted" })}
-                  />
-                </>
-              ) : null}
+              {mode === "full"
+                ? [
+                    region !== "priority" ? (
+                      <Stack direction="row" gap={toolbarGap}>
+                        {menuControls.children}
+                      </Stack>
+                    ) : null,
+                    region !== "menu" && region !== "navigation" ? (
+                      <Stack direction="column" gap={0}>
+                        <Stack direction="row" gap={toolbarGap}>
+                          {priorityControls.children}
+                        </Stack>
+                        {toolbarDetails.children}
+                      </Stack>
+                    ) : null,
+                  ]
+                : [
+                    region !== "priority" ? menuControls : null,
+                    region !== "menu" && region !== "navigation" ? (
+                      <>
+                        {priorityControls.children}
+                        {toolbarDetails.children}
+                      </>
+                    ) : null,
+                  ]}
             </Stack>
           );
           toolbarSnapshots.set(surface, toolbar);
