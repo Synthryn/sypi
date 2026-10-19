@@ -40,6 +40,33 @@ import {
   type PresentationMode,
 } from "./presentation/select.ts";
 
+const ESCAPE_TRANSPORT_TIMEOUT_MS = 100;
+
+// SyTUI's Node host flushes a held lone Escape with a fractional-millisecond setTimeout and treats
+// a timer that fires before its deadline as a fatal host fault, ending the UI. Node truncates
+// fractional delays, so that happened for roughly one Escape in ten. Rounding up only during the
+// run avoids it; remove once SyTUI tolerates early timers.
+async function withWholeMillisecondTimers<T>(run: () => Promise<T>): Promise<T> {
+  const nativeSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((
+    handler: Parameters<typeof setTimeout>[0],
+    ms?: number,
+    ...args: unknown[]
+  ) =>
+    nativeSetTimeout(
+      handler,
+      typeof ms === "number" && ms > 0 && ms <= 1000 && !Number.isInteger(ms)
+        ? Math.ceil(ms) + 1
+        : ms,
+      ...args,
+    )) as typeof setTimeout;
+  try {
+    return await run();
+  } finally {
+    globalThis.setTimeout = nativeSetTimeout;
+  }
+}
+
 function isControlObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -791,9 +818,20 @@ export async function runPrivateNativeApplication(
         workspace?.receiveNotification(frame);
       });
     }
+    const activeWorkspace = workspace;
     result = options.runUi
-      ? await options.runUi(workspace, runtime)
-      : await runApp({ source: workspace.source, actions: workspace.actions });
+      ? await options.runUi(activeWorkspace, runtime)
+      : await withWholeMillisecondTimers(() =>
+          runApp({
+            source: activeWorkspace.source,
+            actions: activeWorkspace.actions,
+            // The terminal parser holds a lone Escape for its 5 s default before delivering it, which
+            // makes Escape-to-stop unusable. SyTUI only applies the transport timeout when a keymap
+            // is configured, so an empty keymap is passed to select it.
+            keymap: [],
+            keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
+          }),
+        );
   } catch (error) {
     runFailure = error;
     runFailed = true;
@@ -868,28 +906,48 @@ export async function runPrivateNativeApplication(
   return result;
 }
 
+// A run that ended because the terminal host failed must not look like a normal quit.
+function reportRunReceipt(receipt: unknown): void {
+  if (
+    receipt === null ||
+    typeof receipt !== "object" ||
+    Reflect.get(receipt, "outcome") !== "unavailable"
+  )
+    return;
+  const error: unknown = Reflect.get(receipt, "error");
+  const code = error !== null && typeof error === "object" ? Reflect.get(error, "code") : undefined;
+  process.stderr.write(
+    `SyPi terminal UI stopped unexpectedly (${String(code ?? "unavailable")})\n`,
+  );
+  process.exitCode = 1;
+}
+
 async function main(): Promise<void> {
   const parsed = parsePrivateNativeArguments(process.argv.slice(2));
   if ("socketPath" in parsed.runtime) {
-    await runPrivateNativeApplication({
-      attach: parsed.runtime,
-      presentation: parsed.presentation,
-      ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
-    });
+    reportRunReceipt(
+      await runPrivateNativeApplication({
+        attach: parsed.runtime,
+        presentation: parsed.presentation,
+        ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
+      }),
+    );
     return;
   }
   const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : undefined;
-  await runPrivateNativeApplication({
-    stateDirectory: parsed.runtime.stateDirectory,
-    workspaceDirectory: parsed.runtime.workspaceDirectory,
-    presentation: parsed.presentation,
-    ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
-    ...(provider === undefined ? {} : { provider }),
-    ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
-    ...(parsed.runtime.commandPolicy === undefined
-      ? {}
-      : { commandPolicy: parsed.runtime.commandPolicy }),
-  });
+  reportRunReceipt(
+    await runPrivateNativeApplication({
+      stateDirectory: parsed.runtime.stateDirectory,
+      workspaceDirectory: parsed.runtime.workspaceDirectory,
+      presentation: parsed.presentation,
+      ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
+      ...(provider === undefined ? {} : { provider }),
+      ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
+      ...(parsed.runtime.commandPolicy === undefined
+        ? {}
+        : { commandPolicy: parsed.runtime.commandPolicy }),
+    }),
+  );
 }
 
 function isMainModule(): boolean {
