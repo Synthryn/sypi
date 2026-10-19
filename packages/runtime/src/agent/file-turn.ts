@@ -676,8 +676,7 @@ async function executeTurn(
             opaque: [{ role: "assistant", content: stoppedResponse.text }],
           });
         } catch (error) {
-          if (error instanceof ProviderRequestContextError) return refuseContext();
-          throw error;
+          if (!(error instanceof ProviderRequestContextError)) throw error;
         }
       }
       if (round.response) responses.push(round.response);

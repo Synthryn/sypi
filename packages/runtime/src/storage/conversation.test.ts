@@ -546,3 +546,47 @@ it("permission refusals persist without inventing file effects", async () => {
     }
   }
 });
+
+it("completing a submission exempts only the named interrupted effect", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-interrupted-"));
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(join(root, "journal.sqlite"));
+    const blocked = conversationScope("submission-blocked");
+    await journal.admit({
+      scope: journalScope(blocked),
+      payload: { profileId: "profile-a", text: "blocked" },
+    });
+    await journal.conversation.appendRecord({
+      ...blocked,
+      recordId: "user-blocked",
+      kind: "user-message",
+      content: { text: "blocked" },
+    });
+    await journal.recordIntent(journalScope(blocked), "model-request", { kind: "model" });
+    await journal.recordIntent(journalScope(blocked), "tool-effect", { kind: "tool" });
+    await expect(
+      journal.conversation.completeSubmission(blocked, "model-request"),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+
+    const stopped = conversationScope("submission-stopped");
+    await journal.admit({
+      scope: journalScope(stopped),
+      payload: { profileId: "profile-a", text: "stopped" },
+    });
+    await journal.conversation.appendRecord({
+      ...stopped,
+      recordId: "user-stopped",
+      kind: "user-message",
+      content: { text: "stopped" },
+    });
+    await journal.recordIntent(journalScope(stopped), "model-request", { kind: "model" });
+    expect(await journal.conversation.completeSubmission(stopped, "model-request")).toBe(true);
+    const receipt = await journal.readSubmission(journalScope(stopped));
+    expect(receipt?.effects).toHaveLength(1);
+    expect(receipt?.effects[0]).toMatchObject({ effectId: "model-request", outcome: null });
+  } finally {
+    await journal?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

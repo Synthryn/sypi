@@ -2033,6 +2033,73 @@ it("admitted file loops search authorized bounded ranges", async () => {
         journal: uncertainJournal,
       }).read(uncertainEffect),
     ).resolves.toBeUndefined();
+    const stopDuringTool = new AbortController();
+    const stoppingJournal: OpenJournal = {
+      ...uncertainJournal,
+      recordResult: (scope, effectId, outcome) => {
+        if (effectId === "call-search-stopped" && outcome === "completed") {
+          stopDuringTool.abort();
+          return Promise.reject(new Error("synthetic missing search receipt"));
+        }
+        return openedJournal.recordResult(scope, effectId, outcome);
+      },
+    };
+    const stoppedToolAdmission = await admitWithJournal(
+      submitFrame,
+      "search-stopped",
+      "stop while a search outcome is unknown",
+      stoppingJournal,
+      owner,
+      workspace,
+      originalsDirectory,
+      "session-stopped-tool",
+    );
+    const stoppedTool = await runAdmittedResponsesFileLoop({
+      admitted: stoppedToolAdmission,
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      signal: stopDuringTool.signal,
+      fetcher: async () =>
+        syntheticResponse("search-stopped-response", [
+          makeSearchCall("item-search-stopped", "call-search-stopped", searchArguments),
+        ]),
+    });
+    expect(stopDuringTool.signal.aborted).toBe(true);
+    expect(stoppedTool).toMatchObject({
+      status: "reconciliation-required",
+      reason: "tool-outcome",
+    });
+    let afterStopRequests = 0;
+    const afterStopAdmission = await admitWithJournal(
+      submitFrame,
+      "search-after-stopped",
+      "continue after an unknown tool outcome",
+      stoppingJournal,
+      owner,
+      workspace,
+      originalsDirectory,
+      "session-stopped-tool",
+    );
+    await expect(
+      runAdmittedResponsesFileLoop({
+        admitted: afterStopAdmission,
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        fetcher: async () => {
+          afterStopRequests += 1;
+          return syntheticResponse("search-after-stopped-response", [
+            messageItem("after-stop-message", "must not be sent"),
+          ]);
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: "reconciliation-required",
+      reason: "session-suspended",
+    });
+    expect(afterStopRequests).toBe(0);
+
     const beforeUnknownDuplicate = await openedJournal.lastSequence();
     rmSync(file);
     await expect(
@@ -2472,6 +2539,7 @@ async function admitWithJournal(
   owner: ManagedFileOwnerPort,
   workspaceRoot: string,
   originalsDirectory?: string,
+  sessionId = identity.sessionId,
 ) {
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot,
@@ -2485,7 +2553,7 @@ async function admitWithJournal(
   });
   const response = await createClientSubmitHandler({
     runtime,
-    trusted: { identity, clientId: "client-1", execution },
+    trusted: { identity: { ...identity, sessionId }, clientId: "client-1", execution },
   })(frame(sequenceId, text));
   if (!response.admitted) throw new Error("client handler did not retain uncertain admission");
   return response.admitted;
