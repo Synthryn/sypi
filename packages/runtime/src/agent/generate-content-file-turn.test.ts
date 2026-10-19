@@ -647,7 +647,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
   }
 });
 
-it("stopped Generate Content text remains canonical without settling unknown effects", async () => {
+it("stopped Generate Content text continues in the next message without settling unknown effects", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-generate-content-text-"));
   let journal: OpenJournal | undefined;
   try {
@@ -719,8 +719,7 @@ it("stopped Generate Content text remains canonical without settling unknown eff
     expect(runAdmittedGenerateContentFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
     expect(turn).toMatchObject({
-      status: "reconciliation-required",
-      reason: "provider-outcome",
+      status: "stopped",
       toolResults: [],
       responses: [{ status: "unknown", candidates: [{ text: "Stopped Generate Content text." }] }],
     });
@@ -753,7 +752,7 @@ it("stopped Generate Content text remains canonical without settling unknown eff
         accountBindingId: selection.accountId,
         requestId: "__sypi_generate_content_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toMatchObject({
       kind: "assistant-message",
       profileId: admitted.admission.profileId,

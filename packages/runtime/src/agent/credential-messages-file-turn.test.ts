@@ -261,7 +261,9 @@ it("admitted Messages credential refusals retain only stopped safe text without 
       expect(requests).toBe(reflected ? 1 : 2);
       expect(approvals).toBe(0);
       expect(readFileSync(file, "utf8")).toBe("safe file contents\n");
-      expect(turn.status).toBe(reflected ? "reconciliation-required" : "completed");
+      expect(turn.status).toBe(
+        stopped ? "stopped" : reflected ? "reconciliation-required" : "completed",
+      );
       expect(turn.toolResults).toHaveLength(reflected ? 0 : 1);
       const database = new DatabaseSync(join(temporary, "journal.sqlite"), { readOnly: true });
       let records: Record<string, SQLOutputValue>[];

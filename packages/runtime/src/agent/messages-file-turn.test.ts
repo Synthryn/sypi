@@ -1180,7 +1180,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
   }
 });
 
-it("stopped Messages text remains canonical without settling unknown effects", async () => {
+it("stopped Messages text continues in the next message without settling unknown effects", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-messages-text-"));
   let journal: Journal | undefined;
   try {
@@ -1252,8 +1252,7 @@ it("stopped Messages text remains canonical without settling unknown effects", a
     expect(runAdmittedMessagesFileLoop(input)).toBe(turnPromise);
     const turn = await turnPromise;
     expect(turn).toMatchObject({
-      status: "reconciliation-required",
-      reason: "provider-outcome",
+      status: "stopped",
       toolResults: [],
       messages: [{ status: "unknown", text: "Stopped Messages text." }],
     });
@@ -1286,7 +1285,7 @@ it("stopped Messages text remains canonical without settling unknown effects", a
         accountBindingId: selection.accountId,
         requestId: "__sypi_messages_file_loop_round_2__",
       }),
-    ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    ).rejects.toThrow("completed conversation submissions cannot start another request");
     expect(persistedAssistantRecord).toMatchObject({
       kind: "assistant-message",
       profileId: admitted.admission.profileId,

@@ -26,6 +26,7 @@ import {
   captureProviderRequestContext,
   completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
+  closeStoppedConversation,
   completeConversationSubmission,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
@@ -51,6 +52,11 @@ export type AdmittedGenerateContentFileTurnResult =
   | {
       readonly status: "completed";
       readonly text: string;
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "stopped";
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -449,6 +455,17 @@ async function executeGenerateContentFileLoop(
       ? result("context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
+  const stop = async (
+    interruptedRequestId?: string,
+  ): Promise<AdmittedGenerateContentFileTurnResult> => {
+    const details = {
+      responses: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await closeStoppedConversation(journal, admitted, interruptedRequestId))
+      ? result("stopped", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
     !isObject(message) ||
@@ -461,13 +478,7 @@ async function executeGenerateContentFileLoop(
   }
 
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
-    if (signal?.aborted) {
-      return result("reconciliation-required", {
-        reason: "provider-outcome",
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
-    }
+    if (signal?.aborted) return stop();
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     let body: ControlObject;
     let intent: ControlObject;
@@ -566,11 +577,9 @@ async function executeGenerateContentFileLoop(
           }
         }
       }
-      return result("reconciliation-required", {
-        reason: "provider-outcome",
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
+      return stop(
+        round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
+      );
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
