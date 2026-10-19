@@ -9,7 +9,7 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
   const inset = comfortable ? 2 : 0;
   const content = frame.renderContent({
     columns: Math.max(1, frame.viewport.columns - inset),
-    rows: Math.max(1, frame.viewport.rows - 6),
+    rows: Math.max(1, frame.viewport.rows - (frame.toolbarRows ?? 2)),
   });
   return (
     <Stack

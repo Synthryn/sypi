@@ -164,6 +164,10 @@ function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
   assert.ok(editor && editor.width > 0 && editor.height > 0);
   assert.ok(editor.row > rows / 2 && editor.row + editor.height <= rows);
   assert.ok(frame.includes("Retained runtime answer"), frame);
+  for (const name of ["Search", "Session", "Profiles", "Approvals", "Stop"]) {
+    const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
+    assert.ok(bounds && bounds.row <= 1, `${name} stays within the two-row Minimal menu`);
+  }
 }
 
 void test(
@@ -237,6 +241,26 @@ void test(
       );
       assert.ok(renderer.screen.captureText().includes("Stop pending"));
       assert.deepEqual(current.sent, []);
+    } finally {
+      current.dispose();
+    }
+  },
+);
+
+void test(
+  "minimal workspace keeps its menu to two rows at common terminal sizes",
+  { timeout: 15_000 },
+  async () => {
+    const current = fixture();
+    try {
+      for (const [columns, rows] of [
+        [120, 40],
+        [80, 24],
+      ] as const) {
+        assert.equal((await current.renderer.user.resize({ columns, rows })).ok, true);
+        await current.idle();
+        assertMinimal(current.renderer, rows);
+      }
     } finally {
       current.dispose();
     }
