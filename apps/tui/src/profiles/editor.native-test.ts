@@ -3,15 +3,17 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   ProfileDraftCatalog,
   type ProfileDraftSaveResult,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
+import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   ProfileDefinition,
@@ -23,6 +25,16 @@ import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
 
+function boundedNativeDiagnostic(context: TestContext, text: string | undefined): void {
+  const diagnostic = text ?? "Native profile diagnostic unavailable";
+  // Full failure scenes can exhaust the supervisor's output budget before cleanup.
+  context.diagnostic(
+    diagnostic.length <= 16_384
+      ? diagnostic
+      : `${diagnostic.slice(0, 8_192)}\n[scene diagnostic truncated]\n${diagnostic.slice(-8_192)}`,
+  );
+}
+
 const schemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },
   appearance: {
@@ -32,6 +44,100 @@ const schemas: SectionSchemas = {
   permissionRequests: { kind: "object", fields: {} },
   pluginConfiguration: { kind: "namespaces" },
 };
+
+void test("local profile editor guards whole-profile edits without reopening completed drafts", async () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true }, ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS },
+      },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  assert.equal(catalog.createProfile("layout", "Original").status, "created");
+  const peer = createProfileEditorPeer(catalog, "editor");
+  assert.ok(peer.openProfileEditor && peer.setSidebarLayout && peer.saveProfileEditor);
+  assert.ok(peer.discardProfileEditor && peer.getProfileEditorState);
+  const opened = await peer.openProfileEditor("layout");
+  assert.ok("result" in opened);
+  assert.equal(opened.result.status, "opened");
+  const original = peer.getProfileEditorState("layout")?.guard;
+  assert.ok(original);
+  await peer.updateDraftName?.("layout", "Renamed");
+  const staleSave = await peer.saveProfileEditor("layout", original);
+  assert.ok("result" in staleSave);
+  assert.equal(staleSave.result.status, "conflict");
+  assert.equal(catalog.getDraftName("observer", "layout"), "Original");
+  const renamed = peer.getProfileEditorState("layout");
+  assert.ok(renamed?.guard);
+  assert.equal(renamed.nameChanged, true);
+  const updated = await peer.setSidebarLayout("layout", renamed.guard, {
+    version: 1,
+    modules: [
+      { key: "core.runtime-context", visible: false, side: "right", position: 0, expanded: false },
+    ],
+  });
+  assert.ok("result" in updated);
+  assert.equal(updated.result.status, "updated");
+  const edited = peer.getProfileEditorState("layout");
+  assert.ok(edited?.guard);
+  assert.deepEqual(edited.changedSections, ["appearance"]);
+  assert.equal(edited.nameChanged, true);
+  const saved = await peer.saveProfileEditor("layout", edited.guard);
+  assert.ok("result" in saved);
+  assert.equal(saved.result.status, "saved");
+  assert.equal(peer.getProfileEditorState("layout")?.guard, null);
+  assert.equal(catalog.getDraft("editor", "layout"), undefined);
+  assert.equal(catalog.getDraftName("observer", "layout"), "Renamed");
+  await peer.openProfileEditor("layout");
+  const reopened = peer.getProfileEditorState("layout")?.guard;
+  assert.ok(reopened);
+  assert.notEqual(reopened.lifetime, edited.guard.lifetime);
+  const discarded = await peer.discardProfileEditor("layout", reopened);
+  assert.ok("result" in discarded);
+  assert.equal(discarded.result.status, "discarded");
+  assert.equal(catalog.getDraft("editor", "layout"), undefined);
+  const repeated = await peer.discardProfileEditor("layout", reopened);
+  assert.ok("result" in repeated);
+  assert.equal(repeated.result.status, "unavailable");
+});
+
+async function deleteBarrier(promise: Promise<unknown>, phase: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`Delete observation timed out: ${phase}`)), 2000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readyEditor(editor: ReturnType<typeof createProfileEditor>): Promise<void> {
+  if (editor.appearancePreview()) return;
+  await new Promise<void>((resolve) => {
+    const unsubscribe = editor.source.subscribe(() => {
+      if (!editor.appearancePreview()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
 
 function available(
   id: string,
@@ -115,13 +221,44 @@ function updateTheme(
   });
 }
 
+function diagnosticControl(
+  match: ReturnType<ReturnType<typeof testRender>["screen"]["queryByRole"]>,
+) {
+  return match === null
+    ? null
+    : {
+        nodeId: match.nodeId,
+        role: match.role,
+        name: match.name,
+        bounds: match.node?.bounds,
+        state: match.node?.state,
+      };
+}
+
+function assertThemeFocus(context: TestContext, renderer: ReturnType<typeof testRender>): void {
+  const target = renderer.screen.getByRole("switch", { name: "Dark appearance" });
+  const focus = renderer.screen.queryFocused();
+  boundedNativeDiagnostic(
+    context,
+    JSON.stringify({
+      phase: "theme pointer settled before Enter",
+      viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+      focus,
+      control: diagnosticControl(target),
+    }),
+  );
+  assert.equal(focus, target.nodeId, "theme switch must retain focus before keyboard toggle");
+}
+
 function assertAction(
   result: Awaited<ReturnType<ReturnType<typeof testRender>["user"]["clickTarget"]>>,
   route: "keyboard" | "pointer",
   commandId: string,
 ): void {
   if (!result.ok)
-    throw new Error(`${result.error.code}: ${result.error.cause?.message ?? "interaction failed"}`);
+    throw new Error(
+      `${result.error.code}: ${result.error.cause?.message ?? "interaction failed"}; ${JSON.stringify(result.error, ["code", "operation", "expected", "received", "cause", "name", "message"]).slice(0, 4096)}`,
+    );
   assert.equal(result.value.route, route);
   assert.equal(result.value.command?.commandId, commandId);
   assert.equal(
@@ -223,6 +360,8 @@ void test("profile editor keeps create and save controls reachable in short view
   );
   catalog.listProfiles().forEach(({ id }) => addProfileSelection(id));
   Object.assign(actions, {
+    "profile.editor.open": (input?: UIActionContext) =>
+      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -265,8 +404,8 @@ void test("profile editor keeps create and save controls reachable in short view
   function assertPrimaryControls(columns: number, rows: number): void {
     assertReachable("textbox", "New profile name", columns, rows);
     assertReachable("button", "Create profile", columns, rows);
-    assertReachable("button", "Save", columns, rows);
-    assertReachable("button", "Discard", columns, rows);
+    assertReachable("button", "Save ALL profile changes", columns, rows);
+    assertReachable("button", "Discard ALL profile changes", columns, rows);
     assertReachable("button", "Save as copy", columns, rows);
   }
 
@@ -356,13 +495,19 @@ void test("profile editor keeps create and save controls reachable in short view
     assert.equal(theme(catalog, "profile-observer", createdId), "light");
 
     const tallSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(tallSave, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await editor.source.whenIdle();
     assert.equal(theme(catalog, "profile-observer", createdId), "dark");
 
+    assert.equal(catalog.getDraft(editorClient, createdId), undefined);
+    const reopenTall = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Open profile editor" }),
+    );
+    assertAction(reopenTall, "pointer", "profile.editor.open");
+    await renderer.user.idle();
     const revertTallDraft = await renderer.user.clickTarget(
       renderer.screen.getByRole("switch", { name: "Dark appearance" }),
     );
@@ -370,12 +515,20 @@ void test("profile editor keeps create and save controls reachable in short view
     await renderer.user.idle();
     await editor.source.whenIdle();
     const discardTallDraft = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes" }),
     );
     assertAction(discardTallDraft, "pointer", "profile.discard");
-    await renderer.screen.waitForText(/Changes discarded/u);
+    await renderer.screen.waitForText(/Discarded ALL profile changes/u);
     await editor.source.whenIdle();
     assert.equal(theme(catalog, editorClient, createdId), "dark");
+    assert.equal(catalog.getDraft(editorClient, createdId), undefined);
+    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+    assert.equal(editor.appearancePreview()?.theme, "dark");
+    const reopenCopy = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Open profile editor" }),
+    );
+    assertAction(reopenCopy, "pointer", "profile.editor.open");
+    await renderer.user.idle();
 
     await enterName("Work copy");
     const tallCopy = await renderer.user.clickTarget(
@@ -417,22 +570,21 @@ void test("profile editor keeps create and save controls reachable in short view
     await renderer.user.idle();
     await editor.source.whenIdle();
     const wideSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(wideSave, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await editor.source.whenIdle();
     assert.equal(theme(catalog, "profile-observer", savedCopyId), "light");
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify(
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
           viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
           frame: renderer.screen.captureText(),
-          layout: renderer.output.rendered.layout,
-          hitRegions: renderer.output.rendered.hitRegions,
-          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          focus: renderer.screen.queryFocused(),
         },
         (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
         2,
@@ -488,7 +640,39 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
 
   let delayNextSave = false;
   let releaseDelayedSave: (() => void) | undefined;
-  let delayedDelivery: Promise<void> | undefined;
+  const conflictEntered = deferred<void>();
+  let conflictReached = false;
+  let conflictResult: ProfileDraftSaveResult | undefined;
+  let conflictPhase = "before delayed conflict";
+  let nativeConflictResult: Parameters<typeof assertAction>[0] | undefined;
+  let nativeConflictError: unknown;
+  let pendingConflict:
+    | Promise<{ result: Parameters<typeof assertAction>[0] } | { error: unknown }>
+    | undefined;
+  async function conflictBarrier<T>(promise: Promise<T>, phase: string): Promise<T> {
+    conflictPhase = phase;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Delayed conflict barrier timed out: ${phase}`)),
+            2000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function observeConflict(phase: string): Promise<void> {
+    if (!pendingConflict) return;
+    const outcome = await conflictBarrier(pendingConflict, phase);
+    if ("error" in outcome) throw outcome.error;
+    assertAction(outcome.result, "pointer", "profile.save");
+    pendingConflict = undefined;
+  }
   const peer: ProfileEditorPeer = {
     openDraft: (profileId) => {
       catalog.openDraft(editorClient, profileId);
@@ -502,12 +686,12 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       if (!delayNextSave) return result;
       delayNextSave = false;
       const response = deferred<ProfileDraftSaveResult>();
-      const delivered = deferred<void>();
-      delayedDelivery = delivered.promise;
       releaseDelayedSave = () => {
         response.resolve(result);
-        delivered.resolve();
       };
+      conflictResult = result;
+      conflictReached = true;
+      conflictEntered.resolve();
       return response.promise;
     },
     createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
@@ -526,7 +710,8 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       },
     });
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure:
           cause instanceof ComponentTestRendererException
@@ -567,6 +752,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       "draft",
     );
 
+    assertThemeFocus(context, renderer);
     const keyboard = await renderer.user.keyboard({ key: "Enter" });
     assertAction(keyboard, "keyboard", "profile.theme.toggle");
     await renderer.user.idle();
@@ -586,7 +772,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
 
     const conflictSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(conflictSave, "pointer", "profile.save");
     await renderer.screen.waitForText(/Save conflict/u);
@@ -595,11 +781,39 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
 
     delayNextSave = true;
-    const lateConflictSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+    const lateConflictSave = renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
-    assertAction(lateConflictSave, "pointer", "profile.save");
+    pendingConflict = lateConflictSave.then(
+      (result) => {
+        nativeConflictResult = result;
+        return { result };
+      },
+      (error: unknown) => {
+        nativeConflictError = error;
+        return { error };
+      },
+    );
+    await conflictBarrier(
+      Promise.race([
+        conflictEntered.promise,
+        pendingConflict.then((outcome) => {
+          if (conflictReached) return;
+          if ("error" in outcome) throw outcome.error;
+          assertAction(outcome.result, "pointer", "profile.save");
+          throw new Error("Native save completed before delayed conflict entry");
+        }),
+      ]),
+      "peer computed Work conflict and installed withheld response",
+    );
+    assert.equal(conflictResult?.status, "conflict");
+    assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+    assert.ok(releaseDelayedSave);
     editor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
+    releaseDelayedSave();
+    await observeConflict("original native Save click consumed old Work conflict after switch");
     await editor.source.whenIdle();
     assert.ok(renderer.screen.captureText().includes("Profile: Personal"));
     assert.ok(!renderer.screen.captureText().includes("Save conflict"));
@@ -611,7 +825,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     await renderer.user.idle();
     await editor.source.whenIdle();
     const personalSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(personalSave, "pointer", "profile.save");
     await renderer.user.idle();
@@ -619,10 +833,6 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     assert.ok(renderer.screen.captureText().includes("Saved"), renderer.screen.captureText());
     assert.equal(theme(catalog, "observer", "profile-personal"), "dark");
 
-    assert.ok(releaseDelayedSave);
-    assert.ok(delayedDelivery);
-    releaseDelayedSave();
-    await delayedDelivery;
     await renderer.user.idle();
     await editor.source.whenIdle();
     const selectedFrame = renderer.screen.captureText();
@@ -635,7 +845,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     await editor.source.whenIdle();
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
     const discard = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes" }),
     );
     assertAction(discard, "pointer", "profile.discard");
     await renderer.user.idle();
@@ -664,7 +874,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     assert.ok(rejectedFrame.includes("Source: saved here"), rejectedFrame);
 
     const recover = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes" }),
     );
     assertAction(recover, "pointer", "profile.discard");
     await renderer.user.idle();
@@ -689,16 +899,31 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       ),
     );
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify(
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
           viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
           frame: renderer.screen.captureText(),
-          switch: renderer.screen.queryByRole("switch", { name: "Dark appearance" }),
-          layout: renderer.output.rendered.layout,
-          hitRegions: renderer.output.rendered.hitRegions,
-          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          conflictPhase,
+          conflictReached,
+          releaseInstalled: releaseDelayedSave !== undefined,
+          conflictResult,
+          nativeConflictResult:
+            nativeConflictResult?.ok === false
+              ? nativeConflictResult.error
+              : nativeConflictResult?.value,
+          nativeConflictError:
+            nativeConflictError instanceof Error
+              ? nativeConflictError.message
+              : String(nativeConflictError),
+          workUnsaved: catalog.hasUnsavedChanges(editorClient, "profile-work"),
+          workSavedTheme: theme(catalog, "observer", "profile-work"),
+          switch: diagnosticControl(
+            renderer.screen.queryByRole("switch", { name: "Dark appearance" }),
+          ),
+          focus: renderer.screen.queryFocused(),
         },
         (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
         2,
@@ -706,8 +931,13 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     );
     throw cause;
   } finally {
-    assert.equal(renderer.dispose().ok, true);
-    editor.dispose();
+    releaseDelayedSave?.();
+    try {
+      await observeConflict("cleanup observes original native Save click after conflict release");
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      editor.dispose();
+    }
   }
 
   assert.equal(renderer.snapshot.status, "disposed");
@@ -755,6 +985,39 @@ void test("create and copy preserve the original profile draft", async (context)
   let identitySequence = 0;
   let delayNextCreate = false;
   let deliverLateCreate: (() => void) | undefined;
+  const createEntered = deferred<void>();
+  let createReached = false;
+  let lateCreateResult: ReturnType<typeof catalog.createProfile> | undefined;
+  let createPhase = "before delayed create";
+  let nativeCreateResult: Parameters<typeof assertAction>[0] | undefined;
+  let nativeCreateError: unknown;
+  let pendingCreate:
+    | Promise<{ result: Parameters<typeof assertAction>[0] } | { error: unknown }>
+    | undefined;
+  async function createBarrier<T>(promise: Promise<T>, phase: string): Promise<T> {
+    createPhase = phase;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Delayed create barrier timed out: ${phase}`)),
+            2000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function observeCreate(phase: string): Promise<void> {
+    if (!pendingCreate) return;
+    const outcome = await createBarrier(pendingCreate, phase);
+    if ("error" in outcome) throw outcome.error;
+    assertAction(outcome.result, "pointer", "profile.create");
+    pendingCreate = undefined;
+  }
   const peer: ProfileEditorPeer = {
     openDraft: (profileId) => {
       catalog.openDraft(editorClient, profileId);
@@ -770,6 +1033,9 @@ void test("create and copy preserve the original profile draft", async (context)
       delayNextCreate = false;
       const response = deferred<ReturnType<typeof catalog.createProfile>>();
       deliverLateCreate = () => response.resolve(result);
+      lateCreateResult = result;
+      createReached = true;
+      createEntered.resolve();
       return response.promise;
     },
     saveDraftAsCopy(sourceProfileId, displayName) {
@@ -795,7 +1061,8 @@ void test("create and copy preserve the original profile draft", async (context)
       },
     });
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure:
           cause instanceof ComponentTestRendererException
@@ -838,6 +1105,7 @@ void test("create and copy preserve the original profile draft", async (context)
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
     assert.equal(theme(catalog, "observer", "profile-work"), "light");
 
+    assertThemeFocus(context, renderer);
     const keyboardEdit = await renderer.user.keyboard({ key: "Enter" });
     assertAction(keyboardEdit, "keyboard", "profile.theme.toggle");
     await renderer.user.idle();
@@ -915,14 +1183,47 @@ void test("create and copy preserve the original profile draft", async (context)
 
     delayNextCreate = true;
     await enterName("Late profile");
-    const lateCreate = await renderer.user.clickTarget(
+    const originalDraftBeforeLateCreate = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(originalDraftBeforeLateCreate);
+    const lateCreate = renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Create profile" }),
     );
-    assertAction(lateCreate, "pointer", "profile.create");
+    pendingCreate = lateCreate.then(
+      (result) => {
+        nativeCreateResult = result;
+        return { result };
+      },
+      (error: unknown) => {
+        nativeCreateError = error;
+        return { error };
+      },
+    );
+    await createBarrier(
+      Promise.race([
+        createEntered.promise,
+        pendingCreate.then((outcome) => {
+          if (createReached) return;
+          if ("error" in outcome) throw outcome.error;
+          assertAction(outcome.result, "pointer", "profile.create");
+          throw new Error("Native create completed before delayed peer entry");
+        }),
+      ]),
+      "peer created profile and installed withheld response",
+    );
     assert.ok(deliverLateCreate);
+    assert.equal(lateCreateResult?.status, "created");
+    if (lateCreateResult?.status !== "created")
+      throw new Error("Delayed create did not create a profile");
+    assert.equal(lateCreateResult.profile.displayName, "Late profile");
+    assert.equal(
+      catalog.getEditorState("observer", lateCreateResult.profile.id)?.savedRevision,
+      lateCreateResult.profile.revision,
+    );
+    assert.equal(theme(catalog, "observer", lateCreateResult.profile.id), "light");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), originalDraftBeforeLateCreate);
     editor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
-    await editor.source.whenIdle();
     deliverLateCreate();
+    await observeCreate("original native Create click consumed late reply after profile switch");
     await renderer.user.idle();
     await editor.source.whenIdle();
     const lateFrame = renderer.screen.captureText();
@@ -931,6 +1232,7 @@ void test("create and copy preserve the original profile draft", async (context)
     assert.ok(!lateFrame.includes("Profile: Late profile"), lateFrame);
     assert.ok(!lateFrame.includes("ID: generated-5"), lateFrame);
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), originalDraftBeforeLateCreate);
 
     const workDraft = catalog.getDraft(editorClient, "profile-work");
     assert.ok(workDraft);
@@ -945,7 +1247,7 @@ void test("create and copy preserve the original profile draft", async (context)
     await editor.source.whenIdle();
     assert.ok(renderer.screen.captureText().includes("Preview rejected"));
     const discard = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes" }),
     );
     assertAction(discard, "pointer", "profile.discard");
     await renderer.user.idle();
@@ -968,16 +1270,27 @@ void test("create and copy preserve the original profile draft", async (context)
       ),
     );
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify(
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
           viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
           frame: renderer.screen.captureText(),
-          input: renderer.screen.queryByRole("textbox", { name: "New profile name" }),
-          layout: renderer.output.rendered.layout,
-          hitRegions: renderer.output.rendered.hitRegions,
-          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          createPhase,
+          createReached,
+          releaseInstalled: deliverLateCreate !== undefined,
+          lateCreateResult,
+          nativeCreateResult:
+            nativeCreateResult?.ok === false ? nativeCreateResult.error : nativeCreateResult?.value,
+          nativeCreateError:
+            nativeCreateError instanceof Error
+              ? nativeCreateError.message
+              : String(nativeCreateError),
+          input: diagnosticControl(
+            renderer.screen.queryByRole("textbox", { name: "New profile name" }),
+          ),
+          focus: renderer.screen.queryFocused(),
         },
         (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
         2,
@@ -985,8 +1298,13 @@ void test("create and copy preserve the original profile draft", async (context)
     );
     throw cause;
   } finally {
-    assert.equal(renderer.dispose().ok, true);
-    editor.dispose();
+    deliverLateCreate?.();
+    try {
+      await observeCreate("cleanup observes original native Create click after response release");
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      editor.dispose();
+    }
   }
 
   assert.equal(renderer.snapshot.status, "disposed");
@@ -1039,7 +1357,38 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
   let invalidateNextSave = false;
   let failNextDiscard = false;
   let releaseDelayedSave: (() => void) | undefined;
-  let delayedDelivery: Promise<void> | undefined;
+  const delayedSaveEntered = deferred<void>();
+  let delayedSaveReached = false;
+  let saveBoundary = "before delayed save";
+  let pendingSaveResult: Parameters<typeof assertAction>[0] | undefined;
+  let pendingSaveError: unknown;
+  let pendingSaveOutcome:
+    | Promise<{ result: Parameters<typeof assertAction>[0] } | { error: unknown }>
+    | undefined;
+  async function saveBarrier<T>(promise: Promise<T>, phase: string): Promise<T> {
+    saveBoundary = phase;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Delayed save barrier timed out: ${phase}`)),
+            2000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function observePendingSave(phase: string): Promise<void> {
+    if (!pendingSaveOutcome) return;
+    const outcome = await saveBarrier(pendingSaveOutcome, phase);
+    if ("error" in outcome) throw outcome.error;
+    verifyAction(outcome.result, "pointer", "profile.close.save");
+    pendingSaveOutcome = undefined;
+  }
   const peer: ProfileEditorPeer = {
     openDraft: (profileId) => {
       catalog.openDraft(editorClient, profileId);
@@ -1067,12 +1416,11 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
       if (!delayNextSave) return result;
       delayNextSave = false;
       const response = deferred<ProfileDraftSaveResult>();
-      const delivered = deferred<void>();
-      delayedDelivery = delivered.promise;
       releaseDelayedSave = () => {
         response.resolve(result);
-        delivered.resolve();
       };
+      delayedSaveReached = true;
+      delayedSaveEntered.resolve();
       return response.promise;
     },
     createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
@@ -1184,9 +1532,18 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     await editor.source.whenIdle();
     const promptFrame = renderer.screen.captureText();
     assert.ok(promptFrame.includes("Save changes before closing?"), promptFrame);
-    assert.ok(promptFrame.includes("Save and close"), promptFrame);
-    assert.ok(promptFrame.includes("Discard changes"), promptFrame);
+    assert.ok(promptFrame.includes("Save ALL profile changes and close"), promptFrame);
+    assert.ok(promptFrame.includes("Discard ALL profile changes and close"), promptFrame);
     assert.ok(promptFrame.includes("Cancel"), promptFrame);
+    const cancel = renderer.screen.getByRole("button", { name: "Cancel" });
+    const cancelBounds = cancel.node?.bounds;
+    assert.ok(cancelBounds, "Cancel must expose visible native bounds");
+    assert.ok(cancelBounds.width > 0 && cancelBounds.height > 0);
+    assert.ok(cancelBounds.column >= 0 && cancelBounds.row >= 0);
+    assert.ok(cancelBounds.column + cancelBounds.width <= 40);
+    assert.ok(cancelBounds.row + cancelBounds.height <= 28);
+    assert.notEqual(cancel.node?.state?.disabled, true);
+    assert.equal(cancel.node?.state?.selected, true);
     const dialog = renderer.screen.getByRole("dialog", { name: "Unsaved profile changes" });
     assert.ok(dialog.node?.bounds);
     assert.ok(dialog.node.bounds.width > 0);
@@ -1215,7 +1572,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     assert.ok(renderer.screen.captureText().includes("Save changes before closing?"));
 
     const conflictSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save and close" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
     );
     verifyAction(conflictSave, "pointer", "profile.close.save");
     await renderer.screen.waitForText(/Save conflict · draft kept/u);
@@ -1227,7 +1584,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
 
     rejectNextSave = true;
     const failedSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save and close" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
     );
     verifyAction(failedSave, "pointer", "profile.close.save");
     await renderer.screen.waitForText(/Save failed · draft kept/u);
@@ -1239,7 +1596,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
 
     invalidateNextSave = true;
     const invalidSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save and close" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
     );
     verifyAction(invalidSave, "pointer", "profile.close.save");
     await renderer.screen.waitForText(/Draft invalid · saved value kept/u);
@@ -1276,19 +1633,39 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     await renderer.user.idle();
     await editor.source.whenIdle();
     delayNextSave = true;
-    const savePersonal = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save and close" }),
+    const savePersonal = renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
     );
-    verifyAction(savePersonal, "pointer", "profile.close.save");
+    pendingSaveOutcome = savePersonal.then(
+      (result) => {
+        pendingSaveResult = result;
+        return { result };
+      },
+      (error: unknown) => {
+        pendingSaveError = error;
+        return { error };
+      },
+    );
+    await saveBarrier(
+      Promise.race([
+        delayedSaveEntered.promise,
+        pendingSaveOutcome.then((outcome) => {
+          if (delayedSaveReached) return;
+          if ("error" in outcome) throw outcome.error;
+          verifyAction(outcome.result, "pointer", "profile.close.save");
+          throw new Error("Native save completed before delayed peer entry");
+        }),
+      ]),
+      "peer persisted Personal and installed delayed response",
+    );
     assert.ok(releaseDelayedSave);
-    assert.ok(delayedDelivery);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-personal"), false);
+    assert.equal(theme(catalog, "observer", "profile-personal"), "dark");
+    assert.equal(closeCount, 1);
 
     editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
-    await renderer.user.idle();
-    await editor.source.whenIdle();
     releaseDelayedSave();
-    await delayedDelivery;
+    await observePendingSave("original native Save click consumed released reply");
     await renderer.user.idle();
     await editor.source.whenIdle();
     const staleFrame = renderer.screen.captureText();
@@ -1305,7 +1682,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     await editor.source.whenIdle();
     failNextDiscard = true;
     const discardClose = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard changes" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes and close" }),
     );
     verifyAction(discardClose, "pointer", "profile.close.discard");
     await renderer.user.idle();
@@ -1313,7 +1690,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     assert.ok(renderer.screen.captureText().includes("Discard failed · draft kept"));
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
     const successfulDiscard = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard changes" }),
+      renderer.screen.getByRole("button", { name: "Discard ALL profile changes and close" }),
     );
     verifyAction(successfulDiscard, "pointer", "profile.close.discard");
     await renderer.user.idle();
@@ -1351,7 +1728,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     await saveRenderer.user.idle();
     await saveEditor.source.whenIdle();
     const saveAndClose = await saveRenderer.user.clickTarget(
-      saveRenderer.screen.getByRole("button", { name: "Save and close" }),
+      saveRenderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
     );
     verifyAction(saveAndClose, "pointer", "profile.close.save");
     await saveRenderer.user.idle();
@@ -1363,7 +1740,8 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
   } catch (cause) {
     const failure = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
     if (creationFailure !== undefined) {
-      context.diagnostic(
+      boundedNativeDiagnostic(
+        context,
         JSON.stringify({
           failure: creationFailure,
           viewport: { columns: 40, rows: 28 },
@@ -1374,24 +1752,36 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
       );
     } else if (activeRenderer) {
       const renderer = activeRenderer.current;
-      context.diagnostic(
+      boundedNativeDiagnostic(
+        context,
         JSON.stringify(
           {
             failure,
             actionError,
+            saveBoundary,
+            delayedSaveReached,
+            delayedReleaseInstalled: releaseDelayedSave !== undefined,
+            pendingSaveResult:
+              pendingSaveResult?.ok === false ? pendingSaveResult.error : pendingSaveResult?.value,
+            pendingSaveError:
+              pendingSaveError instanceof Error
+                ? pendingSaveError.message
+                : String(pendingSaveError),
+            closeCount,
+            personalUnsaved: catalog.hasUnsavedChanges(editorClient, "profile-personal"),
+            personalSavedTheme: theme(catalog, "observer", "profile-personal"),
             viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
             frame: renderer.screen.captureText(),
             publicBounds,
-            layout: renderer.output.rendered.layout,
-            hitRegions: renderer.output.rendered.hitRegions,
-            nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+            focus: renderer.screen.queryFocused(),
           },
           (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
           2,
         ),
       );
     } else {
-      context.diagnostic(
+      boundedNativeDiagnostic(
+        context,
         JSON.stringify({
           failure,
           actionError,
@@ -1404,11 +1794,16 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
     }
     throw cause;
   } finally {
-    if (activeRenderer) {
-      assert.equal(activeRenderer.current.dispose().ok, true);
-      assert.equal(activeRenderer.current.snapshot.status, "disposed");
+    releaseDelayedSave?.();
+    try {
+      await observePendingSave("cleanup observes retained native Save click after gate release");
+    } finally {
+      if (activeRenderer) {
+        assert.equal(activeRenderer.current.dispose().ok, true);
+        assert.equal(activeRenderer.current.snapshot.status, "disposed");
+      }
+      disposeEditor?.();
     }
-    disposeEditor?.();
   }
 });
 
@@ -1472,6 +1867,8 @@ void test("catalog peer publishes native profile edits without crossing clients"
     renderer = testRender(editor.source, {
       viewport: { columns: 80, rows: 28 },
       actions: {
+        "profile.editor.open": (input?: UIActionContext) =>
+          editor.actions["profile.editor.open"]?.(input),
         "profile.theme.toggle": () => editor.toggleTheme(),
         "profile.save": () => editor.save(),
         "profile.create": () => editor.create(),
@@ -1479,7 +1876,8 @@ void test("catalog peer publishes native profile edits without crossing clients"
       },
     });
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure:
           cause instanceof ComponentTestRendererException
@@ -1532,12 +1930,69 @@ void test("catalog peer publishes native profile edits without crossing clients"
     assertPluginMode(editorClient, profileId, "temporary");
 
     currentAction = "pointer theme preview";
+    const observeInitialTheme = (
+      phase: string,
+      result?: Parameters<typeof assertAction>[0],
+    ): void =>
+      boundedNativeDiagnostic(
+        context,
+        JSON.stringify(
+          {
+            phase,
+            viewport: { columns: 80, rows: 28 },
+            control: diagnosticControl(
+              renderer.screen.queryByRole("switch", { name: "Dark appearance" }),
+            ),
+            guardState: peer.getProfileEditorState?.(profileId) ?? null,
+            preview: editor.appearancePreview() ?? null,
+            publishedOrigins: editor
+              .getActionOrigins()
+              .filter(({ commandId }) => commandId === "profile.theme.toggle")
+              .slice(0, 4),
+            readiness:
+              "No public saving/ready flag; guard, preview, control and origins are separate observations",
+            focus: renderer.screen.queryFocused(),
+            receipt:
+              result?.ok === true
+                ? {
+                    route: result.value.route,
+                    command: result.value.command,
+                    handled: result.value.handled,
+                  }
+                : result?.ok === false
+                  ? result.error
+                  : null,
+          },
+          (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        ),
+      );
+    observeInitialTheme("before first catalog theme pointer");
+    await readyEditor(editor);
+    await settle();
+    const readyThemeSwitch = renderer.screen.getByRole("switch", { name: "Dark appearance" });
+    assert.equal(readyThemeSwitch.node?.state.disabled, false);
+    assert.ok((readyThemeSwitch.node?.bounds?.width ?? 0) > 0);
+    assert.ok((readyThemeSwitch.node?.bounds?.height ?? 0) > 0);
+    assert.ok(
+      editor
+        .getActionOrigins()
+        .some(
+          ({ commandId, nodeId }) =>
+            commandId === "profile.theme.toggle" && nodeId === readyThemeSwitch.nodeId,
+        ),
+    );
+    observeInitialTheme("ready and committed before first catalog pointer");
     publicBounds = renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.bounds;
     const pointerEdit = await renderer.user.clickTarget(
       renderer.screen.getByRole("switch", { name: "Dark appearance" }),
     );
+    observeInitialTheme(
+      "after first catalog pointer receipt before verification/idle",
+      pointerEdit,
+    );
     verifyAction(pointerEdit, "pointer", "profile.theme.toggle");
     await settle();
+    observeInitialTheme("after existing catalog idle before effect assertions");
     assert.equal(theme(catalog, editorClient, profileId), "dark");
     assert.equal(theme(catalog, observerClient, profileId), "light");
     assert.equal(theme(catalog, otherClient, profileId), "solarized");
@@ -1557,13 +2012,17 @@ void test("catalog peer publishes native profile edits without crossing clients"
     assertPluginMode(editorClient, profileId, "temporary");
 
     currentAction = "save editor client draft";
-    publicBounds = renderer.screen.getByRole("button", { name: "Save" }).node?.bounds;
+    const guardBeforeSave = peer.getProfileEditorState?.(profileId)?.guard;
+    assert.ok(guardBeforeSave);
+    publicBounds = renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node
+      ?.bounds;
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     verifyAction(save, "pointer", "profile.save");
     await settle();
-    assert.ok(catalog.getDraft(editorClient, profileId));
+    assert.equal(catalog.getDraft(editorClient, profileId), undefined);
+    assert.equal(peer.getProfileEditorState?.(profileId)?.guard, null);
     assert.equal(catalog.hasUnsavedChanges(editorClient, profileId), false);
     assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
     assert.equal(theme(catalog, observerClient, profileId), "dark");
@@ -1584,6 +2043,15 @@ void test("catalog peer publishes native profile edits without crossing clients"
       await settle();
     }
 
+    const explicitEntry = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Open profile editor" }),
+    );
+    verifyAction(explicitEntry, "pointer", "profile.editor.open");
+    await settle();
+    assert.ok(catalog.getDraft(editorClient, profileId));
+    const reenteredGuard = peer.getProfileEditorState?.(profileId)?.guard;
+    assert.ok(reenteredGuard);
+    assert.notEqual(reenteredGuard.lifetime, guardBeforeSave.lifetime);
     await enterName(profileName);
     currentAction = "create profile with an existing display name";
     publicBounds = renderer.screen.getByRole("button", { name: "Create profile" }).node?.bounds;
@@ -1631,7 +2099,8 @@ void test("catalog peer publishes native profile edits without crossing clients"
     assertPluginMode(observerClient, copyId, "temporary");
     assertPluginMode(otherClient, profileId, "saved");
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify(
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
@@ -1641,9 +2110,7 @@ void test("catalog peer publishes native profile edits without crossing clients"
           viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
           frame: renderer.screen.captureText(),
           publicBounds,
-          layout: renderer.output.rendered.layout,
-          hitRegions: renderer.output.rendered.hitRegions,
-          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          focus: renderer.screen.queryFocused(),
         },
         (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
         2,
@@ -1657,7 +2124,7 @@ void test("catalog peer publishes native profile edits without crossing clients"
   }
 });
 
-void test("profile deletion keeps admitted settings and future defaults", async () => {
+void test("profile deletion keeps admitted settings and future defaults", async (context) => {
   const catalog = new ProfileDraftCatalog({
     profiles: new Map<string, ProfileEntry>([
       [
@@ -1701,6 +2168,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
   const deleteCalls = new Map<string, number>();
   let delayNextDelete = false;
   let releaseDelete: (() => void) | undefined;
+  const deleteEntered = deferred<void>();
   const peer: ProfileEditorPeer = {
     ...boundPeer,
     deleteProfile(profileId) {
@@ -1710,6 +2178,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
       delayNextDelete = false;
       const acknowledgment = deferred<void>();
       releaseDelete = () => acknowledgment.resolve(undefined);
+      deleteEntered.resolve();
       return acknowledgment.promise;
     },
   };
@@ -1752,8 +2221,12 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     raceEditor.dispose();
     throw cause;
   }
+  let deletionPhase = "initial Personal readiness";
+  let requestedProfileId = "profile-personal";
   try {
     assert.equal(raceRenderer.native.acknowledgement.accepted, true);
+    await deleteBarrier(readyEditor(raceEditor), "initial Personal editor preview ready");
+    await raceRenderer.user.idle();
     const request = await raceRenderer.user.clickTarget(
       raceRenderer.screen.getByRole("button", { name: "Delete profile" }),
     );
@@ -1764,14 +2237,24 @@ void test("profile deletion keeps admitted settings and future defaults", async 
       raceRenderer.screen.getByRole("button", { name: "Confirm delete" }),
     );
     assertAction(confirm, "pointer", "profile.delete.confirm");
+    await deleteBarrier(deleteEntered.promise, "peer entered and installed release hook");
     await raceRenderer.user.idle();
     assert.ok(raceRenderer.screen.captureText().includes("Deleting profile"));
     assert.equal(deleteCalls.get("profile-personal"), 1);
     assert.ok(releaseDelete);
 
+    deletionPhase = "actual Next owner replacement and guarded preview completion";
+    requestedProfileId = "profile-next";
     raceEditor.updateSelectedProfile({ id: "profile-next", label: "Next" });
+    await deleteBarrier(readyEditor(raceEditor), "Next guarded preview after owner replacement");
     await raceRenderer.user.idle();
-    assert.ok(raceRenderer.screen.captureText().includes("Profile: Next"));
+    assert.equal(raceEditor.appearancePreview()?.profileId, "profile-next");
+    assert.ok(
+      raceRenderer.screen.captureText().includes("Profile: Next"),
+      raceRenderer.screen.captureText(),
+    );
+    deletionPhase = "return to pending Personal; native render does not imply delete completion";
+    requestedProfileId = "profile-personal";
     raceEditor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
     await raceRenderer.user.idle();
     const pendingFrame = raceRenderer.screen.captureText();
@@ -1787,6 +2270,10 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assert.equal(deleteCalls.get("profile-personal"), 1);
 
     releaseDelete();
+    await deleteBarrier(
+      raceRenderer.screen.waitForText("Profile deleted · future defaults", { attempts: 100 }),
+      "selected Personal reached terminal deleted state",
+    );
     await raceRenderer.user.idle();
     await raceEditor.source.whenIdle();
     const terminalFrame = raceRenderer.screen.captureText();
@@ -1800,7 +2287,25 @@ void test("profile deletion keeps admitted settings and future defaults", async 
         ({ profileId, reason }) => profileId === "profile-personal" && reason === "deleted-source",
       ),
     );
+  } catch (cause) {
+    boundedNativeDiagnostic(
+      context,
+      JSON.stringify({
+        phase: deletionPhase,
+        requestedProfileId,
+        failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+        preview: raceEditor.appearancePreview() ?? null,
+        nextGuardState: peer.getProfileEditorState?.("profile-next") ?? null,
+        personalGuardState: peer.getProfileEditorState?.("profile-personal") ?? null,
+        deleteCalls: Object.fromEntries(deleteCalls),
+        viewport: { columns: raceRenderer.frame.columns, rows: raceRenderer.frame.rows },
+        frame: raceRenderer.screen.captureText().slice(0, 4096),
+        focus: raceRenderer.screen.queryFocused(),
+      }),
+    );
+    throw cause;
   } finally {
+    releaseDelete?.();
     assert.equal(raceRenderer.dispose().ok, true);
     raceEditor.dispose();
   }
@@ -1839,6 +2344,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assertAction(profiles, "pointer", "workspace.profiles");
     await renderer.user.idle();
     assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+    await renderer.screen.waitForText(/Temporary preview/u);
 
     const requestDelete = async (): Promise<void> => {
       const result = await renderer.user.clickTarget(
@@ -1973,6 +2479,11 @@ void test("profile theme revert preserves inherited sources until save", async (
   const admittedAppearance = admitted.snapshot.profile.sections.appearance;
   assert.equal(admittedAppearance.values["theme"], "dark");
 
+  let revertActionCalls = 0;
+  const workspacePeer = createProfileEditorPeer(catalog, editorClient);
+  const revertAppearanceTheme = workspacePeer.revertAppearanceTheme?.bind(workspacePeer);
+  assert.ok(revertAppearanceTheme);
+
   const unsupportedClient = "theme-revert-unsupported";
   const unsupportedPeer = createProfileEditorPeer(catalog, unsupportedClient);
   Reflect.deleteProperty(unsupportedPeer, "revertAppearanceTheme");
@@ -1993,16 +2504,43 @@ void test("profile theme revert preserves inherited sources until save", async (
     throw cause;
   }
   try {
+    await readyEditor(unsupportedEditor);
+    await unsupportedRenderer.user.idle();
+    assert.ok(unsupportedPeer.getProfileEditorState?.("profile-work")?.guard);
     const unsupportedControl = unsupportedRenderer.screen.getByRole("button", {
       name: "Theme revert unsupported",
     });
+    const observeUnsupported = (phase: string): void =>
+      boundedNativeDiagnostic(
+        context,
+        JSON.stringify({
+          phase,
+          guardState: unsupportedPeer.getProfileEditorState?.("profile-work") ?? null,
+          preview: unsupportedEditor.appearancePreview() ?? null,
+          resolvedTheme: theme(catalog, unsupportedClient, "profile-work"),
+          sourceKind: catalog.getAppearanceSourceKind(unsupportedClient, "profile-work") ?? null,
+          control: diagnosticControl(
+            unsupportedRenderer.screen.queryByRole("button", { name: "Theme revert unsupported" }),
+          ),
+          publishedOrigins: unsupportedEditor
+            .getActionOrigins()
+            .filter(({ commandId }) => commandId === "profile.theme.revert")
+            .slice(0, 4),
+          saving: "Not publicly exposed; no admission inferred from disabled unsupported control",
+          frame: unsupportedRenderer.screen.captureText().slice(0, 4096),
+        }),
+      );
+    observeUnsupported("before unsupported revert direct public method (void return)");
     assert.equal(unsupportedControl.node?.state.disabled, true);
     unsupportedEditor.revertTheme();
+    observeUnsupported("after unsupported revert before existing idle");
     await unsupportedRenderer.user.idle();
     await unsupportedEditor.source.whenIdle();
+    observeUnsupported("after existing unsupported idle before feedback assertion");
     const unsupportedFrame = unsupportedRenderer.screen.captureText();
     if (!unsupportedFrame.includes("This client cannot revert")) {
-      context.diagnostic(
+      boundedNativeDiagnostic(
+        context,
         JSON.stringify({
           unsupportedFrame,
           viewport: { columns: 40, rows: 28 },
@@ -2043,26 +2581,25 @@ void test("profile theme revert preserves inherited sources until save", async (
       projection: replay.projection,
       transcript: [],
     },
-    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    profilePeer: {
+      ...workspacePeer,
+      revertAppearanceTheme: (...args) => {
+        revertActionCalls++;
+        return revertAppearanceTheme(...args);
+      },
+    },
     requestResync: (reason) => {
       throw new Error(`unexpected resync request: ${reason}`);
     },
     sendFrame: async () => {},
   });
-  let revertActionCalls = 0;
+  // Retain this old host wrapper only for its missing/current-origin refusal control.
   const revertAction = requiredAction(workspace.actions, "profile.theme.revert");
-  const workspaceActions = {
-    ...workspace.actions,
-    "profile.theme.revert": async () => {
-      revertActionCalls++;
-      await revertAction();
-    },
-  };
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
       viewport: { columns: 40, rows: 28 },
-      actions: workspaceActions,
+      actions: workspace.actions,
     });
   } catch (cause) {
     workspace.source.dispose();
@@ -2087,9 +2624,10 @@ void test("profile theme revert preserves inherited sources until save", async (
       renderer.screen.getByRole("button", { name: "Revert theme" }),
     );
     assertAction(revert, "pointer", "profile.theme.revert");
-    assert.equal(revertActionCalls, 1);
     await renderer.user.idle();
     await workspace.source.whenIdle?.();
+    await renderer.screen.waitForText(/Appearance: light/u, { attempts: 100 });
+    assert.equal(revertActionCalls, 1);
     const previewFrame = renderer.screen.captureText();
     assert.ok(previewFrame.includes("Appearance: light"), previewFrame);
     assert.ok(previewFrame.includes("Source: inherited from theme-base"), previewFrame);
@@ -2125,7 +2663,8 @@ void test("profile theme revert preserves inherited sources until save", async (
       revertActionCalls !== revertCallsBeforeDisabledClick ||
       draftAfterPointer !== revertedDraft
     ) {
-      context.diagnostic(
+      boundedNativeDiagnostic(
+        context,
         JSON.stringify(
           {
             workspaceSourceWhenIdleAvailable: typeof workspace.source.whenIdle === "function",
@@ -2133,7 +2672,8 @@ void test("profile theme revert preserves inherited sources until save", async (
               nodeId: disabledRevert.nodeId,
               role: disabledRevert.role,
               name: disabledRevert.name,
-              node: disabledRevert.node,
+              bounds: disabledRevert.node?.bounds,
+              state: disabledRevert.node?.state,
             },
             pointerReceipt: blockedRevert.ok
               ? blockedRevert.value
@@ -2141,7 +2681,7 @@ void test("profile theme revert preserves inherited sources until save", async (
             revertActionCalls,
             draftUnchanged: draftAfterPointer === revertedDraft,
             nativeAcknowledgement: renderer.native.acknowledgement,
-            nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+            focus: renderer.screen.queryFocused(),
             frame: renderer.screen.captureText(),
           },
           (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
@@ -2159,12 +2699,13 @@ void test("profile theme revert preserves inherited sources until save", async (
     assert.equal(catalog.getDraft(editorClient, "profile-work"), revertedDraft);
 
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(save, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await renderer.user.idle();
-    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.getDraftGuard(editorClient, "profile-work"), null);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
     const saved = catalog.resolve("saved-reader", "profile-work");
     assert.equal(saved.sections.appearance.values["theme"], "light");
@@ -2179,13 +2720,13 @@ void test("profile theme revert preserves inherited sources until save", async (
     assert.equal(admittedAppearance.values["theme"], "dark");
     assert.equal(admittedAppearance.provenance["/theme"]?.profileId, "profile-work");
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
         frame: renderer.screen.captureText(),
-        layout: renderer.output.rendered.layout,
-        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        focus: renderer.screen.queryFocused(),
       }),
     );
     throw cause;
@@ -2287,6 +2828,10 @@ void test("appearance source snapshots stay independent until saved", async (con
   updateTheme(catalog, sourceClient, "theme-base", "dark");
   assert.equal(theme(catalog, "saved-reader", "theme-base"), "light");
   const staleDraft = catalog.openDraft(staleClient, "profile-stale");
+  let freezeActionCalls = 0;
+  const freezePeer = createProfileEditorPeer(catalog, editorClient);
+  const freezeFollowedAppearance = freezePeer.freezeFollowedAppearance?.bind(freezePeer);
+  assert.ok(freezeFollowedAppearance);
 
   const frame = new TextEncoder().encode(
     `${JSON.stringify({
@@ -2313,26 +2858,25 @@ void test("appearance source snapshots stay independent until saved", async (con
       projection: replay.projection,
       transcript: [],
     },
-    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    profilePeer: {
+      ...freezePeer,
+      freezeFollowedAppearance: (...args) => {
+        freezeActionCalls++;
+        return freezeFollowedAppearance(...args);
+      },
+    },
     requestResync: (reason) => {
       throw new Error(`unexpected resync request: ${reason}`);
     },
     sendFrame: async () => {},
   });
-  let freezeActionCalls = 0;
+  // Keep the old host producer only for the intentional originless/stale refusal below.
   const freezeAction = requiredAction(workspace.actions, "profile.appearance.freeze");
-  const actions = {
-    ...workspace.actions,
-    "profile.appearance.freeze": async () => {
-      freezeActionCalls++;
-      await freezeAction();
-    },
-  };
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
       viewport: { columns: 40, rows: 28 },
-      actions,
+      actions: workspace.actions,
     });
   } catch (cause) {
     workspace.source.dispose();
@@ -2358,8 +2902,8 @@ void test("appearance source snapshots stay independent until saved", async (con
       renderer.screen.getByRole("button", { name: "Freeze appearance" }),
     );
     assertAction(freeze, "pointer", "profile.appearance.freeze");
+    await renderer.screen.waitForText(/Appearance frozen in draft/u, { attempts: 100 });
     assert.equal(freezeActionCalls, 1);
-    await renderer.screen.waitForText(/Appearance frozen in draft/u);
     await renderer.user.idle();
     await workspace.source.whenIdle?.();
 
@@ -2416,13 +2960,14 @@ void test("appearance source snapshots stay independent until saved", async (con
     assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
 
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(save, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await renderer.user.idle();
     const saved = catalog.resolve("saved-reader", "profile-work");
-    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.getDraftGuard(editorClient, "profile-work"), null);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
     assert.equal(saved.sections.appearance.values["theme"], "light");
     assert.equal(saved.sections.appearance.values["contrast"], "high");
@@ -2469,6 +3014,7 @@ void test("appearance source snapshots stay independent until saved", async (con
       createProfileEditorPeer(catalog, "closed-editor"),
       () => {},
     );
+    await readyEditor(closedEditor);
     const closedDraft = catalog.getDraft("closed-editor", "profile-stale");
     assert.ok(closedDraft);
     closedEditor.requestClose();
@@ -2481,6 +3027,7 @@ void test("appearance source snapshots stay independent until saved", async (con
       createProfileEditorPeer(catalog, "disposed-editor"),
       () => {},
     );
+    await readyEditor(disposedEditor);
     const disposedDraft = catalog.getDraft("disposed-editor", "profile-stale");
     assert.ok(disposedDraft);
     disposedEditor.dispose();
@@ -2488,27 +3035,49 @@ void test("appearance source snapshots stay independent until saved", async (con
     assert.equal(catalog.getDraft("disposed-editor", "profile-stale"), disposedDraft);
 
     const pendingDelete = deferred<void>();
+    const pendingDeleteEntered = deferred<void>();
     const pendingPeer: ProfileEditorPeer = {
       ...createProfileEditorPeer(catalog, "pending-editor"),
-      deleteProfile: () => pendingDelete.promise,
+      deleteProfile: () => {
+        pendingDeleteEntered.resolve();
+        return pendingDelete.promise;
+      },
     };
     const pendingEditor = createProfileEditor(
       { id: "profile-stale", label: "Stale" },
       pendingPeer,
       () => {},
     );
-    const pendingDraft = catalog.getDraft("pending-editor", "profile-stale");
-    assert.ok(pendingDraft);
-    pendingEditor.requestDelete();
-    pendingEditor.confirmDelete();
-    pendingEditor.freezeAppearance();
-    assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
-    pendingDelete.resolve();
-    await pendingDelete.promise;
-    await Promise.resolve();
-    pendingEditor.freezeAppearance();
-    assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
-    pendingEditor.dispose();
+    await readyEditor(pendingEditor);
+    let pendingRenderer: ReturnType<typeof testRender> | undefined;
+    try {
+      pendingRenderer = testRender(pendingEditor.source, {
+        viewport: { columns: 40, rows: 28 },
+        actionPolicy: "allow-unmanaged",
+      });
+      assert.equal(pendingRenderer.native.acknowledgement.accepted, true);
+      const pendingDraft = catalog.getDraft("pending-editor", "profile-stale");
+      assert.ok(pendingDraft);
+      pendingEditor.requestDelete();
+      pendingEditor.confirmDelete();
+      await deleteBarrier(pendingDeleteEntered.promise, "actual peer delete entered");
+      pendingEditor.freezeAppearance();
+      assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
+      pendingDelete.resolve();
+      await deleteBarrier(
+        pendingRenderer.screen.waitForText("Profile deleted · future defaults", { attempts: 100 }),
+        "actual editor reached terminal deleted state before freeze refusal",
+      );
+      pendingEditor.freezeAppearance();
+      assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
+    } finally {
+      pendingDelete.resolve();
+      try {
+        if (pendingRenderer) assert.equal(pendingRenderer.dispose().ok, true);
+      } finally {
+        pendingEditor.dispose();
+      }
+    }
 
     const unknownDeletePeer: ProfileEditorPeer = {
       ...createProfileEditorPeer(catalog, "unknown-delete-editor"),
@@ -2519,6 +3088,7 @@ void test("appearance source snapshots stay independent until saved", async (con
       unknownDeletePeer,
       () => {},
     );
+    await readyEditor(unknownDeleteEditor);
     const unknownDeleteDraft = catalog.getDraft("unknown-delete-editor", "profile-stale");
     assert.ok(unknownDeleteDraft);
     unknownDeleteEditor.requestDelete();
@@ -2535,6 +3105,7 @@ void test("appearance source snapshots stay independent until saved", async (con
       createProfileEditorPeer(catalog, "deleted-target-editor"),
       () => {},
     );
+    await readyEditor(deletedTargetEditor);
     const deletedTargetDraft = catalog.getDraft("deleted-target-editor", "profile-stale");
     assert.ok(deletedTargetDraft);
     catalog.deleteProfile("profile-stale");
@@ -2554,13 +3125,13 @@ void test("appearance source snapshots stay independent until saved", async (con
       deletedSourceDraft,
     );
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
         frame: renderer.screen.captureText(),
-        layout: renderer.output.rendered.layout,
-        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        focus: renderer.screen.queryFocused(),
       }),
     );
     throw cause;
@@ -2732,12 +3303,28 @@ void test("appearance source choice previews identity and rejects cycles", async
       renderer.screen.getByRole("button", { name: "Close editor" }),
       renderer.screen.getByRole("button", { name: "Revert theme" }),
       renderer.screen.getByRole("button", { name: "Freeze appearance" }),
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
       renderer.screen.getByRole("button", { name: "Delete profile" }),
       renderer.screen.getByRole("textbox", { name: "New profile name" }),
       renderer.screen.getByRole("button", { name: "Create profile" }),
-    ])
-      assert.ok(control.node?.bounds?.height, initialFrame);
+    ]) {
+      const bounds = control.node?.bounds;
+      const detail = JSON.stringify({
+        control: diagnosticControl(control),
+        viewport: { columns: 40, rows: 28 },
+        frame: initialFrame,
+      });
+      assert.ok(
+        bounds &&
+          bounds.height > 0 &&
+          bounds.width > 0 &&
+          bounds.column >= 0 &&
+          bounds.row >= 0 &&
+          bounds.column + bounds.width <= 40 &&
+          bounds.row + bounds.height <= 28,
+        detail,
+      );
+    }
 
     await chooseSource("appearance-next");
     const preview = catalog.resolve(editorClient, "profile-work");
@@ -2770,7 +3357,9 @@ void test("appearance source choice previews identity and rejects cycles", async
       catalog.getAppearanceFollowSourceId(editorClient, "profile-work"),
       "appearance-next",
     );
-    const saveAfterDeletedChoice = renderer.screen.getByRole("button", { name: "Save" });
+    const saveAfterDeletedChoice = renderer.screen.getByRole("button", {
+      name: "Save ALL profile changes",
+    });
     assert.equal(saveAfterDeletedChoice.node?.state.disabled, true);
     const blockedDeletedSave = await renderer.user.clickTarget(saveAfterDeletedChoice);
     assert.ok(blockedDeletedSave.ok);
@@ -2800,7 +3389,7 @@ void test("appearance source choice previews identity and rejects cycles", async
     );
     assert.equal(catalog.saveDraft(editorClient, "profile-work").status, "invalid");
     assert.equal(catalog.getDraft(editorClient, "profile-work"), invalidDraft);
-    const disabledSave = renderer.screen.getByRole("button", { name: "Save" });
+    const disabledSave = renderer.screen.getByRole("button", { name: "Save ALL profile changes" });
     assert.equal(disabledSave.node?.state.disabled, true);
     const blockedSave = await renderer.user.clickTarget(disabledSave);
     assert.ok(blockedSave.ok);
@@ -2812,14 +3401,17 @@ void test("appearance source choice previews identity and rejects cycles", async
     assert.equal(catalog.resolve(editorClient, "profile-work").draftError, undefined);
     assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
     assert.equal(admittedAppearance.values["theme"], "light");
+    const guardBeforeSave = catalog.getDraftGuard(editorClient, "profile-work");
+    assert.ok(guardBeforeSave);
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(save, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await renderer.user.idle();
     const saved = catalog.resolve("saved-reader", "profile-work");
-    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.getDraftGuard(editorClient, "profile-work"), null);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
     assert.equal(saved.sections.appearance.values["theme"], "dark");
     assert.equal(saved.sections.appearance.values["contrast"], "normal");
@@ -2834,6 +3426,15 @@ void test("appearance source choice previews identity and rejects cycles", async
     );
     assert.equal(admittedAppearance.values["theme"], "light");
 
+    const reentry = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Open profile editor" }),
+    );
+    assertAction(reentry, "pointer", "profile.editor.open");
+    await renderer.user.idle();
+    await workspace.source.whenIdle?.();
+    const nextGuard = catalog.getDraftGuard(editorClient, "profile-work");
+    assert.ok(nextGuard);
+    assert.notEqual(nextGuard.lifetime, guardBeforeSave.lifetime);
     await chooseSource("appearance-shared");
     const secondPreview = catalog.resolve(editorClient, "profile-work");
     assert.equal(secondPreview.sections.appearance.values["theme"], "light");
@@ -2848,13 +3449,14 @@ void test("appearance source choice previews identity and rejects cycles", async
     assert.equal(theme(catalog, "saved-reader", "profile-work"), "dark");
     assert.equal(admittedAppearance.values["theme"], "light");
     const secondSave = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(secondSave, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await renderer.user.idle();
     const savedAgain = catalog.resolve("saved-reader", "profile-work");
-    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.getDraftGuard(editorClient, "profile-work"), null);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
     assert.equal(savedAgain.sections.appearance.values["theme"], "light");
     assert.equal(savedAgain.sections.appearance.values["contrast"], "normal");
@@ -2881,13 +3483,13 @@ void test("appearance source choice previews identity and rejects cycles", async
       "light",
     );
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
         frame: renderer.screen.captureText(),
-        layout: renderer.output.rendered.layout,
-        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        focus: renderer.screen.queryFocused(),
       }),
     );
     throw cause;
@@ -2954,6 +3556,10 @@ void test("appearance detach preserves local values and admitted snapshots", asy
   assert.equal(admitted.status, "admitted");
   if (admitted.status !== "admitted") throw new Error("profile was not admitted");
   const admittedAppearance = admitted.snapshot.profile.sections.appearance;
+  let detachActionCalls = 0;
+  const detachPeer = createProfileEditorPeer(catalog, editorClient);
+  const detachAppearanceSource = detachPeer.detachAppearanceSource?.bind(detachPeer);
+  assert.ok(detachAppearanceSource);
 
   const frame = new TextEncoder().encode(
     `${JSON.stringify({
@@ -2980,26 +3586,23 @@ void test("appearance detach preserves local values and admitted snapshots", asy
       projection: replay.projection,
       transcript: [],
     },
-    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    profilePeer: {
+      ...detachPeer,
+      detachAppearanceSource: (...args) => {
+        detachActionCalls++;
+        return detachAppearanceSource(...args);
+      },
+    },
     requestResync: (reason) => {
       throw new Error(`unexpected resync request: ${reason}`);
     },
     sendFrame: async () => {},
   });
-  let detachActionCalls = 0;
-  const detachAction = requiredAction(workspace.actions, "profile.appearance.detach");
-  const actions = {
-    ...workspace.actions,
-    "profile.appearance.detach": async () => {
-      detachActionCalls++;
-      await detachAction();
-    },
-  };
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
       viewport: { columns: 40, rows: 28 },
-      actions,
+      actions: workspace.actions,
     });
   } catch (cause) {
     workspace.source.dispose();
@@ -3032,13 +3635,51 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     assert.ok(renderer.screen.captureText().includes("Appearance: light"));
     assert.ok(renderer.screen.captureText().includes("Source: inherited from appearance-base"));
 
+    const observeDetach = (phase: string, result?: Parameters<typeof assertAction>[0]): void =>
+      boundedNativeDiagnostic(
+        context,
+        JSON.stringify(
+          {
+            phase,
+            viewport: { columns: 40, rows: 28 },
+            peerEffectCalls: detachActionCalls,
+            sourceKind: catalog.getAppearanceSourceKind(editorClient, "profile-work") ?? null,
+            theme: theme(catalog, editorClient, "profile-work"),
+            guardState: catalog.getEditorState(editorClient, "profile-work"),
+            control: diagnosticControl(
+              renderer.screen.queryByRole("button", { name: "Detach appearance" }),
+            ),
+            publishedCommandTargets: renderer.output.interaction.commandTargets
+              .filter(({ semanticCommandId }) => semanticCommandId === "profile.appearance.detach")
+              .slice(0, 4),
+            readiness:
+              "Workspace exposes no editor saving/ready flag; guard/control/catalog/targets are separate observations",
+            receipt:
+              result?.ok === true
+                ? {
+                    route: result.value.route,
+                    command: result.value.command,
+                    handled: result.value.handled,
+                  }
+                : result?.ok === false
+                  ? result.error
+                  : null,
+            frame: renderer.screen.captureText().slice(0, 4096),
+          },
+          (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        ),
+      );
+    observeDetach("before first detach pointer");
     const detach = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Detach appearance" }),
     );
+    observeDetach("after first detach receipt before verification/idle", detach);
     assertAction(detach, "pointer", "profile.appearance.detach");
-    assert.equal(detachActionCalls, 1);
     await renderer.user.idle();
     await workspace.source.whenIdle?.();
+    await renderer.screen.waitForText(/Appearance detached in draft/u, { attempts: 100 });
+    assert.equal(detachActionCalls, 1);
+    observeDetach("after existing detach idle before feedback/effect assertions");
     assert.ok(renderer.screen.captureText().includes("Appearance detached in draft"));
     const detachedDraft = catalog.getDraft(editorClient, "profile-work");
     assert.ok(detachedDraft);
@@ -3082,17 +3723,27 @@ void test("appearance detach preserves local values and admitted snapshots", asy
       renderer.screen.getByRole("button", { name: "Detach appearance" }),
     );
     assertAction(fixCycle, "pointer", "profile.appearance.detach");
-    assert.equal(detachActionCalls, 2);
     await renderer.user.idle();
     await workspace.source.whenIdle?.();
+    await renderer.screen.waitForText(/Appearance detached in draft/u, { attempts: 100 });
+    assert.equal(detachActionCalls, 2);
     assert.equal(catalog.resolve(editorClient, "profile-work").draftError, undefined);
     assert.equal(catalog.getAppearanceSourceKind(editorClient, "profile-work"), "none");
     assert.equal(theme(catalog, editorClient, "profile-work"), "builtin");
     assert.equal(theme(catalog, "saved-reader", "profile-work"), "dark");
     assert.equal(admittedAppearance.values["theme"], "light");
 
+    const disabledDetach = renderer.screen.getByRole("button", { name: "Already detached" });
+    assert.equal(disabledDetach.node?.state.disabled, true);
+    const blockedDetach = await renderer.user.clickTarget(disabledDetach);
+    assert.ok(blockedDetach.ok);
+    assert.equal(blockedDetach.value.command, null);
+    assert.equal(detachActionCalls, 2);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "builtin");
+    assert.equal(admittedAppearance.values["theme"], "light");
+
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(save, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
@@ -3108,32 +3759,24 @@ void test("appearance detach preserves local values and admitted snapshots", asy
       ),
       { mode: "opaque", payload: ["preserve", 7] },
     );
-    assert.equal(catalog.getAppearanceSourceKind(editorClient, "profile-work"), "none");
+    assert.equal(catalog.getAppearanceSourceKind(editorClient, "profile-work"), undefined);
     assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
-    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.getDraftGuard(editorClient, "profile-work"), null);
     assert.equal(admittedAppearance.values["theme"], "light");
 
     updateTheme(catalog, sourceClient, "appearance-base", "solarized");
     assert.equal(catalog.saveDraft(sourceClient, "appearance-base").status, "saved");
     assert.equal(theme(catalog, "saved-reader", "profile-work"), "builtin");
     assert.equal(admittedAppearance.values["theme"], "light");
-
-    const disabledDetach = renderer.screen.getByRole("button", { name: "Already detached" });
-    assert.equal(disabledDetach.node?.state.disabled, true);
-    const blockedDetach = await renderer.user.clickTarget(disabledDetach);
-    assert.ok(blockedDetach.ok);
-    assert.equal(blockedDetach.value.command, null);
-    assert.equal(detachActionCalls, 2);
-    assert.equal(theme(catalog, editorClient, "profile-work"), "builtin");
-    assert.equal(admittedAppearance.values["theme"], "light");
   } catch (cause) {
-    context.diagnostic(
+    boundedNativeDiagnostic(
+      context,
       JSON.stringify({
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
         frame: renderer.screen.captureText(),
-        layout: renderer.output.rendered.layout,
-        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        focus: renderer.screen.queryFocused(),
       }),
     );
     throw cause;

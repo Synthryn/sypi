@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
 import type {
   ProfileDefinition,
   ResolutionInput,
@@ -21,6 +22,23 @@ const schemas: SectionSchemas = {
   permissionRequests: { kind: "object", fields: {} },
   pluginConfiguration: { kind: "namespaces" },
 };
+
+async function pluginCompletion<T>(promise: Promise<T>, phase: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Plugin constructor open missing: ${phase}`)),
+          5000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function createdProfile(
   result: ReturnType<ReturnType<typeof openPrivateProfileCatalog>["createProfile"]>,
@@ -97,8 +115,25 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
   const clientId = "plugin-editor";
   const sourceWriterId = "plugin-source-writer";
   const catalogPeer = createProfileEditorPeer(catalog, clientId);
+  const openProfileEditor = catalogPeer.openProfileEditor?.bind(catalogPeer);
+  assert.ok(openProfileEditor);
+  let initialRequest: ReturnType<typeof openProfileEditor> | undefined;
+  let initialReply: unknown;
+  let notifyInitialOpen: (() => void) | undefined;
+  const initialEntered = new Promise<void>((resolve) => {
+    notifyInitialOpen = resolve;
+  });
   const peer: ProfileEditorPeer = {
     ...catalogPeer,
+    openProfileEditor: (...args) => {
+      const request = openProfileEditor(...args);
+      if (!initialRequest) {
+        assert.equal(args[0], targetProfile.id);
+        initialRequest = request;
+        notifyInitialOpen?.();
+      }
+      return request;
+    },
     listProfiles: () =>
       catalog.listProfiles().map(({ id, displayName }) => ({ id, label: displayName })),
   };
@@ -109,6 +144,8 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
   );
   const actions: Record<string, () => void | Promise<void>> = {};
   Object.assign(actions, {
+    "profile.editor.open": (input?: UIActionContext) =>
+      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -120,6 +157,10 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     "profile.save": () => editor.save(),
   });
   let renderer: ReturnType<typeof testRender>;
+  let lastReceipt: Parameters<typeof assertAction>[0] | undefined;
+  let initialControl:
+    | ReturnType<ReturnType<typeof testRender>["screen"]["queryByRole"]>
+    | undefined;
   try {
     renderer = testRender(editor.source, {
       viewport: { columns: 100, rows: 40 },
@@ -151,6 +192,7 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
 
   async function clickButton(name: string, commandId: string): Promise<void> {
     const action = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+    lastReceipt = action;
     assertAction(action, commandId);
     await renderer.user.idle();
     await editor.source.whenIdle();
@@ -171,15 +213,47 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 40);
+    await pluginCompletion(initialEntered, "target peer entry");
+    assert.ok(initialRequest);
+    const opened = await pluginCompletion(initialRequest, "actual guarded reply");
+    initialReply = opened;
+    assert.ok(
+      "result" in opened && opened.result.status === "opened" && opened.result.editorState?.guard,
+    );
+    const activeGuard = catalog.getDraftGuard(clientId, targetProfile.id);
+    assert.ok(activeGuard);
+    assert.equal(activeGuard.profileId, targetProfile.id);
+    await renderer.screen.waitFor(
+      () =>
+        editor.appearancePreview()?.profileId === targetProfile.id
+          ? editor.appearancePreview()
+          : null,
+      { attempts: 100 },
+    );
     await editor.source.whenIdle();
+    await renderer.user.idle();
+    initialControl = renderer.screen.getByRole("button", {
+      name: "Show plugin configuration controls",
+    });
+    assert.equal(initialControl.node?.state.disabled, false);
+    assertReachable("button", "Show plugin configuration controls", 100, 40);
+    assert.ok(
+      editor
+        .getActionOrigins()
+        .some(
+          ({ commandId, nodeId }) =>
+            commandId === "profile.pluginConfiguration.section" &&
+            nodeId === initialControl?.nodeId,
+        ),
+    );
     await clickButton("Show plugin configuration controls", "profile.pluginConfiguration.section");
     for (const [role, name] of [
       ["textbox", "Plugin configuration follow source ID"],
       ["button", "Follow plugin configuration"],
       ["button", "No followed plugin configuration"],
       ["button", "Plugin configuration detached"],
-      ["button", "Save"],
-      ["button", "Discard"],
+      ["button", "Save ALL profile changes"],
+      ["button", "Discard ALL profile changes"],
     ] as const)
       assertReachable(role, name, 100, 40);
     assert.equal(
@@ -267,7 +341,8 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     profile = catalog.resolve(clientId, targetProfile.id);
     assert.deepEqual(plainJson(profile.sections.pluginConfiguration.values), localConfiguration);
     assert.equal(profile.sections.appearance.values["theme"], "light");
-    await clickButton("Discard", "profile.discard");
+    await clickButton("Discard ALL profile changes", "profile.discard");
+    assert.equal(catalog.getDraft(clientId, targetProfile.id), undefined);
     assert.equal(catalog.getPluginConfigurationSourceKind(clientId, targetProfile.id), "none");
     assert.deepEqual(
       plainJson(catalog.resolve(clientId, targetProfile.id).sections.pluginConfiguration.values),
@@ -284,6 +359,7 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       true,
     );
 
+    await clickButton("Open profile editor", "profile.editor.open");
     await chooseSource();
     assert.equal(
       renderer.screen.getByRole("button", { name: "Freeze plugin configuration" }).node?.state
@@ -296,7 +372,7 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       false,
     );
     const saved = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assertAction(saved, "profile.save");
     await renderer.user.idle();
@@ -322,6 +398,8 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       { ...updatedSourceConfiguration, ...localConfiguration },
     );
 
+    assert.equal(catalog.getDraft(clientId, targetProfile.id), undefined);
+    await clickButton("Open profile editor", "profile.editor.open");
     await clickButton("Show appearance controls", "profile.section.toggle");
     const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
     assert.ok(compactResize.ok);
@@ -337,10 +415,33 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       ["button", "Follow plugin configuration"],
       ["button", "Freeze plugin configuration"],
       ["button", "Detach plugin configuration"],
-      ["button", "Save"],
-      ["button", "Discard"],
+      ["button", "Save ALL profile changes"],
+      ["button", "Discard ALL profile changes"],
     ] as const)
       assertReachable(role, name, 40, 20);
+  } catch (cause) {
+    const diagnostic = JSON.stringify(
+      {
+        failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+        initialReply,
+        initialControl: initialControl
+          ? {
+              nodeId: initialControl.nodeId,
+              bounds: initialControl.node?.bounds,
+              state: initialControl.node?.state,
+            }
+          : null,
+        lastReceipt,
+        guard: catalog.getDraftGuard(clientId, targetProfile.id),
+        frame: renderer.screen.captureText().slice(0, 6000),
+        viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+      },
+      (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+    );
+    context.diagnostic(
+      diagnostic.length > 14000 ? `${diagnostic.slice(0, 14000)} [truncated]` : diagnostic,
+    );
+    throw cause;
   } finally {
     assert.equal(renderer.dispose().ok, true);
     editor.dispose();

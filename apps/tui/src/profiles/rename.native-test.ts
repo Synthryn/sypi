@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type {
@@ -123,6 +124,8 @@ void test("profile rename stays temporary until Save", async (context) => {
   };
   editor = createProfileEditor({ id: starterResult.profile.id, label: "Starter" }, peer, () => {});
   Object.assign(actions, {
+    "profile.editor.open": (input?: UIActionContext) =>
+      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -167,8 +170,8 @@ void test("profile rename stays temporary until Save", async (context) => {
       ["textbox", "Profile name"],
       ["textbox", "New profile name"],
       ["button", "Saved profiles"],
-      ["button", "Save"],
-      ["button", "Discard"],
+      ["button", "Save ALL profile changes"],
+      ["button", "Discard ALL profile changes"],
       ["button", "Create profile"],
       ["button", "Save as copy"],
     ] as const)
@@ -218,12 +221,15 @@ void test("profile rename stays temporary until Save", async (context) => {
     expectProfileName(catalog, profileId, "Work");
     assert.ok(renderer.screen.captureText().includes("Profile: Temporary Work"));
 
-    await clickButton("Discard", "profile.discard");
-    await renderer.screen.waitForText(/Changes discarded/u);
+    await clickButton("Discard ALL profile changes", "profile.discard");
+    await renderer.screen.waitForText(/Discarded ALL profile changes/u);
+    assert.equal(catalog.getDraft(editorClient, profileId), undefined);
     assert.equal(catalog.getDraftName(editorClient, profileId), "Work");
     assert.equal(catalog.hasUnsavedChanges(editorClient, profileId), false);
     expectProfileName(catalog, profileId, "Work");
     assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+    await clickButton("Open profile editor", "profile.editor.open");
+    assert.ok(catalog.getDraft(editorClient, profileId));
 
     const tallResize = await renderer.user.resize({ columns: 148, rows: 41 });
     assert.ok(tallResize.ok);
@@ -232,12 +238,20 @@ void test("profile rename stays temporary until Save", async (context) => {
     assertControls(148, 41);
 
     await fill("Profile name", "");
-    await clickButton("Save", "profile.save");
     await renderer.screen.waitForText(/Profile name required/u);
+    const guardBeforeRejectedSave = catalog.getDraftGuard(editorClient, profileId);
+    assert.ok(guardBeforeRejectedSave);
+    const invalidSave = renderer.screen.getByRole("button", { name: "Save ALL profile changes" });
+    assert.equal(invalidSave.node?.state.disabled, true);
+    const rejectedSave = await renderer.user.clickTarget(invalidSave);
+    assert.ok(rejectedSave.ok);
+    assert.equal(rejectedSave.value.command, null);
+    assert.notEqual(rejectedSave.value.pointer?.activated, true);
+    assert.deepEqual(catalog.getDraftGuard(editorClient, profileId), guardBeforeRejectedSave);
     expectProfileName(catalog, profileId, "Work");
 
     await fill("Profile name", "Renamed Work");
-    await clickButton("Save", "profile.save");
+    await clickButton("Save ALL profile changes", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     const listed = catalog.listProfiles().find(({ id }) => id === profileId);
     assert.equal(listed?.id, profileId);
@@ -271,9 +285,8 @@ void test("profile rename stays temporary until Save", async (context) => {
       JSON.stringify({
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
-        frame: renderer.screen.captureText(),
-        layout: renderer.output.rendered.layout,
-        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        frame: renderer.screen.captureText().slice(0, 4096),
+        focus: renderer.screen.queryFocused(),
       }),
     );
     throw cause;

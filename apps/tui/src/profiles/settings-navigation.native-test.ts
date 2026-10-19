@@ -26,10 +26,107 @@ function deferred() {
   return { promise, resolve };
 }
 
+function requestEntries(diagnostic: () => unknown) {
+  const listeners = new Set<() => void>();
+  const cancellations = new Set<() => void>();
+  const requests: Promise<unknown>[] = [];
+  function track<T>(target: Promise<T>[], request: Promise<T>): void {
+    target.push(request);
+    requests.push(request);
+    const currentListeners = Array.from(listeners);
+    for (const notify of currentListeners) notify();
+  }
+  async function bound<T>(request: Promise<T>, phase: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        request,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(JSON.stringify({ phase, state: diagnostic() }))),
+            5000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return {
+    record<T>(target: Promise<T>[], request: Promise<T>): Promise<T> {
+      track(target, request);
+      return request;
+    },
+    track,
+    entry<T>(
+      target: readonly Promise<T>[],
+      index: number,
+      phase: string,
+    ): Promise<{ request: Promise<T> }> {
+      const existing = target[index];
+      if (existing) return Promise.resolve({ request: existing });
+      return new Promise<{ request: Promise<T> }>((resolve, reject) => {
+        const cleanup = (): void => {
+          clearTimeout(timer);
+          listeners.delete(check);
+          cancellations.delete(cancel);
+        };
+        const check = (): void => {
+          const request = target[index];
+          if (!request) return;
+          cleanup();
+          resolve({ request });
+        };
+        const cancel = (): void => {
+          cleanup();
+          reject(
+            new Error(
+              JSON.stringify({ phase, index, observed: target.length, state: diagnostic() }),
+            ),
+          );
+        };
+        const timer = setTimeout(cancel, 5000);
+        cancellations.add(cancel);
+        listeners.add(check);
+        check();
+      });
+    },
+    bound,
+    settled: () =>
+      bound(
+        (async () => {
+          while (true) {
+            const observed = requests.length;
+            const requestSnapshot = Array.from(requests);
+            const results = await Promise.allSettled(requestSnapshot);
+            if (observed === requests.length) return results;
+          }
+        })(),
+        "fixture request cleanup",
+      ),
+    dispose(): void {
+      const pendingCancellations = Array.from(cancellations);
+      for (const cancel of pendingCancellations) cancel();
+    },
+  };
+}
+
+async function collectFailure(failures: unknown[], cleanup: () => unknown): Promise<void> {
+  try {
+    await cleanup();
+  } catch (error) {
+    failures.push(error);
+  }
+}
+
 function paintedControl(
   renderer: ReturnType<typeof testRender>,
   name: string,
-  paintedText = name === "MCP preferences" ? "MCP" : name,
+  paintedText = name === "MCP preferences"
+    ? "MCP"
+    : name === "Save ALL profile changes"
+      ? "Save ALL"
+      : name,
 ): void {
   const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
   const frame = renderer.frame;
@@ -59,6 +156,7 @@ function paintedControl(
 
 void test("profile settings navigation preserves drafts across model and MCP preferences", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-settings-navigation-"));
+  const failures: unknown[] = [];
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   mkdirSync(join(root, "state"), { mode: 0o700 });
@@ -133,16 +231,42 @@ void test("profile settings navigation preserves drafts across model and MCP pre
     const profileLoads: ReturnType<typeof peer.loadDraft>[] = [];
     const modelRequests: ReturnType<typeof peer.listProviderBindings>[] = [];
     const mcpRequests: ReturnType<typeof peer.getMcpSettings>[] = [];
+    const mcpWrites: ReturnType<typeof peer.setMcpSettings>[] = [];
     const themeRequests: ReturnType<typeof peer.setAppearanceTheme>[] = [];
     const workspaceRequests: ReturnType<typeof peer.openWorkspace>[] = [];
+    const guardedOpens: ReturnType<typeof peer.openProfileEditor>[] = [];
+    const guardedSaves: ReturnType<typeof peer.saveProfileEditor>[] = [];
+    const mutationRequests: ReturnType<typeof peer.selectProviderBinding>[] = [];
+    const legacySaves: ReturnType<typeof peer.saveDraft>[] = [];
+    const copyRequests: ReturnType<typeof peer.saveDraftAsCopy>[] = [];
+    const entries = requestEntries(() => ({
+      owner,
+      profileId,
+      guard: peer.getProfileEditorState(profileId),
+      opens: guardedOpens.length,
+      saves: guardedSaves.length,
+      loads: profileLoads.length,
+      models: modelRequests.length,
+      mcp: mcpRequests.length,
+      frame: typeof renderer === "undefined" ? null : renderer.screen.captureText().slice(0, 2048),
+    }));
     const editor = createProfileEditor(
       { id: profileId, label: "Settings" },
       {
         ...peer,
+        openProfileEditor: (...args) => {
+          assert.equal(args[0], profileId);
+          return entries.record(guardedOpens, peer.openProfileEditor(...args));
+        },
+        saveProfileEditor: (...args) => {
+          assert.equal(args[0], profileId);
+          assert.deepEqual(args[1], peer.getProfileEditorState(profileId)?.guard);
+          saves++;
+          return entries.record(guardedSaves, peer.saveProfileEditor(...args));
+        },
         loadDraft: (id) => {
           const request = peer.loadDraft(id);
-          profileLoads.push(request);
-          return request;
+          return entries.record(profileLoads, request);
         },
         openWorkspace: () => {
           opens++;
@@ -153,14 +277,12 @@ void test("profile settings navigation preserves drafts across model and MCP pre
             await gate?.promise;
             return snapshot;
           })();
-          workspaceRequests.push(request);
-          return request;
+          return entries.record(workspaceRequests, request);
         },
         listProviderBindings: () => {
           modelReads++;
           const request = peer.listProviderBindings();
-          modelRequests.push(request);
-          return request;
+          return entries.record(modelRequests, request);
         },
         getMcpSettings: (id) => {
           assert.equal(id, profileId);
@@ -171,37 +293,39 @@ void test("profile settings navigation preserves drafts across model and MCP pre
             await gate?.promise;
             return result;
           })();
-          mcpRequests.push(request);
+          const recorded = entries.record(mcpRequests, request);
           readStarted.resolve();
-          return request;
+          return recorded;
         },
-        selectProviderBinding: async (...args) => {
+        selectProviderBinding: (...args) => {
           assert.equal(args[0], profileId);
           mutations++;
-          const result = await peer.selectProviderBinding(...args);
-          mutationStarted.resolve();
-          await holdMutation?.promise;
-          if (loseResponse) throw new Error("synthetic lost response");
-          return result;
+          const request = (async () => {
+            const result = await peer.selectProviderBinding(...args);
+            mutationStarted.resolve();
+            await holdMutation?.promise;
+            if (loseResponse) throw new Error("synthetic lost response");
+            return result;
+          })();
+          return entries.record(mutationRequests, request);
         },
         setMcpSettings: (...args) => {
           assert.equal(args[0], profileId);
-          return peer.setMcpSettings(...args);
+          return entries.record(mcpWrites, peer.setMcpSettings(...args));
         },
         setAppearanceTheme: (...args) => {
           assert.equal(args[0], profileId);
           themeWrites++;
           const request = peer.setAppearanceTheme(...args);
-          themeRequests.push(request);
-          return request;
+          return entries.record(themeRequests, request);
         },
-        saveDraft: async (id) => {
+        saveDraft: (id) => {
           saves++;
-          return peer.saveDraft(id);
+          return entries.record(legacySaves, peer.saveDraft(id));
         },
-        saveDraftAsCopy: async (...args) => {
+        saveDraftAsCopy: (...args) => {
           copies++;
-          return peer.saveDraftAsCopy(...args);
+          return entries.record(copyRequests, peer.saveDraftAsCopy(...args));
         },
       },
       () => {},
@@ -248,7 +372,16 @@ void test("profile settings navigation preserves drafts across model and MCP pre
     try {
       renderer = testRender(editor.source, { viewport: { columns: 80, rows: 24 }, actions });
     } catch (error) {
-      editor.dispose();
+      holdOpen?.resolve();
+      holdMutation?.resolve();
+      holdRead?.resolve();
+      await collectFailure(failures, async () => {
+        const results = await entries.settled();
+        for (const result of results)
+          if (result.status === "rejected") failures.push(result.reason);
+      });
+      await collectFailure(failures, () => entries.dispose());
+      await collectFailure(failures, () => editor.dispose());
       throw error;
     }
     function currentDialog(): "models" | "mcp" | undefined {
@@ -261,11 +394,12 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       assert.ok(nodeId);
       renderer.screen.assertFocus(nodeId);
     }
-    async function settleRequest<T>(requests: readonly Promise<T>[], index: number): Promise<void> {
-      const request = requests[index];
-      assert.ok(request);
-      await request;
+    async function settleRequest<T>(requests: readonly Promise<T>[], index: number): Promise<T> {
+      const { request } = await entries.entry(requests, index, "settings request entry");
+      const result = await entries.bound(request, "settings request result");
+      await editor.source.whenIdle();
       await renderer.user.idle();
+      return result;
     }
     async function click(name: string): Promise<void> {
       const openingIndex = workspaceRequests.length;
@@ -319,11 +453,12 @@ void test("profile settings navigation preserves drafts across model and MCP pre
     }
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
-      const initialLoad = profileLoads[0];
-      assert.ok(initialLoad);
-      await initialLoad;
-      await renderer.user.idle();
-      assert.match(renderer.screen.captureText(), /Temporary preview · Save to publish/u);
+      await settleRequest(guardedOpens, 0);
+      assert.ok(peer.getProfileEditorState(profileId)?.guard);
+      assert.match(
+        renderer.screen.captureText(),
+        /Temporary preview · Save ALL profile changes to publish/u,
+      );
       assert.equal(opens, 0);
       assert.equal(mcpReads, 0);
       assert.equal(
@@ -344,7 +479,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const opening = renderer.user.clickTarget(
         renderer.screen.getByRole("button", { name: "Models" }),
       );
-      await openStarted.promise;
+      await entries.bound(openStarted.promise, "workspace open persisted entry");
       const openingInput = observed.get("profile.settings.models");
       assert.ok(openingInput);
       const opensBeforeRefusal: number = opens;
@@ -419,14 +554,16 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await selectDestination();
       holdMutation = deferred();
       await click("Use destination in draft");
-      await mutationStarted.promise;
+      await entries.entry(mutationRequests, 0, "held destination mutation entry");
+      await entries.bound(mutationStarted.promise, "held destination mutation persisted");
       assert.equal(mutations, 1);
       assert.ok(draftState.pendingDrafts.has(profileId));
       await press("Stop current task");
       assert.equal(stops, 1);
       await click("Close");
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Save" }).node?.state.disabled,
+        renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
+          .disabled,
         true,
       );
       await editor.save(); // Intentional held-publication refusal, not an enabled-control check.
@@ -434,7 +571,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await editor.saveAndClose();
       assert.equal(saves + copies, 0);
       holdMutation.resolve();
-      await mutationSettled.promise;
+      await entries.bound(mutationSettled.promise, "closed destination mutation settled");
       // Closing did not cancel or replay the admitted write; its now-unknown result needs readback.
       assert.ok(draftState.unknownDrafts.has(profileId));
       await editor.save();
@@ -442,8 +579,16 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await click("Models");
       await readBackDraft();
       await click("Close");
-      await click("Save");
+      const opensBeforeSave = guardedOpens.length;
+      await click("Save ALL profile changes");
+      const saved = await settleRequest(guardedSaves, 0);
+      assert.ok("result" in saved && saved.result.status === "saved");
       assert.equal(saves, 1);
+      assert.equal(peer.getProfileEditorState(profileId)?.guard, null);
+      assert.equal(guardedOpens.length, opensBeforeSave);
+      const nextEntry = guardedOpens.length;
+      await click("Open profile editor");
+      await settleRequest(guardedOpens, nextEntry);
 
       // A response lost while visible also holds publication until an explicit readback.
       mutationStarted = deferred();
@@ -453,8 +598,9 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await click("Models");
       await selectDestination();
       await press("Use destination in draft");
-      await mutationStarted.promise;
-      await mutationSettled.promise;
+      await entries.entry(mutationRequests, 1, "lost destination response request entry");
+      await entries.bound(mutationStarted.promise, "lost destination response persisted");
+      await entries.bound(mutationSettled.promise, "lost destination response settled");
       await renderer.screen.waitForText(/Destination update failed/u);
       await click("Close");
       await editor.saveAsCopy();
@@ -538,7 +684,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const saveReadIndex = mcpRequests.length;
       assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
       assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
-      await readStarted.promise;
+      await entries.bound(readStarted.promise, "MCP save readback entry");
       await settleRequest(mcpRequests, saveReadIndex);
       await renderer.screen.waitForText(/Preference saved · no activation or grant/u);
       assert.ok(observed.has("mcp.save"));
@@ -552,7 +698,8 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       readStarted = deferred();
       const heldReadIndex = mcpRequests.length;
       await click("Refresh");
-      await readStarted.promise;
+      await entries.entry(mcpRequests, heldReadIndex, "held MCP refresh entry");
+      await entries.bound(readStarted.promise, "held MCP refresh recorded");
       await click("Stop current task");
       assert.equal(stops, 2);
       assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
@@ -581,27 +728,30 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       holdMutation?.resolve();
       holdRead?.resolve();
       holdOpen?.resolve();
-      try {
-        assert.equal(renderer.dispose().ok, true);
-      } finally {
-        editor.dispose();
-      }
+      await collectFailure(failures, async () => {
+        const results = await entries.settled();
+        for (const result of results)
+          if (result.status === "rejected")
+            assert.match(String(result.reason), /synthetic lost response/u);
+      });
+      await collectFailure(failures, () => entries.dispose());
+      await collectFailure(failures, () => assert.equal(renderer.dispose().ok, true));
+      await collectFailure(failures, () => editor.dispose());
     }
+  } catch (error) {
+    failures.unshift(error);
   } finally {
-    try {
-      await connection?.close();
-    } finally {
-      try {
-        await application?.close();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
+    await collectFailure(failures, () => connection?.close());
+    await collectFailure(failures, () => application?.close());
+    await collectFailure(failures, () => rmSync(root, { recursive: true, force: true }));
   }
+  if (failures.length)
+    throw new AggregateError(failures, "Settings navigation and cleanup failures");
 });
 
 void test("profile editor action origins reject replaced owner and delete prompt inputs", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-profile-origins-"));
+  const failures: unknown[] = [];
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   mkdirSync(join(root, "state"), { mode: 0o700 });
@@ -642,25 +792,53 @@ void test("profile editor action origins reject replaced owner and delete prompt
     let hostReady = false;
     let pauseDeleteDelivery = true;
     let pauseCloseDelivery = true;
+    let pauseSaveDelivery = false;
     let closeReadStarted = deferred();
     let holdSave: ReturnType<typeof deferred> | undefined = deferred();
-    let saveStarted = deferred();
-    let loadStarted = deferred();
+    const saveStarted = deferred();
     const loads: ReturnType<typeof peer.loadDraft>[] = [];
     const saves: ReturnType<typeof peer.saveDraft>[] = [];
     const savedProfiles: string[] = [];
     const deletions: ReturnType<typeof peer.deleteProfile>[] = [];
     const deletedProfiles: string[] = [];
     const closeReads: Promise<ReturnType<typeof peer.hasUnsavedChanges>>[] = [];
+    const guardedOpens: ReturnType<typeof peer.openProfileEditor>[] = [];
+    const guardedSaves: ReturnType<typeof peer.saveProfileEditor>[] = [];
+    const entries = requestEntries(() => ({
+      owner,
+      visible,
+      guards: [peer.getProfileEditorState(a.profile.id), peer.getProfileEditorState(b.profile.id)],
+      opens: guardedOpens.length,
+      saves: guardedSaves.length,
+      legacyLoads: loads.length,
+      legacySaves: saves.length,
+      savedProfiles,
+      frame: typeof renderer === "undefined" ? null : renderer.screen.captureText().slice(0, 2048),
+    }));
     const editor = createProfileEditor(
       { id: a.profile.id, label: a.profile.displayName },
       {
         ...peer,
+        openProfileEditor: (...args) =>
+          entries.record(guardedOpens, peer.openProfileEditor(...args)),
+        saveProfileEditor: (...args) => {
+          const [id, guard] = args;
+          assert.deepEqual(guard, peer.getProfileEditorState(id)?.guard);
+          savedProfiles.push(id);
+          const gate = holdSave;
+          const request = (async () => {
+            const result = await peer.saveProfileEditor(...args);
+            assert.ok("result" in result && result.result.status === "saved");
+            assert.equal(peer.getProfileEditorState(id)?.guard, null);
+            saveStarted.resolve();
+            await gate?.promise;
+            return result;
+          })();
+          return entries.record(guardedSaves, request);
+        },
         loadDraft: (id) => {
           const request = peer.loadDraft(id);
-          loads.push(request);
-          loadStarted.resolve();
-          return request;
+          return entries.record(loads, request);
         },
         saveDraft: (id) => {
           savedProfiles.push(id);
@@ -671,18 +849,16 @@ void test("profile editor action origins reject replaced owner and delete prompt
             await gate?.promise;
             return result;
           })();
-          saves.push(request);
-          return request;
+          return entries.record(saves, request);
         },
         deleteProfile: (id) => {
           deletedProfiles.push(id);
           const request = peer.deleteProfile(id);
-          deletions.push(request);
-          return request;
+          return entries.record(deletions, request);
         },
         hasUnsavedChanges: (id) => {
           const request = peer.hasUnsavedChanges(id);
-          closeReads.push(Promise.resolve(request));
+          entries.track(closeReads, Promise.resolve(request));
           closeReadStarted.resolve();
           return request;
         },
@@ -700,7 +876,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
       },
     );
     hostReady = true;
-    const commands: Record<string, () => void | Promise<void>> = {
+    const commands: Record<string, (input?: UIActionContext) => void | Promise<void>> = {
+      "profile.editor.open": (input) => editor.actions["profile.editor.open"]?.(input),
       "profile.save": () => editor.save(),
       "profile.delete.request": () => editor.requestDelete(),
       "profile.delete.confirm": () => editor.confirmDelete(),
@@ -732,7 +909,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
         // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.
         if (commandId === "profile.delete.confirm" && pauseDeleteDelivery) return;
         if (commandId === "profile.close.save" && pauseCloseDelivery) return;
-        void handler();
+        if (commandId === "profile.save" && pauseSaveDelivery) return;
+        void handler(input);
       };
     }
     const source = createAppSource({
@@ -747,22 +925,29 @@ void test("profile editor action origins reject replaced owner and delete prompt
     try {
       renderer = testRender(source, { viewport: { columns: 80, rows: 24 }, actions });
     } catch (error) {
-      unsubscribe();
-      source.dispose();
-      editor.dispose();
+      holdSave?.resolve();
+      await collectFailure(failures, async () => {
+        const results = await entries.settled();
+        for (const result of results)
+          if (result.status === "rejected") failures.push(result.reason);
+      });
+      await collectFailure(failures, () => entries.dispose());
+      await collectFailure(failures, () => unsubscribe());
+      await collectFailure(failures, () => source.dispose());
+      await collectFailure(failures, () => editor.dispose());
       throw error;
     }
     async function settle<T>(requests: readonly Promise<T>[], index: number): Promise<void> {
-      const request = requests[index];
-      assert.ok(request);
-      await request;
+      const { request } = await entries.entry(requests, index, "origin fixture request entry");
+      await entries.bound(request, "origin fixture request result");
+      await editor.source.whenIdle();
       await renderer.user.idle();
     }
     async function click(name: string): Promise<void> {
       paintedControl(
         renderer,
         name,
-        name === "Delete profile" ? "Delete" : name === "Close editor" ? "Close" : name,
+        name === "Delete profile" ? "Delete" : name === "Close editor" ? "Close" : undefined,
       );
       assert.equal(
         (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
@@ -784,7 +969,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
       await renderer.user.idle();
     }
     try {
-      await settle(loads, 0);
+      await settle(guardedOpens, 0);
+      assert.ok(peer.getProfileEditorState(a.profile.id)?.guard);
       await click("Delete profile");
       await press("Confirm delete");
       const oldConfirm = inputs.get("profile.delete.confirm");
@@ -801,11 +987,13 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.deepEqual(deletedProfiles, []);
       assert.ok(renderer.screen.queryByRole("dialog", { name: "Delete profile" }));
       await click("Keep profile");
-      await click("Save");
-      await saveStarted.promise;
+      await click("Save ALL profile changes");
+      await entries.entry(guardedSaves, 0, "held A guarded save entry");
+      await entries.bound(saveStarted.promise, "A persistence before held acknowledgment");
+      assert.equal(peer.getProfileEditorState(a.profile.id)?.guard, null);
       const oldSave = inputs.get("profile.save");
       assert.ok(oldSave);
-      const nextLoad = loads.length;
+      const nextLoad = guardedOpens.length;
       editor.updateSelectedProfile({ id: b.profile.id, label: b.profile.displayName });
       const currentSave = actions["profile.save"];
       const currentDelete = actions["profile.delete.request"];
@@ -818,9 +1006,9 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.equal(admissions.length, beforeReplacementInput);
       assert.deepEqual(savedProfiles, [a.profile.id]);
       assert.deepEqual(deletedProfiles, []);
-      await settle(loads, nextLoad);
       holdSave.resolve();
-      await settle(saves, 0);
+      await settle(guardedSaves, 0);
+      await settle(guardedOpens, nextLoad);
       holdSave = undefined;
       assert.equal(
         peer.resolveDraft(a.profile.id).sections.instructions.values["text"],
@@ -830,56 +1018,75 @@ void test("profile editor action origins reject replaced owner and delete prompt
         peer.resolveDraft(b.profile.id).sections.instructions.values["text"],
         "Draft for Origin B",
       );
-      saveStarted = deferred();
-      loadStarted = deferred();
-      const savedBLoad = loads.length;
-      await press("Save");
-      await saveStarted.promise;
-      await loadStarted.promise;
-      await settle(loads, savedBLoad);
+      const savedBLoad = guardedOpens.length;
+      await press("Save ALL profile changes");
+      await settle(guardedSaves, 1);
+      assert.equal(peer.getProfileEditorState(b.profile.id)?.guard, null);
+      assert.equal(guardedOpens.length, savedBLoad);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       const savedBInput = inputs.get("profile.save");
       assert.ok(savedBInput);
+      await click("Open profile editor");
+      await settle(guardedOpens, savedBLoad);
+      assert.ok(peer.getProfileEditorState(b.profile.id)?.guard);
+      const beforeRetiredLifetime = admissions.length;
+      currentSave(savedBInput);
+      assert.equal(admissions.length, beforeRetiredLifetime);
       await peer.setInstructionsText(b.profile.id, "B draft survives hidden workspace");
+      pauseSaveDelivery = true;
+      await click("Save ALL profile changes");
+      const freshBInput = inputs.get("profile.save");
+      assert.ok(freshBInput);
+      assert.ok(
+        editor
+          .getActionOrigins()
+          .some(
+            ({ commandId, nodeId }) =>
+              commandId === "profile.save" && nodeId === freshBInput.nodeId,
+          ),
+      );
+      assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       visible = false;
       owner = "runtime/history/session/profiles/hidden-2";
-      currentSave(savedBInput);
+      currentSave(freshBInput);
       source.invalidate();
       await renderer.user.idle();
       visible = true;
       owner = "runtime/history/session/profiles/visible-3";
-      currentSave(savedBInput);
+      currentSave(freshBInput);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       source.invalidate();
       await renderer.user.idle();
       const beforeRestoredInput = admissions.length;
-      currentSave(savedBInput);
+      currentSave(freshBInput);
       assert.equal(admissions.length, beforeRestoredInput);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
-      saveStarted = deferred();
-      loadStarted = deferred();
-      const restoredLoad = loads.length;
-      await click("Save");
-      await saveStarted.promise;
-      await loadStarted.promise;
-      await settle(loads, restoredLoad);
+      const restoredLoad = guardedOpens.length;
+      pauseSaveDelivery = false;
+      await click("Save ALL profile changes");
+      await settle(guardedSaves, 2);
+      assert.equal(peer.getProfileEditorState(b.profile.id)?.guard, null);
+      assert.equal(guardedOpens.length, restoredLoad);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id, b.profile.id]);
       assert.equal(
         peer.resolveDraft(b.profile.id).sections.instructions.values["text"],
         "B draft survives hidden workspace",
       );
+      await click("Open profile editor");
+      await settle(guardedOpens, restoredLoad);
+      assert.ok(peer.getProfileEditorState(b.profile.id)?.guard);
       await peer.setInstructionsText(b.profile.id, "B unsaved close prompt draft");
       await click("Close editor");
-      await closeReadStarted.promise;
+      await entries.bound(closeReadStarted.promise, "first close-prompt draft read entry");
       await settle(closeReads, 0);
-      await press("Save and close");
+      await press("Save ALL profile changes and close");
       const oldCloseSave = inputs.get("profile.close.save");
       assert.ok(oldCloseSave);
       pauseCloseDelivery = false;
       await click("Cancel");
       closeReadStarted = deferred();
       await click("Close editor");
-      await closeReadStarted.promise;
+      await entries.bound(closeReadStarted.promise, "replacement close-prompt draft read entry");
       await settle(closeReads, 1);
       const currentCloseSave = actions["profile.close.save"];
       assert.ok(currentCloseSave);
@@ -919,23 +1126,23 @@ void test("profile editor action origins reject replaced owner and delete prompt
       );
     } finally {
       holdSave?.resolve();
-      try {
-        assert.equal(renderer.dispose().ok, true);
-      } finally {
-        unsubscribe();
-        source.dispose();
-        editor.dispose();
-      }
+      await collectFailure(failures, async () => {
+        const results = await entries.settled();
+        for (const result of results)
+          if (result.status === "rejected") failures.push(result.reason);
+      });
+      await collectFailure(failures, () => entries.dispose());
+      await collectFailure(failures, () => assert.equal(renderer.dispose().ok, true));
+      await collectFailure(failures, () => unsubscribe());
+      await collectFailure(failures, () => source.dispose());
+      await collectFailure(failures, () => editor.dispose());
     }
+  } catch (error) {
+    failures.unshift(error);
   } finally {
-    try {
-      await connection?.close();
-    } finally {
-      try {
-        await application?.close();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
+    await collectFailure(failures, () => connection?.close());
+    await collectFailure(failures, () => application?.close());
+    await collectFailure(failures, () => rmSync(root, { recursive: true, force: true }));
   }
+  if (failures.length) throw new AggregateError(failures, "Profile origins and cleanup failures");
 });

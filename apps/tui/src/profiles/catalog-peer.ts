@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import type { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import {
+  parsePrivateProfileDraftGuard,
+  type GuardedReply,
+  type PrivateProfileDraftGuard,
+  type ProfileDraftCatalog,
+} from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
+import { exportCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import type { ProfileEditorPeer } from "./editor.tsx";
 
 /** Binds editor operations to one client while leaving draft policy in the catalog. */
@@ -8,7 +15,126 @@ export function createProfileEditorPeer(
   catalog: ProfileDraftCatalog,
   clientId: string,
 ): ProfileEditorPeer {
+  function state(profileId: string) {
+    return catalog.getEditorState(clientId, profileId);
+  }
+
+  function success(
+    profileId: string,
+    status: "opened" | "updated" | "saved" | "discarded",
+  ): GuardedReply<never> {
+    const editorState = state(profileId);
+    if (!editorState)
+      return {
+        result: { status: "unavailable", reason: "profile-unavailable", editorState: null },
+      };
+    return { result: { status, editorState } };
+  }
+
+  function check(profileId: string, expectedGuard: PrivateProfileDraftGuard) {
+    const guard = parsePrivateProfileDraftGuard(expectedGuard);
+    if (!guard || guard.profileId !== profileId)
+      return { status: "invalid", reason: "invalid-input", editorState: state(profileId) } as const;
+    return catalog.checkDraftGuard(clientId, profileId, guard);
+  }
+
   return {
+    getProfileEditorState: (profileId) => state(profileId) ?? undefined,
+    async openProfileEditor(profileId, expectedGuard) {
+      if (expectedGuard !== undefined) {
+        const checked = check(profileId, expectedGuard);
+        if (checked.status !== "ready") return { result: checked };
+      } else {
+        const editorState = state(profileId);
+        if (!editorState)
+          return {
+            result: { status: "unavailable", reason: "profile-unavailable", editorState: null },
+          };
+        if (editorState.sidebar.status === "invalid")
+          return {
+            result: { status: "invalid", reason: editorState.sidebar.reason, editorState },
+          };
+        catalog.openDraft(clientId, profileId);
+      }
+      return success(profileId, "opened");
+    },
+    async setSidebarLayout(profileId, expectedGuard, sidebar) {
+      if (sidebar !== null) {
+        const validated = validateSidebarLayout(sidebar);
+        if (validated.status !== "valid")
+          return {
+            result: {
+              status: "invalid",
+              reason: validated.status === "invalid" ? validated.reason : "invalid-input",
+              editorState: state(profileId),
+            },
+          };
+      }
+      const checked = check(profileId, expectedGuard);
+      if (checked.status !== "ready") return { result: checked };
+      const draft = catalog.getDraft(clientId, profileId);
+      if (!draft) throw new Error("guarded profile draft disappeared");
+      const appearance = draft.sections.appearance ?? {};
+      const local = { ...appearance.local };
+      if (sidebar === null) Reflect.deleteProperty(local, "sidebar");
+      else
+        local["sidebar"] = {
+          version: sidebar.version,
+          modules: sidebar.modules.map((module) => ({ ...module })),
+        };
+      try {
+        catalog.updateDraft(clientId, profileId, {
+          ...draft.sections,
+          appearance: { ...appearance, local },
+        });
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return {
+          result: {
+            status: "invalid",
+            reason:
+              error.message === "invalid-sidebar" || error.message === "unsupported-sidebar-version"
+                ? error.message
+                : "invalid-input",
+            editorState: state(profileId),
+          },
+        };
+      }
+      return success(profileId, "updated");
+    },
+    async saveProfileEditor(profileId, expectedGuard) {
+      const checked = check(profileId, expectedGuard);
+      if (checked.status !== "ready") return { result: checked };
+      const saved = catalog.saveDraft(clientId, profileId);
+      if (saved.status === "saved") return success(profileId, "saved");
+      if (saved.status === "conflict")
+        return {
+          result: {
+            status: "conflict",
+            reason: "dependency-changed",
+            editorState: state(profileId),
+          },
+        };
+      return {
+        result: {
+          status: "invalid",
+          reason:
+            saved.error === "invalid-sidebar" || saved.error === "unsupported-sidebar-version"
+              ? saved.error
+              : "invalid-input",
+          editorState: state(profileId),
+        },
+      };
+    },
+    async discardProfileEditor(profileId, expectedGuard) {
+      const checked = check(profileId, expectedGuard);
+      if (checked.status !== "ready") return { result: checked };
+      catalog.discardDraft(clientId, profileId);
+      return success(profileId, "discarded");
+    },
+    async exportProfile(profileId) {
+      return exportCoreProfile(catalog.resolve(clientId, profileId));
+    },
     openDraft: (profileId) => {
       catalog.openDraft(clientId, profileId);
     },

@@ -36,7 +36,10 @@ import {
 } from "../../../../packages/runtime/src/sessions/client-turn-peer.ts";
 import { openJournal, type Journal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
-import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import {
+  createRemoteProfilePeer,
+  type RemoteWorkspaceSnapshot,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
 type RuntimeClientSendResult = Awaited<
@@ -245,6 +248,523 @@ function profilePeer(catalog: ProfileDraftCatalog) {
       catalog.saveDraftAsCopy(clientId, sourceProfileId, `copy-${++createdId}`, displayName),
   };
 }
+
+async function profileDeletionCompletion<T>(request: Promise<T>, phase: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${phase} did not settle within 5000ms`)), 5000);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+void test(
+  "profile deletion replies remain fenced to their runtime owner",
+  { timeout: 25_000 },
+  async (context) => {
+    const completion = profileDeletionCompletion;
+    function snapshot(runtimeId: string, profileId = "profile-work"): RemoteWorkspaceSnapshot {
+      const identity = {
+        runtimeId,
+        historyId: `history-${runtimeId}`,
+        sessionId: `session-${runtimeId}`,
+      };
+      const frame = wireFrame({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity,
+        cursor: "0",
+        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+        recent: [],
+      });
+      const replay = replayEventProjection(frame, []);
+      assert.ok(replay.status === "applied");
+      return {
+        snapshotFrame: frame,
+        runtime: {
+          connection: "connected",
+          profile: { id: profileId, label: profileId === "profile-work" ? "Work" : "Research" },
+          projection: replay.projection,
+          transcript: [
+            {
+              id: `message-${runtimeId}`,
+              kind: "assistant",
+              status: "running",
+              title: "assistant",
+              content: `History belonging to ${runtimeId}`,
+            },
+          ],
+        },
+        profiles: [],
+        providerLabel: "Configured provider",
+      };
+    }
+    for (const stale of [true, false]) {
+      const a = snapshot("runtime-A");
+      const b = snapshot("runtime-B");
+      const replacement = snapshot("runtime-A", "profile-research");
+      const catalog = createCatalog();
+      const base = createProfileEditorPeer(catalog, "native-workspace");
+      let signalEntered!: () => void;
+      let releaseReply!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      const release = new Promise<void>((resolve) => {
+        releaseReply = resolve;
+      });
+      let deleteCalls = 0;
+      let reply: Promise<RemoteWorkspaceSnapshot> | undefined;
+      const workspace = createClientWorkspace({
+        initialSnapshotFrame: a.snapshotFrame,
+        initialSnapshot: a.runtime,
+        profilePeer: {
+          ...base,
+          deleteProfile(profileId) {
+            deleteCalls++;
+            reply = (async () => {
+              await base.deleteProfile?.(profileId);
+              signalEntered();
+              await release;
+              return replacement;
+            })();
+            return reply;
+          },
+        },
+        requestResync: (reason) => {
+          throw new Error(`Unexpected resync: ${reason}`);
+        },
+        sendFrame: async () => {
+          throw new Error("No provider request belongs to deletion");
+        },
+      });
+      const renderer = testRender(workspace.source, {
+        viewport: { columns: 80, rows: 40 },
+        actions: workspace.actions,
+      });
+      async function click(name: string, commandId: string): Promise<void> {
+        const result = await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name }),
+        );
+        assert.ok(result.ok, JSON.stringify(result));
+        assert.equal(result.value.route, "pointer");
+        assert.equal(result.value.command?.commandId, commandId);
+        assert.equal(result.value.pointer?.activated, true);
+        await renderer.user.idle();
+      }
+      let failed = false;
+      let primaryFailure: unknown;
+      const cleanupFailures: unknown[] = [];
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        await click("Profiles", "workspace.profiles");
+        await renderer.screen.waitForText(/Temporary preview/u);
+        await click("Delete profile", "profile.delete.request");
+        await click("Confirm delete", "profile.delete.confirm");
+        await completion(entered, "actual A delete effect");
+        assert.equal(deleteCalls, 1);
+        assert.equal(catalog.getEditorState("native-workspace", "profile-work"), null);
+        if (stale) {
+          workspace.updateSnapshot(b.runtime, b.snapshotFrame, undefined, undefined);
+          await renderer.user.idle();
+          await click("Session", "workspace.session");
+          const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+          assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+          assert.equal((await renderer.user.text("B keeps this draft")).ok, true);
+          await renderer.user.idle();
+          const before = workspace.session.snapshot;
+          assert.ok(before);
+          const beforeFrame = renderer.screen.captureText();
+          assert.match(beforeFrame, /History belonging to runtime-B/u);
+          releaseReply();
+          assert.ok(reply);
+          await completion(reply, "actual stale A delete reply");
+          await renderer.user.idle();
+          assert.deepEqual(workspace.session.snapshot, before);
+          assert.deepEqual(
+            workspace.session.snapshot?.projection.identity,
+            b.runtime.projection.identity,
+          );
+          assert.equal(workspace.session.snapshot?.profile.id, "profile-work");
+          assert.equal(
+            renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
+            composer.nodeId,
+          );
+          assert.match(renderer.screen.captureText(), /B keeps this draft/u);
+          assert.match(renderer.screen.captureText(), /History belonging to runtime-B/u);
+          assert.equal(renderer.screen.queryByRole("button", { name: "Close editor" }), null);
+        } else {
+          releaseReply();
+          assert.ok(reply);
+          await completion(reply, "current-owner A delete reply");
+          await renderer.user.idle();
+          assert.equal(workspace.session.snapshot?.profile.id, "profile-research");
+          assert.deepEqual(
+            workspace.session.snapshot?.projection.identity,
+            a.runtime.projection.identity,
+          );
+          assert.ok(renderer.screen.queryByRole("textbox", { name: "Message input" }));
+          assert.equal(renderer.screen.queryByRole("button", { name: "Close editor" }), null);
+        }
+        assert.equal(deleteCalls, 1);
+      } catch (cause) {
+        failed = true;
+        primaryFailure = cause;
+        context.diagnostic(
+          JSON.stringify({
+            stale,
+            deleteCalls,
+            identity: workspace.session.snapshot?.projection.identity,
+            profile: workspace.session.snapshot?.profile,
+            frame: renderer.screen.captureText().slice(0, 5000),
+          }),
+        );
+      } finally {
+        releaseReply();
+        try {
+          if (reply) await completion(reply, "fixture-owned delete reply cleanup");
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+        try {
+          assert.equal(renderer.dispose().ok, true);
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+        try {
+          workspace.source.dispose();
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+      }
+      if (cleanupFailures.length)
+        throw new AggregateError(
+          failed ? [primaryFailure, ...cleanupFailures] : cleanupFailures,
+          "Deletion owner regression or cleanup failed",
+        );
+      if (failed) throw primaryFailure;
+    }
+  },
+);
+
+void test(
+  "profile deletion preparation can be withdrawn before dispatch",
+  { timeout: 25_000 },
+  async (context) => {
+    const completion = profileDeletionCompletion;
+    for (const returnBeforeRelease of [true, false]) {
+      const frame = initialSnapshotFrame();
+      const replay = replayEventProjection(frame, []);
+      assert.ok(replay.status === "applied");
+      const a: RemoteWorkspaceSnapshot = {
+        snapshotFrame: frame,
+        runtime: {
+          connection: "connected",
+          profile: { id: "profile-work", label: "Work" },
+          projection: replay.projection,
+          transcript: [
+            {
+              id: "preparation-history",
+              kind: "assistant",
+              status: "running",
+              title: "assistant",
+              content: "Preparation history remains here",
+            },
+          ],
+        },
+        profiles: [],
+        providerLabel: "Configured provider",
+      };
+      const bFrame = wireFrame({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: { runtimeId: "runtime-B", historyId: "history-B", sessionId: "session-B" },
+        cursor: "0",
+        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+        recent: [],
+      });
+      const replayB = replayEventProjection(bFrame, []);
+      assert.ok(replayB.status === "applied");
+      const b = {
+        ...a.runtime,
+        profile: { id: "profile-research", label: "Research" },
+        projection: replayB.projection,
+      };
+      const catalog = createCatalog();
+      const base = createProfileEditorPeer(catalog, "native-workspace");
+      const desiredName = "Prepared Work";
+      let signalName!: () => void;
+      let releaseName!: () => void;
+      const nameEntered = new Promise<void>((resolve) => {
+        signalName = resolve;
+      });
+      const nameGate = new Promise<void>((resolve) => {
+        releaseName = resolve;
+      });
+      let heldNameReply:
+        | Promise<Awaited<ReturnType<NonNullable<typeof base.updateDraftName>>>>
+        | undefined;
+      let typing: ReturnType<ReturnType<typeof testRender>["user"]["fill"]> | undefined;
+      let deleteCalls = 0;
+      let openCalls = 0;
+      let signalOpen!: () => void;
+      const openEntered = new Promise<void>((resolve) => {
+        signalOpen = resolve;
+      });
+      let openRequest: ReturnType<NonNullable<typeof base.openProfileEditor>> | undefined;
+      const workspace = createClientWorkspace({
+        initialSnapshotFrame: a.snapshotFrame,
+        initialSnapshot: a.runtime,
+        profilePeer: {
+          ...base,
+          openProfileEditor(...args) {
+            openCalls++;
+            const open = base.openProfileEditor?.bind(base);
+            assert.ok(open);
+            const request = open(...args);
+            openRequest = request;
+            signalOpen();
+            return request;
+          },
+          updateDraftName(profileId, name) {
+            const update = base.updateDraftName?.bind(base);
+            assert.ok(update);
+            const request = (async () => {
+              const result = await update(profileId, name);
+              if (name === desiredName) {
+                signalName();
+                await nameGate;
+              }
+              return result;
+            })();
+            if (name === desiredName) heldNameReply = request;
+            return request;
+          },
+          deleteProfile(profileId) {
+            deleteCalls++;
+            return base.deleteProfile?.(profileId);
+          },
+        },
+        requestResync: (reason) => {
+          throw new Error(`Unexpected resync: ${reason}`);
+        },
+        sendFrame: async () => {
+          throw new Error("No model request belongs to preparation");
+        },
+      });
+      let renderer: ReturnType<typeof testRender>;
+      try {
+        renderer = testRender(workspace.source, {
+          viewport: { columns: 80, rows: 40 },
+          actions: workspace.actions,
+        });
+      } catch (cause) {
+        const renderFailures = [cause];
+        try {
+          workspace.source.dispose();
+        } catch (cleanupFailure) {
+          renderFailures.push(cleanupFailure);
+        }
+        if (renderFailures.length > 1) {
+          // The pinned lint rule reads AggregateError options at the wrong index.
+          const failure = new AggregateError(
+            renderFailures,
+            "Preparation render and cleanup failed",
+            {
+              cause,
+            },
+          );
+          throw failure;
+        }
+        throw cause;
+      }
+      async function click(name: string, commandId: string): Promise<void> {
+        const result = await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name }),
+        );
+        assert.ok(result.ok, JSON.stringify(result));
+        assert.equal(result.value.route, "pointer");
+        assert.equal(result.value.command?.commandId, commandId);
+        assert.equal(result.value.pointer?.activated, true);
+        await renderer.user.idle();
+      }
+      let failed = false;
+      let primaryFailure: unknown;
+      const cleanupFailures: unknown[] = [];
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        await click("Profiles", "workspace.profiles");
+        await completion(openEntered, "initial guarded editor open entry");
+        assert.ok(openRequest);
+        await completion(openRequest, "initial guarded editor open reply");
+        await renderer.user.idle();
+        await renderer.screen.waitForText(/Temporary preview/u);
+        const initialOpens = openCalls;
+        const name = renderer.screen.getByRole("textbox", { name: "Profile name" });
+        assert.equal((await renderer.user.clickTarget(name)).ok, true);
+        typing = renderer.user.fill(desiredName);
+        await completion(
+          Promise.race([
+            nameEntered,
+            typing.then((result) => {
+              assert.ok(result.ok, JSON.stringify(result));
+              return nameEntered;
+            }),
+          ]),
+          "real name mutation entered after native input",
+        );
+        assert.ok((await completion(typing, "native name input")).ok);
+        const guard = base.getProfileEditorState?.("profile-work")?.guard;
+        assert.ok(guard);
+        assert.equal(base.getDraftName?.("profile-work"), desiredName);
+        await click("Delete profile", "profile.delete.request");
+        await click("Confirm delete", "profile.delete.confirm");
+        assert.equal(deleteCalls, 0);
+        assert.ok(catalog.getDraft("native-workspace", "profile-work"));
+        await click("Session", "workspace.session");
+        workspace.updateSnapshot(b, bFrame, undefined, undefined);
+        await renderer.user.idle();
+        const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+        assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+        assert.equal((await renderer.user.text("Keep preparation draft")).ok, true);
+        await renderer.user.idle();
+        const sessionBeforeRelease = workspace.session.snapshot;
+        assert.ok(sessionBeforeRelease);
+        assert.deepEqual(sessionBeforeRelease.projection.identity, b.projection.identity);
+        if (returnBeforeRelease) {
+          workspace.updateSnapshot(a.runtime, a.snapshotFrame, undefined, undefined);
+          await renderer.user.idle();
+          await click("Profiles", "workspace.profiles");
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "Delete profile" }).node?.state.disabled,
+            true,
+          );
+        }
+        releaseName();
+        assert.ok(heldNameReply);
+        await completion(heldNameReply, "held real name mutation reply");
+        await renderer.user.idle();
+        if (!returnBeforeRelease) {
+          await click("Profiles", "workspace.profiles");
+          await renderer.screen.waitFor(
+            () =>
+              renderer.screen.queryByRole("button", { name: "Delete profile" })?.node?.state
+                .disabled === false,
+          );
+          assert.doesNotMatch(
+            renderer.screen.captureText(),
+            /Deletion in progress|Deleting profile|Preparing profile deletion/u,
+          );
+          assert.equal(deleteCalls, 0);
+          assert.equal(openCalls, initialOpens);
+          await click("Session", "workspace.session");
+          assert.deepEqual(workspace.session.snapshot, sessionBeforeRelease);
+          assert.equal(
+            renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
+            composer.nodeId,
+          );
+          assert.match(renderer.screen.captureText(), /Keep preparation draft/u);
+          assert.match(renderer.screen.captureText(), /Preparation history remains here/u);
+          workspace.updateSnapshot(a.runtime, a.snapshotFrame, undefined, undefined);
+          await renderer.user.idle();
+          await click("Profiles", "workspace.profiles");
+        }
+        await renderer.screen.waitFor(
+          () =>
+            renderer.screen.queryByRole("button", { name: "Delete profile" })?.node?.state
+              .disabled === false,
+        );
+        assert.equal(openCalls, initialOpens, "withdrawal/reentry must not open a draft");
+        assert.equal(deleteCalls, 0);
+        assert.ok(catalog.getDraft("native-workspace", "profile-work"));
+        assert.deepEqual(base.getProfileEditorState?.("profile-work")?.guard, guard);
+        assert.equal(base.getDraftName?.("profile-work"), desiredName);
+        assert.equal(base.hasUnsavedChanges("profile-work"), true);
+        assert.deepEqual(
+          workspace.session.snapshot?.projection.identity,
+          a.runtime.projection.identity,
+        );
+        assert.equal(workspace.session.snapshot?.profile.id, "profile-work");
+        assert.doesNotMatch(
+          renderer.screen.captureText(),
+          /Deletion in progress|Deleting profile|Preparing profile deletion/u,
+        );
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.state.disabled,
+          false,
+        );
+        await click("Session", "workspace.session");
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
+          composer.nodeId,
+        );
+        assert.match(renderer.screen.captureText(), /Keep preparation draft/u);
+        assert.match(renderer.screen.captureText(), /Preparation history remains here/u);
+        await click("Profiles", "workspace.profiles");
+        assert.equal(openCalls, initialOpens);
+        await click("Save ALL profile changes", "profile.save");
+        await renderer.screen.waitForText(/Saved/u);
+        assert.equal(catalog.getDraft("native-workspace", "profile-work"), undefined);
+        assert.equal(base.getProfileEditorState?.("profile-work")?.guard, null);
+        await click("Open profile editor", "profile.editor.open");
+        await renderer.screen.waitForText(/Temporary preview/u);
+        assert.equal(base.getDraftName?.("profile-work"), desiredName);
+        assert.equal(openCalls, initialOpens + 1);
+        await click("Delete profile", "profile.delete.request");
+        await click("Confirm delete", "profile.delete.confirm");
+        await renderer.screen.waitForText(/Profile deleted/u);
+        assert.equal(deleteCalls, 1);
+        assert.equal(catalog.getEditorState("native-workspace", "profile-work"), null);
+      } catch (cause) {
+        failed = true;
+        primaryFailure = cause;
+        context.diagnostic(
+          JSON.stringify({
+            returnBeforeRelease,
+            deleteCalls,
+            openCalls,
+            guard: base.getProfileEditorState?.("profile-work"),
+            identity: workspace.session.snapshot?.projection.identity,
+            frame: renderer.screen.captureText().slice(0, 5000),
+          }),
+        );
+      } finally {
+        releaseName();
+        try {
+          if (typing) assert.ok((await completion(typing, "native input cleanup")).ok);
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+        try {
+          if (heldNameReply) await completion(heldNameReply, "name reply cleanup");
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+        try {
+          assert.equal(renderer.dispose().ok, true);
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+        try {
+          workspace.source.dispose();
+        } catch (cause) {
+          cleanupFailures.push(cause);
+        }
+      }
+      if (cleanupFailures.length)
+        throw new AggregateError(
+          failed ? [primaryFailure, ...cleanupFailures] : cleanupFailures,
+          "Preparation or cleanup failed",
+        );
+      if (failed) throw primaryFailure;
+    }
+  },
+);
 
 void test("client workspace preserves drafts across runtime and profile navigation", async (context) => {
   const frame = initialSnapshotFrame();

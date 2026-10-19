@@ -12,9 +12,10 @@ import {
 } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  type RemoteProfilePeer,
+  type RemoteProfilePeerWithTransfer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -22,6 +23,7 @@ import {
 import { FULL_PALETTE, LIGHT_PALETTE } from "../presentation/full.tsx";
 import { selectPresentation } from "../presentation/select.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { createProfileEditor } from "./editor.tsx";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -47,6 +49,7 @@ function createHeldProfileConnection(connection: PrivateLocalConnection) {
   let notifyHeld: (() => void) | undefined;
   let releaseHeld: (() => void) | undefined;
   let heldReady: Promise<void> | undefined;
+  let cancelled = false;
 
   const controlled: PrivateLocalConnection = {
     sendFrame(frame) {
@@ -62,13 +65,14 @@ function createHeldProfileConnection(connection: PrivateLocalConnection) {
         return connection.sendFrame(frame);
 
       nextProfileId = undefined;
-      return connection.sendFrame(frame).then(
-        (response) =>
-          new Promise<Uint8Array>((resolve) => {
-            releaseHeld = () => resolve(response);
-            notifyHeld?.();
-            notifyHeld = undefined;
-          }),
+      return connection.sendFrame(frame).then((response) =>
+        cancelled
+          ? response
+          : new Promise<Uint8Array>((resolve) => {
+              releaseHeld = () => resolve(response);
+              notifyHeld?.();
+              notifyHeld = undefined;
+            }),
       );
     },
     onFrame: (listener) => connection.onFrame(listener),
@@ -80,6 +84,7 @@ function createHeldProfileConnection(connection: PrivateLocalConnection) {
     connection: controlled,
     holdNextOpen(profileId: string): void {
       nextProfileId = profileId;
+      cancelled = false;
       heldReady = new Promise<void>((resolve) => {
         notifyHeld = resolve;
       });
@@ -105,10 +110,17 @@ function createHeldProfileConnection(connection: PrivateLocalConnection) {
       releaseHeld = undefined;
       release();
     },
+    cancelPendingOpen(): void {
+      cancelled = true;
+      nextProfileId = undefined;
+      const release = releaseHeld;
+      releaseHeld = undefined;
+      release?.();
+    },
   };
 }
 
-function createProfileLoadReadiness(peer: RemoteProfilePeer) {
+function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
   let loadedProfileDrafts = new Set<string>();
   let failedProfileDraftLoads = new Map<string, unknown>();
   let profileDraftWaiters = new Map<
@@ -122,7 +134,29 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
       return Promise.reject(failedProfileDraftLoads.get(profileId));
     return new Promise<void>((resolve, reject) => {
       const waiters = profileDraftWaiters.get(profileId) ?? [];
-      waiters.push({ resolve, reject });
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        const remaining = (profileDraftWaiters.get(profileId) ?? []).filter(
+          (entry) => entry !== waiter,
+        );
+        if (remaining.length) profileDraftWaiters.set(profileId, remaining);
+        else profileDraftWaiters.delete(profileId);
+      };
+      const waiter = {
+        resolve: () => {
+          cleanup();
+          resolve();
+        },
+        reject: (cause: unknown) => {
+          cleanup();
+          reject(cause);
+        },
+      };
+      const timer = setTimeout(
+        () => waiter.reject(new Error(`Profile draft completion missing: ${profileId}`)),
+        5000,
+      );
+      waiters.push(waiter);
       profileDraftWaiters.set(profileId, waiters);
     });
   }
@@ -140,11 +174,15 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
     profileDraftWaiters.delete(profileId);
   }
 
-  const editorPeer: RemoteProfilePeer = {
+  const editorPeer: RemoteProfilePeerWithTransfer = {
     ...peer,
-    async loadDraft(profileId) {
+    async openProfileEditor(profileId, expectedGuard) {
       try {
-        const loaded = await peer.loadDraft(profileId);
+        const loaded = await peer.openProfileEditor(profileId, expectedGuard);
+        if ("result" in loaded) {
+          assert.equal(loaded.result.status, "opened");
+          assert.ok(loaded.result.editorState?.guard);
+        } else assert.equal(loaded.status, "stale");
         markProfileDraftLoaded(profileId);
         return loaded;
       } catch (cause) {
@@ -208,7 +246,7 @@ void test(
 
     let application: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;
-    let peer: RemoteProfilePeer | undefined;
+    let peer: RemoteProfilePeerWithTransfer | undefined;
     let profileReadiness: ReturnType<typeof createProfileLoadReadiness> | undefined;
     let initialProfileId: string | undefined;
     let workspace: ReturnType<typeof createClientWorkspace> | undefined;
@@ -419,28 +457,25 @@ void test(
       let nightOpenIsHeld = true;
       try {
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
-        step = "select Day through its workspace command while Night's native action is pending";
+        step = "refuse UI and originless Day selection while Night open is held";
         assert.equal(
           renderer.screen.getByRole("button", { name: "Saved profiles" }).node?.state.disabled,
-          false,
+          true,
         );
         const dayCommandId = peer.profileCommandId(dayId);
         const selectDay = workspace.actions[dayCommandId];
         assert.ok(selectDay, `workspace command ${dayCommandId} is unavailable`);
-        const dayDraftLoad = profileReadiness.expectNextProfileDraft(dayId);
-        // Native input dispatch is serialized behind the outstanding Night click receipt.
-        const daySelection = selectDay();
-        await dayDraftLoad;
-        assert.equal(workspace.session.snapshot?.profile.id, dayId);
+        await selectDay();
+        assert.equal(workspace.session.snapshot?.profile.id, nightId);
+        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
+        assert.equal(peer.hasUnsavedChanges(nightId), true);
         held.releaseOpen();
         nightOpenIsHeld = false;
-        const [nightSelection] = await Promise.all([selectNight, daySelection, nightDraftLoad]);
+        const [nightSelection] = await Promise.all([selectNight, nightDraftLoad]);
         assert.ok(nightSelection.ok);
         assert.equal(nightSelection.value.command?.commandId, peer.profileCommandId(nightId));
         await renderer.user.idle();
-        assert.match(renderer.screen.captureText(), /Profile: Day/u);
-        assert.match(renderer.screen.captureText(), /Appearance: light/u);
-        assertProfilePalette(renderer, "light");
+        await selectProfile(dayId, "Day", "light");
       } finally {
         if (nightOpenIsHeld) held.releaseOpen();
       }
@@ -449,18 +484,85 @@ void test(
       await renderer.screen.waitForText(/Appearance: light/u);
       assertProfilePalette(renderer, "light");
 
+      step =
+        "late real Night response cannot paint a standalone editor after authoritative Day replacement";
+      const staleReadiness = createProfileLoadReadiness(peer);
+      held.holdNextOpen(nightId);
+      const staleNightLoad = staleReadiness.expectNextProfileDraft(nightId);
+      const staleEditor = createProfileEditor(
+        { id: nightId, label: "Night" },
+        staleReadiness.editorPeer,
+        () => {},
+      );
+      let staleRenderer: ReturnType<typeof testRender> | undefined;
+      let unsubscribePreview: (() => void) | undefined;
+      const projectedProfiles: string[] = [];
+      try {
+        staleRenderer = testRender(staleEditor.source, {
+          viewport: { columns: 100, rows: 32 },
+          actions: staleEditor.actions,
+        });
+        await held.waitForHeldOpen();
+        const staleDayLoad = staleReadiness.expectNextProfileDraft(dayId);
+        unsubscribePreview = staleEditor.source.subscribe(() => {
+          const preview = staleEditor.appearancePreview();
+          if (preview) projectedProfiles.push(preview.profileId);
+        });
+        staleEditor.updateSelectedProfile({ id: dayId, label: "Day" });
+        held.releaseOpen();
+        await Promise.all([staleNightLoad, staleDayLoad]);
+        await staleEditor.source.whenIdle();
+        await staleRenderer.user.idle();
+        await staleRenderer.screen.waitForText(/Appearance: light/u, { attempts: 100 });
+        assert.equal(staleEditor.appearancePreview()?.profileId, dayId);
+        assert.equal(staleEditor.appearancePreview()?.theme, "light");
+        assert.equal(projectedProfiles.includes(nightId), false);
+        assert.ok(projectedProfiles.includes(dayId));
+        assert.match(staleRenderer.screen.captureText(), /Profile: Day/u);
+        assert.match(staleRenderer.screen.captureText(), /Appearance: light/u);
+        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
+        assert.equal(peer.hasUnsavedChanges(nightId), true);
+      } catch (cause) {
+        context.diagnostic(
+          JSON.stringify({
+            phase: "standalone real-peer late owner response",
+            projectedProfiles: projectedProfiles.slice(-12),
+            preview: staleEditor.appearancePreview() ?? null,
+            frame: staleRenderer?.screen.captureText().slice(0, 4096) ?? null,
+          }),
+        );
+        throw cause;
+      } finally {
+        held.cancelPendingOpen();
+        unsubscribePreview?.();
+        try {
+          if (staleRenderer) assert.equal(staleRenderer.dispose().ok, true);
+        } finally {
+          staleEditor.dispose();
+        }
+      }
+
       step = "discard Night's draft back to its saved light appearance";
       await selectProfile(nightId, "Night", "dark");
-      const nightDiscardLoad = profileReadiness.expectNextProfileDraft(nightId);
-      await clickButton("Discard", "profile.discard");
-      await nightDiscardLoad;
+      await clickButton("Discard ALL profile changes", "profile.discard");
+      await renderer.screen.waitForText(/Discarded ALL profile changes/u);
+      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Appearance: light/u);
       assertProfilePalette(renderer, "light");
       assert.equal(peer.hasUnsavedChanges(nightId), false);
       assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
-      assert.equal(peer.getAppearanceSourceKind(nightId), "follow");
-      assert.equal(peer.getAppearanceFollowSourceId(nightId), sourceId);
+      const savedNight = openPrivateProfileStore({
+        stateDirectory,
+        workspaceDirectory,
+      }).loadProfile(nightId);
+      assert.ok(savedNight?.status === "available");
+      assert.deepEqual(savedNight.definition.sections.appearance?.source, {
+        kind: "follow",
+        profileId: sourceId,
+        section: "appearance",
+      });
+      assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
       assert.equal(
         peer.resolveDraft(nightId).sections.appearance.provenance["/theme"]?.profileId,
         sourceId,
@@ -470,11 +572,10 @@ void test(
       step = "save Day's dark appearance and close the owning runtime";
       await selectProfile(dayId, "Day", "light");
       await toggleTheme("dark");
-      const daySaveLoad = profileReadiness.expectNextProfileDraft(dayId);
-      await clickButton("Save", "profile.save");
-      await daySaveLoad;
+      await clickButton("Save ALL profile changes", "profile.save");
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/\bSaved\b/u);
+      assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
       assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
       assert.equal(peer.hasUnsavedChanges(dayId), false);
       await stop();
@@ -503,11 +604,8 @@ void test(
       recordCheckpoint("before-close");
       await clickButton("Close editor", "profile.close.request");
       await renderer.screen.waitForText(/Save changes before closing\?/u);
-      const savedDayReload = profileReadiness.expectNextProfileDraft(dayId);
       recordCheckpoint("before-discard-changes");
-      await clickButton("Discard changes", "profile.close.discard");
-      await savedDayReload;
-      recordCheckpoint("after-discard-profile-load");
+      await clickButton("Discard ALL profile changes and close", "profile.close.discard");
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(
         renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
@@ -517,6 +615,8 @@ void test(
         () => renderer?.screen.queryByRole("textbox", { name: "Message input" }) ?? null,
       );
       assert.ok(sessionInput);
+      assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
+      recordCheckpoint("after-discard-profile-completion");
       assertProfilePalette(renderer, "dark", "Session");
       recordCheckpoint("after-session-readback");
       assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");

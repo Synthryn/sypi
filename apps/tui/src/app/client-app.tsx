@@ -676,6 +676,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editor!: ReturnType<typeof createProfileEditor>;
   let editorCreated = false;
   let editorLive = true;
+  const confirmedProfileDeletions = new Map<string, Set<string>>();
   let closedAppearance: ProfileAppearancePreview | undefined;
   const currentPalette = (): PresentationPalette | undefined => {
     if (!editorCreated) return undefined;
@@ -2200,6 +2201,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       modelDraftState,
       renderMcpTaskControls,
       () => JSON.stringify([profileOwnerScope(), mainActionGeneration]),
+      {
+        ownerScope: () => runtimeSnapshot.projection.identity.runtimeId,
+        isDeleted: (profileId) =>
+          confirmedProfileDeletions
+            .get(runtimeSnapshot.projection.identity.runtimeId)
+            ?.has(profileId) ?? false,
+        captureSuccess: (profileId) => {
+          const runtimeId = runtimeSnapshot.projection.identity.runtimeId;
+          return () => {
+            let deleted = confirmedProfileDeletions.get(runtimeId);
+            if (!deleted) {
+              deleted = new Set();
+              confirmedProfileDeletions.set(runtimeId, deleted);
+            }
+            deleted.add(profileId);
+            if (
+              !disposed &&
+              editorCreated &&
+              editorLive &&
+              runtimeSnapshot.projection.identity.runtimeId === runtimeId
+            )
+              editor.noteDeletedProfile(profileId);
+          };
+        },
+      },
     );
     editorCreated = true;
     unsubscribeEditor = editor.source.subscribe(() => {
@@ -3418,6 +3444,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
     "profile.discard": () => (disposed ? undefined : editor.discard()),
     "profile.save": () => (disposed ? undefined : editor.save()),
+    "profile.editor.open": (context?: UIActionContext) =>
+      disposed ? undefined : editor.actions["profile.editor.open"]?.(context),
     "profile.create": () => (disposed ? undefined : editor.create()),
     "profile.copy": () => (disposed ? undefined : editor.saveAsCopy()),
     "profile.select.open": () => {

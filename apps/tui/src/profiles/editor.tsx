@@ -48,6 +48,7 @@ import type {
   ProfileDraftCreateResult,
   ProfileDraftNameResult,
   ProfileDraftSaveResult,
+  PrivateProfileEditorState,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
   FieldProvenance,
@@ -58,10 +59,12 @@ import {
   type AppearanceColorRole,
   type AppearanceSettingName,
   type OptionalAppearanceSettings,
+  type SidebarLayoutV1,
 } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import type {
   RemoteProfilePeer,
   RemoteProfilePeerWithProviderBindings,
+  RemoteProfilePeerWithTransfer,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -74,6 +77,8 @@ import { NAMED_APPEARANCE_PRESETS, type NamedAppearancePresetName } from "../pre
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { selectSidebarModules } from "../shell/sidebar-layout.ts";
+import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -87,6 +92,12 @@ export interface ProfileAppearancePreview {
 }
 
 export interface ProfileEditorPeer {
+  openProfileEditor?: RemoteProfilePeerWithTransfer["openProfileEditor"];
+  setSidebarLayout?: RemoteProfilePeerWithTransfer["setSidebarLayout"];
+  saveProfileEditor?: RemoteProfilePeerWithTransfer["saveProfileEditor"];
+  discardProfileEditor?: RemoteProfilePeerWithTransfer["discardProfileEditor"];
+  getProfileEditorState?: RemoteProfilePeerWithTransfer["getProfileEditorState"];
+  exportProfile?: RemoteProfilePeerWithTransfer["exportProfile"];
   openWorkspace?: RemoteProfilePeer["openWorkspace"];
   listReportedModels?: RemoteProfilePeerWithProviderBindings["listReportedModels"];
   getMcpSettings?: RemoteProfilePeer["getMcpSettings"];
@@ -408,6 +419,11 @@ export function createProfileEditor(
   modelDraftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
   renderTaskControls?: (columns: number) => UIElement,
   getSettingsOwner?: () => string,
+  deletionLifetime?: {
+    readonly ownerScope: () => string;
+    readonly isDeleted: (profileId: string) => boolean;
+    readonly captureSuccess: (profileId: string) => () => void;
+  },
 ) {
   type SettingsDialog = "models" | "mcp";
   let settingsDialog: SettingsDialog | undefined;
@@ -439,18 +455,93 @@ export function createProfileEditor(
   let profileOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
-  let status = "Temporary preview · Save to publish";
+  let status = deletionLifetime?.isDeleted(initial.id)
+    ? "Profile deleted · future defaults"
+    : "Temporary preview · Save to publish";
   let selectionRevision = 0;
   let saving = false;
+  let deletionPreparation: object | undefined;
   let disposed = false;
   let closed = false;
+  const openProfileEditor = peer.openProfileEditor?.bind(peer);
+  const setSidebarLayout = peer.setSidebarLayout?.bind(peer);
+  const saveProfileEditor = peer.saveProfileEditor?.bind(peer);
+  const discardProfileEditor = peer.discardProfileEditor?.bind(peer);
+  const getProfileEditorState = peer.getProfileEditorState?.bind(peer);
+  const guarded =
+    openProfileEditor &&
+    setSidebarLayout &&
+    saveProfileEditor &&
+    discardProfileEditor &&
+    getProfileEditorState
+      ? {
+          openProfileEditor,
+          setSidebarLayout,
+          saveProfileEditor,
+          discardProfileEditor,
+          getProfileEditorState,
+        }
+      : undefined;
+  const guardedEditor = [
+    openProfileEditor,
+    setSidebarLayout,
+    saveProfileEditor,
+    discardProfileEditor,
+    getProfileEditorState,
+  ].some((method) => method !== undefined);
+  let editorCompleted = false;
+  let editorReadbackRequired = false;
+  let editorState: PrivateProfileEditorState | undefined;
+  let sidebarOpen = false;
+  let sidebarMenuOpen = false;
+  let exportPreview: ProfileTransferPreview | undefined;
+  let exportPreviewOpen = false;
+  let sidebarGeneration = 0;
+  let draftMutationTail: Promise<void> = Promise.resolve();
+  let pendingDraftMutations = 0;
+
+  function enqueueDraftMutation<T>(request: () => T | Promise<T>): Promise<T> {
+    pendingDraftMutations++;
+    const job = draftMutationTail.then(request);
+    draftMutationTail = job
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        pendingDraftMutations--;
+        if (!disposed) refresh();
+      });
+    return job;
+  }
+
+  async function drainDraftMutations(): Promise<void> {
+    while (true) {
+      const pending = draftMutationTail;
+      await pending;
+      if (pending === draftMutationTail) return;
+    }
+  }
+
+  function wholeProfileSummary(): string {
+    if (pendingDraftMutations) return "Updating whole profile draft";
+    const state = guardedEditor ? peer.getProfileEditorState?.(identity.id) : undefined;
+    if (!state || state.profileId !== identity.id) return "Whole profile changes unavailable";
+    return `ALL profile changes: ${
+      [...(state.nameChanged ? ["name"] : []), ...state.changedSections].join(", ") || "none"
+    }`;
+  }
   let closePromptOpen = false;
   let closeStatus = "";
   let deletePromptOpen = false;
   let deletePromptProfileId: string | null = null;
   let deletePromptRevision = -1;
   let profilesOpen = false;
-  let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
+  let profileState: "available" | "pending" | "deleted" | "unknown" = deletionLifetime?.isDeleted(
+    initial.id,
+  )
+    ? "deleted"
+    : "available";
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
   let providerBindingChoices: readonly ProviderBindingChoice[] = [];
@@ -468,8 +559,12 @@ export function createProfileEditor(
   });
   let pluginConfigurationSourceError: string | undefined;
   let instructionsSourceError: string | undefined;
-  let compactSection: "appearance" | "authReferences" | "pluginConfiguration" | "instructions" =
-    "appearance";
+  let compactSection:
+    | "appearance"
+    | "authReferences"
+    | "pluginConfiguration"
+    | "instructions"
+    | "skills" = "appearance";
   let optionalAppearanceOpen = false;
   let settingsSearchOpen = false;
   let settingsSearchGeneration = 0;
@@ -499,6 +594,15 @@ export function createProfileEditor(
   let optionalAppearanceTab: "colors" | "modes" = "colors";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
+  function deletionKey(profileId: string): string {
+    return JSON.stringify([deletionLifetime?.ownerScope() ?? "", profileId]);
+  }
+  function deletionState(profileId: string): "available" | "pending" | "deleted" | "unknown" {
+    return (
+      profileDeletionStates.get(deletionKey(profileId)) ??
+      (deletionLifetime?.isDeleted(profileId) ? "deleted" : "available")
+    );
+  }
   const draftName = new TextInputController({ maxLength: 120 });
   const profileName = new TextInputController({ maxLength: 120 });
   const instructionsText = new TextInputController({ multiline: true });
@@ -541,27 +645,36 @@ export function createProfileEditor(
     const profileId = identity.id,
       revision = selectionRevision,
       visibility = skillsVisibilityGeneration;
-    skillsUpdates = skillsUpdates.then(async () => {
+    skillsUpdates = enqueueDraftMutation(async () => {
       if (
         disposed ||
         closed ||
-        revision !== selectionRevision ||
         visibility !== skillsVisibilityGeneration ||
         !skillsVisible ||
-        identity.id !== profileId ||
         !isConnected()
       )
         return undefined;
       try {
-        const ids: unknown = JSON.parse(value);
+        let ids: unknown;
+        try {
+          ids = JSON.parse(value);
+        } catch {
+          ids = undefined;
+        }
         if (
           !Array.isArray(ids) ||
           ids.length > 4096 ||
           ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 4096) ||
           new Set(ids).size !== ids.length
-        )
-          throw new Error("Use a JSON array of unique Skill IDs");
-        skillsError = undefined;
+        ) {
+          if (revision === selectionRevision && identity.id === profileId) {
+            skillsError = "Skills update rejected · use a JSON array of unique IDs";
+            status = skillsError;
+            refresh();
+          }
+          return undefined;
+        }
+        if (revision === selectionRevision && identity.id === profileId) skillsError = undefined;
         await setSkillsSelection(profileId, ids);
         if (
           disposed ||
@@ -629,7 +742,7 @@ export function createProfileEditor(
   }
 
   function updateInstructionsFromInput(): void {
-    if (editorMutationBlocked()) return;
+    if (editorMutationBlocked() || saving || closed || disposed) return;
     const text = instructionsText.snapshot.value;
     if (suppressInstructionsUpdate || text === lastInstructionsText) return;
     lastInstructionsText = text;
@@ -637,15 +750,17 @@ export function createProfileEditor(
     const profileId = identity.id;
     const revision = selectionRevision;
     const writeRevision = ++instructionWriteRevision;
-    instructionsUpdates = instructionsUpdates.then(async () => {
+    instructionsUpdates = enqueueDraftMutation(async () => {
       if (
-        writeRevision !== instructionWriteRevision ||
+        (identity.id === profileId &&
+          revision === selectionRevision &&
+          writeRevision !== instructionWriteRevision) ||
         disposed ||
-        revision !== selectionRevision ||
-        identity.id !== profileId
+        closed
       )
         return undefined;
       if (!isConnected() || !peer.setInstructionsText) {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         instructionsUpdateFailed = true;
         status = !isConnected()
           ? "Disconnected · profile instructions outcome unknown"
@@ -686,22 +801,13 @@ export function createProfileEditor(
   const unsubscribeInstructions = instructionsText.subscribe?.(updateInstructionsFromInput);
 
   async function flushInstructions(profileId: string): Promise<boolean> {
-    while (true) {
-      const pending = skillsUpdates;
-      await pending;
-      if (pending === skillsUpdates) break;
-    }
+    await drainDraftMutations();
     if (skillsError) {
       status = skillsError;
       refresh();
       return false;
     }
 
-    while (true) {
-      const pending = instructionsUpdates;
-      await pending;
-      if (pending === instructionsUpdates) break;
-    }
     if (disposed || identity.id !== profileId) return false;
     if (!isConnected()) {
       status = "Disconnected · profile instructions outcome unknown";
@@ -717,11 +823,16 @@ export function createProfileEditor(
   }
 
   function mutationFailure(message: string): string {
+    if (guardedEditor) {
+      editorState = peer.getProfileEditorState?.(identity.id) ?? editorState;
+      editorReadbackRequired = true;
+      return "Profile outcome unknown · explicit draft readback required";
+    }
     return isConnected() ? message : "Connection lost · profile outcome unknown";
   }
 
   function updateDraftNameFromInput(): void {
-    if (editorMutationBlocked()) return;
+    if (editorMutationBlocked() || saving || closed || disposed) return;
     const displayName = draftName.snapshot.value;
     if (suppressDraftNameUpdate || displayName === lastDraftName) return;
     lastDraftName = displayName;
@@ -735,7 +846,7 @@ export function createProfileEditor(
     }
     const profileId = identity.id;
     const revision = selectionRevision;
-    draftNameUpdates = draftNameUpdates.then(async () => {
+    draftNameUpdates = enqueueDraftMutation(async () => {
       try {
         const result = await peer.updateDraftName?.(profileId, displayName);
         if (!result || disposed || revision !== selectionRevision || identity.id !== profileId)
@@ -770,8 +881,11 @@ export function createProfileEditor(
       return false;
     }
     if (!draftNameUpdateFailed || !peer.updateDraftName) return true;
+    if (guardedEditor) return false;
+    const updateDraftName = peer.updateDraftName.bind(peer);
     try {
-      const result = await peer.updateDraftName(profileId, draftName.snapshot.value);
+      const displayName = draftName.snapshot.value;
+      const result = await enqueueDraftMutation(() => updateDraftName(profileId, displayName));
       draftNameInvalid = result.status === "invalid";
       draftNameUpdateFailed = false;
       status = draftNameInvalid
@@ -801,6 +915,9 @@ export function createProfileEditor(
       const showPluginConfigurationControls =
         showAllSettings || compactSection === "pluginConfiguration";
       const showInstructionsControls = compactSection === "instructions";
+      const showSkillsControls = compact
+        ? compactSection === "skills"
+        : showAllSettings || showInstructionsControls;
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const optionalAppearance = optionalAppearanceSettings(resolved);
@@ -1178,7 +1295,7 @@ export function createProfileEditor(
                 ...(compact
                   ? {
                       layout: {
-                        width: { kind: "cells" as const, value: text.length + 4 },
+                        width: { kind: "cells" as const, value: text.length + 2 },
                         height: { kind: "cells" as const, value: 1 },
                         padding: 0,
                       },
@@ -1201,7 +1318,9 @@ export function createProfileEditor(
               ? "Auth"
               : compactSection === "pluginConfiguration"
                 ? "Plugins"
-                : "Instructions";
+                : compactSection === "skills"
+                  ? "Skills"
+                  : "Instructions";
       const compactSectionButtonText = !compact
         ? "Settings"
         : compactSection === "appearance"
@@ -1351,16 +1470,17 @@ export function createProfileEditor(
 
       return (
         <AppShell
-          {...(palette
-            ? {
-                style: {
+          style={{
+            layout: { height: { kind: "cells", value: rows } },
+            ...(palette
+              ? {
                   paint: {
                     background: palette.canvas,
                     foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
                   },
-                },
-              }
-            : {})}
+                }
+              : {}),
+          }}
           className={cx("col", compact ? undefined : "gap-1", "bg-canvas")}
           columns={columns}
           rows={rows}
@@ -1520,7 +1640,7 @@ export function createProfileEditor(
             className={cx(
               "col",
               compact ? undefined : "gap-1",
-              "p-1",
+              compact ? "p-0" : "p-1",
               "bg-surface",
               "border-border",
               "grow",
@@ -1661,30 +1781,85 @@ export function createProfileEditor(
                 {...compactInputProps}
               />
             ) : null}
+            {guardedEditor ? (
+              <>
+                <Text text={wholeProfileSummary()} />
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={profileActionId("profile.sidebar.open")}
+                    commandId="profile.sidebar.open"
+                    label="Sidebar layout"
+                    disabled={!canWrite || saving || closePromptOpen || deletePromptOpen}
+                    {...(compact ? compactButtonProps("Sidebar layout") : {})}
+                  />
+                  <Button
+                    id={profileActionId("profile.export.preview")}
+                    commandId="profile.export.preview"
+                    label="Portable export preview"
+                    disabled={
+                      saving || !isConnected() || !peer.exportProfile || pendingDraftMutations > 0
+                    }
+                    {...(compact ? compactButtonProps("Export preview") : {})}
+                  >
+                    {compact ? "Export preview" : "Portable export preview"}
+                  </Button>
+                  {editorCompleted || editorReadbackRequired ? (
+                    <Button
+                      id={profileActionId("profile.editor.open")}
+                      commandId="profile.editor.open"
+                      label="Open profile editor"
+                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                    />
+                  ) : null}
+                  {editorReadbackRequired &&
+                  editorState?.guard &&
+                  editorState.profileId === identity.id ? (
+                    <Button
+                      id={profileActionId("profile.editor.readback")}
+                      commandId="profile.editor.readback"
+                      label="Read back draft"
+                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                    />
+                  ) : null}
+                </Stack>
+              </>
+            ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
-                label="Discard"
+                label="Discard ALL profile changes"
                 id={profileActionId("profile.discard")}
                 commandId="profile.discard"
                 disabled={
-                  !canWrite || resolved === null || resolved.profileId !== identity.id || saving
+                  !canWrite ||
+                  resolved === null ||
+                  resolved.profileId !== identity.id ||
+                  saving ||
+                  pendingDraftMutations > 0 ||
+                  !canPublishSettingsDraft()
                 }
                 className="bg-raised"
-                {...compactButtonProps("Discard")}
+                {...compactButtonProps(compact ? "Discard ALL" : "Discard ALL profile changes")}
               >
-                Discard
+                {compact ? "Discard ALL" : "Discard ALL profile changes"}
               </Button>
               <Button
-                label="Save"
+                label="Save ALL profile changes"
                 id={profileActionId("profile.save")}
                 commandId="profile.save"
                 disabled={
-                  !canEdit || saving || providerBindingSelectionError || !canPublishSettingsDraft()
+                  !canEdit ||
+                  saving ||
+                  pendingDraftMutations > 0 ||
+                  draftNameInvalid ||
+                  draftNameUpdateFailed ||
+                  instructionsUpdateFailed ||
+                  providerBindingSelectionError ||
+                  !canPublishSettingsDraft()
                 }
                 className="bg-accent fg-text"
-                {...compactButtonProps("Save", true)}
+                {...compactButtonProps(compact ? "Save ALL" : "Save ALL profile changes", true)}
               >
-                Save
+                {compact ? "Save ALL" : "Save ALL profile changes"}
               </Button>
               <Button
                 id={profileActionId("profile.delete.request")}
@@ -1802,19 +1977,41 @@ export function createProfileEditor(
                 {compactAppearanceEditor ? "Theme/source" : "Optional settings"}
               </Button>
             ) : null}
-            {compact && compactSection !== "instructions" && !compactAppearanceEditor ? (
-              <Button
-                label="Show instructions controls"
-                commandId="profile.instructions.section"
-                id={profileActionId("profile.instructions.section")}
-                disabled={
-                  saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                }
-                className="bg-raised"
-                {...compactButtonProps("Instructions")}
-              >
-                Instructions
-              </Button>
+            {compact && !compactAppearanceEditor ? (
+              <Stack direction="row" gap={1}>
+                {compactSection !== "instructions" ? (
+                  <Button
+                    label="Show instructions controls"
+                    commandId="profile.instructions.section"
+                    id={profileActionId("profile.instructions.section")}
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Instructions")}
+                  >
+                    Instructions
+                  </Button>
+                ) : null}
+                {compactSection !== "skills" ? (
+                  <Button
+                    label="Show Skills controls"
+                    commandId="profile.skills.section"
+                    id={profileActionId("profile.skills.section")}
+                    disabled={
+                      !canWrite ||
+                      saving ||
+                      profileState !== "available" ||
+                      closePromptOpen ||
+                      deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Skills")}
+                  >
+                    Skills
+                  </Button>
+                ) : null}
+              </Stack>
             ) : showAllSettings ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Text
@@ -1855,9 +2052,18 @@ export function createProfileEditor(
                       columns={columns}
                       label="Dark appearance"
                       checked={theme === "dark"}
-                      disabled={!canEdit || saving}
+                      disabled={!canEdit}
                       commandId="profile.theme.toggle"
                       id={profileActionId("profile.theme.toggle")}
+                      bindings={[
+                        createActionBinding({
+                          commandId: "profile.theme.toggle",
+                          title: "toggle Dark appearance",
+                          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+                          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+                          disabled: saving,
+                        }),
+                      ]}
                       {...compactInputProps}
                     />
                     <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
@@ -2392,13 +2598,10 @@ export function createProfileEditor(
                 </Stack>
               </>
             ) : null}
-            {(showAllSettings || showInstructionsControls) &&
-            (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
+            {showSkillsControls && (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
               <Text className="fg-muted" text="Profile Skills controls unsupported by this peer" />
             ) : null}
-            {(showAllSettings || showInstructionsControls) &&
-            resolved?.sections.skills &&
-            peer.setSkillsSelection ? (
+            {showSkillsControls && resolved?.sections.skills && peer.setSkillsSelection ? (
               <>
                 <Text
                   text={`Profile Skills: ${sectionSourceLabel(peer.getSkillsSourceKind?.(identity.id), peer.getSkillsFollowSourceId?.(identity.id))}`}
@@ -2415,11 +2618,13 @@ export function createProfileEditor(
                   blocks={authReferenceProvenanceBlocks(
                     "Skills",
                     resolved?.sections.skills?.provenance["/selectedSkillIds"],
+                    compact,
                   )}
                 />
                 <Input
                   controller={skillsSelection}
                   label="Profile selected Skill IDs (JSON array)"
+                  {...compactInputProps}
                   disabled={
                     !canEdit ||
                     saving ||
@@ -2433,6 +2638,7 @@ export function createProfileEditor(
                   controller={skillsSourceId}
                   label="Skills follow source ID"
                   placeholder="Saved profile ID"
+                  {...compactInputProps}
                   disabled={
                     !canWrite ||
                     saving ||
@@ -2447,6 +2653,7 @@ export function createProfileEditor(
                     commandId="profile.skills.follow"
                     id={profileActionId("profile.skills.follow")}
                     disabled={!canWrite || saving || !peer.setSkillsFollowSource}
+                    {...compactButtonProps("Follow")}
                   >
                     Follow
                   </Button>
@@ -2461,6 +2668,7 @@ export function createProfileEditor(
                       peer.getSkillsSourceKind?.(identity.id) !== "follow" ||
                       !peer.freezeFollowedSkills
                     }
+                    {...compactButtonProps("Freeze")}
                   >
                     Freeze
                   </Button>
@@ -2469,6 +2677,7 @@ export function createProfileEditor(
                     commandId="profile.skills.detach"
                     id={profileActionId("profile.skills.detach")}
                     disabled={!canWrite || saving || !peer.detachSkillsSource}
+                    {...compactButtonProps("Detach")}
                   >
                     Detach
                   </Button>
@@ -2477,6 +2686,7 @@ export function createProfileEditor(
                     commandId="profile.skills.clear"
                     id={profileActionId("profile.skills.clear")}
                     disabled={!canWrite || saving || !peer.clearSkillsSelection}
+                    {...compactButtonProps("Inherit")}
                   >
                     Inherit
                   </Button>
@@ -2540,7 +2750,14 @@ export function createProfileEditor(
                     {instructionsDetachText}
                   </Button>
                 </Stack>
-                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Stack
+                  className={cx("row", "gap-1")}
+                  direction="row"
+                  gap={1}
+                  {...(compact
+                    ? { style: { layout: { height: { kind: "cells" as const, value: 1 } } } }
+                    : {})}
+                >
                   <Text className="fg-muted" text="Follow ID:" tone="muted" />
                   <Input
                     controller={instructionsSourceId}
@@ -2560,7 +2777,12 @@ export function createProfileEditor(
                     id={profileActionId("profile.instructions.follow")}
                     disabled={!canChooseInstructionsSource}
                     className="bg-raised"
-                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: 8 },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
                   >
                     Set
                   </Button>
@@ -2568,36 +2790,238 @@ export function createProfileEditor(
               </>
             ) : null}
           </Panel>
-          <ConfirmDialog
+          <Dialog
             id={profilePromptId("profile.close.dismiss")}
-            confirmId={profilePromptId("profile.close.save")}
-            cancelId={profilePromptId("profile.close.cancel")}
             columns={columns}
             label="Unsaved profile changes"
             title="Save changes before closing?"
-            message="Your profile draft has unsaved changes."
             description={displayAppearanceText(closeStatus, palette?.textDisplay)}
             open={closePromptOpen && canWrite}
             invokerId={profileActionId("profile.close.request")}
-            confirmLabel="Save and close"
-            cancelLabel="Cancel"
-            confirmCommandId="profile.close.save"
-            cancelCommandId="profile.close.cancel"
             closeCommandId="profile.close.dismiss"
-            defaultAction="cancel"
-            loading={saving}
-            confirmDisabled={!canPublishSettingsDraft()}
+            closeOnEscape={!saving}
+            closeOnOutsideClick={!saving}
           >
+            <Text text={wholeProfileSummary()} />
+            {saving ? <Text text="loading..." /> : null}
+            <Stack direction="column" className="col">
+              <Button
+                label="Cancel"
+                commandId="profile.close.cancel"
+                id={profilePromptId("profile.close.cancel")}
+                disabled={saving}
+                semantics={{ role: "button", state: { selected: true } }}
+                className="bg-raised"
+              >
+                Cancel
+              </Button>
+              <Button
+                label="Save ALL profile changes and close"
+                commandId="profile.close.save"
+                id={profilePromptId("profile.close.save")}
+                disabled={
+                  saving ||
+                  !canPublishSettingsDraft() ||
+                  pendingDraftMutations > 0 ||
+                  editorReadbackRequired ||
+                  draftNameInvalid ||
+                  draftNameUpdateFailed ||
+                  instructionsUpdateFailed
+                }
+                className="bg-raised"
+              >
+                Save ALL profile changes and close
+              </Button>
+              <Button
+                label="Discard ALL profile changes and close"
+                commandId="profile.close.discard"
+                id={profilePromptId("profile.close.discard")}
+                disabled={
+                  !canWrite || saving || pendingDraftMutations > 0 || !canPublishSettingsDraft()
+                }
+                className="bg-raised"
+              >
+                Discard ALL profile changes and close
+              </Button>
+            </Stack>
+          </Dialog>
+          <Dialog
+            open={sidebarOpen}
+            label="Sidebar layout"
+            title="Sidebar layout"
+            columns={columns}
+            id={profileActionId(`profile.sidebar.dialog.${sidebarGeneration}`)}
+            invokerId={profileActionId("profile.sidebar.open")}
+            closeCommandId="profile.sidebar.close"
+            closeOnEscape={true}
+          >
+            <Text text={wholeProfileSummary()} />
+            <RichText
+              label="Sidebar layout status"
+              columns={Math.max(1, columns - 10)}
+              wrap
+              gap={0}
+              blocks={[{ kind: "paragraph", text: displayStatus }]}
+            />
+            <Text text="Private layout · Save and Discard apply to ALL profile changes" />
+            {(() => {
+              const state = peer.getProfileEditorState?.(identity.id);
+              if (!state || state.profileId !== identity.id)
+                return <Text text="Sidebar layout unavailable" />;
+              if (state.sidebar.status !== "ready") return <Text text={state.sidebar.reason} />;
+              const row = selectSidebarModules(state.sidebar.value?.modules)[0];
+              if (!row) return <Text text="No registered sidebar modules" />;
+              return (
+                <>
+                  <Button
+                    id={profileActionId("profile.sidebar.core.runtime-context")}
+                    label="Runtime context"
+                    commandId="profile.sidebar.navigate"
+                    disabled={!canWrite}
+                    bindings={[
+                      createActionBinding({
+                        commandId: "profile.sidebar.navigate",
+                        title: "Select Runtime context",
+                        keyboardRoutes: ["ArrowUp", "ArrowDown"].map((key) => ({ keys: [key] })),
+                        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+                      }),
+                      createActionBinding({
+                        commandId: "profile.sidebar.visible",
+                        title: "Toggle visibility",
+                        keyboardRoutes: [{ keys: ["Space"] }],
+                        pointerRoutes: [],
+                        disabled: saving,
+                      }),
+                      createActionBinding({
+                        commandId: "profile.sidebar.expanded",
+                        title: "Toggle expansion",
+                        keyboardRoutes: [{ keys: ["Enter"] }],
+                        pointerRoutes: [],
+                        disabled: saving,
+                      }),
+                      createActionBinding({
+                        commandId: "profile.sidebar.menu",
+                        title: "Sidebar module menu",
+                        keyboardRoutes: [{ keys: ["Menu"] }, { keys: ["Shift+F10"] }],
+                        pointerRoutes: [{ gesture: "context", button: "secondary" }],
+                        disabled: saving,
+                      }),
+                    ]}
+                  />
+                  <Text
+                    text={`${row.preference.visible ? "Shown" : "Hidden"} · ${row.preference.side} · ${row.preference.expanded ? "Expanded" : "Collapsed"}`}
+                  />
+                  <Button
+                    id={profileActionId("profile.sidebar.menu.open")}
+                    commandId="profile.sidebar.menu"
+                    label="Runtime context menu"
+                    disabled={!canWrite || saving}
+                  />
+                  {sidebarMenuOpen ? (
+                    <Dialog
+                      open
+                      label="Runtime context menu"
+                      title="Runtime context"
+                      columns={columns}
+                      id={profileActionId(`profile.sidebar.menu.${sidebarGeneration}`)}
+                      invokerId={profileActionId("profile.sidebar.core.runtime-context")}
+                      closeCommandId="profile.sidebar.menu.close"
+                      closeOnEscape={true}
+                    >
+                      <Stack direction="column" gap={0}>
+                        <RichText
+                          label="Sidebar module status"
+                          columns={Math.max(1, columns - 10)}
+                          wrap
+                          gap={0}
+                          blocks={[{ kind: "paragraph", text: displayStatus }]}
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.visible")}
+                          commandId="profile.sidebar.visible"
+                          label={
+                            row.preference.visible ? "Hide Runtime context" : "Show Runtime context"
+                          }
+                          disabled={!canWrite || saving}
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.side")}
+                          commandId="profile.sidebar.side"
+                          label={`Move ${row.preference.side === "left" ? "right" : "left"}`}
+                          disabled={!canWrite || saving}
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.up")}
+                          label="Move up · only registered module"
+                          disabled
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.down")}
+                          label="Move down · only registered module"
+                          disabled
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.expanded")}
+                          commandId="profile.sidebar.expanded"
+                          label={
+                            row.preference.expanded
+                              ? "Collapse Runtime context"
+                              : "Expand Runtime context"
+                          }
+                          disabled={!canWrite || saving}
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.reset")}
+                          commandId="profile.sidebar.reset"
+                          label="Reset private layout override"
+                          disabled={!canWrite || saving || !state.sidebar.localOverridePresent}
+                        />
+                        <Button
+                          id={profileActionId("profile.sidebar.menu.close")}
+                          commandId="profile.sidebar.menu.close"
+                          label="Close module menu"
+                        />
+                      </Stack>
+                    </Dialog>
+                  ) : null}
+                </>
+              );
+            })()}
             <Button
-              label="Discard changes"
-              commandId="profile.close.discard"
-              id={profilePromptId("profile.close.discard")}
-              disabled={!canWrite || saving}
-              className="bg-raised"
-            >
-              Discard changes
-            </Button>
-          </ConfirmDialog>
+              id={profileActionId("profile.sidebar.close")}
+              commandId="profile.sidebar.close"
+              label="Close sidebar layout"
+            />
+          </Dialog>
+          <Dialog
+            open={exportPreviewOpen}
+            label="Portable export preview"
+            title="Portable export preview"
+            columns={columns}
+            id={profileActionId("profile.export.dialog")}
+            invokerId={profileActionId("profile.export.preview")}
+            closeCommandId="profile.export.close"
+          >
+            <Text
+              text={
+                exportPreview?.omittedPrivateFields.includes("appearance.sidebar")
+                  ? "Private sidebar layout omitted from portable profile v1"
+                  : "No private sidebar layout to omit"
+              }
+            />
+            <Text
+              text={
+                exportPreview
+                  ? JSON.stringify(exportPreview.document, null, 2)
+                  : "Portable export unavailable"
+              }
+            />
+            <Button
+              id={profileActionId("profile.export.close")}
+              commandId="profile.export.close"
+              label="Close export preview"
+            />
+          </Dialog>
           <ConfirmDialog
             id={profilePromptId("profile.delete.dismiss")}
             confirmId={profilePromptId("profile.delete.confirm")}
@@ -2624,6 +3048,63 @@ export function createProfileEditor(
   });
 
   async function loadProfile(statusAfterLoad?: string): Promise<void> {
+    if (profileState !== "available") {
+      resolved = null;
+      setAppearanceColorInput(null);
+      return;
+    }
+    if (guardedEditor && (!guarded || !isConnected())) {
+      resolved = null;
+      editorReadbackRequired = true;
+      status = "Guarded profile editor unavailable";
+      refresh();
+      return;
+    }
+    if (guarded) {
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      saving = true;
+      resolved = null;
+      refresh();
+      try {
+        const reply = await enqueueDraftMutation(() => guarded.openProfileEditor(profileId));
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        if (!("result" in reply)) throw new Error("stale profile reply");
+        const result = reply.result;
+        if (result.status !== "opened" || !result.editorState.guard) {
+          editorReadbackRequired = true;
+          status = "reason" in result ? result.reason : "Profile draft unavailable";
+        } else {
+          editorState = result.editorState;
+          editorCompleted = false;
+          editorReadbackRequired = false;
+          resolved = peer.resolveDraft(profileId);
+          setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
+          setInstructionsInput(instructionsValue(resolved));
+          resetSkillsInput();
+          setAppearanceColorInput(resolved);
+          appearanceSourceError = undefined;
+          authReferencesSourceError = undefined;
+          pluginConfigurationSourceError = undefined;
+          instructionsSourceError = undefined;
+          skillsError = undefined;
+          loadProviderBindingChoices(profileId, revision);
+          status = statusAfterLoad ?? "Temporary preview · Save ALL profile changes to publish";
+        }
+      } catch {
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        editorReadbackRequired = true;
+        status = "Profile outcome unknown · explicit draft readback required";
+      } finally {
+        if (!disposed && revision === selectionRevision && identity.id === profileId) {
+          saving = false;
+          refresh();
+        }
+      }
+      return;
+    }
     appearanceSourceError = undefined;
     authReferencesSourceError = undefined;
     pluginConfigurationSourceError = undefined;
@@ -2634,11 +3115,6 @@ export function createProfileEditor(
       setAppearanceColorInput(null);
       status = "Disconnected · profile preview unavailable";
       refresh();
-      return;
-    }
-    if (profileState !== "available") {
-      resolved = null;
-      setAppearanceColorInput(null);
       return;
     }
     loadProviderBindingChoices(identity.id, selectionRevision);
@@ -2659,7 +3135,7 @@ export function createProfileEditor(
           )
         ) {
           profileState = "deleted";
-          profileDeletionStates.set(profileId, "deleted");
+          profileDeletionStates.set(deletionKey(profileId), "deleted");
           status = "Profile deleted · future defaults";
           resolved = null;
           setAppearanceColorInput(null);
@@ -2711,7 +3187,7 @@ export function createProfileEditor(
       )
     ) {
       profileState = "deleted";
-      profileDeletionStates.set(identity.id, "deleted");
+      profileDeletionStates.set(deletionKey(identity.id), "deleted");
       resolved = null;
       setAppearanceColorInput(null);
       status = "Profile deleted · future defaults";
@@ -2842,8 +3318,9 @@ export function createProfileEditor(
     saving = true;
     status = "Updating appearance preview";
     refresh();
+    const setAppearanceSettings = peer.setAppearanceSettings.bind(peer);
     try {
-      const updated = await peer.setAppearanceSettings(profileId, patch);
+      const updated = await enqueueDraftMutation(() => setAppearanceSettings(profileId, patch));
       if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
       resolved = updated;
       setAppearanceColorInput(updated);
@@ -2888,10 +3365,12 @@ export function createProfileEditor(
     saving = true;
     status = `Previewing ${name} palette`;
     refresh();
+    const setAppearanceSettings = peer.setAppearanceSettings.bind(peer);
     try {
-      await peer.setAppearanceTheme(profileId, preset.theme);
-      if (!stillSelected()) return;
-      const updated = await peer.setAppearanceSettings(profileId, { updates: preset.settings });
+      const updated = await enqueueDraftMutation(async () => {
+        await peer.setAppearanceTheme(profileId, preset.theme);
+        return setAppearanceSettings(profileId, { updates: preset.settings });
+      });
       if (!stillSelected()) return;
       resolved = updated;
       setAppearanceColorInput(updated);
@@ -2919,6 +3398,7 @@ export function createProfileEditor(
     deletePromptOpen = false;
     deletePromptProfileId = null;
     closeStatus = "";
+    deletionPreparation = undefined;
     saving = false;
     selectionRevision++;
     refresh();
@@ -2985,8 +3465,10 @@ export function createProfileEditor(
         }
         if (!stillSelected()) return;
         identity = next;
+        setDraftNameInput(next.label);
+        deletionPreparation = undefined;
         selectionRevision++;
-        profileState = profileDeletionStates.get(next.id) ?? "available";
+        profileState = deletionState(next.id);
         profileName.setValue("");
         saving = false;
         status = selectionFailed
@@ -2995,7 +3477,7 @@ export function createProfileEditor(
             ? "Profile created"
             : "Saved as copy";
         if (snapshot) onProfileSelected?.(snapshot);
-        await loadProfile();
+        await loadProfile(status);
         refresh();
         return;
       }
@@ -3124,6 +3606,10 @@ export function createProfileEditor(
       !disposed &&
       !closed &&
       !saving &&
+      !editorCompleted &&
+      !editorReadbackRequired &&
+      !sidebarOpen &&
+      !exportPreviewOpen &&
       !settingsSearchOpen &&
       !closePromptOpen &&
       !deletePromptOpen &&
@@ -3157,7 +3643,130 @@ export function createProfileEditor(
 
   function editorMutationBlocked(): boolean {
     reconcileSettings();
-    return settingsOpening || settingsDialog !== undefined || settingsSearchOpen;
+    return (
+      editorCompleted ||
+      editorReadbackRequired ||
+      settingsOpening ||
+      settingsDialog !== undefined ||
+      settingsSearchOpen
+    );
+  }
+
+  async function finishProfileDraft(
+    operation: "save" | "discard",
+    closeAfter: boolean,
+  ): Promise<void> {
+    if (
+      disposed ||
+      closed ||
+      saving ||
+      pendingDraftMutations ||
+      editorMutationBlocked() ||
+      !isConnected() ||
+      !canPublishSettingsDraft()
+    )
+      return;
+    if (
+      operation === "save" &&
+      (draftNameInvalid ||
+        draftNameUpdateFailed ||
+        instructionsUpdateFailed ||
+        skillsError ||
+        providerBindingSelectionError ||
+        appearanceSourceError ||
+        pluginConfigurationSourceError ||
+        instructionsSourceError ||
+        resolved?.draftError)
+    )
+      return;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    saving = true;
+    refresh();
+    try {
+      const reply = await enqueueDraftMutation(() => {
+        if (!guarded) throw new Error("guarded editor unavailable");
+        const current = guarded.getProfileEditorState(profileId);
+        if (!current || current.profileId !== profileId || !current.guard)
+          throw new Error("profile guard unavailable");
+        editorState = current;
+        return operation === "save"
+          ? guarded.saveProfileEditor(profileId, current.guard)
+          : guarded.discardProfileEditor(profileId, current.guard);
+      });
+      if (disposed || closed || revision !== selectionRevision || identity.id !== profileId) return;
+      if (!("result" in reply)) throw new Error("stale profile reply");
+      const result = reply.result;
+      if (
+        result.status === (operation === "save" ? "saved" : "discarded") &&
+        result.editorState?.profileId === profileId &&
+        result.editorState.guard === null
+      ) {
+        editorState = result.editorState;
+        editorCompleted = true;
+        closePromptOpen = false;
+        const fallbackName = operation === "save" ? draftName.snapshot.value : identity.label;
+        identity = { id: profileId, label: fallbackName };
+        setDraftNameInput(fallbackName);
+        try {
+          const savedName = peer.getDraftName?.(profileId) ?? fallbackName;
+          identity = { id: profileId, label: savedName };
+          setDraftNameInput(savedName);
+          // Completion removed the draft; this getter reads the accepted saved projection only.
+          const current = peer.resolveDraft(profileId);
+          resolved = current.profileId === profileId ? current : null;
+          setInstructionsInput(resolved ? instructionsValue(resolved) : "");
+          setAppearanceColorInput(resolved);
+          resetSkillsInput();
+          instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
+          appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
+          authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
+          pluginConfigurationSourceId.setValue(
+            peer.getPluginConfigurationFollowSourceId?.(profileId) ?? "",
+          );
+        } catch {
+          resolved = null;
+          setInstructionsInput("");
+          setAppearanceColorInput(null);
+          suppressSkillsUpdate = true;
+          skillsSelection.setValue("");
+          suppressSkillsUpdate = false;
+          for (const input of [
+            instructionsSourceId,
+            appearanceSourceId,
+            authReferencesSourceId,
+            pluginConfigurationSourceId,
+            skillsSourceId,
+          ])
+            input.setValue("");
+        }
+        skillsError = undefined;
+        appearanceSourceError = undefined;
+        authReferencesSourceError = undefined;
+        pluginConfigurationSourceError = undefined;
+        instructionsSourceError = undefined;
+        status =
+          operation === "save" ? "Saved ALL profile changes" : "Discarded ALL profile changes";
+        if (!resolved) status += " · saved profile preview unavailable";
+        if (operation === "save") onProfilesChanged?.();
+        if (closeAfter) closePresentation();
+      } else {
+        if (result.status === "conflict" || result.status === "unavailable")
+          editorReadbackRequired = true;
+        status = "reason" in result ? result.reason : "Profile completion not acknowledged";
+        closeStatus = status;
+      }
+    } catch {
+      if (disposed || closed || revision !== selectionRevision || identity.id !== profileId) return;
+      editorReadbackRequired = true;
+      status = "Profile outcome unknown · explicit draft readback required";
+      closeStatus = status;
+    } finally {
+      if (!disposed && revision === selectionRevision && identity.id === profileId) {
+        saving = false;
+        refresh();
+      }
+    }
   }
 
   function retireMcp(): void {
@@ -3257,10 +3866,38 @@ export function createProfileEditor(
 
   async function openSettings(dialog: SettingsDialog): Promise<void> {
     if (!canOpenSettings(dialog)) return;
+    const issuingProfileId = identity.id;
+    const issuingRevision = selectionRevision;
+    const publishDraft = (profileId: string, updated: ResolvedProfile): ResolvedProfile => {
+      if (
+        !disposed &&
+        !closed &&
+        updated.profileId === profileId &&
+        identity.id === issuingProfileId &&
+        profileId === issuingProfileId &&
+        selectionRevision === issuingRevision
+      ) {
+        resolved = updated;
+        refresh();
+      }
+      return updated;
+    };
     const openWorkspace = peer.openWorkspace?.bind(peer);
     const listProviderBindings = peer.listProviderBindings?.bind(peer);
-    const selectProviderBinding = peer.selectProviderBinding?.bind(peer);
-    const loadDraft = peer.loadDraft?.bind(peer);
+    const selectBinding = peer.selectProviderBinding?.bind(peer);
+    const loadProfileDraft = peer.loadDraft?.bind(peer);
+    const selectProviderBinding = selectBinding
+      ? (...args: Parameters<NonNullable<ProfileEditorPeer["selectProviderBinding"]>>) =>
+          enqueueDraftMutation(() => selectBinding(...args)).then((updated) =>
+            publishDraft(args[0], updated),
+          )
+      : undefined;
+    const loadDraft = loadProfileDraft
+      ? (profileId: string) =>
+          enqueueDraftMutation(() => loadProfileDraft(profileId)).then((updated) =>
+            publishDraft(profileId, updated),
+          )
+      : undefined;
     const getMcpSettings = peer.getMcpSettings?.bind(peer);
     const setMcpSettings = peer.setMcpSettings?.bind(peer);
     const clearMcpSettings = peer.clearMcpSettings?.bind(peer);
@@ -3438,7 +4075,215 @@ export function createProfileEditor(
   });
   const unsubscribeEditorSource = source.subscribe(() => editorSource.invalidate());
   type SettingsAction = (context?: UIActionContext) => void | Promise<void>;
+  async function updateSidebar(action: "visible" | "side" | "expanded" | "reset"): Promise<void> {
+    if (
+      !guarded ||
+      !sidebarOpen ||
+      saving ||
+      disposed ||
+      closed ||
+      editorReadbackRequired ||
+      editorCompleted ||
+      !isConnected()
+    )
+      return;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    const initialState = guarded.getProfileEditorState(profileId);
+    if (
+      !initialState ||
+      initialState.profileId !== profileId ||
+      initialState.sidebar.status !== "ready"
+    )
+      return;
+    const row = selectSidebarModules(initialState.sidebar.value?.modules)[0];
+    if (!row) return;
+    const layout: SidebarLayoutV1 | null =
+      action === "reset"
+        ? null
+        : {
+            version: 1,
+            modules: [
+              {
+                key: "core.runtime-context",
+                position: 0,
+                visible: action === "visible" ? !row.preference.visible : row.preference.visible,
+                expanded:
+                  action === "expanded" ? !row.preference.expanded : row.preference.expanded,
+                side:
+                  action === "side"
+                    ? row.preference.side === "left"
+                      ? "right"
+                      : "left"
+                    : row.preference.side,
+              },
+            ],
+          };
+    saving = true;
+    refresh();
+    try {
+      const reply = await enqueueDraftMutation(() => {
+        const current = guarded.getProfileEditorState(profileId);
+        if (!current || current.profileId !== profileId || !current.guard)
+          throw new Error("profile guard unavailable");
+        editorState = current;
+        return guarded.setSidebarLayout(profileId, current.guard, layout);
+      });
+      if (disposed || closed || revision !== selectionRevision || identity.id !== profileId) return;
+      if (!("result" in reply)) throw new Error("stale profile reply");
+      const result = reply.result;
+      if (result.status === "updated" && result.editorState.profileId === profileId) {
+        editorState = result.editorState;
+        resolved = peer.resolveDraft(profileId);
+        status = "Sidebar draft updated · review ALL profile changes";
+      } else {
+        if (result.status === "conflict" || result.status === "unavailable")
+          editorReadbackRequired = true;
+        status = "reason" in result ? result.reason : "Sidebar update not acknowledged";
+      }
+    } catch {
+      if (disposed || closed || revision !== selectionRevision || identity.id !== profileId) return;
+      status = mutationFailure("Sidebar update failed");
+    } finally {
+      if (!disposed && revision === selectionRevision && identity.id === profileId) {
+        saving = false;
+        refresh();
+      }
+    }
+  }
+
   const settingsActions: Record<string, SettingsAction> = {
+    "profile.skills.section": () => {
+      if (
+        editorMutationBlocked() ||
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      compactSection = "skills";
+      refresh();
+    },
+    "profile.sidebar.open": () => {
+      if (
+        !guarded ||
+        editorMutationBlocked() ||
+        saving ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        !isConnected()
+      )
+        return;
+      sidebarGeneration++;
+      sidebarOpen = true;
+      refresh();
+    },
+    "profile.sidebar.close": () => {
+      sidebarMenuOpen = false;
+      sidebarOpen = false;
+      refresh();
+    },
+    "profile.sidebar.menu": () => {
+      if (sidebarOpen && !saving) {
+        sidebarMenuOpen = true;
+        refresh();
+      }
+    },
+    "profile.sidebar.menu.close": () => {
+      sidebarMenuOpen = false;
+      refresh();
+    },
+    "profile.sidebar.navigate": () => {
+      if (sidebarOpen) {
+        status = "Runtime context selected · only registered module";
+        refresh();
+      }
+    },
+    "profile.sidebar.visible": () => updateSidebar("visible"),
+    "profile.sidebar.side": () => updateSidebar("side"),
+    "profile.sidebar.expanded": () => updateSidebar("expanded"),
+    "profile.sidebar.reset": () => updateSidebar("reset"),
+    "profile.export.preview": async () => {
+      const exportProfile = peer.exportProfile?.bind(peer);
+      if (!exportProfile || disposed || closed || saving || pendingDraftMutations || !isConnected())
+        return;
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      saving = true;
+      refresh();
+      try {
+        const preview = await enqueueDraftMutation(() => exportProfile(profileId));
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        exportPreview = preview;
+        exportPreviewOpen = true;
+      } catch {
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        status = "Portable export preview unavailable";
+      } finally {
+        if (!disposed && revision === selectionRevision && identity.id === profileId) {
+          saving = false;
+          refresh();
+        }
+      }
+    },
+    "profile.export.close": () => {
+      exportPreviewOpen = false;
+      refresh();
+    },
+    "profile.editor.open": async () => {
+      if (disposed || closed || saving || pendingDraftMutations || !isConnected()) return;
+      deletionPreparation = undefined;
+      selectionRevision++;
+      await loadProfile();
+    },
+    "profile.editor.readback": async () => {
+      if (!guarded) return;
+      if (
+        !editorReadbackRequired ||
+        disposed ||
+        closed ||
+        saving ||
+        pendingDraftMutations ||
+        !isConnected() ||
+        !editorState?.guard ||
+        editorState.profileId !== identity.id
+      )
+        return;
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const guard = editorState.guard;
+      saving = true;
+      refresh();
+      try {
+        const reply = await enqueueDraftMutation(() => guarded.openProfileEditor(profileId, guard));
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        if (!("result" in reply)) throw new Error("stale profile reply");
+        const result = reply.result;
+        if (result.status === "opened" && result.editorState.guard) {
+          editorState = result.editorState;
+          editorReadbackRequired = false;
+          resolved = peer.resolveDraft(profileId);
+          setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
+          setInstructionsInput(instructionsValue(resolved));
+          resetSkillsInput();
+          status = "Profile draft read back · review ALL changes";
+        } else status = "reason" in result ? result.reason : "Profile draft unavailable";
+      } catch {
+        if (revision === selectionRevision && identity.id === profileId)
+          status = "Profile outcome unknown · explicit draft readback required";
+      } finally {
+        if (!disposed && revision === selectionRevision && identity.id === profileId) {
+          saving = false;
+          refresh();
+        }
+      }
+    },
     "profile.search.open": () => {
       if (
         editorMutationBlocked() ||
@@ -3498,6 +4343,38 @@ export function createProfileEditor(
   const actions = new Proxy(settingsActions, {
     get(target, key: string | symbol) {
       reconcileSettings();
+      if (
+        typeof key === "string" &&
+        ["profile.sidebar.", "profile.export.", "profile.editor."].some((prefix) =>
+          key.startsWith(prefix),
+        )
+      ) {
+        const handler = target[key];
+        const revision = selectionRevision;
+        const profileId = identity.id;
+        const generation = sidebarGeneration;
+        const origins = profileOrigins;
+        if (!handler) return undefined;
+        return (input?: UIActionContext) => {
+          if (
+            !input ||
+            input.commandId !== key ||
+            disposed ||
+            closed ||
+            !isConnected() ||
+            (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+            revision !== selectionRevision ||
+            profileId !== identity.id ||
+            generation !== sidebarGeneration ||
+            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
+            !profileOrigins.some(
+              (origin) => origin.commandId === key && origin.nodeId === input.nodeId,
+            )
+          )
+            return;
+          return handler(input);
+        };
+      }
       if (typeof key === "string" && key.startsWith("profile.search.")) {
         const handler = target[key];
         if (!handler) return undefined;
@@ -3581,12 +4458,14 @@ export function createProfileEditor(
           return;
         // Pending preferences must not hold modal Close or the current-task Stop route.
         void Promise.resolve(handler(input)).then(() => {
-          if (!disposed && (key === "models.use" || key === "models.recover")) {
-            try {
-              resolved = peer.resolveDraft(identity.id);
-            } catch {
-              resolved = null;
-            }
+          if (
+            !disposed &&
+            !closed &&
+            captured.profileId === identity.id &&
+            captured.generation === settingsGeneration &&
+            captured.profileId === settingsProfileId &&
+            (key === "models.use" || key === "models.recover")
+          ) {
             refresh();
           }
           return null;
@@ -3629,6 +4508,11 @@ export function createProfileEditor(
       (resolved.draftError || peer.getSkillsSourceKind?.(identity.id) !== "follow")
     )
       return;
+    const sourceProfileId = skillsSourceId.snapshot.value;
+    const follow = peer.setSkillsFollowSource?.bind(peer);
+    const freeze = peer.freezeFollowedSkills?.bind(peer);
+    const detach = peer.detachSkillsSource?.bind(peer);
+    const clear = peer.clearSkillsSelection?.bind(peer);
     const profileId = identity.id,
       revision = selectionRevision,
       visibility = skillsVisibilityGeneration;
@@ -3649,12 +4533,12 @@ export function createProfileEditor(
       if (!(await flushDraftName(profileId)) || !current()) return;
       const result =
         action === "follow"
-          ? await peer.setSkillsFollowSource?.(profileId, skillsSourceId.snapshot.value)
+          ? await enqueueDraftMutation(() => follow?.(profileId, sourceProfileId))
           : action === "freeze"
-            ? await peer.freezeFollowedSkills?.(profileId)
+            ? await enqueueDraftMutation(() => freeze?.(profileId))
             : action === "detach"
-              ? await peer.detachSkillsSource?.(profileId)
-              : await peer.clearSkillsSelection?.(profileId);
+              ? await enqueueDraftMutation(() => detach?.(profileId))
+              : await enqueueDraftMutation(() => clear?.(profileId));
       if (!current()) return;
       if (result && (result.status === "invalid" || result.status === "conflict")) {
         status = result.status === "invalid" ? result.error : "Skills source conflict · draft kept";
@@ -3765,20 +4649,29 @@ export function createProfileEditor(
     try {
       const result =
         action === "follow"
-          ? await (peer.setPluginConfigurationFollowSource?.(profileId, sourceProfileId) ?? {
-              status: "invalid",
-              reason: "invalid-draft",
-              error: "source choice unsupported",
-            })
+          ? await enqueueDraftMutation(
+              () =>
+                peer.setPluginConfigurationFollowSource?.(profileId, sourceProfileId) ?? {
+                  status: "invalid",
+                  reason: "invalid-draft",
+                  error: "source choice unsupported",
+                },
+            )
           : action === "freeze"
-            ? await (peer.freezeFollowedPluginConfiguration?.(profileId) ?? {
-                status: "invalid",
-                error: "snapshot unsupported",
-              })
-            : await (peer.detachPluginConfigurationSource?.(profileId) ?? {
-                status: "invalid",
-                error: "detach unsupported",
-              });
+            ? await enqueueDraftMutation(
+                () =>
+                  peer.freezeFollowedPluginConfiguration?.(profileId) ?? {
+                    status: "invalid",
+                    error: "snapshot unsupported",
+                  },
+              )
+            : await enqueueDraftMutation(
+                () =>
+                  peer.detachPluginConfigurationSource?.(profileId) ?? {
+                    status: "invalid",
+                    error: "detach unsupported",
+                  },
+              );
       if (!stillSelected()) return;
       saving = false;
 
@@ -3913,20 +4806,29 @@ export function createProfileEditor(
     try {
       const result =
         action === "follow"
-          ? await (peer.setInstructionsFollowSource?.(profileId, sourceProfileId) ?? {
-              status: "invalid",
-              reason: "invalid-draft",
-              error: "source choice unsupported",
-            })
+          ? await enqueueDraftMutation(
+              () =>
+                peer.setInstructionsFollowSource?.(profileId, sourceProfileId) ?? {
+                  status: "invalid",
+                  reason: "invalid-draft",
+                  error: "source choice unsupported",
+                },
+            )
           : action === "freeze"
-            ? await (peer.freezeFollowedInstructions?.(profileId) ?? {
-                status: "invalid",
-                error: "snapshot unsupported",
-              })
-            : await (peer.detachInstructionsSource?.(profileId) ?? {
-                status: "invalid",
-                error: "detach unsupported",
-              });
+            ? await enqueueDraftMutation(
+                () =>
+                  peer.freezeFollowedInstructions?.(profileId) ?? {
+                    status: "invalid",
+                    error: "snapshot unsupported",
+                  },
+              )
+            : await enqueueDraftMutation(
+                () =>
+                  peer.detachInstructionsSource?.(profileId) ?? {
+                    status: "invalid",
+                    error: "detach unsupported",
+                  },
+              );
       if (!stillSelected()) return;
       saving = false;
       if (result.status === "conflict") {
@@ -3995,6 +4897,7 @@ export function createProfileEditor(
     },
     appearancePreview(): ProfileAppearancePreview | undefined {
       if (
+        editorReadbackRequired ||
         resolved === null ||
         resolved.profileId !== identity.id ||
         resolved.draftError ||
@@ -4118,11 +5021,14 @@ export function createProfileEditor(
       saving = true;
       status = "Selecting configured provider";
       refresh();
+      const selectProviderBinding = peer.selectProviderBinding.bind(peer);
       try {
-        const updated = await peer.selectProviderBinding(
-          profileId,
-          choice.binding.credentialReference,
-          choice.binding.modelReference,
+        const updated = await enqueueDraftMutation(() =>
+          selectProviderBinding(
+            profileId,
+            choice.binding.credentialReference,
+            choice.binding.modelReference,
+          ),
         );
         if (!stillSelected()) return;
         const references = updated.sections.authReferences.values;
@@ -4315,12 +5221,17 @@ export function createProfileEditor(
         )
           return;
         identity = { id: next.id, label: next.label };
+        setDraftNameInput(next.label);
+        deletionPreparation = undefined;
         selectionRevision++;
         profilesOpen = false;
         appearanceColorRoleOpen = false;
-        profileState = profileDeletionStates.get(next.id) ?? "available";
+        profileState = deletionState(next.id);
         saving = false;
-        status = "Temporary preview · Save to publish";
+        status =
+          profileState === "deleted"
+            ? "Profile deleted · future defaults"
+            : "Temporary preview · Save to publish";
         onProfileSelected?.(snapshot);
         await loadProfile();
         refresh();
@@ -4332,6 +5243,30 @@ export function createProfileEditor(
       }
     },
     requestClose(): void {
+      if (sidebarMenuOpen) {
+        sidebarMenuOpen = false;
+        refresh();
+        return;
+      }
+      if (sidebarOpen) {
+        sidebarOpen = false;
+        refresh();
+        return;
+      }
+      if (exportPreviewOpen) {
+        exportPreviewOpen = false;
+        refresh();
+        return;
+      }
+      if (guardedEditor && editorCompleted) {
+        closePresentation();
+        return;
+      }
+      if (editorReadbackRequired) {
+        status = "Profile outcome unresolved · read back draft before closing";
+        refresh();
+        return;
+      }
       if (settingsSearchOpen) {
         closeSettingsSearch();
         return;
@@ -4360,6 +5295,10 @@ export function createProfileEditor(
       void Promise.resolve()
         .then(() => draftNameUpdates)
         .then(async () => {
+          if (guardedEditor) {
+            await drainDraftMutations();
+            return peer.hasUnsavedChanges(profileId);
+          }
           if (draftNameInvalid || draftNameUpdateFailed)
             throw new TypeError("profile name is invalid or unavailable");
           if (!(await flushInstructions(profileId)))
@@ -4402,6 +5341,10 @@ export function createProfileEditor(
         );
     },
     async saveAndClose(): Promise<void> {
+      if (guardedEditor) {
+        if (closePromptOpen) await finishProfileDraft("save", true);
+        return;
+      }
       if (editorMutationBlocked()) return;
       if (!canPublishSettingsDraft()) return;
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
@@ -4473,6 +5416,10 @@ export function createProfileEditor(
       }
     },
     discardAndClose(): void {
+      if (guardedEditor) {
+        if (closePromptOpen) void finishProfileDraft("discard", true);
+        return;
+      }
       if (editorMutationBlocked()) return;
       if (!canPublishSettingsDraft()) return;
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
@@ -4487,7 +5434,7 @@ export function createProfileEditor(
           return peer.discardDraft(profileId);
         })
         .then(
-          async (discarded) => {
+          (discarded) => {
             if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             if (!discarded) {
@@ -4498,9 +5445,7 @@ export function createProfileEditor(
               return null;
             }
             try {
-              const restored = peer.loadDraft
-                ? await peer.loadDraft(profileId)
-                : (peer.openDraft(profileId), peer.resolveDraft(profileId));
+              const restored = peer.resolveDraft(profileId);
               if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
                 return null;
               resolved = restored;
@@ -4586,17 +5531,33 @@ export function createProfileEditor(
         return;
       }
       saving = true;
-      profileState = "pending";
-      profileDeletionStates.set(profileId, "pending");
-      resolved = null;
-      status = "Deleting profile";
+      const preparation = {};
+      deletionPreparation = preparation;
+      const pendingDeletionKey = deletionKey(profileId);
+      const recordSuccess = deletionLifetime?.captureSuccess(profileId);
+      status = "Preparing profile deletion";
       deletePromptOpen = false;
       deletePromptProfileId = null;
       refresh();
+      const presentationOwner = getSettingsOwner?.();
+      const ownsDeletionPresentation = (): boolean =>
+        !disposed &&
+        !closed &&
+        revision === selectionRevision &&
+        identity.id === profileId &&
+        pendingDeletionKey === deletionKey(profileId) &&
+        presentationOwner === getSettingsOwner?.();
       const settle = (state: "deleted" | "unknown"): void => {
-        if (profileDeletionStates.get(profileId) !== "pending") return;
-        profileDeletionStates.set(profileId, state);
-        if (disposed || closed || identity.id !== profileId) return;
+        if (profileDeletionStates.get(pendingDeletionKey) !== "pending") return;
+        profileDeletionStates.set(pendingDeletionKey, state);
+        if (state === "deleted") recordSuccess?.();
+        if (
+          disposed ||
+          closed ||
+          identity.id !== profileId ||
+          pendingDeletionKey !== deletionKey(profileId)
+        )
+          return;
         saving = false;
         profileState = state;
         resolved = null;
@@ -4607,9 +5568,23 @@ export function createProfileEditor(
         refresh();
       };
       void (async () => {
-        await instructionsUpdates;
-        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+        await drainDraftMutations();
+        if (deletionPreparation !== preparation || !ownsDeletionPresentation()) {
+          if (deletionPreparation !== preparation) return;
+          deletionPreparation = undefined;
+          if (!disposed && !closed && revision === selectionRevision && identity.id === profileId) {
+            saving = false;
+            if (status === "Preparing profile deletion")
+              status = "Deletion canceled before dispatch · draft kept";
+            refresh();
+          }
           return;
+        }
+        deletionPreparation = undefined;
+        profileState = "pending";
+        profileDeletionStates.set(pendingDeletionKey, "pending");
+        resolved = null;
+        status = "Deleting profile";
         let response: void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
         try {
           response = peer.deleteProfile?.(profileId);
@@ -4617,14 +5592,18 @@ export function createProfileEditor(
           settle("unknown");
           return;
         }
+        refresh();
         void Promise.resolve(response).then(
           (snapshot) => {
-            if (snapshot) {
-              onProfilesChanged?.(snapshot);
-              closePresentation();
+            try {
+              if (snapshot && ownsDeletionPresentation()) {
+                onProfilesChanged?.(snapshot);
+                closePresentation();
+              }
+              return null;
+            } finally {
+              settle("deleted");
             }
-            settle("deleted");
-            return null;
           },
           () => {
             settle("unknown");
@@ -4663,7 +5642,7 @@ export function createProfileEditor(
       status = "Updating appearance preview";
       refresh();
       try {
-        await peer.setAppearanceTheme(profileId, nextTheme);
+        await enqueueDraftMutation(() => peer.setAppearanceTheme(profileId, nextTheme));
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         resolved = peer.resolveDraft(profileId);
         setAppearanceColorInput(resolved);
@@ -4704,7 +5683,7 @@ export function createProfileEditor(
       status = "Reverting theme preview";
       refresh();
       void Promise.resolve()
-        .then(() => peer.revertAppearanceTheme?.(profileId) ?? false)
+        .then(() => enqueueDraftMutation(() => peer.revertAppearanceTheme?.(profileId) ?? false))
         .then(
           (changed) => {
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
@@ -4768,12 +5747,14 @@ export function createProfileEditor(
       status = "Freezing followed appearance";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.freezeFollowedAppearance?.(profileId) ?? {
-              status: "invalid",
-              error: "unsupported",
-            },
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.freezeFollowedAppearance?.(profileId) ?? {
+                status: "invalid",
+                error: "unsupported",
+              },
+          ),
         )
         .then(
           (result) => {
@@ -4836,9 +5817,14 @@ export function createProfileEditor(
       status = "Detaching appearance";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.detachAppearanceSource?.(profileId) ?? { status: "invalid", error: "unsupported" },
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.detachAppearanceSource?.(profileId) ?? {
+                status: "invalid",
+                error: "unsupported",
+              },
+          ),
         )
         .then(
           (result) => {
@@ -4907,14 +5893,16 @@ export function createProfileEditor(
       status = "Updating appearance source";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.setAppearanceFollowSource?.(profileId, sourceProfileId) ??
-            ({
-              status: "invalid",
-              reason: "invalid-draft",
-              error: "source choice unsupported",
-            } as const),
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.setAppearanceFollowSource?.(profileId, sourceProfileId) ??
+              ({
+                status: "invalid",
+                reason: "invalid-draft",
+                error: "source choice unsupported",
+              } as const),
+          ),
         )
         .then(
           (result) => {
@@ -4993,12 +5981,14 @@ export function createProfileEditor(
       status = "Freezing auth references";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.freezeFollowedAuthReferences?.(profileId) ?? {
-              status: "invalid",
-              error: "unsupported",
-            },
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.freezeFollowedAuthReferences?.(profileId) ?? {
+                status: "invalid",
+                error: "unsupported",
+              },
+          ),
         )
         .then(
           (result) => {
@@ -5064,12 +6054,14 @@ export function createProfileEditor(
       status = "Detaching auth references";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.detachAuthReferencesSource?.(profileId) ?? {
-              status: "invalid",
-              error: "unsupported",
-            },
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.detachAuthReferencesSource?.(profileId) ?? {
+                status: "invalid",
+                error: "unsupported",
+              },
+          ),
         )
         .then(
           (result) => {
@@ -5138,14 +6130,16 @@ export function createProfileEditor(
       status = "Updating auth reference source";
       refresh();
       void Promise.resolve()
-        .then(
-          () =>
-            peer.setAuthReferencesFollowSource?.(profileId, sourceProfileId) ??
-            ({
-              status: "invalid",
-              reason: "invalid-draft",
-              error: "source choice unsupported",
-            } as const),
+        .then(() =>
+          enqueueDraftMutation(
+            () =>
+              peer.setAuthReferencesFollowSource?.(profileId, sourceProfileId) ??
+              ({
+                status: "invalid",
+                reason: "invalid-draft",
+                error: "source choice unsupported",
+              } as const),
+          ),
         )
         .then(
           (result) => {
@@ -5196,6 +6190,7 @@ export function createProfileEditor(
     detachInstructions: () => changeInstructionsSource("detach"),
     followInstructionsSource: () => changeInstructionsSource("follow"),
     async discard(): Promise<void> {
+      if (guardedEditor) return finishProfileDraft("discard", false);
       if (editorMutationBlocked()) return;
       if (!canPublishSettingsDraft()) return;
       if (
@@ -5254,6 +6249,7 @@ export function createProfileEditor(
       refresh();
     },
     async save(): Promise<void> {
+      if (guardedEditor) return finishProfileDraft("save", false);
       if (editorMutationBlocked()) return;
       if (!canPublishSettingsDraft()) return;
       if (
@@ -5349,15 +6345,25 @@ export function createProfileEditor(
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed || closed) return;
       closeSettings();
+      sidebarOpen = false;
+      sidebarMenuOpen = false;
+      exportPreviewOpen = false;
+      exportPreview = undefined;
+      sidebarGeneration++;
+      editorCompleted = false;
+      editorReadbackRequired = false;
+      editorState = undefined;
       skillsError = undefined;
+      deletionPreparation = undefined;
       selectionRevision++;
       saving = false;
       closePromptOpen = false;
       deletePromptOpen = false;
       deletePromptProfileId = null;
       closeStatus = "";
+      if (identity.id !== next.id) setDraftNameInput(next.label);
       identity = next;
-      profileState = profileDeletionStates.get(next.id) ?? "available";
+      profileState = deletionState(next.id);
       status =
         profileState === "pending"
           ? "Deletion in progress"
@@ -5369,8 +6375,24 @@ export function createProfileEditor(
       void loadProfile();
       refresh();
     },
+    noteDeletedProfile(profileId: string): void {
+      if (disposed || closed) return;
+      profileDeletionStates.set(deletionKey(profileId), "deleted");
+      if (identity.id !== profileId) return;
+      deletionPreparation = undefined;
+      selectionRevision++;
+      profileState = "deleted";
+      editorState = undefined;
+      editorReadbackRequired = false;
+      saving = false;
+      resolved = null;
+      setAppearanceColorInput(null);
+      status = "Profile deleted · future defaults";
+      refresh();
+    },
     dispose(): void {
       disposed = true;
+      deletionPreparation = undefined;
       selectionRevision++;
       settingsGeneration++;
       unsubscribeModels?.();

@@ -1,0 +1,1000 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender, type ComponentTestRendererOptions } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
+import { createProfileEditorPeer } from "./catalog-peer.ts";
+import {
+  createProfileEditor,
+  type ProfileEditorPeer,
+  type ProfileAppearancePreview,
+} from "./editor.tsx";
+
+const noop = () => {};
+
+const viewports = [
+  { columns: 120, rows: 40 },
+  { columns: 80, rows: 24 },
+] as const;
+
+function fixture(
+  change: (peer: ProfileEditorPeer) => ProfileEditorPeer = (peer) => peer,
+  viewport: (typeof viewports)[number] = viewports[0],
+  onText?: ComponentTestRendererOptions["onText"],
+) {
+  assert.ok(viewport);
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true }, ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS },
+      },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  assert.equal(
+    catalog.createProfile("layout", "Original", {
+      appearance: { local: { contrast: "high", spacing: "compact" } },
+      instructions: { local: { text: "Original instructions" } },
+    }).status,
+    "created",
+  );
+  assert.equal(catalog.createProfile("other", "Other").status, "created");
+  const peer = change(createProfileEditorPeer(catalog, "editor"));
+  let closes = 0;
+  let closedAppearance: ProfileAppearancePreview | undefined;
+  const editor = createProfileEditor({ id: "layout", label: "Original" }, peer, () => {
+    closedAppearance = editor.appearancePreview();
+    closes++;
+  });
+  type Action = (input?: UIActionContext) => void | Promise<void>;
+  const delivered = new Map<string, { action: Action; input: UIActionContext }>();
+  const direct: Record<string, Action> = {
+    "profile.save": () => editor.save(),
+    "profile.discard": () => editor.discard(),
+    "profile.close.request": () => editor.requestClose(),
+    "profile.close.save": () => editor.saveAndClose(),
+    "profile.close.discard": () => editor.discardAndClose(),
+    "profile.instructions.section": () => editor.showInstructionsControls(),
+  };
+  const actions = new Proxy(direct, {
+    get: (target, key) => {
+      if (typeof key !== "string") return undefined;
+      const action = target[key] ?? editor.actions[key];
+      if (!action) return undefined;
+      return (input?: UIActionContext) => {
+        if (input) delivered.set(key, { action, input });
+        return action(input);
+      };
+    },
+    ownKeys: () => [...new Set([...Object.keys(direct), ...Object.keys(editor.actions)])],
+    getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }),
+  });
+  const renderer = testRender(editor.source, { viewport, actions, ...(onText ? { onText } : {}) });
+  function captureDispatch(
+    nodeId: string | null,
+    route: "keyboard" | "pointer",
+    description: string,
+    semanticCommandId?: string,
+  ) {
+    return {
+      nodeId,
+      route,
+      description,
+      semanticCommandId,
+      targets: renderer.output.interaction.commandTargets,
+      previous: new Map(delivered),
+      origins: editor.getActionOrigins(),
+      guard: peer.getProfileEditorState?.("layout")?.guard,
+    };
+  }
+  function assertDispatch(
+    receipt: Extract<
+      Awaited<ReturnType<typeof renderer.user.clickTarget>>,
+      { readonly ok: true }
+    >["value"],
+    before: ReturnType<typeof captureDispatch>,
+  ) {
+    const command = receipt.command;
+    const matches = before.targets.filter((target) => target.commandId === command?.commandId);
+    const mapped = matches[0];
+    const delivery = mapped ? delivered.get(mapped.semanticCommandId) : undefined;
+    const detail = JSON.stringify(
+      {
+        viewport,
+        description: before.description,
+        expectedNode: before.nodeId,
+        route: receipt.route,
+        handled: receipt.handled,
+        hitTargetId: receipt.targetId,
+        command,
+        mapped,
+        delivered: delivery?.input,
+        origins: before.origins,
+        guard: before.guard,
+        focus: renderer.screen.queryFocused(),
+      },
+      (_key, item: unknown) => (typeof item === "bigint" ? String(item) : item),
+    );
+    assert.equal(receipt.handled, true, detail);
+    assert.equal(receipt.route, before.route, detail);
+    assert.ok(command, detail);
+    assert.equal(matches.length, 1, detail);
+    assert.ok(mapped && delivery && before.nodeId, detail);
+    assert.equal(String(mapped.nodeId), before.nodeId, detail);
+    assert.equal(String(command.targetId), String(mapped.nodeId), detail);
+    assert.equal(String(command.actionId), String(mapped.actionId), detail);
+    assert.equal(command.inputRoute, before.route, detail);
+    assert.equal(delivery.input.commandId, mapped.semanticCommandId, detail);
+    assert.equal(delivery.input.nodeId, String(mapped.nodeId), detail);
+    assert.equal(delivery.input.actionId, String(mapped.actionId), detail);
+    assert.equal(delivery.input.inputRoute, before.route, detail);
+    assert.notEqual(delivery, before.previous.get(mapped.semanticCommandId), detail);
+    assert.ok(
+      before.origins.some(
+        (origin) =>
+          origin.commandId === mapped.semanticCommandId && origin.nodeId === delivery.input.nodeId,
+      ),
+      detail,
+    );
+    if (before.semanticCommandId)
+      assert.equal(mapped.semanticCommandId, before.semanticCommandId, detail);
+    return {
+      generatedCommandId: mapped.commandId,
+      semanticCommandId: mapped.semanticCommandId,
+      input: delivery.input,
+      origins: before.origins,
+      guard: before.guard,
+    };
+  }
+  async function click(name: string) {
+    const target = renderer.screen.getByRole("button", { name });
+    const bounds = target.node?.bounds;
+    assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+    assert.ok(
+      bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.column + bounds.width <= viewport.columns &&
+        bounds.row + bounds.height <= viewport.rows,
+    );
+    const before = captureDispatch(
+      target.nodeId,
+      "pointer",
+      `click ${name}`,
+      name === "Runtime context" ? "profile.sidebar.navigate" : undefined,
+    );
+    const result = await renderer.user.clickTarget(target);
+    assert.ok(result.ok, `${viewport.columns}x${viewport.rows}: click ${name}`);
+    const trace = assertDispatch(result.value, before);
+    await renderer.user.idle();
+    if (name === "Runtime context") {
+      renderer.screen.assertFocus(target.nodeId);
+      assert.deepEqual(
+        peer.getProfileEditorState?.("layout")?.guard,
+        before.guard,
+        `${viewport.columns}x${viewport.rows}: primary row selection must not mutate the draft`,
+      );
+    }
+    return trace;
+  }
+  async function fill(name: string, value: string, phase = "edit profile draft") {
+    const target = renderer.screen.getByRole("textbox", { name });
+    const bounds = target.node?.bounds;
+    const clicked = await renderer.user.clickTarget(target);
+    const detail = (error?: unknown) => {
+      const state = peer.getProfileEditorState?.("layout");
+      return (
+        JSON.stringify(
+          {
+            phase,
+            viewport,
+            field: name,
+            error,
+            click: clicked.ok
+              ? {
+                  handled: clicked.value.handled,
+                  route: clicked.value.route,
+                  commandId: clicked.value.command?.commandId,
+                }
+              : undefined,
+            target: { nodeId: target.nodeId, state: target.node?.state, bounds },
+            focus: renderer.screen.queryFocused(),
+            guard: state?.guard,
+            summary: { changedSections: state?.changedSections, nameChanged: state?.nameChanged },
+          },
+          (_key, item: unknown) => (typeof item === "bigint" ? String(item) : item),
+        ) + `\n${renderer.screen.captureText()}`
+      );
+    };
+    const clickDetail = detail(clicked.ok ? undefined : clicked.error);
+    assert.ok(
+      bounds &&
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.column + bounds.width <= viewport.columns &&
+        bounds.row + bounds.height <= viewport.rows,
+      clickDetail,
+    );
+    assert.equal(target.node?.state.disabled, false, clickDetail);
+    assert.ok(clicked.ok, clickDetail);
+    assert.equal(clicked.value.handled, true, clickDetail);
+    assert.equal(clicked.value.route, "pointer", clickDetail);
+    assert.equal(renderer.screen.queryFocused(), target.nodeId, clickDetail);
+    const typed = await renderer.user.fill(value);
+    assert.ok(typed.ok, detail(typed.ok ? undefined : typed.error));
+    assert.equal(typed.value.handled, true, detail());
+    await renderer.user.idle();
+  }
+  async function rowKey(key: string, commandId: string, modifiers?: readonly "shift"[]) {
+    const row = renderer.screen.getByRole("button", { name: "Runtime context" });
+    renderer.screen.assertFocus(row.nodeId);
+    const before = captureDispatch(row.nodeId, "keyboard", `key ${key}`, commandId);
+    const result = await renderer.user.keyboard({ key, ...(modifiers ? { modifiers } : {}) });
+    assert.ok(result.ok, `${viewport.columns}x${viewport.rows}: ${key}`);
+    await renderer.user.idle();
+    assertDispatch(result.value, before);
+    const state = peer.getProfileEditorState?.("layout");
+    const detail = JSON.stringify({
+      viewport,
+      key,
+      modifiers,
+      expectedCommand: commandId,
+      handled: result.value.handled,
+      route: result.value.route,
+      command: result.value.command?.commandId,
+      focus: renderer.screen.queryFocused(),
+      target: row.nodeId,
+      sidebar: state?.sidebar,
+    });
+    if (commandId !== "profile.sidebar.menu")
+      assert.equal(renderer.screen.queryFocused(), row.nodeId, detail);
+    else assert.ok(renderer.screen.queryByRole("dialog", { name: "Runtime context menu" }), detail);
+    return state;
+  }
+  async function waitForEditor(ready: () => boolean, description: string): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false,
+        flushing = false,
+        changed = false;
+      let unsubscribe = noop;
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        unsubscribe();
+        if (error) reject(error);
+        else resolve();
+      };
+      const observe = () => {
+        if (settled) return;
+        if (flushing) {
+          changed = true;
+          return;
+        }
+        flushing = true;
+        changed = false;
+        void renderer.user
+          .flush()
+          .then((result) => {
+            assert.ok(result.ok, description);
+            if (ready()) finish();
+            return undefined;
+          })
+          .catch(finish)
+          .finally(() => {
+            flushing = false;
+            if (changed && !settled) observe();
+          });
+      };
+      const deadline = setTimeout(
+        () =>
+          finish(
+            new Error(
+              `${viewport.columns}x${viewport.rows}: ${description}\n${JSON.stringify({
+                closes,
+                editorState: peer.getProfileEditorState?.("layout"),
+              })}\n${renderer.screen.captureText()}`,
+            ),
+          ),
+        1_000,
+      );
+      unsubscribe = editor.source.subscribe(observe);
+      observe();
+    });
+  }
+  return {
+    catalog,
+    peer,
+    editor,
+    renderer,
+    delivered,
+    click,
+    fill,
+    rowKey,
+    captureDispatch,
+    assertDispatch,
+    waitForEditor,
+    closes: () => closes,
+    closedAppearance: () => closedAppearance,
+    dispose() {
+      try {
+        assert.equal(renderer.dispose().ok, true);
+      } finally {
+        editor.dispose();
+      }
+    },
+  };
+}
+
+void test("sidebar nested close preserves whole profile draft and restores focus", async () => {
+  for (const viewport of viewports) {
+    const f = fixture(undefined, viewport);
+    const closeDetail = (label: string, expectedFocus: string | null, receipt?: unknown) =>
+      JSON.stringify(
+        {
+          viewport,
+          label,
+          expectedFocus,
+          actualFocus: f.renderer.screen.queryFocused(),
+          receipt,
+          outerPresent: Boolean(
+            f.renderer.screen.queryByRole("dialog", { name: "Sidebar layout" }),
+          ),
+          innerPresent: Boolean(
+            f.renderer.screen.queryByRole("dialog", { name: "Runtime context menu" }),
+          ),
+          editorState: f.peer.getProfileEditorState?.("layout"),
+        },
+        (_key, item: unknown) => (typeof item === "bigint" ? String(item) : item),
+      ) + `\n${f.renderer.screen.captureText()}`;
+    async function escapeDialog(
+      label: string,
+      semanticCommandId: string,
+      expectedFocus: string | null,
+    ) {
+      const dialog = f.renderer.screen.queryByRole("dialog", { name: label });
+      assert.ok(dialog?.nodeId && expectedFocus, closeDetail(label, expectedFocus));
+      const before = f.captureDispatch(
+        dialog.nodeId,
+        "keyboard",
+        `Escape ${label}`,
+        semanticCommandId,
+      );
+      const result = await f.renderer.user.keyboard({ key: "Escape" });
+      assert.ok(result.ok, closeDetail(label, expectedFocus, result));
+      let mapped: ReturnType<typeof f.assertDispatch>;
+      try {
+        mapped = f.assertDispatch(result.value, before);
+      } catch (cause) {
+        throw new Error(
+          closeDetail(label, expectedFocus, {
+            result,
+            mappedTargets: before.targets.filter(
+              (target) => target.commandId === result.value.command?.commandId,
+            ),
+            expectedDialog: before.nodeId,
+            origins: before.origins,
+            delivered: f.delivered.get(semanticCommandId)?.input,
+          }),
+          { cause },
+        );
+      }
+      await f.renderer.user.idle();
+      const detail = closeDetail(label, expectedFocus, { result, mapped });
+      assert.equal(
+        Boolean(f.renderer.screen.queryByRole("dialog", { name: label })),
+        false,
+        detail,
+      );
+      if (semanticCommandId === "profile.sidebar.menu.close")
+        assert.ok(f.renderer.screen.queryByRole("dialog", { name: "Sidebar layout" }), detail);
+      else
+        assert.equal(
+          Boolean(f.renderer.screen.queryByRole("dialog", { name: "Runtime context menu" })),
+          false,
+          detail,
+        );
+      assert.equal(f.renderer.screen.queryFocused(), expectedFocus, detail);
+    }
+    try {
+      await f.renderer.user.idle();
+      await f.fill("Profile name", "Renamed");
+      await f.click("Show instructions controls");
+      await f.fill("Profile instructions", "Draft instructions");
+      const sidebarInvoker = f.renderer.screen.getByRole("button", {
+        name: "Sidebar layout",
+      }).nodeId;
+      await f.click("Sidebar layout");
+      await f.click("Runtime context");
+      await f.rowKey("Menu", "profile.sidebar.menu");
+      assert.ok(f.renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
+      await f.click("Hide Runtime context");
+      const guard = f.peer.getProfileEditorState?.("layout")?.guard;
+      assert.ok(guard);
+      const draft = f.catalog.getDraft("editor", "layout");
+      assert.ok(draft);
+      await f.click("Close module menu");
+      const row = f.renderer.screen.getByRole("button", { name: "Runtime context" });
+      assert.equal(
+        f.renderer.screen.queryFocused(),
+        row.nodeId,
+        closeDetail("explicit module Close", row.nodeId),
+      );
+      await f.rowKey("Menu", "profile.sidebar.menu");
+      await escapeDialog("Runtime context menu", "profile.sidebar.menu.close", row.nodeId);
+      assert.deepEqual(
+        f.peer.getProfileEditorState?.("layout")?.guard,
+        guard,
+        closeDetail("menu Escape guard", row.nodeId),
+      );
+      await escapeDialog("Sidebar layout", "profile.sidebar.close", sidebarInvoker);
+      const summary = f.renderer.screen.captureText();
+      for (const section of ["name", "instructions", "appearance"])
+        assert.ok(summary.includes(section), summary);
+      for (const name of ["Save ALL profile changes", "Discard ALL profile changes"])
+        assert.ok(f.renderer.screen.getByRole("button", { name }).node?.bounds, summary);
+      assert.deepEqual(f.peer.getProfileEditorState?.("layout")?.guard, guard);
+      assert.equal(f.catalog.getDraft("editor", "layout"), draft);
+      assert.equal(
+        Boolean(f.renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" })),
+        false,
+      );
+      assert.equal(f.catalog.getDraftName("editor", "layout"), "Renamed");
+      assert.equal(
+        f.catalog.resolve("editor", "layout").sections.instructions.values["text"],
+        "Draft instructions",
+      );
+      assert.equal(f.catalog.getDraftName("observer", "layout"), "Original");
+      assert.equal(f.closes(), 0);
+      assert.equal(
+        f.renderer.screen.queryFocused(),
+        sidebarInvoker,
+        closeDetail("outer Escape final focus", sidebarInvoker),
+      );
+    } finally {
+      f.dispose();
+    }
+  }
+});
+
+void test("sidebar whole profile actions serialize queued edits and never reopen completed drafts", async (context) => {
+  for (const viewport of viewports) {
+    let rawNameCalls = 0;
+    let observeAdmission = noop;
+    let release: (() => void) | undefined;
+    let entered: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const f = fixture(
+      (peer) => ({
+        ...peer,
+        async updateDraftName(profileId, name) {
+          const update = peer.updateDraftName?.bind(peer);
+          assert.ok(update);
+          rawNameCalls++;
+          entered?.();
+          await gate;
+          return update(profileId, name);
+        },
+      }),
+      viewport,
+      () => {
+        let resolveRoute: ((handled: boolean) => void) | undefined;
+        const route = new Promise<boolean>((resolve) => {
+          resolveRoute = resolve;
+        });
+        const resolve = resolveRoute;
+        assert.ok(resolve);
+        // Observe accepted controller input before its queued peer request, not before event delivery.
+        queueMicrotask(() => {
+          resolve(false);
+          queueMicrotask(() => observeAdmission());
+        });
+        return route;
+      },
+    );
+    const admissionObserved = new Promise<void>((resolve, reject) => {
+      observeAdmission = () => {
+        observeAdmission = noop;
+        try {
+          assert.equal(rawNameCalls, 0);
+          void f.editor.save();
+          void f.editor.discard();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      };
+    });
+    try {
+      await f.renderer.user.idle();
+      await f.renderer.user.clickTarget(
+        f.renderer.screen.getByRole("textbox", { name: "Profile name" }),
+      );
+      await f.renderer.user.keyboard({ key: "End" });
+      const filling = f.renderer.user.type(" queued");
+      let inputSettled = false;
+      const inputDescription = `${viewport.columns}x${viewport.rows}: queued-name native input`;
+      context.after(async () => {
+        if (inputSettled) return;
+        const result = await filling;
+        inputSettled = true;
+        assert.ok(
+          result.ok,
+          `${inputDescription} after fixture disposal: ${result.ok ? "" : JSON.stringify(result.error)}`,
+        );
+      });
+      async function awaitInputGate(observerGate: Promise<void>, phase: string) {
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            observerGate,
+            filling.then(
+              (result) => {
+                assert.ok(
+                  result.ok,
+                  `${inputDescription}: ${phase}: ${result.ok ? "" : JSON.stringify(result.error)}`,
+                );
+                return observerGate;
+              },
+              (error: unknown) => {
+                throw new Error(`${inputDescription}: ${phase}: input rejected`, { cause: error });
+              },
+            ),
+            new Promise<never>((_resolve, reject) => {
+              deadline = setTimeout(
+                () =>
+                  reject(
+                    new Error(
+                      `${inputDescription}: ${phase} handshake timed out; input is not cancelled\n${f.renderer.screen.captureText()}`,
+                    ),
+                  ),
+                1_000,
+              );
+            }),
+          ]);
+        } finally {
+          if (deadline !== undefined) clearTimeout(deadline);
+        }
+      }
+      await awaitInputGate(admissionObserved, "synchronous before-peer admission");
+      await awaitInputGate(started, "queued name peer entry");
+      await f.editor.save();
+      await f.editor.discard();
+      assert.ok(f.catalog.getDraft("editor", "layout"));
+      const theme = f.editor.toggleTheme();
+      release?.();
+      const inputResult = await filling;
+      inputSettled = true;
+      assert.ok(
+        inputResult.ok,
+        `${inputDescription}: ${inputResult.ok ? "" : JSON.stringify(inputResult.error)}`,
+      );
+      await theme;
+      await f.renderer.user.idle();
+      assert.ok(f.catalog.getDraft("editor", "layout"));
+      assert.equal(f.catalog.getDraftName("observer", "layout"), "Original");
+      await f.editor.save();
+      await f.renderer.user.idle();
+      assert.equal(f.catalog.getDraftName("observer", "layout"), "Original queued");
+      assert.equal(
+        f.catalog.resolve("observer", "layout").sections.appearance.values["theme"],
+        "dark",
+      );
+      assert.equal(f.catalog.getDraft("editor", "layout"), undefined);
+      assert.equal(f.closes(), 0);
+      assert.equal(f.editor.appearancePreview()?.theme, "dark");
+      assert.equal(f.editor.appearancePreview()?.settings.spacing, "compact");
+      await f.click("Open profile editor");
+      await f.click("Show instructions controls");
+      await f.fill(
+        "Profile instructions",
+        "Instructions to discard",
+        "before non-close Discard ALL after explicit entry",
+      );
+      const savedSkills = f.catalog.resolve("observer", "layout").sections.skills.values;
+      if (viewport.columns === 80 && viewport.rows === 24) {
+        await f.fill(
+          "Instructions follow source ID",
+          "other",
+          "compact Instructions source reachability",
+        );
+        await f.click("Show Skills controls");
+        await f.fill(
+          "Profile selected Skill IDs (JSON array)",
+          '["compact-skill"]',
+          "compact Skills selection reachability",
+        );
+        await f.fill("Skills follow source ID", "other", "compact Skills source reachability");
+        await f.waitForEditor(
+          () =>
+            f.peer.getProfileEditorState?.("layout")?.changedSections.includes("skills") === true,
+          "80x24: accepted Skills draft before section return",
+        );
+        assert.deepEqual(
+          f.catalog.resolve("editor", "layout").sections.skills.values["selectedSkillIds"],
+          ["compact-skill"],
+        );
+        await f.click("Show instructions controls");
+        const instructionsFrame = f.renderer.screen.captureText();
+        assert.ok(instructionsFrame.includes("Instructions to discard"), instructionsFrame);
+        assert.ok(instructionsFrame.includes("other"), instructionsFrame);
+        assert.equal(
+          f.catalog.resolve("editor", "layout").sections.instructions.values["text"],
+          "Instructions to discard",
+        );
+        await f.click("Show Skills controls");
+        const skillsFrame = f.renderer.screen.captureText();
+        assert.ok(skillsFrame.includes("compact-skill"), skillsFrame);
+        assert.ok(skillsFrame.includes("other"), skillsFrame);
+        assert.notDeepEqual(
+          f.catalog.resolve("editor", "layout").sections.skills.values,
+          savedSkills,
+        );
+        await f.click("Show instructions controls");
+        assert.equal(f.catalog.getDraftName("editor", "layout"), "Original queued");
+        assert.equal(f.catalog.getDraftName("observer", "layout"), "Original queued");
+      }
+      await f.editor.toggleTheme();
+      await f.renderer.user.idle();
+      await f.fill("Profile name", "");
+      await f.editor.save();
+      assert.ok(f.catalog.getDraft("editor", "layout"));
+      await f.editor.discard();
+      await f.renderer.user.idle();
+      assert.equal(f.catalog.getDraft("editor", "layout"), undefined);
+      assert.equal(f.catalog.getDraftName("observer", "layout"), "Original queued");
+      assert.deepEqual(f.catalog.resolve("editor", "layout").sections.skills.values, savedSkills);
+      const completed = f.renderer.screen.captureText();
+      assert.ok(completed.includes("Profile: Original queued"), completed);
+      assert.ok(completed.includes("Original instructions"), completed);
+      assert.equal(completed.includes("Instructions to discard"), false);
+      assert.equal(f.editor.appearancePreview()?.theme, "dark");
+      assert.equal(f.editor.appearancePreview()?.settings.contrast, "high");
+      assert.equal(f.catalog.getDraft("editor", "layout"), undefined);
+      for (const operation of ["save", "discard"] as const) {
+        const closing = fixture(undefined, viewport);
+        try {
+          await closing.renderer.user.idle();
+          await closing.fill("Profile name", `${operation} close`);
+          await closing.editor.toggleTheme();
+          await closing.renderer.user.idle();
+          closing.editor.requestClose();
+          const actionLabel =
+            operation === "save"
+              ? "Save ALL profile changes and close"
+              : "Discard ALL profile changes and close";
+          const closeContext = `${viewport.columns}x${viewport.rows}: ${operation} and close`;
+          await closing.waitForEditor(
+            () =>
+              Boolean(
+                closing.renderer.screen.queryByRole("dialog", {
+                  name: "Unsaved profile changes",
+                }) &&
+                closing.renderer.screen.queryByRole("button", { name: actionLabel })?.node?.state
+                  .disabled === false,
+              ),
+            `${closeContext}: prompt and enabled action`,
+          );
+          await closing.click(actionLabel);
+          await closing.waitForEditor(
+            () => closing.closes() === 1,
+            `${closeContext}: close callback`,
+          );
+          assert.equal(closing.catalog.getDraft("editor", "layout"), undefined, closeContext);
+          assert.equal(
+            closing.catalog.getDraftName("observer", "layout"),
+            operation === "save" ? "save close" : "Original",
+            closeContext,
+          );
+          assert.equal(closing.closes(), 1, closeContext);
+          assert.equal(
+            closing.closedAppearance()?.theme,
+            operation === "save" ? "dark" : "light",
+            closeContext,
+          );
+          assert.equal(closing.closedAppearance()?.settings.spacing, "compact", closeContext);
+          assert.equal(closing.closedAppearance()?.settings.contrast, "high", closeContext);
+        } finally {
+          closing.dispose();
+        }
+      }
+    } finally {
+      observeAdmission = noop;
+      release?.();
+      f.dispose();
+    }
+  }
+});
+
+void test("sidebar keyboard pointer and stale profile outcomes remain generation fenced", async (context) => {
+  for (const viewport of viewports) {
+    let fail = false;
+    let failEntries = 0;
+    let failedRequest: Parameters<NonNullable<ProfileEditorPeer["setSidebarLayout"]>> | undefined;
+    let sidebarCalls = 0;
+    let readbacks = 0;
+    let replace = false;
+    let holdName = false;
+    let releaseName = noop;
+    let nameEntered = noop;
+    const nameStarted = new Promise<void>((resolve) => {
+      nameEntered = resolve;
+    });
+    const nameGate = new Promise<void>((resolve) => {
+      releaseName = resolve;
+    });
+    const f = fixture(
+      (peer) => ({
+        ...peer,
+        async openProfileEditor(...args) {
+          readbacks++;
+          const open = peer.openProfileEditor?.bind(peer);
+          assert.ok(open);
+          return open(...args);
+        },
+        async updateDraftName(profileId, name) {
+          const update = peer.updateDraftName?.bind(peer);
+          assert.ok(update);
+          const result = await update(profileId, name);
+          if (holdName) {
+            nameEntered();
+            await nameGate;
+          }
+          return result;
+        },
+        async setSidebarLayout(...args) {
+          sidebarCalls++;
+          if (fail) {
+            failEntries++;
+            failedRequest = args;
+            throw new Error("transport outcome unknown");
+          }
+          if (replace) {
+            await peer.discardDraft(args[0]);
+            peer.openDraft(args[0]);
+          }
+          const set = peer.setSidebarLayout;
+          assert.ok(set);
+          return set(...args);
+        },
+      }),
+      viewport,
+    );
+    try {
+      await f.renderer.user.idle();
+      await f.waitForEditor(() => {
+        const target = f.renderer.screen.queryByRole("button", { name: "Sidebar layout" });
+        return (
+          target?.node?.state.disabled === false &&
+          f.editor
+            .getActionOrigins()
+            .some(
+              (origin) =>
+                origin.commandId === "profile.sidebar.open" && origin.nodeId === target.nodeId,
+            )
+        );
+      }, "initial guarded editor ready before sidebar interaction");
+      await f.click("Sidebar layout");
+      await f.click("Runtime context");
+      await f.rowKey("ArrowDown", "profile.sidebar.navigate");
+      await f.rowKey("ArrowUp", "profile.sidebar.navigate");
+      const afterSpace = await f.rowKey("Space", "profile.sidebar.visible");
+      assert.ok(afterSpace?.sidebar.status === "ready");
+      assert.equal(
+        afterSpace.sidebar.value?.modules[0]?.visible,
+        false,
+        `${viewport.columns}x${viewport.rows}: visibility immediately after Space`,
+      );
+      const afterEnter = await f.rowKey("Enter", "profile.sidebar.expanded");
+      assert.ok(afterEnter?.sidebar.status === "ready");
+      assert.equal(
+        afterEnter.sidebar.value?.modules[0]?.expanded,
+        false,
+        `${viewport.columns}x${viewport.rows}: expansion immediately after Enter`,
+      );
+      assert.equal(
+        afterEnter.sidebar.value?.modules[0]?.visible,
+        false,
+        `${viewport.columns}x${viewport.rows}: Enter must not reverse visibility`,
+      );
+      const before = f.peer.getProfileEditorState?.("layout");
+      assert.ok(before?.guard && before.sidebar.status === "ready");
+      assert.equal(before.sidebar.value?.modules[0]?.visible, false);
+      assert.equal(before.sidebar.value?.modules[0]?.expanded, false);
+      await f.rowKey("Menu", "profile.sidebar.menu");
+      assert.ok(f.renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
+      await f.click("Close module menu");
+      await f.rowKey("F10", "profile.sidebar.menu", ["shift"]);
+      assert.ok(f.renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
+      await f.click("Close module menu");
+      const row = f.renderer.screen.getByRole("button", { name: "Runtime context" });
+      f.renderer.screen.assertFocus(row.nodeId);
+      const beforeSecondary = f.captureDispatch(
+        row.nodeId,
+        "pointer",
+        "secondary row menu",
+        "profile.sidebar.menu",
+      );
+      const secondary = await f.renderer.user.clickTarget(row, { button: "secondary" });
+      assert.ok(secondary.ok);
+      f.assertDispatch(secondary.value, beforeSecondary);
+      await f.renderer.user.idle();
+      assert.ok(f.renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
+      fail = true;
+      const readsBeforeFailure = readbacks;
+      const callsBeforeFailure = sidebarCalls;
+      const unknownAttempt = await f.click("Move right");
+      const unknownFrame = f.renderer.screen.captureText();
+      const unknownDetail =
+        JSON.stringify(
+          {
+            viewport,
+            failEntries,
+            failedRequest,
+            unknownAttempt,
+            state: f.peer.getProfileEditorState?.("layout"),
+            readbackControl: f.renderer.screen.queryByRole("button", { name: "Read back draft" })
+              ?.node?.state,
+          },
+          (_key, item: unknown) => (typeof item === "bigint" ? String(item) : item),
+        ) + `\n${unknownFrame}`;
+      assert.equal(failEntries, 1, unknownDetail);
+      assert.equal(sidebarCalls, callsBeforeFailure + 1, unknownDetail);
+      assert.equal(readbacks, readsBeforeFailure, unknownDetail);
+      assert.ok(unknownFrame.includes("outcome unknown"), unknownDetail);
+      assert.ok(
+        unknownFrame.includes("readback") && unknownFrame.includes("required"),
+        unknownDetail,
+      );
+      assert.equal(
+        f.renderer.screen.getByRole("button", { name: "Move right" }).node?.state.disabled,
+        true,
+        unknownDetail,
+      );
+      const unknownGuard = f.peer.getProfileEditorState?.("layout")?.guard;
+      await f.editor.save();
+      await f.editor.discard();
+      assert.deepEqual(
+        f.peer.getProfileEditorState?.("layout")?.guard,
+        unknownGuard,
+        unknownDetail,
+      );
+      await f.click("Close module menu");
+      await f.click("Close sidebar layout");
+      fail = false;
+      assert.equal(
+        f.renderer.screen.getByRole("button", { name: "Read back draft" }).node?.state.disabled,
+        false,
+        unknownDetail,
+      );
+      await f.click("Read back draft");
+      assert.equal(readbacks, readsBeforeFailure + 1, unknownDetail);
+      assert.equal(sidebarCalls, callsBeforeFailure + 1, unknownDetail);
+      await f.click("Sidebar layout");
+      await f.click("Runtime context menu");
+      replace = true;
+      await f.click("Move right");
+      assert.ok(f.renderer.screen.captureText().includes("draft-replaced"));
+      const replacementGuard = f.peer.getProfileEditorState?.("layout")?.guard;
+      assert.ok(replacementGuard);
+      assert.notEqual(replacementGuard.lifetime, before.guard.lifetime);
+      await f.editor.save();
+      await f.editor.discard();
+      assert.deepEqual(f.peer.getProfileEditorState?.("layout")?.guard, replacementGuard);
+      await f.click("Close module menu");
+      await f.click("Close sidebar layout");
+      await f.click("Read back draft");
+      assert.deepEqual(f.peer.getProfileEditorState?.("layout")?.guard, replacementGuard);
+      replace = false;
+      await f.click("Open profile editor");
+      await f.click("Sidebar layout");
+      await f.click("Runtime context menu");
+      await f.click("Move right");
+      const permitted = f.peer.getProfileEditorState?.("layout")?.sidebar;
+      assert.ok(permitted?.status === "ready");
+      assert.equal(permitted.value?.modules[0]?.side, "right");
+      await f.click("Close module menu");
+      await f.click("Close sidebar layout");
+      holdName = true;
+      await f.renderer.user.clickTarget(
+        f.renderer.screen.getByRole("textbox", { name: "Profile name" }),
+      );
+      const lateInput = f.renderer.user.type(" late");
+      let inputSettled = false;
+      const inputDescription = `${viewport.columns}x${viewport.rows}: old-profile late-name native input`;
+      context.after(async () => {
+        if (inputSettled) return;
+        const result = await lateInput;
+        inputSettled = true;
+        assert.ok(
+          result.ok,
+          `${inputDescription} after fixture disposal: ${result.ok ? "" : JSON.stringify(result.error)}`,
+        );
+      });
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          nameStarted,
+          lateInput.then(
+            (result) => {
+              assert.ok(
+                result.ok,
+                `${inputDescription}: ${result.ok ? "" : JSON.stringify(result.error)}`,
+              );
+              return nameStarted;
+            },
+            (error: unknown) => {
+              throw new Error(`${inputDescription}: input rejected`, { cause: error });
+            },
+          ),
+          new Promise<never>((_resolve, reject) => {
+            deadline = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `${inputDescription}: name peer entry handshake timed out; input is not cancelled\n${f.renderer.screen.captureText()}`,
+                  ),
+                ),
+              1_000,
+            );
+          }),
+        ]);
+      } finally {
+        if (deadline !== undefined) clearTimeout(deadline);
+      }
+      const stale = f.delivered.get("profile.sidebar.visible");
+      assert.ok(stale);
+      f.editor.updateSelectedProfile({ id: "other", label: "Other" });
+      releaseName();
+      const inputResult = await lateInput;
+      inputSettled = true;
+      assert.ok(
+        inputResult.ok,
+        `${inputDescription}: ${inputResult.ok ? "" : JSON.stringify(inputResult.error)}`,
+      );
+      await f.renderer.user.idle();
+      const nextGuard = f.peer.getProfileEditorState?.("other")?.guard;
+      const focus = f.renderer.screen.queryFocused();
+      await stale.action(stale.input);
+      assert.deepEqual(f.peer.getProfileEditorState?.("other")?.guard, nextGuard);
+      assert.equal(f.peer.getProfileEditorState?.("other")?.nameChanged, false);
+      assert.equal(f.catalog.getDraftName("editor", "other"), "Other");
+      assert.ok(f.catalog.getDraftName("editor", "layout")?.includes("late"));
+      assert.equal(
+        f.catalog.resolve("editor", "other").sections.appearance.values["theme"],
+        "light",
+      );
+      assert.ok(f.renderer.screen.captureText().includes("ALL profile changes: none"));
+      assert.equal(
+        Boolean(f.renderer.screen.queryByRole("dialog", { name: "Sidebar layout" })),
+        false,
+      );
+      await f.renderer.user.idle();
+      assert.equal(f.renderer.screen.queryFocused(), focus);
+    } finally {
+      releaseName();
+      f.dispose();
+    }
+  }
+});
