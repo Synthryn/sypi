@@ -518,6 +518,123 @@ it("stopped Bedrock text continues in the next message without settling unknown 
     ).rejects.toThrow("conversation submission is already bound to another profile");
     expect(await openedJournal.readSubmission(submissionScope)).toEqual(receipt);
     expect(requests).toBe(1);
+
+    const followupBodies: ControlObject[] = [];
+    const next = await admissionHandler(runtime)(encodeSubmit("after-stop"));
+    expect(result(next.response)["status"]).toBe("admitted");
+    if (!next.admitted) throw new Error("Bedrock follow-up did not retain its admission");
+    const followup = await runAdmittedBedrockConverseFileLoop({
+      admitted: next.admitted,
+      selection,
+      journal: monitoredJournal,
+      maxModelRequests: 1,
+      maxOutputTokens: 32,
+      fetcher: (async (_url: unknown, init?: RequestInit) => {
+        followupBodies.push(JSON.parse(init?.body as string) as ControlObject);
+        return response([
+          eventFrame("messageStart", { role: "assistant" }),
+          eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "Continued." } }),
+          eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+          eventFrame("messageStop", { stopReason: "end_turn" }),
+        ]);
+      }) as typeof fetch,
+    });
+    expect(followup).toMatchObject({ status: "completed", text: "Continued." });
+    expect(followupBodies).toHaveLength(1);
+    expect(JSON.stringify(followupBodies[0]?.["messages"])).toContain("Stopped Bedrock text.");
+    expect((await openedJournal.readSubmission(submissionScope))?.effects[0]?.outcome).toBeNull();
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("Bedrock follow-up after a stop with no text keeps user and assistant turns alternating", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-empty-"));
+  let journal: Journal | undefined;
+  try {
+    const workspace = join(temporary, "workspace");
+    mkdirSync(workspace);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: { grants: [] },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const submitted = await admissionHandler(runtime)(encodeSubmit("stopped-empty"));
+    const admitted = submitted.admitted;
+    if (!admitted) throw new Error("Bedrock stop test did not retain its admission");
+    const selection = {
+      accountId: "stopped-bedrock-account",
+      apiKey: "stopped-bedrock-key",
+      model: "amazon.nova-lite-v1:0",
+      region: "us-east-1",
+    };
+    const stop = new AbortController();
+    const turn = await runAdmittedBedrockConverseFileLoop({
+      admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      signal: stop.signal,
+      fetcher: (async (): Promise<Response> => {
+        queueMicrotask(() => stop.abort());
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stop.signal.addEventListener("abort", () => controller.error(new Error("stopped")), {
+                once: true,
+              });
+              controller.enqueue(joinFrames([eventFrame("messageStart", { role: "assistant" })]));
+            },
+          }),
+          { headers: { "content-type": "application/vnd.amazon.eventstream" } },
+        );
+      }) as typeof fetch,
+    });
+    expect(turn.status).toBe("stopped");
+    expect(
+      await openedJournal.conversation.readLatestAssistantText({
+        ...admitted.admission.scope,
+        profileId: admitted.admission.profileId,
+      }),
+    ).toBeUndefined();
+
+    const bodies: ControlObject[] = [];
+    const next = await admissionHandler(runtime)(encodeSubmit("after-empty-stop"));
+    if (!next.admitted) throw new Error("Bedrock follow-up did not retain its admission");
+    const followup = await runAdmittedBedrockConverseFileLoop({
+      admitted: next.admitted,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 1,
+      maxOutputTokens: 32,
+      fetcher: (async (_url: unknown, init?: RequestInit) => {
+        bodies.push(JSON.parse(init?.body as string) as ControlObject);
+        return response([
+          eventFrame("messageStart", { role: "assistant" }),
+          eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "Continued." } }),
+          eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+          eventFrame("messageStop", { stopReason: "end_turn" }),
+        ]);
+      }) as typeof fetch,
+    });
+    expect(followup).toMatchObject({ status: "completed", text: "Continued." });
+    const messages = bodies[0]?.["messages"] as { role: string; content: unknown[] }[];
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.role).toBe("user");
+    expect(messages[0]?.content).toHaveLength(2);
+    expect(JSON.stringify(messages)).toContain("Read the admitted Bedrock fixture.");
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

@@ -749,6 +749,65 @@ function responsesHistory(
   }
 }
 
+// A stop can close a turn without an assistant record, leaving consecutive user
+// turns that Bedrock rejects. Merge them in the request projection only.
+function mergeUserTurns(
+  turns: ControlValue[],
+  contentKey: "content" | "parts",
+  userRole: string,
+  toBlocks: (content: ControlValue) => ControlValue[] | undefined,
+): ControlValue[] {
+  const merged: ControlValue[] = [];
+  for (const turn of turns) {
+    const previous = merged.at(-1);
+    const previousBlocks =
+      isObject(previous) && previous["role"] === userRole && Object.keys(previous).length === 2
+        ? toBlocks(previous[contentKey] as ControlValue)
+        : undefined;
+    const blocks =
+      isObject(turn) && turn["role"] === userRole && Object.keys(turn).length === 2
+        ? toBlocks(turn[contentKey] as ControlValue)
+        : undefined;
+    if (previousBlocks === undefined || blocks === undefined) {
+      merged.push(turn);
+      continue;
+    }
+    merged[merged.length - 1] = { role: userRole, [contentKey]: [...previousBlocks, ...blocks] };
+  }
+  return merged;
+}
+
+const arrayBlocks = (content: ControlValue): ControlValue[] | undefined =>
+  Array.isArray(content) ? content : undefined;
+
+const textOrArrayBlocks = (content: ControlValue): ControlValue[] | undefined =>
+  typeof content === "string" ? [{ type: "text", text: content }] : arrayBlocks(content);
+
+function mergeChatUserTurns(turns: ControlValue[]): ControlValue[] {
+  const merged: ControlValue[] = [];
+  for (const turn of turns) {
+    const previous = merged.at(-1);
+    if (
+      isObject(previous) &&
+      isObject(turn) &&
+      previous["role"] === "user" &&
+      turn["role"] === "user" &&
+      Object.keys(previous).length === 2 &&
+      Object.keys(turn).length === 2 &&
+      typeof previous["content"] === "string" &&
+      typeof turn["content"] === "string"
+    ) {
+      merged[merged.length - 1] = {
+        role: "user",
+        content: `${previous["content"]}\n\n${turn["content"]}`,
+      };
+    } else {
+      merged.push(turn);
+    }
+  }
+  return merged;
+}
+
 function messagesHistory(
   records: readonly ConversationRecord[],
   providerId: string,
@@ -819,7 +878,7 @@ function messagesHistory(
     included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
-  return messages;
+  return mergeUserTurns(messages, "content", "user", textOrArrayBlocks);
 }
 
 function bedrockHistory(
@@ -904,7 +963,7 @@ function bedrockHistory(
     included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
-  return messages;
+  return mergeUserTurns(messages, "content", "user", arrayBlocks);
 }
 
 function generateContentHistory(
@@ -992,7 +1051,7 @@ function generateContentHistory(
     included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
-  return contents;
+  return mergeUserTurns(contents, "parts", "user", arrayBlocks);
 }
 
 function chatCompletionsHistory(
@@ -1109,7 +1168,7 @@ function chatCompletionsHistory(
     included?.(record);
   }
   if (pendingCalls.size > 0) throw contextUnavailable();
-  return messages;
+  return mergeChatUserTurns(messages);
 }
 
 export async function appendAdmittedUserMessage(

@@ -533,11 +533,9 @@ async function executeFileLoop(
             opaque: [{ text: response.text }],
           };
           const preflight = preflightAssistantMessage(assistantMessage);
-          if (preflight === "credential-reflected") return refuseContext();
           if (preflight === "ready") await appendAssistantMessage(assistantMessage);
         } catch (error) {
-          if (error instanceof ProviderRequestContextError) return refuseContext();
-          throw error;
+          if (!(error instanceof ProviderRequestContextError)) throw error;
         }
       }
       if (response) responses.push(response);

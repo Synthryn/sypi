@@ -638,8 +638,26 @@ it("instructions and prior conversation reach admitted provider requests", async
         const recoveryHistory = [
           ...actualHistory,
           nativeAssistant(format, 3, "answer-2"),
-          nativeUser(format, "third question"),
-          nativeUser(format, "recovery question"),
+          // The refused turn leaves no assistant reply; Messages and Generate Content
+          // project consecutive user turns as one so providers see alternating roles.
+          ...(format === "responses"
+            ? [nativeUser(format, "third question"), nativeUser(format, "recovery question")]
+            : format === "messages"
+              ? [
+                  {
+                    role: "user",
+                    content: [
+                      { type: "text", text: "third question" },
+                      { type: "text", text: "recovery question" },
+                    ],
+                  },
+                ]
+              : [
+                  {
+                    role: "user",
+                    parts: [{ text: "third question" }, { text: "recovery question" }],
+                  },
+                ]),
         ];
         const recoveryDiagnostic = `provider=${format} actual=${diagnosticJson(recoveryBody[historyField])} expected=${diagnosticJson(recoveryHistory)}`;
         expect(recoveryBody[historyField], recoveryDiagnostic).toEqual(recoveryHistory);
