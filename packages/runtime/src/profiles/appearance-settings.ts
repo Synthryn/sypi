@@ -14,16 +14,71 @@ export const APPEARANCE_COLOR_ROLES = [
 
 export type AppearanceColorRole = (typeof APPEARANCE_COLOR_ROLES)[number];
 export type AppearanceSettingName =
+  | "sidebar"
   | "contrast"
   | "spacing"
   | "textDisplay"
   | `colors.${AppearanceColorRole}`;
 
 export interface OptionalAppearanceSettings {
+  readonly sidebar?: SidebarLayoutV1;
   readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
   readonly contrast?: "normal" | "high";
   readonly spacing?: "compact" | "comfortable";
   readonly textDisplay?: "unicode" | "ascii";
+}
+
+export interface SidebarLayoutV1 {
+  readonly version: 1;
+  readonly modules: readonly {
+    readonly key: "core.runtime-context";
+    readonly visible: boolean;
+    readonly side: "left" | "right";
+    readonly position: number;
+    readonly expanded: boolean;
+  }[];
+}
+
+export type SidebarValidation =
+  | { readonly status: "absent" }
+  | { readonly status: "valid"; readonly value: SidebarLayoutV1 }
+  | {
+      readonly status: "invalid";
+      readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
+    };
+
+export function validateSidebarLayout(value: unknown): SidebarValidation {
+  if (value === undefined) return { status: "absent" };
+  if (!record(value)) return { status: "invalid", reason: "invalid-sidebar" };
+  if (Object.hasOwn(value, "version") && value["version"] !== 1)
+    return { status: "invalid", reason: "unsupported-sidebar-version" };
+  const modules = value["modules"];
+  if (
+    value["version"] !== 1 ||
+    Object.keys(value).length !== 2 ||
+    !Array.isArray(modules) ||
+    modules.length > 32
+  )
+    return { status: "invalid", reason: "invalid-sidebar" };
+  const keys = new Set<string>();
+  for (const module of modules) {
+    if (
+      !record(module) ||
+      Object.keys(module).length !== 5 ||
+      module["key"] !== "core.runtime-context" ||
+      keys.has(module["key"]) ||
+      typeof module["visible"] !== "boolean" ||
+      typeof module["expanded"] !== "boolean" ||
+      (module["side"] !== "left" && module["side"] !== "right") ||
+      typeof module["position"] !== "number" ||
+      !Number.isInteger(module["position"]) ||
+      module["position"] < 0 ||
+      module["position"] > 31
+    )
+      return { status: "invalid", reason: "invalid-sidebar" };
+    keys.add(module["key"]);
+  }
+  return { status: "valid", value: value as unknown as SidebarLayoutV1 };
 }
 
 export interface AppearanceSettingsPatch {
@@ -33,6 +88,26 @@ export interface AppearanceSettingsPatch {
 }
 
 export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
+  sidebar: {
+    kind: "object",
+    fields: {
+      version: { kind: "number", required: true },
+      modules: {
+        kind: "array",
+        required: true,
+        item: {
+          kind: "object",
+          fields: {
+            key: { kind: "string", required: true },
+            visible: { kind: "boolean", required: true },
+            side: { kind: "string", required: true },
+            position: { kind: "number", required: true },
+            expanded: { kind: "boolean", required: true },
+          },
+        },
+      },
+    },
+  },
   colors: {
     kind: "object",
     fields: {
@@ -54,6 +129,7 @@ export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
 
 const COLOR_ROLE_SET = new Set<string>(APPEARANCE_COLOR_ROLES);
 const CLEARABLE_SETTING_SET = new Set<string>([
+  "sidebar",
   "contrast",
   "spacing",
   "textDisplay",
@@ -109,17 +185,25 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
     if (!record(raw) || Object.keys(raw).length === 0) return undefined;
     if (
       Object.keys(raw).some(
-        (key) => !["colors", "contrast", "spacing", "textDisplay"].includes(key),
+        (key) => !["colors", "contrast", "spacing", "textDisplay", "sidebar"].includes(key),
       )
     )
       return undefined;
 
     const parsed: {
+      sidebar?: SidebarLayoutV1;
       colors?: Partial<Record<AppearanceColorRole, string>>;
       contrast?: "normal" | "high";
       spacing?: "compact" | "comfortable";
       textDisplay?: "unicode" | "ascii";
     } = {};
+
+    if (Object.hasOwn(raw, "sidebar")) {
+      const sidebar = validateSidebarLayout(raw["sidebar"]);
+      if (sidebar.status !== "valid") return undefined;
+      parsed.sidebar = sidebar.value;
+      updatedNames.add("sidebar");
+    }
 
     if (Object.hasOwn(raw, "colors")) {
       const rawColors = raw["colors"];

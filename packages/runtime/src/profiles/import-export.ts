@@ -1,8 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import {
-  parseAppearanceSettingsPatch,
-  type OptionalAppearanceSettings,
-} from "./appearance-settings.ts";
+import { parseAppearanceSettingsPatch, type AppearanceColorRole } from "./appearance-settings.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
 import {
   PROFILE_SECTIONS,
@@ -13,10 +10,18 @@ import {
   type ResolvedSection,
 } from "./resolve.ts";
 
+export interface PortableAppearanceV1 {
+  readonly theme: "light" | "dark";
+  readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
+  readonly contrast?: "normal" | "high";
+  readonly spacing?: "compact" | "comfortable";
+  readonly textDisplay?: "unicode" | "ascii";
+}
+
 export interface PortableCoreProfile {
   readonly format: "sypi-core-profile";
   readonly version: 1;
-  readonly appearance: OptionalAppearanceSettings & { readonly theme: "light" | "dark" };
+  readonly appearance: PortableAppearanceV1;
   readonly instructions: { readonly text: string };
   readonly skills: { readonly selectedSkillIds?: readonly string[] };
 }
@@ -31,6 +36,7 @@ export const PROFILE_TRANSFER_WARNINGS = [
 ] as const;
 export type ProfileTransferWarning = (typeof PROFILE_TRANSFER_WARNINGS)[number];
 export interface ProfileTransferPreview {
+  readonly omittedPrivateFields: readonly "appearance.sidebar"[];
   readonly document: PortableCoreProfile;
   readonly warnings: readonly ProfileTransferWarning[];
 }
@@ -152,6 +158,7 @@ export function previewCoreProfileImport(
   const document = parsePortableCoreProfile(value, knownSecrets);
   return {
     document,
+    omittedPrivateFields: [],
     warnings: [
       "auth-bindings-unbound",
       "skills-unbound",
@@ -173,7 +180,11 @@ export function exportCoreProfile(
     {
       format: "sypi-core-profile",
       version: 1,
-      appearance: profile.sections.appearance.values,
+      appearance: Object.fromEntries(
+        Object.entries(profile.sections.appearance.values).filter(([key]) =>
+          ["theme", "colors", "contrast", "spacing", "textDisplay"].includes(key),
+        ),
+      ),
       instructions: { text: unsafe ? "" : rawText },
       skills: profile.sections.skills.values,
     },
@@ -181,6 +192,9 @@ export function exportCoreProfile(
   );
   return {
     ...preview,
+    omittedPrivateFields: Object.hasOwn(profile.sections.appearance.values, "sidebar")
+      ? ["appearance.sidebar"]
+      : [],
     warnings: [
       ...preview.warnings,
       ...(unsafe ? ["unsafe-instructions-omitted" as const] : []),

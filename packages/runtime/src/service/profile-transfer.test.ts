@@ -75,7 +75,16 @@ it("trusted profile transfer persists copies without activating bindings", async
       },
     });
     await peer.setInstructionsText(source, "Explain changes clearly.");
+    await peer.openProfileEditor(source);
+    const sidebarGuard = peer.getProfileEditorState(source)?.guard;
+    expect(sidebarGuard).toBeTruthy();
+    if (!sidebarGuard) throw new Error("profile editor guard unavailable");
+    expect(
+      await peer.setSidebarLayout(source, sidebarGuard, { version: 1, modules: [] }),
+    ).toMatchObject({ result: { status: "updated" } });
     const exported = await peer.exportProfile(source);
+    expect(exported.omittedPrivateFields).toEqual(["appearance.sidebar"]);
+    expect(exported.document.appearance).not.toHaveProperty("sidebar");
     expect(exported.document.appearance).toMatchObject({
       theme: "dark",
       contrast: "high",
@@ -84,6 +93,7 @@ it("trusted profile transfer persists copies without activating bindings", async
     });
     const beforePreview = peer.listProfiles().length;
     const preview = await peer.previewProfileImport(exported.document);
+    expect(preview.omittedPrivateFields).toEqual([]);
     expect(preview.warnings).toContain("auth-bindings-unbound");
     expect(peer.listProfiles()).toHaveLength(beforePreview);
     const profileIdsBeforeRefusals = peer.listProfiles().map((profile) => profile.id);

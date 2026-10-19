@@ -1,5 +1,45 @@
 import { expect, it } from "vitest";
-import { parseAppearanceSettingsPatch } from "./appearance-settings.ts";
+import { parseAppearanceSettingsPatch, validateSidebarLayout } from "./appearance-settings.ts";
+
+it("private sidebar patches reject unsupported or ambiguous layouts before mutation", () => {
+  const module = {
+    key: "core.runtime-context",
+    visible: false,
+    side: "right",
+    position: 31,
+    expanded: false,
+  };
+  expect(
+    parseAppearanceSettingsPatch({
+      profileId: "layout",
+      updates: { sidebar: { version: 1, modules: [module] } },
+    }),
+  ).toMatchObject({ updates: { sidebar: { modules: [module] } } });
+  expect(parseAppearanceSettingsPatch({ profileId: "layout", clear: ["sidebar"] })).toEqual({
+    profileId: "layout",
+    clear: ["sidebar"],
+  });
+  for (const sidebar of [
+    { version: 2, modules: [] },
+    { version: 1, modules: [module, module] },
+    { version: 1, modules: [{ ...module, key: "unknown" }] },
+    ...[-1, 32, 0.5, Infinity, NaN].map((position) => ({
+      version: 1,
+      modules: [{ ...module, position }],
+    })),
+    { version: 1, modules: [{ ...module, visible: "false" }] },
+    { version: 1, modules: [{ ...module, extra: true }] },
+    { version: 1 },
+  ])
+    expect(
+      parseAppearanceSettingsPatch({ profileId: "layout", updates: { sidebar } }),
+    ).toBeUndefined();
+  expect(validateSidebarLayout({ version: 2, modules: [] })).toEqual({
+    status: "invalid",
+    reason: "unsupported-sidebar-version",
+  });
+  expect(validateSidebarLayout(undefined)).toEqual({ status: "absent" });
+});
 
 it("accepts supported appearance values and rejects unowned controls", () => {
   expect(

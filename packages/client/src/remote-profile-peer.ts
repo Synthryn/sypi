@@ -75,30 +75,36 @@ import type {
   RuntimeCommandSettingsSummary,
 } from "../../runtime/src/sessions/command-execution.ts";
 import type { ExecutionIdentity } from "../../protocol/src/handshake-contract.ts";
-import type {
-  ProfileDraftAuthReferencesDetachResult,
-  ProfileDraftAuthReferencesFreezeResult,
-  ProfileDraftAuthReferencesFollowResult,
-  ProfileDraftAppearanceDetachResult,
-  ProfileDraftAppearanceFreezeResult,
-  ProfileDraftAppearanceFollowResult,
-  ProfileDraftCopyResult,
-  ProfileDraftCreateResult,
-  ProfileDraftNameResult,
-  ProfileDraftPluginConfigurationDetachResult,
-  ProfileDraftPluginConfigurationFollowResult,
-  ProfileDraftPluginConfigurationFreezeResult,
-  ProfileDraftInstructionsDetachResult,
-  ProfileDraftInstructionsFollowResult,
-  ProfileDraftInstructionsFreezeResult,
-  ProfileDraftSkillsFollowResult,
-  ProfileDraftSkillsFreezeResult,
-  ProfileDraftSkillsDetachResult,
-  ProfileDraftSaveResult,
+import {
+  parsePrivateProfileDraftGuard,
+  type ProfileDraftAuthReferencesDetachResult,
+  type GuardedReply,
+  type PrivateProfileDraftGuard,
+  type PrivateProfileEditorState,
+  type ProfileDraftAuthReferencesFreezeResult,
+  type ProfileDraftAuthReferencesFollowResult,
+  type ProfileDraftAppearanceDetachResult,
+  type ProfileDraftAppearanceFreezeResult,
+  type ProfileDraftAppearanceFollowResult,
+  type ProfileDraftCopyResult,
+  type ProfileDraftCreateResult,
+  type ProfileDraftNameResult,
+  type ProfileDraftPluginConfigurationDetachResult,
+  type ProfileDraftPluginConfigurationFollowResult,
+  type ProfileDraftPluginConfigurationFreezeResult,
+  type ProfileDraftInstructionsDetachResult,
+  type ProfileDraftInstructionsFollowResult,
+  type ProfileDraftInstructionsFreezeResult,
+  type ProfileDraftSkillsFollowResult,
+  type ProfileDraftSkillsFreezeResult,
+  type ProfileDraftSkillsDetachResult,
+  type ProfileDraftSaveResult,
 } from "../../runtime/src/profiles/drafts.ts";
-import type {
-  AppearanceSettingName,
-  OptionalAppearanceSettings,
+import {
+  validateSidebarLayout,
+  type AppearanceSettingName,
+  type OptionalAppearanceSettings,
+  type SidebarLayoutV1,
 } from "../../runtime/src/profiles/appearance-settings.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
@@ -328,6 +334,24 @@ export interface RemoteRecordedSessionPage {
 }
 
 export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProviderBindings {
+  openProfileEditor(
+    profileId: string,
+    expectedGuard?: PrivateProfileDraftGuard,
+  ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }>;
+  setSidebarLayout(
+    profileId: string,
+    guard: PrivateProfileDraftGuard,
+    sidebar: SidebarLayoutV1 | null,
+  ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }>;
+  saveProfileEditor(
+    profileId: string,
+    guard: PrivateProfileDraftGuard,
+  ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }>;
+  discardProfileEditor(
+    profileId: string,
+    guard: PrivateProfileDraftGuard,
+  ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }>;
+  getProfileEditorState(profileId: string): PrivateProfileEditorState | undefined;
   exportProfile(profileId: string): Promise<ProfileTransferPreview>;
   previewProfileImport(document: PortableCoreProfile): Promise<ProfileTransferPreview>;
   importProfile(
@@ -366,6 +390,16 @@ export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function privateOmissions(value: unknown): readonly "appearance.sidebar"[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 1 ||
+    value.some((item) => item !== "appearance.sidebar")
+  )
+    throw new Error("invalid private profile omissions");
+  return value as "appearance.sidebar"[];
 }
 
 function text(value: unknown): value is string {
@@ -1336,10 +1370,63 @@ export function createRemoteProfilePeer(
   let requestNumber = 0;
   let selectedProfileId: string | undefined;
   let selectionGeneration = 0;
+  let workspaceIssued = 0;
   let recordedSessionFilterScope: Pick<EventHistoryIdentity, "runtimeId" | "historyId"> | undefined;
+  const editorStates = new Map<string, PrivateProfileEditorState>();
+  const issued = new Map<string, number>();
+  const epochs = new Map<string, number>();
+  const summaryCuts = new WeakMap<
+    object,
+    {
+      readonly issued: ReadonlyMap<string, number>;
+      readonly sequence: number;
+      readonly epoch: number;
+    }
+  >();
+  const summaryVersions = new Map<string, number>();
+  const replyFences = new WeakMap<
+    object,
+    {
+      readonly profileId: string;
+      readonly sequence: number | undefined;
+      readonly epoch: number;
+      readonly profileEpoch: number;
+      readonly workspaceSequence?: number;
+    }
+  >();
+  let peerEpoch = 0;
+  connection.onDisconnect?.(() => {
+    peerEpoch++;
+    views.clear();
+    editorStates.clear();
+  });
+
+  class StaleProfileReply extends Error {
+    readonly status = "stale";
+    constructor() {
+      super("profile reply superseded; explicit readback required");
+    }
+  }
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
     const requestId = `profile-${++requestNumber}`;
+    const sequence = requestNumber;
+    const workspaceRequest = [
+      "client.runtime.open",
+      "client.profile.list",
+      "client.profile.select",
+      "client.profile.delete",
+    ].includes(method);
+    if (workspaceRequest) workspaceIssued = sequence;
+    const profileId =
+      method.startsWith("client.profile.") && typeof params["profileId"] === "string"
+        ? params["profileId"]
+        : undefined;
+    const epoch = peerEpoch;
+    const profileEpoch = profileId === undefined ? undefined : (epochs.get(profileId) ?? 0);
+    if (profileId !== undefined) issued.set(profileId, sequence);
+    const cut = new Map(issued);
+    const epochCut = new Map(epochs);
     const frame = await connection.sendFrame(
       encodeRpcRequest(method, requestId, wireParams(params)),
     );
@@ -1362,10 +1449,197 @@ export function createRemoteProfilePeer(
     )
       throw new Error("private runtime returned a mismatched Skill response");
     if ("error" in envelope) throw new Error(envelope.error.message);
+    if (
+      epoch !== peerEpoch ||
+      (workspaceRequest && workspaceIssued !== sequence) ||
+      (profileId !== undefined &&
+        (issued.get(profileId) !== sequence || (epochs.get(profileId) ?? 0) !== profileEpoch))
+    )
+      throw new StaleProfileReply();
+    if (method.startsWith("client.profile.") && envelope.id !== requestId)
+      throw new Error("private runtime returned a mismatched profile response");
+    if (record(envelope.result)) {
+      const result = envelope.result;
+      const workspaceValue = workspaceRequest
+        ? method === "client.profile.delete"
+          ? result["snapshot"]
+          : result
+        : undefined;
+      let workspaceProfileId: string | undefined;
+      if (workspaceRequest) {
+        if (
+          !record(workspaceValue) ||
+          !record(workspaceValue["profile"]) ||
+          !text(workspaceValue["profile"]["id"])
+        )
+          throw new Error("private runtime returned an invalid workspace profile");
+        workspaceProfileId = workspaceValue["profile"]["id"];
+        if (
+          issued.get(workspaceProfileId) !== cut.get(workspaceProfileId) ||
+          (epochs.get(workspaceProfileId) ?? 0) !== (epochCut.get(workspaceProfileId) ?? 0)
+        )
+          throw new StaleProfileReply();
+        if (method === "client.profile.select" && workspaceProfileId !== profileId)
+          throw new Error("private runtime returned a mismatched selected profile");
+      }
+      const view = record(result["view"]) ? result["view"] : result;
+      const profile = view["profile"];
+      if (
+        profileId !== undefined &&
+        record(profile) &&
+        profile["profileId"] !== undefined &&
+        profile["profileId"] !== profileId
+      )
+        throw new Error("private runtime returned a mismatched profile");
+      const summary = view["profiles"] ?? result["profiles"];
+      if (Array.isArray(summary)) summaryCuts.set(summary, { issued: cut, sequence, epoch });
+      if (record(result["snapshot"]) && Array.isArray(result["snapshot"]["profiles"]))
+        summaryCuts.set(result["snapshot"]["profiles"], { issued: cut, sequence, epoch });
+      const guarded = record(result["result"]) ? result["result"] : undefined;
+      if (
+        profileId !== undefined &&
+        guarded?.["status"] === "unavailable" &&
+        guarded["reason"] === "profile-unavailable"
+      ) {
+        views.delete(profileId);
+        editorStates.delete(profileId);
+      }
+      const state = guarded?.["editorState"] ?? view["editorState"];
+      if (state !== undefined && state !== null) {
+        const checked = editorState(state, profileId);
+        editorStates.set(checked.profileId, checked);
+        if (checked.sidebar.status === "invalid") views.delete(checked.profileId);
+      }
+      if (
+        profileId !== undefined &&
+        ((method === "client.profile.delete" && result["deleted"] === true) ||
+          (["client.profile.save", "client.profile.discard"].includes(method) &&
+            (guarded?.["status"] === "saved" ||
+              guarded?.["status"] === "discarded" ||
+              result["discarded"] === true)))
+      )
+        epochs.set(profileId, (epochs.get(profileId) ?? 0) + 1);
+      if (
+        profileId !== undefined &&
+        method === "client.profile.delete" &&
+        result["deleted"] === true
+      ) {
+        editorStates.delete(profileId);
+        summaryVersions.set(profileId, sequence);
+      }
+      if (profileId !== undefined) {
+        const fence = { profileId, sequence, epoch, profileEpoch: epochs.get(profileId) ?? 0 };
+        replyFences.set(result, fence);
+        replyFences.set(view, fence);
+        if (record(result["snapshot"])) replyFences.set(result["snapshot"], fence);
+      }
+      if (workspaceProfileId !== undefined) {
+        const fence = {
+          profileId: workspaceProfileId,
+          sequence: cut.get(workspaceProfileId),
+          epoch,
+          profileEpoch: epochs.get(workspaceProfileId) ?? 0,
+          workspaceSequence: sequence,
+        };
+        replyFences.set(result, fence);
+        if (record(workspaceValue)) replyFences.set(workspaceValue, fence);
+      }
+    }
     return envelope.result;
   }
 
+  function assertReplyFence(value: unknown): void {
+    if (value === null || typeof value !== "object") return;
+    const fence = replyFences.get(value);
+    if (
+      fence &&
+      (peerEpoch !== fence.epoch ||
+        (fence.workspaceSequence !== undefined && workspaceIssued !== fence.workspaceSequence) ||
+        issued.get(fence.profileId) !== fence.sequence ||
+        (epochs.get(fence.profileId) ?? 0) !== fence.profileEpoch)
+    )
+      throw new StaleProfileReply();
+  }
+
+  function editorState(value: unknown, profileId?: string): PrivateProfileEditorState {
+    const state = resultObject(value);
+    const sidebar = resultObject(state["sidebar"]);
+    const guard = state["guard"];
+    if (
+      !text(state["profileId"]) ||
+      (profileId !== undefined && state["profileId"] !== profileId) ||
+      !text(state["savedRevision"]) ||
+      typeof state["nameChanged"] !== "boolean" ||
+      !Array.isArray(state["changedSections"]) ||
+      state["changedSections"].some(
+        (section: unknown) =>
+          ![
+            "appearance",
+            "authReferences",
+            "permissionRequests",
+            "pluginConfiguration",
+            "instructions",
+            "skills",
+          ].includes(String(section)),
+      ) ||
+      (guard !== null &&
+        (parsePrivateProfileDraftGuard(guard) === undefined ||
+          !record(guard) ||
+          guard["profileId"] !== state["profileId"])) ||
+      (sidebar["status"] === "ready"
+        ? typeof sidebar["localOverridePresent"] !== "boolean" ||
+          !record(sidebar["provenance"]) ||
+          (sidebar["value"] !== null && validateSidebarLayout(sidebar["value"]).status !== "valid")
+        : sidebar["status"] !== "invalid" ||
+          !["invalid-sidebar", "unsupported-sidebar-version"].includes(String(sidebar["reason"])))
+    )
+      throw new Error("private runtime returned invalid profile editor state");
+    return state as unknown as PrivateProfileEditorState;
+  }
+
+  async function guardedCall(
+    method: string,
+    profileId: string,
+    params: Record<string, unknown>,
+  ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }> {
+    try {
+      const value = resultObject(await call(method, { profileId, ...params }));
+      assertReplyFence(value);
+      const result = record(value["result"])
+        ? value["result"]
+        : { status: "opened", editorState: value["editorState"] };
+      const status = result["status"];
+      if (
+        !["opened", "updated", "saved", "discarded", "conflict", "invalid", "unavailable"].includes(
+          String(status),
+        )
+      )
+        throw new Error("invalid guarded profile result");
+      const reasons =
+        status === "conflict"
+          ? ["draft-replaced", "draft-changed", "saved-base-changed", "dependency-changed"]
+          : status === "invalid"
+            ? ["invalid-input", "invalid-sidebar", "unsupported-sidebar-version"]
+            : status === "unavailable"
+              ? ["profile-unavailable", "draft-missing"]
+              : undefined;
+      if (reasons ? !reasons.includes(String(result["reason"])) : result["editorState"] === null)
+        throw new Error("invalid guarded profile outcome");
+      if (result["editorState"] !== null) editorState(result["editorState"], profileId);
+      const view = value["view"] ?? (value["profile"] === undefined ? undefined : value);
+      if (view !== undefined && record(view) && view["profile"] !== undefined) {
+        cacheView(view);
+        if (view["profiles"] !== undefined) updateProfiles(view["profiles"]);
+      } else if (status === "invalid") views.delete(profileId);
+      return { result, ...(view === undefined ? {} : { view }) } as GuardedReply<ControlObject>;
+    } catch (error) {
+      if (error instanceof StaleProfileReply) return { status: "stale" };
+      throw error;
+    }
+  }
+
   function cacheView(value: unknown): CachedProfileView {
+    assertReplyFence(value);
     const view = resultObject(value);
     const resolved = resolvedProfile(view["profile"]);
     const authReferencesSourceKind = view["authReferencesSourceKind"];
@@ -1478,10 +1752,24 @@ export function createRemoteProfilePeer(
   }
 
   function updateProfiles(value: unknown): void {
-    profiles = profileSummaries(value);
+    const incoming = profileSummaries(value);
+    const cut = value !== null && typeof value === "object" ? summaryCuts.get(value) : undefined;
+    if (!cut) {
+      profiles = incoming;
+      return;
+    }
+    if (cut.epoch !== peerEpoch) throw new StaleProfileReply();
+    const protectedEntry = (id: string): boolean =>
+      issued.get(id) !== cut.issued.get(id) || (summaryVersions.get(id) ?? 0) > cut.sequence;
+    const next = incoming.filter((profile) => !protectedEntry(profile.id));
+    for (const profile of profiles) if (protectedEntry(profile.id)) next.push(profile);
+    for (const profile of next)
+      if (!protectedEntry(profile.id)) summaryVersions.set(profile.id, cut.sequence);
+    profiles = Object.freeze(next);
   }
 
   function workspace(value: unknown): RemoteWorkspaceSnapshot {
+    assertReplyFence(value);
     const snapshot = resultObject(value);
     const profile = resultObject(snapshot["profile"]);
     if (
@@ -1539,6 +1827,22 @@ export function createRemoteProfilePeer(
     async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
       return workspace(await call("client.runtime.open", {}));
     },
+    openProfileEditor: (profileId, expectedGuard) =>
+      guardedCall(
+        "client.profile.open",
+        profileId,
+        expectedGuard === undefined ? {} : { expectedGuard },
+      ),
+    setSidebarLayout: (profileId, expectedGuard, sidebar) =>
+      guardedCall("client.profile.appearance.settings.set", profileId, {
+        expectedGuard,
+        ...(sidebar === null ? { clear: ["sidebar"] } : { updates: { sidebar } }),
+      }),
+    saveProfileEditor: (profileId, expectedGuard) =>
+      guardedCall("client.profile.save", profileId, { expectedGuard }),
+    discardProfileEditor: (profileId, expectedGuard) =>
+      guardedCall("client.profile.discard", profileId, { expectedGuard }),
+    getProfileEditorState: (profileId) => editorStates.get(profileId),
     async getAdmissionMetadata(submissionId): Promise<ControlObject> {
       if (
         typeof submissionId !== "string" ||
@@ -2147,6 +2451,7 @@ export function createRemoteProfilePeer(
       return {
         document: parsePortableCoreProfile(value["document"]),
         warnings: parseProfileTransferWarnings(value["warnings"]),
+        omittedPrivateFields: privateOmissions(value["omittedPrivateFields"]),
       };
     },
     async previewProfileImport(document): Promise<ProfileTransferPreview> {
@@ -2155,6 +2460,7 @@ export function createRemoteProfilePeer(
       return {
         document: parsePortableCoreProfile(value["document"]),
         warnings: parseProfileTransferWarnings(value["warnings"]),
+        omittedPrivateFields: privateOmissions(value["omittedPrivateFields"]),
       };
     },
     async importProfile(document, displayName) {

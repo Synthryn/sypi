@@ -80,6 +80,222 @@ const after = "after\n";
 const progress = "Checking the selected file.";
 const finalText = "Updated the approved file.";
 const maxOutputTokens = 41;
+
+it("sidebar guarded whole profile save and discard disclose instructions name and layout scope", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-sidebar-editor-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create({ id: "layout", displayName: "Original", revision: "layout:1", sections: {} }, []),
+  ).toEqual([]);
+  let application: PrivateRuntimeApplication | undefined;
+  let connection: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const peer = createRemoteProfilePeer(connection);
+    const opened = await peer.openProfileEditor("layout");
+    expect(opened).toMatchObject({
+      result: { status: "opened", editorState: { changedSections: [], nameChanged: false } },
+    });
+    const original = peer.getProfileEditorState("layout")?.guard;
+    if (!original) throw new Error("opened profile guard unavailable");
+    expect(
+      result(
+        await rpc(connection, "client.profile.appearance.settings.set", {
+          profileId: "layout",
+          updates: { sidebar: { version: 1, modules: [] } },
+        }),
+      ),
+    ).toMatchObject({ result: { status: "invalid", reason: "invalid-input" } });
+    await peer.updateDraftName("layout", "Saved name");
+    await peer.setInstructionsText("layout", "Saved instructions");
+    const beforeSidebar = peer.getProfileEditorState("layout")?.guard;
+    if (!beforeSidebar) throw new Error("edited profile guard unavailable");
+    expect(
+      await peer.setSidebarLayout("layout", original, { version: 1, modules: [] }),
+    ).toMatchObject({ result: { status: "conflict", reason: "draft-changed" } });
+    expect(
+      await peer.setSidebarLayout("layout", beforeSidebar, {
+        version: 1,
+        modules: [
+          {
+            key: "core.runtime-context",
+            visible: true,
+            side: "right",
+            position: 0,
+            expanded: false,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      result: {
+        status: "updated",
+        editorState: { changedSections: ["appearance", "instructions"], nameChanged: true },
+      },
+    });
+    const saveGuard = peer.getProfileEditorState("layout")?.guard;
+    if (!saveGuard) throw new Error("profile save guard unavailable");
+    const saved = await peer.saveProfileEditor("layout", saveGuard);
+    expect(saved).toMatchObject({
+      result: {
+        status: "saved",
+        editorState: { guard: null, changedSections: [], nameChanged: false },
+      },
+      view: {
+        draftName: "Saved name",
+        profile: {
+          sections: {
+            instructions: { values: { text: "Saved instructions" } },
+            appearance: { values: { sidebar: { version: 1 } } },
+          },
+        },
+      },
+    });
+    expect(await peer.discardProfileEditor("layout", saveGuard)).toMatchObject({
+      result: { status: "unavailable", reason: "draft-missing" },
+    });
+    await peer.openProfileEditor("layout");
+    const reopenedGuard = peer.getProfileEditorState("layout")?.guard;
+    if (!reopenedGuard) throw new Error("reopened profile guard unavailable");
+    expect(reopenedGuard.lifetime).not.toBe(original.lifetime);
+    await peer.updateDraftName("layout", "Discarded name");
+    await peer.setInstructionsText("layout", "Discarded instructions");
+    const beforeClear = peer.getProfileEditorState("layout")?.guard;
+    if (!beforeClear) throw new Error("profile clear guard unavailable");
+    await peer.setSidebarLayout("layout", beforeClear, null);
+    const discardGuard = peer.getProfileEditorState("layout")?.guard;
+    if (!discardGuard) throw new Error("profile discard guard unavailable");
+    expect(peer.getProfileEditorState("layout")).toMatchObject({
+      changedSections: ["appearance", "instructions"],
+      nameChanged: true,
+    });
+    expect(await peer.discardProfileEditor("layout", discardGuard)).toMatchObject({
+      result: {
+        status: "discarded",
+        editorState: { guard: null, changedSections: [], nameChanged: false },
+      },
+      view: {
+        draftName: "Saved name",
+        profile: {
+          sections: {
+            instructions: { values: { text: "Saved instructions" } },
+            appearance: { values: { sidebar: { version: 1 } } },
+          },
+        },
+      },
+    });
+    expect(await peer.discardProfileEditor("layout", discardGuard)).toMatchObject({
+      result: { status: "unavailable", reason: "draft-missing" },
+    });
+  } finally {
+    await connection?.close();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("sidebar unsupported saved layout blocks unrelated save and preserves original bytes", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-sidebar-invalid-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: "unsupported-layout",
+        displayName: "Original",
+        revision: "unsupported:1",
+        sections: { appearance: { local: { sidebar: { version: 2, modules: [] } } } },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    store.create(
+      {
+        id: "default-control",
+        displayName: "A valid default",
+        revision: "default:1",
+        sections: {},
+      },
+      [],
+    ),
+  ).toEqual([]);
+  const storedPath = join(
+    stateDirectory,
+    "profiles",
+    `${createHash("sha256").update("unsupported-layout").digest("hex")}.json`,
+  );
+  const original = readFileSync(storedPath);
+  let application: PrivateRuntimeApplication | undefined;
+  let connection: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const opened = object(
+      result(await rpc(connection, "client.profile.open", { profileId: "unsupported-layout" })),
+    );
+    expect(opened).toMatchObject({
+      result: {
+        status: "invalid",
+        reason: "unsupported-sidebar-version",
+        editorState: { guard: null },
+      },
+    });
+    expect(opened["profile"]).toBeUndefined();
+    expect(opened["nextDestination"]).toBeUndefined();
+    for (const [method, params] of [
+      ["client.profile.name.set", { displayName: "Do not save" }],
+      ["client.profile.theme.set", { theme: "dark" }],
+      ["client.profile.save", {}],
+    ] as const) {
+      const reply = await rpc(connection, method, { profileId: "unsupported-layout", ...params });
+      expect(result(reply)).toMatchObject({
+        result: {
+          status: "invalid",
+          reason: "unsupported-sidebar-version",
+          editorState: { guard: null },
+        },
+      });
+      expect(readFileSync(storedPath)).toEqual(original);
+    }
+    expect(
+      result(await rpc(connection, "client.profile.open", { profileId: "unsupported-layout" })),
+    ).toEqual(opened);
+    const created = object(
+      result(await rpc(connection, "client.profile.create", { displayName: "Valid control" })),
+    );
+    expect(created).toMatchObject({ result: { status: "created" } });
+    const controlId = object(object(created["result"])["profile"])["id"];
+    if (typeof controlId !== "string") throw new Error("control profile unavailable");
+    result(await rpc(connection, "client.profile.open", { profileId: controlId }));
+    result(
+      await rpc(connection, "client.profile.name.set", {
+        profileId: controlId,
+        displayName: "Saved control",
+      }),
+    );
+    expect(
+      result(await rpc(connection, "client.profile.save", { profileId: controlId })),
+    ).toMatchObject({ result: { status: "saved", profile: { displayName: "Saved control" } } });
+  } finally {
+    await connection?.close();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 type Format = "responses" | "messages" | "generate-content";
 type Turn = "read" | "edit" | "final";
 type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 import { ProfileDraftCatalog } from "./drafts.ts";
+import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "./appearance-settings.ts";
 import type {
   ProfileDefinition,
   ProfileEntry,
@@ -49,6 +50,75 @@ function available(
 }
 
 const followTheme = { kind: "follow", profileId: "theme", section: "appearance" } as const;
+
+it("sidebar guarded lifetime name edit saved base and replacement reject stale effects", () => {
+  const input: ResolutionInput = {
+    profileId: "layout",
+    profiles: new Map([["layout", available("layout", "Original", "saved:original", {})]]),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true }, ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS },
+      },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: { credentialReference: "account", modelReference: "model" },
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+  };
+  const catalog = new ProfileDraftCatalog(input);
+  catalog.openDraft("editor", "layout");
+  const original = catalog.getDraftGuard("editor", "layout");
+  if (!original) throw new Error("initial editor draft guard unavailable");
+  expect(catalog.checkDraftGuard("editor", "layout", original)).toEqual({ status: "ready" });
+  expect(catalog.checkDraftGuard("other-connection", "layout", original)).toMatchObject({
+    status: "unavailable",
+    reason: "draft-missing",
+  });
+  catalog.updateDraftName("editor", "layout", "Renamed");
+  expect(catalog.checkDraftGuard("editor", "layout", original)).toMatchObject({
+    status: "conflict",
+    reason: "draft-changed",
+  });
+  const renamed = catalog.getDraftGuard("editor", "layout");
+  if (!renamed) throw new Error("renamed draft guard unavailable");
+  const beforeInvalid = catalog.getDraft("editor", "layout");
+  expect(() =>
+    catalog.updateDraft("editor", "layout", {
+      appearance: { local: { sidebar: { version: 2, modules: [] } } },
+    }),
+  ).toThrow("unsupported-sidebar-version");
+  expect(catalog.getDraft("editor", "layout")).toBe(beforeInvalid);
+  expect(catalog.getDraftGuard("editor", "layout")).toEqual(renamed);
+  catalog.updateDraft("editor", "layout", {
+    appearance: { local: { sidebar: { version: 1, modules: [] } } },
+  });
+  expect(catalog.saveDraft("editor", "layout").status).toBe("saved");
+  expect(catalog.getDraftName("editor", "layout")).toBe("Renamed");
+  expect(catalog.getDraftGuard("editor", "layout")).toBeNull();
+  catalog.openDraft("editor", "layout");
+  expect(catalog.checkDraftGuard("editor", "layout", renamed)).toMatchObject({
+    status: "conflict",
+    reason: "draft-replaced",
+  });
+  const replacement = catalog.getDraftGuard("editor", "layout");
+  if (!replacement) throw new Error("replacement draft guard unavailable");
+  catalog.openDraft("other", "layout");
+  catalog.updateDraftName("other", "layout", "Other saved name");
+  expect(catalog.saveDraft("other", "layout").status).toBe("saved");
+  expect(catalog.checkDraftGuard("editor", "layout", replacement)).toMatchObject({
+    status: "conflict",
+    reason: "saved-base-changed",
+  });
+  expect(catalog.getDraftGuard("editor", "layout")).toEqual(replacement);
+});
 const followIdentity = {
   kind: "follow",
   profileId: "identity",

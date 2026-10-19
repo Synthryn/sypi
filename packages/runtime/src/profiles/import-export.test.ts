@@ -12,7 +12,63 @@ import {
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "./appearance-settings.ts";
 import { openPrivateProfileCatalog } from "./private-store.ts";
 import { REMOVE, type SectionSchemas } from "./resolve.ts";
+import { ProfileDraftCatalog } from "./drafts.ts";
 import { resolveEffectiveSkillSettings, type SkillSettingsSnapshot } from "../skills/settings.ts";
+
+it("sidebar valid private layout saves and portable v1 omits it explicitly", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true }, ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS },
+      },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  expect(catalog.createProfile("private-layout", "Private", {}).status).toBe("created");
+  catalog.openDraft("editor", "private-layout");
+  const sidebar = {
+    version: 1,
+    modules: [
+      { key: "core.runtime-context", visible: true, side: "right", position: 0, expanded: false },
+    ],
+  } as const;
+  catalog.updateDraft("editor", "private-layout", { appearance: { local: { sidebar } } });
+  expect(catalog.saveDraft("editor", "private-layout").status).toBe("saved");
+  expect(catalog.resolve("reader", "private-layout").sections.appearance.values["sidebar"]).toEqual(
+    sidebar,
+  );
+  const exported = exportCoreProfile(catalog.resolve("reader", "private-layout"));
+  expect(exported.omittedPrivateFields).toEqual(["appearance.sidebar"]);
+  expect(exported.document.appearance).toEqual({ theme: "light" });
+  expect(() =>
+    parsePortableCoreProfile({
+      ...exported.document,
+      appearance: { ...exported.document.appearance, sidebar },
+    }),
+  ).toThrow("invalid portable core profile");
+  expect(
+    catalog.createProfile("imported", "Imported", importedCoreProfileSections(exported.document))
+      .status,
+  ).toBe("created");
+  expect(catalog.resolve("reader", "imported").sections.appearance.values).toEqual({
+    theme: "light",
+  });
+  expect(previewCoreProfileImport(exported.document).omittedPrivateFields).toEqual([]);
+});
 
 it("portable core profiles remain independent and exclude local authority", () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-transfer-"));

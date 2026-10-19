@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { validateSidebarLayout, type SidebarLayoutV1 } from "./appearance-settings.ts";
 
 import {
   deleteProfileDefinition,
@@ -20,6 +21,84 @@ import {
 
 type CatalogInput = Omit<ResolutionInput, "profileId" | "draft">;
 type RevisionStatus = ProfileEntry["status"] | "missing";
+
+function assertSidebarLayer(value: unknown): void {
+  const result = validateSidebarLayout(value);
+  if (result.status === "invalid") throw new TypeError(result.reason);
+}
+
+export interface PrivateProfileDraftGuard {
+  readonly profileId: string;
+  readonly lifetime: string;
+  readonly baseRevision: string;
+  readonly revision: string;
+}
+export interface PrivateProfileEditorState {
+  readonly profileId: string;
+  readonly savedRevision: string;
+  readonly guard: PrivateProfileDraftGuard | null;
+  readonly changedSections: readonly ProfileSection[];
+  readonly nameChanged: boolean;
+  readonly sidebar:
+    | {
+        readonly status: "ready";
+        readonly value: SidebarLayoutV1 | null;
+        readonly localOverridePresent: boolean;
+        readonly provenance: Readonly<Record<string, FieldProvenance>>;
+      }
+    | {
+        readonly status: "invalid";
+        readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
+      };
+}
+export type PrivateProfileGuardFailure =
+  | {
+      readonly status: "conflict";
+      readonly reason:
+        | "draft-replaced"
+        | "draft-changed"
+        | "saved-base-changed"
+        | "dependency-changed";
+      readonly editorState: PrivateProfileEditorState | null;
+    }
+  | {
+      readonly status: "invalid";
+      readonly reason: "invalid-input" | "invalid-sidebar" | "unsupported-sidebar-version";
+      readonly editorState: PrivateProfileEditorState | null;
+    }
+  | {
+      readonly status: "unavailable";
+      readonly reason: "profile-unavailable" | "draft-missing";
+      readonly editorState: PrivateProfileEditorState | null;
+    };
+export type GuardedReply<T> =
+  | {
+      readonly result: {
+        readonly status: "updated" | "opened" | "saved" | "discarded";
+        readonly editorState: PrivateProfileEditorState;
+      };
+      readonly view?: T;
+    }
+  | { readonly result: PrivateProfileGuardFailure };
+
+export function parsePrivateProfileDraftGuard(
+  value: unknown,
+): PrivateProfileDraftGuard | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (Object.keys(raw).length !== 4) return undefined;
+  for (const key of ["profileId", "lifetime", "baseRevision", "revision"]) {
+    const field = raw[key];
+    if (
+      typeof field !== "string" ||
+      field.length === 0 ||
+      field.length > 256 ||
+      field.includes("\0")
+    )
+      return undefined;
+  }
+  return raw as unknown as PrivateProfileDraftGuard;
+}
 
 export type ProfileRevision =
   | { readonly profileId: string; readonly status: "available"; readonly revision: string }
@@ -166,6 +245,7 @@ export type ProfileDraftSkillsFreezeResult = ProfileDraftInstructionsFreezeResul
 export type ProfileDraftSkillsDetachResult = ProfileDraftInstructionsDetachResult;
 
 interface DraftRecord {
+  readonly guard?: PrivateProfileDraftGuard;
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
   readonly draftName: string;
@@ -329,6 +409,93 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  getDraftGuard(clientId: string, profileId: string): PrivateProfileDraftGuard | null {
+    return this.#draftRecord(clientId, profileId)?.guard ?? null;
+  }
+
+  getEditorState(clientId: string, profileId: string): PrivateProfileEditorState | null {
+    const entry = this.#profiles.get(profileId);
+    if (entry?.status !== "available") return null;
+    const record = this.#draftRecord(clientId, profileId);
+    let sidebar: PrivateProfileEditorState["sidebar"];
+    try {
+      const resolved = this.#resolve(profileId, record?.draft);
+      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
+      sidebar =
+        checked.status === "invalid"
+          ? checked
+          : {
+              status: "ready",
+              value: checked.status === "valid" ? checked.value : null,
+              localOverridePresent: Object.hasOwn(
+                (record?.draft.sections ?? entry.definition.sections).appearance?.local ?? {},
+                "sidebar",
+              ),
+              provenance: resolved.sections.appearance.provenance,
+            };
+    } catch (error) {
+      if (
+        !(error instanceof TypeError) ||
+        !["invalid-sidebar", "unsupported-sidebar-version"].includes(error.message)
+      )
+        throw error;
+      sidebar = {
+        status: "invalid",
+        reason:
+          error instanceof Error && error.message === "unsupported-sidebar-version"
+            ? "unsupported-sidebar-version"
+            : "invalid-sidebar",
+      };
+    }
+    return frozenCopy({
+      profileId,
+      savedRevision: entry.definition.revision,
+      guard: record?.guard ?? null,
+      changedSections: record
+        ? PROFILE_SECTIONS.filter(
+            (section) =>
+              !isDeepStrictEqual(record.draft.sections[section], record.savedSections[section]),
+          )
+        : [],
+      nameChanged: record !== undefined && record.draftName !== record.savedName,
+      sidebar,
+    });
+  }
+
+  checkDraftGuard(
+    clientId: string,
+    profileId: string,
+    guard: PrivateProfileDraftGuard,
+  ): { readonly status: "ready" } | PrivateProfileGuardFailure {
+    let editorState: PrivateProfileEditorState | null = null;
+    try {
+      editorState = this.getEditorState(clientId, profileId);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+    if (guard.profileId !== profileId)
+      return { status: "invalid", reason: "invalid-input", editorState };
+    const entry = this.#profiles.get(profileId);
+    if (entry?.status !== "available")
+      return { status: "unavailable", reason: "profile-unavailable", editorState };
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record?.guard) return { status: "unavailable", reason: "draft-missing", editorState };
+    let reason: Extract<PrivateProfileGuardFailure, { status: "conflict" }>["reason"] | undefined;
+    if (guard.lifetime !== record.guard.lifetime) reason = "draft-replaced";
+    else if (
+      guard.baseRevision !== record.guard.baseRevision ||
+      entry.definition.revision !== record.guard.baseRevision
+    )
+      reason = "saved-base-changed";
+    else if (guard.revision !== record.guard.revision) reason = "draft-changed";
+    else if (this.#changedRevisions(record.revisions).length > 0) reason = "dependency-changed";
+    if (reason) return { status: "conflict", reason, editorState };
+    if (!editorState) return { status: "invalid", reason: "invalid-input", editorState };
+    if (editorState.sidebar.status === "invalid")
+      return { status: "invalid", reason: editorState.sidebar.reason, editorState };
+    return { status: "ready" };
   }
 
   getDraftName(clientId: string, profileId: string): string | undefined {
@@ -788,7 +955,13 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const current = this.#requiredDraft(clientId, profileId);
+    this.#assertSidebarLayers(
+      profileId,
+      this.#editableDefinition(profileId).sections,
+      this.#profiles,
+    );
     const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
+    this.#assertSidebarLayers(profileId, draft.sections, this.#profiles);
     this.#setDraft(clientId, profileId, {
       draft,
       savedSections: current.savedSections,
@@ -861,6 +1034,12 @@ export class ProfileDraftCatalog {
         changedProfileIds: Object.freeze(changedProfileIds),
       });
     const current = this.#editableDefinition(profileId);
+    try {
+      this.#assertSidebarLayers(profileId, current.sections, this.#profiles);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
     const candidate = frozenCopy({
       id: current.id,
       displayName: record.draftName,
@@ -1171,6 +1350,11 @@ export class ProfileDraftCatalog {
   }
 
   #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {
+    const entryForSidebar = profiles.get(profileId);
+    if (entryForSidebar?.status === "available") {
+      this.#assertSidebarLayers(profileId, entryForSidebar.definition.sections, profiles);
+      if (draft) this.#assertSidebarLayers(profileId, draft.sections, profiles);
+    }
     const input: Omit<ResolutionInput, "draft"> = {
       profileId,
       profiles,
@@ -1179,7 +1363,12 @@ export class ProfileDraftCatalog {
       bindings: this.#bindings,
       ...(this.#configured === undefined ? {} : { configured: this.#configured }),
     };
-    if (!draft) return resolveProfile(input);
+    if (!draft) {
+      const resolved = resolveProfile(input);
+      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
+      if (checked.status === "invalid") throw new TypeError(checked.reason);
+      return resolved;
+    }
     const entry = profiles.get(profileId);
     if (entry?.status !== "available") return resolveProfile({ ...input, draft });
 
@@ -1191,11 +1380,10 @@ export class ProfileDraftCatalog {
     const candidateProfiles = new Map(profiles);
     candidateProfiles.set(profileId, { status: "available", definition: candidate });
     try {
-      return markDraftProvenance(
-        resolveProfile({ ...input, profiles: candidateProfiles }),
-        profileId,
-        draft.revision,
-      );
+      const resolved = resolveProfile({ ...input, profiles: candidateProfiles });
+      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
+      if (checked.status === "invalid") throw new TypeError(checked.reason);
+      return markDraftProvenance(resolved, profileId, draft.revision);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       const saved = resolveProfile(input);
@@ -1208,6 +1396,30 @@ export class ProfileDraftCatalog {
       revision: this.#nextRevision("draft"),
       sections: frozenCopy(sections),
     });
+  }
+
+  #assertSidebarLayers(
+    profileId: string,
+    sections: ProfileDefinition["sections"],
+    profiles: ReadonlyMap<string, ProfileEntry>,
+  ): void {
+    assertSidebarLayer(this.#builtin.sections.appearance["sidebar"]);
+    assertSidebarLayer(this.#configured?.sections.appearance?.["sidebar"]);
+    const visited = new Set<string>();
+    const visit = (id: string, current: ProfileDefinition["sections"]): void => {
+      if (visited.has(id)) return;
+      visited.add(id);
+      const appearance = current.appearance;
+      assertSidebarLayer(appearance?.local?.["sidebar"]);
+      if (appearance?.source?.kind === "snapshot")
+        assertSidebarLayer(appearance.source.section.values["sidebar"]);
+      if (appearance?.source?.kind === "follow") {
+        const source = profiles.get(appearance.source.profileId);
+        if (source?.status === "available")
+          visit(appearance.source.profileId, source.definition.sections);
+      }
+    };
+    visit(profileId, sections);
   }
 
   #captureRevisions(
@@ -1306,7 +1518,18 @@ export class ProfileDraftCatalog {
       clientDrafts = new Map();
       this.#drafts.set(clientId, clientDrafts);
     }
-    clientDrafts.set(profileId, draft);
+    const previous = clientDrafts.get(profileId);
+    const baseRevision =
+      previous?.guard?.baseRevision ?? this.#editableDefinition(profileId).revision;
+    clientDrafts.set(profileId, {
+      ...draft,
+      guard: Object.freeze({
+        profileId,
+        lifetime: previous?.guard?.lifetime ?? randomUUID(),
+        baseRevision,
+        revision: randomUUID(),
+      }),
+    });
   }
 
   #nextRevision(kind: "draft" | "saved"): string {
