@@ -2731,7 +2731,8 @@ it("private runtime binds selected native provider and approved file continuatio
       const terminal = object((await notifications.wait("runtime.session.terminal")).params);
       expect(terminal).toMatchObject({ status: "completed", text: finalText });
       expect(transcript(object(terminal["snapshot"]))).toMatchObject([
-        { status: "completed", content: finalText },
+        { kind: "user", status: "completed" },
+        { kind: "assistant", status: "completed", content: finalText },
       ]);
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
@@ -2742,7 +2743,10 @@ it("private runtime binds selected native provider and approved file continuatio
       ).toHaveProperty("profile");
       expect(
         transcript(object(result(await rpc(approvalClient, "client.runtime.open", {})))),
-      ).toMatchObject([{ status: "completed", content: finalText }]);
+      ).toMatchObject([
+        { kind: "user", status: "completed" },
+        { kind: "assistant", status: "completed", content: finalText },
+      ]);
       expect(requests).toHaveLength(3);
     } finally {
       held.release();
