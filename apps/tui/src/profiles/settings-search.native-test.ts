@@ -109,6 +109,7 @@ void test(
       async openWorkspace() {
         return {
           snapshotFrame,
+          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
           runtime: {
             connection: "connected",
             profile: { id: profileId, label: "Compact" },

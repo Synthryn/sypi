@@ -127,6 +127,7 @@ function fixture() {
         const selected = capture(id);
         return {
           snapshotFrame: selected.frame,
+          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
           runtime: selected.snapshot,
           profiles,
           providerLabel: "Synthetic provider",

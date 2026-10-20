@@ -117,6 +117,7 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
               assert.ok(profile);
               return {
                 snapshotFrame: frame,
+                savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
                 runtime: { ...initialSnapshot, profile },
                 profiles: profiles.filter((candidate) => !deletes.includes(candidate.id)),
                 providerLabel: "Synthetic",

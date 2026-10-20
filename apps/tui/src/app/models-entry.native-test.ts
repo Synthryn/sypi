@@ -231,6 +231,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
         return {
           runtime: next.snapshot,
           snapshotFrame: next.frame,
+          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
           profiles,
           providerLabel: "Configured",
         };

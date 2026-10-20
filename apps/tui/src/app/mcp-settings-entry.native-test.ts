@@ -275,6 +275,7 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
         return {
           runtime: next.snapshot,
           snapshotFrame: next.frame,
+          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
           profiles,
           providerLabel: "Synthetic",
         };

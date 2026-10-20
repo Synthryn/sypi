@@ -272,6 +272,14 @@ void test("private usage remains informational and request targeted", async () =
       const completedSnapshot = workspace.session.snapshot;
       assert.ok(completedSnapshot);
       const terminalSnapshot = {
+        savedSidebar: {
+          producer: { epoch: "00000000-0000-4000-8000-000000000001", sequence: 1 },
+          state: {
+            profileId: "profile-work",
+            status: "unavailable",
+            reason: "runtime-unavailable",
+          },
+        },
         frame: new TextDecoder().decode(snapshotFrame(completedSnapshot.projection)),
         profile: { id: "profile-work", label: "Work" },
         profiles: [{ id: "profile-work", label: "Work", revision: "work-1" }],
