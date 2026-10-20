@@ -3110,7 +3110,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
       status: "stopped",
       toolResults: [
         { callId: "call-edit", result: { status: "denied", reason: "approval" } },
-        { callId: "call-after-edit", result: { status: "denied", reason: "policy" } },
+        { callId: "call-after-edit", result: { status: "denied", reason: "stopped" } },
       ],
     });
     expect(approvalsRequested).toBe(1);
@@ -3149,8 +3149,8 @@ it("stopping the Responses tool phase keeps paired history for the next message"
       status: "stopped",
       toolResults: [
         { callId: "call-read-1", result: { status: "completed", text: "before\n" } },
-        { callId: "call-read-2", result: { status: "denied", reason: "policy" } },
-        { callId: "call-read-3", result: { status: "denied", reason: "policy" } },
+        { callId: "call-read-2", result: { status: "denied", reason: "stopped" } },
+        { callId: "call-read-3", result: { status: "denied", reason: "stopped" } },
       ],
     });
     const betweenInput = await continueSession("session-between-stop", "between-next");
@@ -3169,6 +3169,13 @@ it("stopping the Responses tool phase keeps paired history for the next message"
         ) as ControlObject,
       ),
     ).toMatchObject({ output: { status: "completed", text: "before\n" } });
+    expect(
+      parseResponsesToolOutput(
+        betweenInput.find(
+          (item) => item["type"] === "function_call_output" && item["call_id"] === "call-read-3",
+        ) as ControlObject,
+      ),
+    ).toMatchObject({ output: { status: "denied", reason: "stopped" } });
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

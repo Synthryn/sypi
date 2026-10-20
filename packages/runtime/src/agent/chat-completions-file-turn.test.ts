@@ -4689,7 +4689,7 @@ it("stopped Chat Completions text continues in the next message without settling
       service: "deepseek",
       thinking: { enabled: true, effort: "high" },
       fetcher: async (_url, init): Promise<Response> => {
-        followupBodies.push(JSON.parse(String(init?.body)) as ControlObject);
+        followupBodies.push(JSON.parse(init?.body as string) as ControlObject);
         const chunk = chatChunk(
           {
             index: 0,

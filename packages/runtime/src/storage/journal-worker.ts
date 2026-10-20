@@ -1533,7 +1533,9 @@ function isNoEffectPermissionRefusal(contentJson: string): boolean {
     Object.hasOwn(result, "status") &&
     Object.hasOwn(result, "reason") &&
     result["status"] === "denied" &&
-    (result["reason"] === "policy" || result["reason"] === "revoked")
+    (result["reason"] === "policy" ||
+      result["reason"] === "revoked" ||
+      result["reason"] === "stopped")
   );
 }
 

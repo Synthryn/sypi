@@ -108,7 +108,7 @@ export function filterCurrentMcpTools(
 
 export type McpToolResult =
   | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
-  | { readonly status: "denied"; readonly reason: "policy" }
+  | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
   | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
 
 export interface FileTurnToolResult {
@@ -835,7 +835,8 @@ export async function executeFileToolBatch(
 }
 
 function notRunResult(): McpToolResult {
-  return Object.freeze({ status: "denied", reason: "policy" });
+  /** Not run because the user stopped the task; distinct from a policy denial. */
+  return Object.freeze({ status: "denied", reason: "stopped" });
 }
 
 async function effectCancelled(

@@ -431,6 +431,15 @@ it("permission refusals persist without inventing file effects", async () => {
     await expect(
       journal.recordIntent(journalIdentity, "call-denied", { kind: "managed-file-read" }),
     ).rejects.toBeInstanceOf(JournalConflictError);
+    await expect(
+      journal.conversation.appendRecord({
+        ...scope,
+        recordId: "tool-result:call-stopped",
+        kind: "tool-result",
+        effectId: "call-stopped",
+        content: { status: "denied", reason: "stopped" },
+      }),
+    ).resolves.toMatchObject({ content: { status: "denied", reason: "stopped" } });
 
     for (const [callId, result] of [
       [
@@ -444,6 +453,8 @@ it("permission refusals persist without inventing file effects", async () => {
       ],
       ["call-unreceipted-stale", { status: "stale", revision: `sha256:${"b".repeat(64)}` }],
       ["call-unreceipted-unknown", { status: "reconcile", reason: "result-unavailable" }],
+      ["call-unreceipted-approval", { status: "denied", reason: "approval" }],
+      ["call-unreceipted-other", { status: "denied", reason: "unlisted" }],
     ] as const) {
       await expect(
         journal.conversation.appendRecord({
@@ -509,6 +520,11 @@ it("permission refusals persist without inventing file effects", async () => {
         recordId: "tool-result:call-denied",
         effectId: "call-denied",
         content: { status: "denied", reason: "policy" },
+      },
+      {
+        recordId: "tool-result:call-stopped",
+        effectId: "call-stopped",
+        content: { status: "denied", reason: "stopped" },
       },
       {
         recordId: "tool-result:call-pending",

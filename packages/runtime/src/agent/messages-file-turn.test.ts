@@ -1438,7 +1438,7 @@ it("stopping the Messages tool phase keeps paired history for the next message",
       status: "stopped",
       toolResults: [
         { callId: "call-edit", result: { status: "denied", reason: "approval" } },
-        { callId: "call-after", result: { status: "denied", reason: "policy" } },
+        { callId: "call-after", result: { status: "denied", reason: "stopped" } },
       ],
     });
     expect(readFileSync(file, "utf8")).toBe("before\n");
@@ -1460,7 +1460,7 @@ it("stopping the Messages tool phase keeps paired history for the next message",
       status: "stopped",
       toolResults: [
         { callId: "call-read-1", result: { status: "completed", text: "before\n" } },
-        { callId: "call-read-2", result: { status: "denied", reason: "policy" } },
+        { callId: "call-read-2", result: { status: "denied", reason: "stopped" } },
       ],
     });
     const afterBetween = await continueSession("session-between-stop", "between-next");
@@ -1468,6 +1468,10 @@ it("stopping the Messages tool phase keeps paired history for the next message",
     expect(afterBetween.answered).toEqual(["call-read-1", "call-read-2"]);
     expect(afterBetween.results[0]?.["content"]).toContain('"status":"completed"');
     expect(afterBetween.results[1]).toMatchObject({ is_error: true });
+    expect(JSON.parse(afterBetween.results[1]?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "stopped",
+    });
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
