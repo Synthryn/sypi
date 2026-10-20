@@ -5871,3 +5871,160 @@ it.each([
     expect(fixture.bodies).toHaveLength(1);
   });
 });
+
+it("stopping the Chat Completions tool phase keeps paired history for the next message", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-chat-tool-stop-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const stopAfterRead = new AbortController();
+    const stoppingJournal: OpenJournal = {
+      ...openedJournal,
+      recordResult: async (scope, effectId, outcome) => {
+        const recorded = await openedJournal.recordResult(scope, effectId, outcome);
+        if (effectId === "call-read-1" && outcome === "completed") stopAfterRead.abort();
+        return recorded;
+      },
+    };
+    let enterApproval!: () => void;
+    let decideApproval!: (approval: undefined) => void;
+    const approvalEntered = new Promise<void>((resolve) => (enterApproval = resolve));
+    const approvalDecision = new Promise<undefined>((resolve) => (decideApproval = resolve));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        enterApproval();
+        return approvalDecision;
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: stoppingJournal,
+    });
+    const read = (index: number, id: string) =>
+      toolCall(index, id, "read", { path: "allowed/notes.txt" });
+    const toolTurn = (calls: ControlObject[]) =>
+      stream([
+        chatChunk(
+          {
+            index: 0,
+            delta: { role: "assistant", tool_calls: calls },
+            finish_reason: "tool_calls",
+          },
+          "chatcmpl-stop-tools",
+        ),
+      ]);
+    const continueSession = async (sequenceId: string, sessionId: string) => {
+      let messages: ControlObject[] = [];
+      const next = await runAdmittedChatCompletionsFileLoop({
+        admitted: await admit(runtime, sequenceId, sessionId),
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        fetcher: async (_url, init) => {
+          messages = object(JSON.parse(init?.body as string))["messages"] as ControlObject[];
+          return stream([
+            chatChunk(
+              {
+                index: 0,
+                delta: { role: "assistant", content: "continued" },
+                finish_reason: "stop",
+              },
+              "chatcmpl-stop-next",
+            ),
+          ]);
+        },
+      });
+      expect(next).toMatchObject({ status: "completed", text: "continued" });
+      const used = messages.flatMap((message) =>
+        message["role"] === "assistant" && Array.isArray(message["tool_calls"])
+          ? (message["tool_calls"] as ControlObject[]).map((call) => call["id"])
+          : [],
+      );
+      const results = messages.filter((message) => message["role"] === "tool");
+      return { used, results, answered: results.map((message) => message["tool_call_id"]) };
+    };
+
+    // (a) Stop while a call waits for approval.
+    const approvalStop = new AbortController();
+    const approvalRun = runAdmittedChatCompletionsFileLoop({
+      admitted: await admit(runtime, "approval-stop", "session-approval-stop"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      signal: approvalStop.signal,
+      fetcher: async () =>
+        toolTurn([
+          toolCall(0, "call-edit", "edit", {
+            path: "allowed/notes.txt",
+            expectedRevision: revision("before\n"),
+            replacement: "after\n",
+          }),
+          read(1, "call-after"),
+        ]),
+    });
+    await approvalEntered;
+    approvalStop.abort();
+    decideApproval(undefined);
+    expect(await approvalRun).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-after", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    const afterApproval = await continueSession("approval-next", "session-approval-stop");
+    expect(afterApproval.used).toEqual(["call-edit", "call-after"]);
+    expect(afterApproval.answered).toEqual(["call-edit", "call-after"]);
+    expect(JSON.parse(afterApproval.results[1]?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "stopped",
+    });
+
+    // (b) Stop after the first of several calls.
+    const betweenStopped = await runAdmittedChatCompletionsFileLoop({
+      admitted: await admit(runtime, "between-stop", "session-between-stop"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      signal: stopAfterRead.signal,
+      fetcher: async () =>
+        toolTurn([read(0, "call-read-1"), read(1, "call-read-2"), read(2, "call-read-3")]),
+    });
+    expect(betweenStopped).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-read-1", result: { status: "completed", text: "before\n" } },
+        { callId: "call-read-2", result: { status: "denied", reason: "stopped" } },
+        { callId: "call-read-3", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    const afterBetween = await continueSession("between-next", "session-between-stop");
+    expect(afterBetween.used).toEqual(["call-read-1", "call-read-2", "call-read-3"]);
+    expect(afterBetween.answered).toEqual(["call-read-1", "call-read-2", "call-read-3"]);
+    expect(JSON.parse(afterBetween.results[0]?.["content"] as string)).toMatchObject({
+      status: "completed",
+      text: "before\n",
+    });
+    expect(JSON.parse(afterBetween.results[2]?.["content"] as string)).toEqual({
+      status: "denied",
+      reason: "stopped",
+    });
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

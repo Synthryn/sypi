@@ -1548,3 +1548,171 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+const stopReadPart = (id: string): ControlObject => ({
+  functionCall: { id, name: "read", args: { path: "allowed/notes.txt", range: null } },
+});
+
+it("stopping the Generate Content tool phase keeps paired history for the next message", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-generate-content-tool-stop-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const stopAfterRead = new AbortController();
+    const stoppingJournal: OpenJournal = {
+      ...openedJournal,
+      recordResult: async (scope, effectId, outcome) => {
+        const recorded = await openedJournal.recordResult(scope, effectId, outcome);
+        if (effectId === "call-read-1" && outcome === "completed") stopAfterRead.abort();
+        return recorded;
+      },
+    };
+    let enterApproval!: () => void;
+    let decideApproval!: (approval: undefined) => void;
+    const approvalEntered = new Promise<void>((resolve) => (enterApproval = resolve));
+    const approvalDecision = new Promise<undefined>((resolve) => (decideApproval = resolve));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        enterApproval();
+        return approvalDecision;
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: stoppingJournal,
+    });
+    const admit = async (sequenceId: string, sessionId: string, text: string) => {
+      const submitted = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId },
+          clientId: "client-generate-content",
+          execution,
+        },
+      })(submitFrame(sequenceId, text));
+      expect(submissionStatus(submitted.response)).toBe("admitted");
+      if (!submitted.admitted) throw new Error("client handler did not retain admission");
+      return submitted.admitted;
+    };
+    const selection = {
+      accountId: "generate-content-account",
+      apiKey: "synthetic-generate-content-key",
+      model: "gemini-test",
+    };
+    const editPart: ControlObject = {
+      functionCall: {
+        id: "call-edit",
+        name: "edit",
+        args: {
+          path: "allowed/notes.txt",
+          expectedRevision: revision("before\n"),
+          replacement: "after\n",
+        },
+      },
+    };
+    const continueSession = async (sequenceId: string, sessionId: string) => {
+      let contents: ControlValue[] = [];
+      const next = await runAdmittedGenerateContentFileLoop({
+        admitted: await admit(sequenceId, sessionId, "keep going"),
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        maxOutputTokens: 64,
+        fetcher: async (_url, init) => {
+          contents = requestBody(init)["contents"] as ControlValue[];
+          return streamedResponse([candidateEvent([{ text: "continued" }])]);
+        },
+      });
+      expect(next).toMatchObject({ status: "completed", text: "continued" });
+      const parts = contents.flatMap((content) => list(record(content)["parts"]).map(record));
+      return {
+        used: parts.flatMap((part) => (part["functionCall"] ? [record(part["functionCall"])] : [])),
+        answered: parts.flatMap((part) =>
+          part["functionResponse"] ? [record(part["functionResponse"])] : [],
+        ),
+      };
+    };
+
+    // (a) Stop while a call waits for approval.
+    const approvalStop = new AbortController();
+    const approvalRun = runAdmittedGenerateContentFileLoop({
+      admitted: await admit("approval-stop", "session-approval-stop", "edit it"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 64,
+      signal: approvalStop.signal,
+      fetcher: async () =>
+        streamedResponse([candidateEvent([editPart, stopReadPart("call-after")])]),
+    });
+    await approvalEntered;
+    approvalStop.abort();
+    decideApproval(undefined);
+    expect(await approvalRun).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-after", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    const afterApproval = await continueSession("approval-next", "session-approval-stop");
+    expect(afterApproval.used.map((call) => call["id"])).toEqual(["call-edit", "call-after"]);
+    expect(afterApproval.answered.map((call) => call["id"])).toEqual(["call-edit", "call-after"]);
+    expect(afterApproval.answered[1]?.["response"]).toEqual({
+      status: "denied",
+      reason: "stopped",
+    });
+
+    // (b) Stop after the first of several calls.
+    const betweenStopped = await runAdmittedGenerateContentFileLoop({
+      admitted: await admit("between-stop", "session-between-stop", "read twice"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 64,
+      signal: stopAfterRead.signal,
+      fetcher: async () =>
+        streamedResponse([
+          candidateEvent([
+            stopReadPart("call-read-1"),
+            stopReadPart("call-read-2"),
+            stopReadPart("call-read-3"),
+          ]),
+        ]),
+    });
+    expect(betweenStopped).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-read-1", result: { status: "completed", text: "before\n" } },
+        { callId: "call-read-2", result: { status: "denied", reason: "stopped" } },
+        { callId: "call-read-3", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    const afterBetween = await continueSession("between-next", "session-between-stop");
+    const ids = ["call-read-1", "call-read-2", "call-read-3"];
+    expect(afterBetween.used.map((call) => call["id"])).toEqual(ids);
+    expect(afterBetween.answered.map((call) => call["id"])).toEqual(ids);
+    expect(afterBetween.answered[0]?.["response"]).toMatchObject({
+      status: "completed",
+      text: "before\n",
+    });
+    expect(afterBetween.answered[2]?.["response"]).toEqual({ status: "denied", reason: "stopped" });
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

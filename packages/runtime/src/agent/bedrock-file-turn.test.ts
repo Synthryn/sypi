@@ -1346,3 +1346,194 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("stopping the Bedrock tool phase keeps paired history for the next message", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-bedrock-tool-stop-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, initialFileText);
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const stopAfterRead = new AbortController();
+    const stoppingJournal: OpenJournal = {
+      ...openedJournal,
+      recordResult: async (scope, effectId, outcome) => {
+        const recorded = await openedJournal.recordResult(scope, effectId, outcome);
+        if (effectId === "call-read-1" && outcome === "completed") stopAfterRead.abort();
+        return recorded;
+      },
+    };
+    let enterApproval!: () => void;
+    let decideApproval!: (approval: undefined) => void;
+    const approvalEntered = new Promise<void>((resolve) => (enterApproval = resolve));
+    const approvalDecision = new Promise<undefined>((resolve) => (decideApproval = resolve));
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        enterApproval();
+        return approvalDecision;
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: stoppingJournal,
+    });
+    const admit = async (sequenceId: string, sessionId: string) => {
+      const submitted = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId },
+          clientId: "client-bedrock",
+          execution,
+        },
+      })(encodeSubmit(sequenceId));
+      expect(result(submitted.response)).toEqual({ status: "admitted" });
+      if (!submitted.admitted) throw new Error("Bedrock submission did not retain its admission");
+      return submitted.admitted;
+    };
+    const selection = {
+      accountId: "bedrock-account-tool-stop",
+      apiKey,
+      region: "us-east-1",
+      model: "amazon.nova-lite-v1:0",
+    };
+    // Several tool-use blocks in one assistant message.
+    const block = (index: number, id: string, name: string, input: ControlObject): Uint8Array[] => [
+      eventFrame("contentBlockStart", {
+        contentBlockIndex: index,
+        start: { toolUse: { toolUseId: id, name } },
+      }),
+      eventFrame("contentBlockDelta", {
+        contentBlockIndex: index,
+        delta: { toolUse: { input: JSON.stringify(input) } },
+      }),
+      eventFrame("contentBlockStop", { contentBlockIndex: index }),
+    ];
+    const readBlock = (index: number, id: string) =>
+      block(index, id, "read", { path: "allowed/notes.txt" });
+    const calls = (blocks: Uint8Array[][]): Response =>
+      response([
+        eventFrame("messageStart", { role: "assistant" }),
+        ...blocks.flat(),
+        eventFrame("messageStop", { stopReason: "tool_use" }),
+        eventFrame("metadata", { usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }),
+      ]);
+    const continueSession = async (sequenceId: string, sessionId: string) => {
+      let messages: ControlObject[] = [];
+      const next = await runAdmittedBedrockConverseFileLoop({
+        admitted: await admit(sequenceId, sessionId),
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        maxOutputTokens: 32,
+        fetcher: (async (_url: unknown, init?: RequestInit) => {
+          messages = object(JSON.parse(init?.body as string))["messages"] as ControlObject[];
+          return response([
+            eventFrame("messageStart", { role: "assistant" }),
+            eventFrame("contentBlockDelta", {
+              contentBlockIndex: 0,
+              delta: { text: "continued" },
+            }),
+            eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+            eventFrame("messageStop", { stopReason: "end_turn" }),
+          ]);
+        }) as typeof fetch,
+      });
+      expect(next).toMatchObject({ status: "completed", text: "continued" });
+      const blocks = messages.flatMap((message) => message["content"] as ControlObject[]);
+      const results = blocks.flatMap((entry) =>
+        entry["toolResult"] ? [object(entry["toolResult"])] : [],
+      );
+      return {
+        used: blocks.flatMap((entry) =>
+          entry["toolUse"] ? [object(entry["toolUse"])["toolUseId"]] : [],
+        ),
+        answered: results.map((entry) => entry["toolUseId"]),
+        payloads: results.map(
+          (entry) =>
+            JSON.parse(
+              object((entry["content"] as ControlObject[])[0])["text"] as string,
+            ) as unknown,
+        ),
+      };
+    };
+
+    // (a) Stop while a call waits for approval.
+    const approvalStop = new AbortController();
+    const approvalRun = runAdmittedBedrockConverseFileLoop({
+      admitted: await admit("approval-stop", "session-approval-stop"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 32,
+      signal: approvalStop.signal,
+      fetcher: (async () =>
+        calls([
+          block(0, "call-edit", "edit", {
+            path: "allowed/notes.txt",
+            expectedRevision: revision(initialFileText),
+            replacement: "after\n",
+          }),
+          readBlock(1, "call-after"),
+        ])) as typeof fetch,
+    });
+    await approvalEntered;
+    approvalStop.abort();
+    decideApproval(undefined);
+    expect(await approvalRun).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-after", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe(initialFileText);
+    const afterApproval = await continueSession("approval-next", "session-approval-stop");
+    expect(afterApproval.used).toEqual(["call-edit", "call-after"]);
+    expect(afterApproval.answered).toEqual(["call-edit", "call-after"]);
+    expect(afterApproval.payloads[1]).toEqual({ status: "denied", reason: "stopped" });
+
+    // (b) Stop after the first of several calls.
+    const betweenStopped = await runAdmittedBedrockConverseFileLoop({
+      admitted: await admit("between-stop", "session-between-stop"),
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 32,
+      signal: stopAfterRead.signal,
+      fetcher: (async () =>
+        calls([
+          readBlock(0, "call-read-1"),
+          readBlock(1, "call-read-2"),
+          readBlock(2, "call-read-3"),
+        ])) as typeof fetch,
+    });
+    expect(betweenStopped).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-read-1", result: { status: "completed", text: initialFileText } },
+        { callId: "call-read-2", result: { status: "denied", reason: "stopped" } },
+        { callId: "call-read-3", result: { status: "denied", reason: "stopped" } },
+      ],
+    });
+    const afterBetween = await continueSession("between-next", "session-between-stop");
+    const ids = ["call-read-1", "call-read-2", "call-read-3"];
+    expect(afterBetween.used).toEqual(ids);
+    expect(afterBetween.answered).toEqual(ids);
+    expect(afterBetween.payloads[0]).toMatchObject({ status: "completed", text: initialFileText });
+    expect(afterBetween.payloads[2]).toEqual({ status: "denied", reason: "stopped" });
+    expect(readFileSync(file, "utf8")).toBe(initialFileText);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
