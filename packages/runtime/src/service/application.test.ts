@@ -1652,6 +1652,15 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
         name: "edit",
         description: "Replace an authorized text file after user approval and revision checking.",
       },
+      ...(format === "responses"
+        ? [
+            {
+              name: "search",
+              description:
+                "Search a bounded byte range of an authorized UTF-8 file for a literal query.",
+            },
+          ]
+        : []),
     ]),
   );
 }
