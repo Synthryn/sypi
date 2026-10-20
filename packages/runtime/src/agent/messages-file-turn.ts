@@ -413,14 +413,17 @@ async function executeMessagesFileLoop(
       ? result("context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
-  const stop = async (interruptedRequestId?: string): Promise<AdmittedMessagesFileTurnResult> => {
+  const stop = async (
+    interruptedRequestId?: string,
+    reason: "provider-outcome" | "tool-outcome" = "provider-outcome",
+  ): Promise<AdmittedMessagesFileTurnResult> => {
     const details = {
       messages: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await closeStoppedConversation(journal, admitted, interruptedRequestId))
       ? result("stopped", details)
-      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+      : result("reconciliation-required", { reason, ...details });
   };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
@@ -636,6 +639,7 @@ async function executeMessagesFileLoop(
       provider: "messages",
       accountBindingId: selection.accountId,
     });
+    if (execution.status === "stopped") return stop(undefined, "tool-outcome");
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",

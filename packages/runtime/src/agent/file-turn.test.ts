@@ -3019,3 +3019,166 @@ it("Meta Responses replays encrypted tool history without widening file authorit
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("stopping the Responses tool phase keeps paired history for the next message", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-responses-tool-stop-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+    const stopAfterRead = new AbortController();
+    const stoppingJournal: OpenJournal = {
+      ...openedJournal,
+      recordResult: async (scope, effectId, outcome) => {
+        const recorded = await openedJournal.recordResult(scope, effectId, outcome);
+        if (effectId === "call-read-1" && outcome === "completed") stopAfterRead.abort();
+        return recorded;
+      },
+    };
+    let enterApproval!: () => void;
+    let decideApproval!: (approval: undefined) => void;
+    const approvalEntered = new Promise<void>((resolve) => (enterApproval = resolve));
+    const approvalDecision = new Promise<undefined>((resolve) => (decideApproval = resolve));
+    let approvalsRequested = 0;
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        approvalsRequested += 1;
+        enterApproval();
+        return approvalDecision;
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const admit = (sessionId: string, sequenceId: string, text: string) =>
+      admitWithJournal(
+        submitFrame,
+        sequenceId,
+        text,
+        stoppingJournal,
+        owner,
+        workspace,
+        undefined,
+        sessionId,
+      );
+    const selection = { accountId: "account-tool-stop", apiKey: "key-tool-stop", model: "model" };
+    const readCall = (id: string) =>
+      functionCall(`item-${id}`, id, "read", '{"path":"allowed/notes.txt"}');
+    const editCall = functionCall(
+      "item-edit",
+      "call-edit",
+      "edit",
+      JSON.stringify({
+        path: "allowed/notes.txt",
+        expectedRevision: revision("before\n"),
+        replacement: "after\n",
+      }),
+    );
+    const continueSession = async (sessionId: string, sequenceId: string) => {
+      let nextInput: unknown;
+      const next = await runAdmittedResponsesFileLoop({
+        admitted: await admit(sessionId, sequenceId, "keep going"),
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        fetcher: async (_url, init) => {
+          nextInput = requestBody(init)["input"];
+          return syntheticResponse(`${sequenceId}-reply`, [messageItem("reply", "continued")]);
+        },
+      });
+      expect(next).toMatchObject({ status: "completed", text: "continued" });
+      return nextInput as ControlObject[];
+    };
+    const approvalAdmission = await admit("session-approval-stop", "approval-stop", "edit it");
+    const approvalRun = runAdmittedResponsesFileLoop({
+      admitted: approvalAdmission,
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      signal: approvalStop.signal,
+      fetcher: async () =>
+        syntheticResponse("approval-stop-response", [editCall, readCall("call-after-edit")]),
+    });
+    await approvalEntered;
+    approvalStop.abort();
+    decideApproval(undefined);
+    const approvalStopped = await approvalRun;
+    expect(approvalStopped).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-after-edit", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(approvalsRequested).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe("before\n");
+    expect(
+      (await openedJournal.readSubmission(approvalAdmission.admission.scope))?.effects.map(
+        (effect) => [effect.effectId, effect.outcome],
+      ),
+    ).toContainEqual(["call-edit", "cancelled"]);
+    expect(
+      callsAndOutputs(await continueSession("session-approval-stop", "approval-next")),
+    ).toEqual([
+      ["function_call", "call-edit"],
+      ["function_call", "call-after-edit"],
+      ["function_call_output", "call-edit"],
+      ["function_call_output", "call-after-edit"],
+    ]);
+    expect(approvalsRequested).toBe(1);
+
+    // (b) Stop between calls: the finished read stays real, the calls that never ran are refused.
+    const betweenAdmission = await admit("session-between-stop", "between-stop", "read twice");
+    const betweenStopped = await runAdmittedResponsesFileLoop({
+      admitted: betweenAdmission,
+      selection,
+      journal: stoppingJournal,
+      maxModelRequests: 3,
+      signal: stopAfterRead.signal,
+      fetcher: async () =>
+        syntheticResponse("between-stop-response", [
+          readCall("call-read-1"),
+          readCall("call-read-2"),
+          readCall("call-read-3"),
+        ]),
+    });
+    expect(betweenStopped).toMatchObject({
+      status: "stopped",
+      toolResults: [
+        { callId: "call-read-1", result: { status: "completed", text: "before\n" } },
+        { callId: "call-read-2", result: { status: "denied", reason: "policy" } },
+        { callId: "call-read-3", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    const betweenInput = await continueSession("session-between-stop", "between-next");
+    expect(callsAndOutputs(betweenInput)).toEqual([
+      ["function_call", "call-read-1"],
+      ["function_call", "call-read-2"],
+      ["function_call", "call-read-3"],
+      ["function_call_output", "call-read-1"],
+      ["function_call_output", "call-read-2"],
+      ["function_call_output", "call-read-3"],
+    ]);
+    expect(
+      parseResponsesToolOutput(
+        betweenInput.find(
+          (item) => item["type"] === "function_call_output" && item["call_id"] === "call-read-1",
+        ) as ControlObject,
+      ),
+    ).toMatchObject({ output: { status: "completed", text: "before\n" } });
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+const callsAndOutputs = (input: ControlObject[]) =>
+  input
+    .filter((item) => item["type"] === "function_call" || item["type"] === "function_call_output")
+    .map((item) => [item["type"], item["call_id"]]);
+
+// (a) Stop while a call waits for approval: the cancelled call and the untouched siblings pair.
+const approvalStop = new AbortController();

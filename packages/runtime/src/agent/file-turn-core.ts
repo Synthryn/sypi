@@ -323,6 +323,11 @@ export type FileToolBatch =
 
 export type FileToolBatchExecution =
   | { readonly status: "completed"; readonly toolResults: readonly FileTurnToolResult[] }
+  /**
+   * A stop ended the batch with every call settled: ran, or provably never ran and answered with
+   * a no-effect refusal so the provider history stays paired.
+   */
+  | { readonly status: "stopped"; readonly toolResults: readonly FileTurnToolResult[] }
   | { readonly status: "reconcile"; readonly toolResults: readonly FileTurnToolResult[] };
 
 const RESERVED_CALL_IDS = new Set([
@@ -660,8 +665,15 @@ export async function executeFileToolBatch(
   journal?: Journal,
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
-  for (const call of calls) {
-    if (signal?.aborted) return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+  for (const [index, call] of calls.entries()) {
+    if (signal?.aborted) {
+      // Calls that never started have no journal effect; the only result the journal accepts for
+      // them is the no-effect refusal shape.
+      for (const unrun of calls.slice(index)) {
+        toolResults.push(Object.freeze({ callId: unrun.callId, result: notRunResult() }));
+      }
+      return { status: "stopped", toolResults: Object.freeze(toolResults) };
+    }
     let toolResult: ManagedFileToolResult | CommandToolResult | McpToolResult;
     try {
       if (call.kind === "mcp-tool") {
@@ -805,12 +817,42 @@ export async function executeFileToolBatch(
     } catch {
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
+    if (
+      toolResult.status === "reconcile" &&
+      signal?.aborted &&
+      journal &&
+      (await effectCancelled(journal, admitted.admission.scope, call.callId))
+    ) {
+      // The stop cancelled this call before it ran (for example at its approval prompt).
+      toolResult = notRunResult();
+    }
     toolResults.push(Object.freeze({ callId: call.callId, result: toolResult }));
     if (toolResult.status === "reconcile") {
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
   }
   return { status: "completed", toolResults: Object.freeze(toolResults) };
+}
+
+function notRunResult(): McpToolResult {
+  return Object.freeze({ status: "denied", reason: "policy" });
+}
+
+async function effectCancelled(
+  journal: Journal,
+  scope: JournalScope,
+  callId: string,
+): Promise<boolean> {
+  try {
+    const submission = await journal.readSubmission(scope);
+    return (
+      submission?.effects.some(
+        (effect) => effect.effectId === callId && effect.outcome === "cancelled",
+      ) === true
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function serializeFileToolResult(toolResult: ManagedFileToolResult): string {

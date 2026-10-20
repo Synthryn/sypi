@@ -457,6 +457,7 @@ async function executeGenerateContentFileLoop(
   };
   const stop = async (
     interruptedRequestId?: string,
+    reason: "provider-outcome" | "tool-outcome" = "provider-outcome",
   ): Promise<AdmittedGenerateContentFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -464,7 +465,7 @@ async function executeGenerateContentFileLoop(
     };
     return (await closeStoppedConversation(journal, admitted, interruptedRequestId))
       ? result("stopped", details)
-      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+      : result("reconciliation-required", { reason, ...details });
   };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
@@ -710,6 +711,7 @@ async function executeGenerateContentFileLoop(
         [...nativeCallsById].map(([callId, call]) => [callId, call.part] as const),
       ),
     });
+    if (execution.status === "stopped") return stop(undefined, "tool-outcome");
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",

@@ -533,6 +533,7 @@ async function executeTurn(
   };
   const stop = async (
     interruptedRequestId?: string,
+    reason: "provider-outcome" | "tool-outcome" = "provider-outcome",
   ): Promise<AdmittedChatCompletionsFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -540,7 +541,7 @@ async function executeTurn(
     };
     return (await closeStoppedConversation(journal, admitted, interruptedRequestId))
       ? result("stopped", details)
-      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+      : result("reconciliation-required", { reason, ...details });
   };
   const message = admitted.admission.message;
   if (
@@ -760,6 +761,7 @@ async function executeTurn(
       chatCompletionsOptions: options,
       accountBindingId: selection.accountId,
     });
+    if (execution.status === "stopped") return stop(undefined, "tool-outcome");
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",

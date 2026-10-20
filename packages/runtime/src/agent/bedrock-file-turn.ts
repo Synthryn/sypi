@@ -425,6 +425,7 @@ async function executeFileLoop(
   };
   const stop = async (
     interruptedRequestId?: string,
+    reason: "provider-outcome" | "tool-outcome" = "provider-outcome",
   ): Promise<AdmittedBedrockConverseFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -432,7 +433,7 @@ async function executeFileLoop(
     };
     return (await closeStoppedConversation(journal, admitted, interruptedRequestId))
       ? result("stopped", details)
-      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+      : result("reconciliation-required", { reason, ...details });
   };
   const message = admitted.admission.message;
   if (
@@ -653,6 +654,7 @@ async function executeFileLoop(
       bedrockMaxOutputTokens: input.maxOutputTokens,
       accountBindingId: selection.accountId,
     });
+    if (execution.status === "stopped") return stop(undefined, "tool-outcome");
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",

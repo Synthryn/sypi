@@ -549,14 +549,17 @@ async function executeTurn(
       ? result("context-unavailable", details)
       : result("reconciliation-required", { reason: "provider-outcome", ...details });
   };
-  const stop = async (interruptedRequestId?: string): Promise<AdmittedResponsesFileTurnResult> => {
+  const stop = async (
+    interruptedRequestId?: string,
+    reason: "provider-outcome" | "tool-outcome" = "provider-outcome",
+  ): Promise<AdmittedResponsesFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
       toolResults: Object.freeze(toolResults),
     };
     return (await closeStoppedSubmission(journal, admitted, interruptedRequestId))
       ? result("stopped", details)
-      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+      : result("reconciliation-required", { reason, ...details });
   };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
@@ -813,6 +816,7 @@ async function executeTurn(
       model: selection.model,
       accountBindingId: selection.accountId,
     });
+    if (execution.status === "stopped") return stop(undefined, "tool-outcome");
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",
