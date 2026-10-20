@@ -648,6 +648,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.initialApproval || options.initialCommandState?.pendingApproval
       ? "approval"
       : "session";
+  // Set when a pending approval pulled the workspace away from another view.
+  let returnToSessionWhenSettled = false;
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
@@ -2397,6 +2399,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     commandApprovalPending = false;
     commandApprovalStatus =
       !transportAvailable && next ? "Disconnected · approval unavailable" : status;
+    if (!next) returnToSessionIfSettled();
     refreshCommandApprovalView();
     invalidate();
   }
@@ -2547,7 +2550,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     else if (snapshot.activeStop) stopProjectionNeedsResync = true;
     shell.updateSnapshot(runtimeSnapshot);
     if (snapshot.pendingApproval) {
-      view = "approval";
+      showApprovalForPending();
       setApproval(
         snapshot.pendingApproval,
         "User decision required · model output cannot authorize this file change",
@@ -2566,6 +2569,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         disposed || !transportAvailable ? undefined : editor.selectProfile(profile.id),
       );
     }
+  }
+
+  function showApprovalForPending(): void {
+    if (view !== "approval") returnToSessionWhenSettled = true;
+    view = "approval";
+  }
+
+  function returnToSessionIfSettled(): void {
+    if (!returnToSessionWhenSettled || approval || commandApproval || commandResult) return;
+    returnToSessionWhenSettled = false;
+    if (view === "approval") view = "session";
   }
 
   function setApproval(
@@ -2597,6 +2611,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     approval = next;
     approvalPending = false;
     approvalStatus = !transportAvailable && next ? "Disconnected · approval unavailable" : status;
+    if (!next) returnToSessionIfSettled();
     refreshApprovalView();
     invalidate();
     if (!next && (stopProjectionNeedsResync || approvalProjectionNeedsResync)) {
@@ -3162,7 +3177,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Button
                 label="Session"
                 commandId="workspace.session"
-                disabled={sessionViewSelected}
                 {...buttonProps(sessionViewSelected)}
               >
                 {showSelectionMarker && sessionViewSelected ? selection : null}
@@ -3184,7 +3198,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Button
                 label="Approvals"
                 commandId="workspace.approvals"
-                disabled={fileApprovalViewSelected}
                 {...buttonProps(fileApprovalViewSelected)}
               >
                 {showSelectionMarker && fileApprovalViewSelected ? selection : null}
@@ -3196,7 +3209,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 <Button
                   label="Commands"
                   commandId="workspace.commands"
-                  disabled={fileApprovalViewSelected || commandViewSelected}
                   {...buttonProps(commandViewSelected)}
                 >
                   {showSelectionMarker && commandViewSelected ? selection : null}
@@ -3425,6 +3437,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeAdmissionPreview();
     closeModelBrowser();
     closeMcpSettings();
+    returnToSessionWhenSettled = false;
     view = "session";
     invalidate();
   }
@@ -3434,6 +3447,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeGlobalSearch();
     detachSavedUsage();
     if (editorClosed) createEditor();
+    returnToSessionWhenSettled = false;
     view = "profiles";
     invalidate();
   }
@@ -3444,6 +3458,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     detachSavedUsage();
     commandApprovalViewSelected = false;
     view = "approval";
+    returnToSessionWhenSettled = false;
     invalidate();
   }
 
@@ -3453,6 +3468,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     detachSavedUsage();
     commandApprovalViewSelected = true;
     view = "approval";
+    returnToSessionWhenSettled = false;
     refreshCommandApprovalView();
     invalidate();
   }
@@ -3832,7 +3848,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       } else if (envelope.method === "runtime.approval.pending") {
         const next = approvalProjection(params);
         if (!next) return;
-        view = "approval";
+        showApprovalForPending();
         commandApprovalViewSelected = false;
         setApproval(
           next,
@@ -3847,7 +3863,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         if (!next) return;
-        view = "approval";
+        showApprovalForPending();
         commandApprovalViewSelected = true;
         setCommandApproval(next, "User decision required for this exact command");
       } else if (envelope.method === "runtime.command.stop.state") {
@@ -3947,11 +3963,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         commandApprovalPending = false;
         commandApprovalStatus = "Command decision state confirmed by runtime";
         commandApprovalViewSelected = true;
-        view = "approval";
+        showApprovalForPending();
       } else if (commandApproval) {
         commandApproval = null;
         commandApprovalPending = false;
         commandApprovalStatus = "No command approval is pending";
+        returnToSessionIfSettled();
       }
       refreshCommandApprovalView(reconciled);
       invalidate();
@@ -3981,7 +3998,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       shell.updateSnapshot(runtime);
       if (!ownerChanged) refreshSavedSidebar();
       if (pendingApproval) {
-        view = "approval";
+        showApprovalForPending();
         setApproval(
           pendingApproval,
           "User decision required · model output cannot authorize this file change",

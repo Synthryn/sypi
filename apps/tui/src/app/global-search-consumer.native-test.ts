@@ -231,7 +231,15 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     );
     const profilesTarget = renderer.screen.getByRole("button", { name: "Profiles" });
     assert.equal(profilesTarget.node?.state.disabled, false);
-    assert.equal(renderer.screen.queryFocused(), profilesTarget.node?.id);
+    const focused = renderer.screen.queryFocused();
+    assert.ok(
+      focused !== null &&
+        [
+          profilesTarget.node?.id,
+          renderer.screen.getByRole("button", { name: "Session" }).node?.id,
+        ].includes(focused),
+      "focus must stay on the workspace toolbar",
+    );
     await current.click("button", "Search");
     assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
     await renderer.user.idle();

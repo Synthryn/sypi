@@ -575,3 +575,67 @@ void test(
     }
   },
 );
+
+void test(
+  "a notified file approval returns to the session once Stop settles it",
+  { timeout: 20_000 },
+  async () => {
+    const current = fixture();
+    const { renderer, workspace } = current;
+    const pending = encodeRpcNotification("runtime.approval.pending", {
+      approvalId: fileApproval.approvalId,
+      approvalBinding: fileApproval.approvalBinding,
+      operation: "edit",
+      principal: { kind: "model", provider: "responses", model: "model-a" },
+      grantId: fileApproval.grantId,
+      execution,
+      path: fileApproval.path,
+      resourcePath: fileApproval.resourcePath,
+      expectedRevision: fileApproval.expectedRevision,
+      replacementDigest: fileApproval.replacementDigest,
+      replacement: fileApproval.replacement,
+    });
+    const showsSession = () =>
+      renderer.screen.queryByRole("region", { name: "approval details" }) === null &&
+      /Retained completed result/u.test(renderer.screen.captureText());
+    try {
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      workspace.receiveNotification(pending);
+      await renderer.user.idle();
+      assert.ok(workspace.getPendingApproval());
+      assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
+      assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+      await renderer.user.idle();
+      assert.equal(current.stops.length, 1);
+      assert.ok(workspace.getPendingApproval(), "Stop alone must not settle the approval");
+      current.terminal("unrelated-work");
+      await renderer.user.idle();
+      assert.ok(workspace.getPendingApproval());
+      assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
+      current.terminal(target.submissionId);
+      await renderer.user.idle();
+      assert.equal(workspace.getPendingApproval(), null);
+      assert.ok(showsSession(), "settling the approval must return to the session");
+
+      // A later visit to Approvals is the user's choice and stays until they leave it.
+      await current.click("Approvals");
+      assert.equal(showsSession(), false);
+      await current.click("Session");
+      assert.ok(showsSession(), "Session pointer activation");
+      await current.click("Approvals");
+      const session = renderer.screen.getByRole("button", { name: "Session" });
+      assert.ok(session.nodeId);
+      for (let tabs = 0; tabs < 24 && renderer.screen.queryFocused() !== session.nodeId; tabs++) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        await renderer.user.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), session.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+      await renderer.user.idle();
+      assert.ok(showsSession(), "Session keyboard activation");
+      assert.deepEqual(current.decisions, []);
+    } finally {
+      current.dispose();
+    }
+  },
+);
