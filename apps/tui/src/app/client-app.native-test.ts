@@ -2191,7 +2191,10 @@ void test("workspace Stop targets current request and waits for terminal", async
     receiveStoppedTerminal("submission-research", secondExecution);
     await renderer.user.idle();
     assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
-    assert.match(renderer.screen.captureText(), /failed: Stopped · outcome unknown/u);
+    assert.match(
+      renderer.screen.captureText(),
+      /Assistant · outcome unknown\n\s*No reply was saved before Stop/u,
+    );
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {
     assert.equal(renderer.dispose().ok, true);

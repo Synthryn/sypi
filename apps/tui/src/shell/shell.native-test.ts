@@ -303,7 +303,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(renderer.screen.captureText(), /^\s*completed: draft\s*$/mu);
+    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
 
     const firstPending = pending[0];
     assert.ok(firstPending);
@@ -315,7 +315,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(renderer.screen.captureText(), /^\s*completed: draft\s*$/mu);
+    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
 
     shell.updateSnapshot({
       connection: "connected",

@@ -291,7 +291,7 @@ export interface PrivateRuntimeSnapshot {
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
     readonly id: string;
-    readonly kind: "assistant";
+    readonly kind: "assistant" | "user";
     readonly status: "completed" | "failed" | "cancelled";
     readonly title: string;
     readonly content: string;
@@ -1127,6 +1127,7 @@ function assistantDisplayKey(scope: ConversationScope): string {
 }
 
 function visibleTranscriptEntries(
+  profileId: string,
   views: readonly SavedSessionView[],
   currentSubmissionIds: ReadonlySet<string>,
   recovery?: JournalDiscoveryBatch,
@@ -1138,10 +1139,12 @@ function visibleTranscriptEntries(
   const entries: {
     readonly sequence: string;
     readonly submissionId: string;
+    readonly scope: ConversationScope;
     readonly entry: PrivateRuntimeSnapshot["transcript"][number];
     readonly view?: SavedSessionView;
   }[] = views.map((view) => ({
     view,
+    scope: view,
     sequence: view.sequence,
     submissionId: view.submissionId,
     entry: {
@@ -1179,6 +1182,7 @@ function visibleTranscriptEntries(
     entries.push({
       sequence: submission.admissionSequence,
       submissionId: submission.scope.submissionId,
+      scope: { ...submission.scope, profileId },
       entry: {
         id: `interrupted-${digest(submission.scope.submissionId)}`,
         kind: "assistant" as const,
@@ -1203,18 +1207,35 @@ function visibleTranscriptEntries(
 }
 
 function transcript(
+  profileId: string,
   views: readonly SavedSessionView[],
   currentSubmissionIds: ReadonlySet<string>,
   recovery?: JournalDiscoveryBatch,
   assistantText?: ReadonlyMap<string, string>,
+  userText?: ReadonlyMap<string, string>,
 ): PrivateRuntimeSnapshot["transcript"] {
   const visible = visibleTranscriptEntries(
+    profileId,
     views,
     currentSubmissionIds,
     recovery,
     assistantText,
-  ).map(({ entry }) => entry);
-  if (!recovery?.truncated) return visible;
+  ).flatMap(({ scope, entry }) => {
+    const content = userText?.get(assistantDisplayKey(scope));
+    return content === undefined
+      ? [entry]
+      : [
+          {
+            id: `user-${scope.submissionId}`,
+            kind: "user" as const,
+            status: "completed" as const,
+            title: "you",
+            content,
+          },
+          entry,
+        ];
+  });
+  if (!recovery?.truncated) return visible.slice(-MAX_HISTORY_ENTRIES);
   return [
     ...visible,
     {
@@ -1314,6 +1335,7 @@ function makeSnapshotFor(
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
   recovery?: JournalDiscoveryBatch,
   assistantText?: ReadonlyMap<string, string>,
+  userText?: ReadonlyMap<string, string>,
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
@@ -1356,10 +1378,12 @@ function makeSnapshotFor(
     profile: { id: session.profile.id, label: session.profile.displayName },
     profiles,
     transcript: transcript(
+      session.profile.id,
       persisted,
       new Set(session.projection.submissions.map((submission) => submission.submissionId)),
       recovery,
       assistantText,
+      userText,
     ),
     providerLabel:
       provider?.label ??
@@ -1575,7 +1599,38 @@ export async function startPrivateRuntimeApplication(
     throw new Error("could not open the private runtime journal", { cause: error });
   }
   const assistantText = new Map<string, string>();
+  const userText = new Map<string, string>();
   let assistantWindowGeneration = 0;
+  async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const page = await Promise.race([
+        journal.pageConversationText({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+          profileId: scope.profileId,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("user display read timed out")), 500);
+        }),
+      ]);
+      if (generation !== assistantWindowGeneration) return;
+      const first = page?.messages.find((part) => part.kind === "user-message");
+      let text = "";
+      for (const part of page?.messages ?? []) {
+        if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
+        text += part.text;
+      }
+      if (text.length === 0) userText.delete(assistantDisplayKey(scope));
+      else userText.set(assistantDisplayKey(scope), text.slice(0, MAX_HISTORY_TEXT));
+    } catch {
+      // Display readback must never block the turn; the user turn is simply omitted.
+      if (generation === assistantWindowGeneration) userText.delete(assistantDisplayKey(scope));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function refreshAssistantText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -1620,6 +1675,7 @@ export async function startPrivateRuntimeApplication(
     if (current !== session) return;
     const generation = ++assistantWindowGeneration;
     const visible = visibleTranscriptEntries(
+      current.profile.id,
       views.loadSessionView(current.identity),
       new Set(current.projection.submissions.map((submission) => submission.submissionId)),
       startupRecovery.get(current.profile.id),
@@ -1629,10 +1685,16 @@ export async function startPrivateRuntimeApplication(
     );
     const keys = new Set(needed.map(assistantDisplayKey));
     for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
+    const userKeys = new Set(visible.map(({ scope }) => assistantDisplayKey(scope)));
+    for (const key of userText.keys()) if (!userKeys.has(key)) userText.delete(key);
     for (const view of needed) {
       if (generation !== assistantWindowGeneration) return;
       if (!assistantText.has(assistantDisplayKey(view)))
         await refreshAssistantText(view, generation);
+    }
+    for (const { scope } of visible) {
+      if (generation !== assistantWindowGeneration) return;
+      if (!userText.has(assistantDisplayKey(scope))) await refreshUserText(scope, generation);
     }
   }
   function snapshotFor(
@@ -1655,6 +1717,7 @@ export async function startPrivateRuntimeApplication(
       activeStop,
       startupRecovery.get(session.profile.id),
       assistantText,
+      userText,
     );
   }
   const activeSessions = new Set<string>();

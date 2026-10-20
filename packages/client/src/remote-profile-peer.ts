@@ -518,7 +518,7 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       if (
         !record(entry) ||
         !text(entry["id"]) ||
-        entry["kind"] !== "assistant" ||
+        (entry["kind"] !== "assistant" && entry["kind"] !== "user") ||
         !text(entry["title"]) ||
         typeof entry["content"] !== "string"
       ) {
@@ -527,6 +527,17 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       const status = entry["status"];
       if (status !== "completed" && status !== "failed" && status !== "cancelled")
         throw new Error("private runtime returned an invalid transcript status");
+      if (entry["kind"] === "user") {
+        if (status !== "completed")
+          throw new Error("private runtime returned an invalid transcript status");
+        return {
+          id: entry["id"],
+          kind: "user" as const,
+          status: "completed" as const,
+          title: entry["title"],
+          content: entry["content"],
+        };
+      }
       return {
         id: entry["id"],
         kind: "assistant" as const,

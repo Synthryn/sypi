@@ -4147,6 +4147,13 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(transcript(reopenedOriginal)).toContainEqual(
         expect.objectContaining({ status: "cancelled", content: progress }),
       );
+      expect(transcript(reopenedOriginal).map((entry) => object(entry)["kind"])).toEqual([
+        "user",
+        "assistant",
+      ]);
+      expect(transcript(reopenedOriginal)[0]).toMatchObject({
+        content: "edit before the stopped provider request",
+      });
       expect(
         savedViews
           .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
@@ -4163,6 +4170,16 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       );
       expect(transcript(reopenedIndependent)).toContainEqual(
         expect.objectContaining({ status: "completed", content: finalText }),
+      );
+      // Another profile's user text must never appear in this profile's history.
+      expect(JSON.stringify(transcript(reopenedIndependent))).toContain(
+        "complete an independent session",
+      );
+      expect(JSON.stringify(transcript(reopenedIndependent))).not.toContain(
+        "edit before the stopped provider request",
+      );
+      expect(JSON.stringify(transcript(reopenedPending))).not.toContain(
+        "complete an independent session",
       );
       expect(requests).toHaveLength(finalRequestCount);
     } finally {
@@ -4299,9 +4316,10 @@ it("private detach policy preserves work ownership across user reconnect", async
       credentialPath: defaultApplication.credentialPaths.user,
     });
     const defaultCompleted = object(result(await rpc(defaultReconnect, "client.runtime.open", {})));
-    expect(transcript(defaultCompleted)).toContainEqual(
-      expect.objectContaining({ status: "completed", content: finalText }),
-    );
+    expect(transcript(defaultCompleted)).toMatchObject([
+      { kind: "user", content: "continue after user disconnect" },
+      { kind: "assistant", status: "completed", content: finalText },
+    ]);
     expect(defaultRequests).toHaveLength(1);
     await defaultReconnect.close();
     defaultReconnect = undefined;

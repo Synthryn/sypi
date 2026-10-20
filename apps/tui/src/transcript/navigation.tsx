@@ -1,8 +1,32 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource } from "sytui";
-import { AgentStream, Button, Stack, Text } from "sytui/ui";
-import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { Button, Stack, Text, Transcript, type TranscriptEntry } from "sytui/ui";
+import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
+
+/** Status appears once as the row label, never inside the body text. */
+function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
+  if (entry.kind === "user")
+    return { id: entry.id, content: entry.content, kind: "plain", label: "You", role: "user" };
+  const outcomeUnknown = entry.title === "outcome unknown" || entry.title === "interrupted work";
+  const state =
+    entry.status === "running"
+      ? " · running"
+      : entry.status === "cancelled"
+        ? " · stopped"
+        : entry.status === "failed"
+          ? outcomeUnknown
+            ? " · outcome unknown"
+            : " · failed"
+          : "";
+  return {
+    id: entry.id,
+    content: entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`,
+    kind: entry.kind === "tool" ? "plain" : "markdown",
+    label: `Assistant${state}`,
+    role: entry.kind === "assistant" ? "assistant" : entry.kind === "tool" ? "tool" : "system",
+  };
+}
 
 function sameScope(left: RuntimeClientSnapshot, right: RuntimeClientSnapshot): boolean {
   return (
@@ -108,12 +132,10 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
                 : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer captured entries" : ""}`
           }
         />
-        <AgentStream
+        <Transcript
           columns={columns}
-          entries={snapshot.transcript}
+          entries={snapshot.transcript.slice(offset, offset + windowSize).map(transcriptRow)}
           maxMaterialized={windowSize}
-          offset={offset}
-          followTail={following}
           label="Captured transcript"
           emptyLabel="No captured messages"
         />

@@ -740,6 +740,27 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const read = options.profilePeer.getSavedSidebar?.(runtimeSnapshot.profile.id);
       return read?.state.profileId === runtimeSnapshot.profile.id ? read : undefined;
     },
+    (admitted) => {
+      if (
+        disposed ||
+        admitted.profileId !== runtimeSnapshot.profile.id ||
+        !sameHistoryIdentity(admitted.identity, runtimeSnapshot.projection.identity)
+      )
+        return;
+      const id = `user-${admitted.submissionId}`;
+      if (runtimeSnapshot.transcript.some((entry) => entry.id === id)) return;
+      const user = {
+        id,
+        kind: "user" as const,
+        status: "completed" as const,
+        title: "you",
+        content: admitted.text.slice(0, 4_096),
+      };
+      const entries = [...runtimeSnapshot.transcript];
+      const reply = entries.findIndex((entry) => entry.id === `assistant-${admitted.submissionId}`);
+      entries.splice(reply < 0 ? entries.length : reply, 0, user);
+      session.updateRuntimeSnapshot({ ...runtimeSnapshot, transcript: entries.slice(-32) });
+    },
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;
@@ -3785,7 +3806,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             : params["status"] === "stopped"
               ? stoppedCleanly
                 ? "Stopped before any reply"
-                : "Stopped · outcome unknown"
+                : "No reply was saved before Stop"
               : (existing?.content ?? "Run finished without a saved reply");
         const next: RuntimeClientSnapshot = {
           ...runtimeSnapshot,
@@ -3800,7 +3821,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   : stoppedCleanly
                     ? "cancelled"
                     : "failed",
-              title: "assistant",
+              title:
+                params["status"] === "stopped" && !stoppedCleanly ? "outcome unknown" : "assistant",
               content,
             },
           ],

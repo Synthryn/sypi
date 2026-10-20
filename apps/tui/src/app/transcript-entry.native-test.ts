@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
-import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcNotification,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
@@ -201,6 +204,47 @@ void test("workspace transcript keeps a paused reader through stream updates and
     assert.equal(current.sent.length, 0);
     assert.equal(current.decisions.length, 0);
     assert.deepEqual(current.resyncs, []);
+  } finally {
+    current.dispose();
+  }
+});
+
+void test("workspace shows the user's message only once the runtime admits it", async () => {
+  const current = fixture();
+  const submit = async (text: string) => {
+    const input = current.renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.ok((await current.renderer.user.clickTarget(input)).ok);
+    assert.ok((await current.renderer.user.text(text)).ok);
+    assert.ok((await current.renderer.user.keyboard({ key: "Enter" })).ok);
+    await current.idle();
+  };
+  try {
+    await submit("refused question");
+    assert.equal(current.sent.length, 1);
+    assert.doesNotMatch(current.text(), /^\s*You\s*$/mu);
+
+    await submit("admitted question");
+    assert.equal(current.sent.length, 2);
+    assert.doesNotMatch(current.text(), /^\s*You\s*$/mu);
+    const request = parseRpcEnvelope(current.sent[1] as Uint8Array);
+    assert.equal(request.kind, "request");
+    const submissionId = (request.params as { sequenceId: string }).sequenceId;
+    const admitted = current.workspace.session.receiveEventFrames([
+      new TextEncoder().encode(
+        `${JSON.stringify({
+          kind: "event",
+          version: { major: 1, minor: 0 },
+          identity: current.workspace.session.snapshot?.projection.identity,
+          cursor: "1",
+          event: { kind: "submission.accepted", submissionId, disposition: "started", execution },
+        })}\n`,
+      ),
+    ]);
+    assert.equal(admitted.status, "applied");
+    await current.idle();
+    assert.match(current.text(), /^\s*You\s*$/mu);
+    assert.match(current.text(), /^\s*admitted question\s*$/mu);
+    assert.doesNotMatch(current.text(), /refused question\s*$/mu);
   } finally {
     current.dispose();
   }

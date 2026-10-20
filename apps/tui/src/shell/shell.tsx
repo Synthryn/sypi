@@ -30,13 +30,29 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 
-export type RuntimeTranscriptEntry = NonNullable<AgentStreamProps["entries"]>[number];
+export type RuntimeTranscriptEntry =
+  | NonNullable<AgentStreamProps["entries"]>[number]
+  | {
+      readonly id: string;
+      readonly kind: "user";
+      readonly status: "completed";
+      readonly title?: string;
+      readonly content: string;
+    };
 
 export interface RuntimeClientSnapshot {
   readonly connection: "connected" | "disconnected";
   readonly profile: { readonly id: string; readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
+}
+
+/** The runtime accepted this exact submitted text for the captured profile and session. */
+export interface RuntimeUserAdmission {
+  readonly submissionId: string;
+  readonly text: string;
+  readonly profileId: string;
+  readonly identity: EventProjection["identity"];
 }
 
 export interface RuntimeClientAdmissionUncertain {
@@ -88,6 +104,7 @@ export function createRuntimeClientShell(
   presentation: "full" | "minimal" = "full",
   submitKey?: MultilineComposerOptions["submitKey"],
   getSavedSidebar?: () => PrivateSavedSidebarRead | undefined,
+  onUserAdmitted?: (admitted: RuntimeUserAdmission) => void,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -399,23 +416,6 @@ export function createRuntimeClientShell(
           columns={columns}
           rows={rows}
           label="SyPi runtime client"
-          navbar={
-            <Stack
-              {...fullSurfaceStyle(palette.raised)}
-              className={cx("row", "gap-1", "bg-raised")}
-              direction="row"
-              gap={1}
-            >
-              <Text
-                {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
-                text="SyPi"
-              />
-              {columns > 20 ? (
-                <Text {...textProps(palette.muted, "fg-muted", "muted")} text="runtime session" />
-              ) : null}
-            </Stack>
-          }
-          navbarLabel="runtime client header"
           sidebarLabel="session details"
           sidebarOpen={false}
           sidebarWidth={20}
@@ -622,6 +622,16 @@ export function createRuntimeClientShell(
       if (!accepted) return;
       // Admission allocates its own execution; the trusted history and submission key bind it to this request.
       admissionObserved = true;
+      // Deferred so the client can extend its transcript outside this snapshot notification.
+      queueMicrotask(() => {
+        if (!disposed)
+          onUserAdmitted?.({
+            submissionId,
+            text,
+            profileId: captured.profile.id,
+            identity: captured.projection.identity,
+          });
+      });
       if (pendingAdmission?.sequenceId === submissionId) pendingAdmission = undefined;
       if (draftContentRevision === draftRevisionAtSubmit && draft.snapshot.value === text) {
         draft.setValue("");
