@@ -26,6 +26,16 @@ function plainJson(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
 
+// The guarded draft opens over a promise chain that renderer idling does not drain.
+async function untilProfileDraftOpen(renderer: ReturnType<typeof testRender>): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (/Updating whole profile draft/u.test(renderer.screen.captureText())) {
+    assert.ok(Date.now() < deadline, "profile draft did not open within 5000ms");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.ok((await renderer.user.idle()).ok);
+  }
+}
+
 function assertSearchInvoker(renderer: ReturnType<typeof testRender>): string {
   const opener = renderer.screen.getByRole("button", { name: "Search profile settings" });
   assert.ok(opener.nodeId);
@@ -590,6 +600,7 @@ void test(
     });
     await editor.source.whenIdle();
     assert.ok((await renderer.user.idle()).ok);
+    await untilProfileDraftOpen(renderer);
     const before = plainJson(peer.resolveDraft(child.profile.id));
     const savedBefore = plainJson(catalog.loadProfile(child.profile.id));
     async function click(name: string) {
@@ -710,6 +721,7 @@ void test(
     editor.updateSelectedProfile({ id: parent.profile.id, label: "Parent" });
     await editor.source.whenIdle();
     assert.ok((await renderer.user.idle()).ok);
+    await untilProfileDraftOpen(renderer);
     await click("Search profile settings");
     await query("Dark appearance");
     assert.ok(
@@ -727,9 +739,13 @@ void test(
     editor.source.invalidate();
     await editor.source.whenIdle();
     assert.ok((await renderer.user.idle()).ok);
-    assert.equal(renderer.screen.getByRole("button", { name: "Save" }).node?.state.disabled, true);
+    assert.equal(
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
+        .disabled,
+      true,
+    );
     const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
     );
     assert.ok(save.ok);
     assert.equal(save.value.command, null);

@@ -136,6 +136,26 @@ function assertVisibleContext(frame: string, label: string, value: string): void
   );
 }
 
+// Runtime context sits behind a details dialog; assert its fields while the dialog is open.
+async function inContextDetails(
+  renderer: ReturnType<typeof testRender>,
+  inspect: (frame: string) => void,
+): Promise<void> {
+  const open = await renderer.user.clickTarget(
+    renderer.screen.getByRole("button", { name: "Runtime context details" }),
+  );
+  assert.equal(open.ok, true);
+  await renderer.user.idle();
+  assert.ok(renderer.screen.getByRole("dialog", { name: "Runtime context details" }));
+  inspect(renderer.screen.captureText());
+  const close = await renderer.user.clickTarget(
+    renderer.screen.getByRole("button", { name: "Close runtime context details" }),
+  );
+  assert.equal(close.ok, true);
+  await renderer.user.idle();
+  assert.equal(renderer.screen.queryByRole("dialog", { name: "Runtime context details" }), null);
+}
+
 function visibleColumn(frame: string, text: string): number {
   const line = frame.split(/\r?\n/u).find((row) => row.includes(text));
   assert.ok(line, `missing visible cell text: ${text}`);
@@ -181,7 +201,7 @@ void test("client draft survives runtime events and disconnection", async (testC
   });
   const renderer = testRender(shell.source, {
     viewport: { columns: 40, rows: 32 },
-    actions: { "message.submit": () => shell.submit() },
+    actions: { ...shell.actions, "message.submit": () => shell.submit() },
   });
 
   try {
@@ -192,13 +212,15 @@ void test("client draft survives runtime events and disconnection", async (testC
       normalizedFrame(wideFrame).includes("Runtime-owned answer"),
       `40-column native cell frame:\n${wideFrame}`,
     );
-    assertVisibleContext(wideFrame, "profile", "Work");
-    assertVisibleContext(wideFrame, "profile", "profile-1");
-    assertVisibleContext(wideFrame, "active run", "run-1");
-    assertVisibleContext(wideFrame, "generation", "generation-1");
+    await inContextDetails(renderer, (frame) => {
+      assertVisibleContext(frame, "profile", "Work");
+      assertVisibleContext(frame, "profile", "profile-1");
+      assertVisibleContext(frame, "active run", "run-1");
+      assertVisibleContext(frame, "generation", "generation-1");
+      assert.ok(visibleColumn(frame, "Work") < 40);
+    });
     assertVisibleContext(wideFrame, "1 pending", "approval-1");
     assertVisibleContext(wideFrame, "1 pending", "run run-1");
-    assert.ok(visibleColumn(wideFrame, "Work") < 40);
     assert.ok(visibleColumn(wideFrame, "Runtime-owned") < 40);
     assert.equal(renderer.screen.queryByRole("button", { name: /approve|install|grant/iu }), null);
 
@@ -296,9 +318,13 @@ void test("client draft survives runtime events and disconnection", async (testC
     });
     await shell.source.whenIdle();
     assert.equal(shell.draft.snapshot.value, draftText);
-    assert.match(renderer.screen.captureText(), /Disconnected/u);
-    assert.match(renderer.screen.captureText(), /Research/u);
-    assert.match(renderer.screen.captureText(), /profile-2/u);
+    // The second send is still unacknowledged, so its status outranks the disconnection notice.
+    assert.match(renderer.screen.captureText(), /Sending message/u);
+    assert.match(renderer.screen.captureText(), /disconnected/u);
+    await inContextDetails(renderer, (frame) => {
+      assertVisibleContext(frame, "profile", "Research");
+      assertVisibleContext(frame, "profile", "profile-2");
+    });
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
@@ -345,18 +371,22 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(compactFrame, /^\s*hint: draft\s*$/mu);
-    assertVisibleContext(compactFrame, "profile", "Research");
-    assertVisibleContext(compactFrame, "profile", "profile-2");
-    assertVisibleContext(compactFrame, "active run", "run-2");
-    assertVisibleContext(compactFrame, "generation", "generation-2");
+    assert.match(compactFrame, /^\s*draft\s*$/mu);
+    await inContextDetails(renderer, (frame) => {
+      assertVisibleContext(frame, "profile", "Research");
+      assertVisibleContext(frame, "profile", "profile-2");
+      assertVisibleContext(frame, "active run", "run-2");
+      assertVisibleContext(frame, "generation", "generation-2");
+    });
     assert.equal(shell.draft.snapshot.value, draftText);
     secondPending.resolve();
     await shell.source.whenIdle();
     await renderer.user.idle();
     assert.equal(shell.draft.snapshot.value, "");
     assert.equal(renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value, "");
-    assert.match(renderer.screen.captureText(), /^\s*hint: draft\s*$/mu);
+    // The runtime-owned entry stays in the transcript once the composer draft is consumed.
+    assert.equal((await renderer.user.resize({ columns: 40, rows: 32 })).ok, true);
+    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
   } catch (cause) {
     const composer = renderer.screen.queryByRole("textbox", { name: "Message input" });
     const transcript = renderer.screen.queryByRole("region", { name: "runtime transcript" });

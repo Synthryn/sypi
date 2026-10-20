@@ -179,7 +179,7 @@ function fixture(withDecision: boolean | "file" = false) {
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
-      viewport: { columns: 110, rows: 48 },
+      viewport: { columns: 110, rows: 44 },
       actions: workspace.actions,
     });
   } catch (cause) {

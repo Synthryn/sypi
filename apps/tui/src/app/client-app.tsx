@@ -3335,7 +3335,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         );
         // Return this same resolved tree so downstream discovery cannot evaluate factories twice.
         rendered = resolveViewportTree(
-          <>
+          <Stack className="col w-full h-full" direction="column" gap={0}>
             {renderedWorkspace}
             {renderedSearch ?? null}
             {renderSavedUsageSelector(viewport.columns)}
@@ -3343,7 +3343,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             {savedUsageActionError ? (
               <Text text="Saved usage action failed; close and reopen to retry." />
             ) : null}
-          </>,
+          </Stack>,
           { viewport },
         );
       } finally {

@@ -108,6 +108,11 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
         saves.push(id);
         return peer.saveDraft(id);
       },
+      saveProfileEditor(id, guard) {
+        saves.push(id);
+        if (!peer.saveProfileEditor) throw new Error("guarded save unavailable");
+        return peer.saveProfileEditor(id, guard);
+      },
       ...(profileNavigation
         ? {
             listProfiles: () => profiles.filter((profile) => !deletes.includes(profile.id)),
@@ -215,7 +220,7 @@ void test(
     await f.click("Dark appearance", "switch");
     const draftA = structuredClone(f.catalog.getDraft("settings-host", "work"));
     f.held.add("profile.save");
-    await f.click("Save");
+    await f.click("Save ALL profile changes");
     const saveA = f.captured.get("profile.save");
     assert.ok(saveA);
     await f.click("Delete profile");
@@ -248,13 +253,15 @@ void test(
     assert.deepEqual(f.deletes, []);
     assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
     await f.click("Dark appearance", "switch");
-    await f.click("Save");
+    await f.click("Save ALL profile changes");
     assert.deepEqual(f.saves, ["other"]);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "other"), false);
     assert.equal(
       f.catalog.resolve("settings-host", "other").sections.appearance.values["theme"],
       "dark",
     );
+    // Saving completes the draft; reopen the editor before deleting.
+    await f.click("Open profile editor");
     await f.click("Delete profile");
     const confirmB = f.workspace.actions["profile.delete.confirm"];
     assert.ok(confirmB);
@@ -301,7 +308,7 @@ void test(
     await f.click("Dark appearance", "switch");
     const draft = structuredClone(f.catalog.getDraft("settings-host", "work"));
     f.held.add("profile.save");
-    await f.click("Save");
+    await f.click("Save ALL profile changes");
     const savedInput = f.captured.get("profile.save");
     assert.ok(savedInput);
     assert.equal(savedInput.inputRoute, "pointer");
@@ -312,7 +319,10 @@ void test(
     assert.ok(keyboardInput);
     assert.equal(keyboardInput.inputRoute, "keyboard");
     await f.resize(70);
-    assert.equal(f.renderer.screen.queryByRole("button", { name: "Save" }), null);
+    assert.equal(
+      f.renderer.screen.queryByRole("button", { name: "Save ALL profile changes" }),
+      null,
+    );
     const hiddenSave = f.workspace.actions["profile.save"];
     assert.ok(hiddenSave);
     await hiddenSave(savedInput);
@@ -327,7 +337,7 @@ void test(
     assert.deepEqual(structuredClone(f.catalog.getDraft("settings-host", "work")), draft);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
     f.held.add("profile.save");
-    await f.click("Save");
+    await f.click("Save ALL profile changes");
     const freshInput = f.captured.get("profile.save");
     assert.ok(freshInput);
     assert.equal(freshInput.inputRoute, "pointer");

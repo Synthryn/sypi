@@ -240,6 +240,11 @@ function fixture(mode: "full" | "minimal", configured = true) {
         publications.push(`save:${id}`);
         return base.saveDraft(id);
       },
+      saveProfileEditor: (id, guard) => {
+        publications.push(`save:${id}`);
+        if (!base.saveProfileEditor) throw new Error("guarded save unavailable");
+        return base.saveProfileEditor(id, guard);
+      },
       saveDraftAsCopy: (id, name) => {
         publications.push(`copy:${id}`);
         return base.saveDraftAsCopy(id, name);
@@ -275,6 +280,14 @@ function fixture(mode: "full" | "minimal", configured = true) {
     const result = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
     assert.ok(result.ok);
     assert.equal(result.value.pointer?.activated, true);
+    await idle();
+  }
+  // A control the editor already disables must stay inert when pressed.
+  async function pressUnavailable(role: "button", name: string) {
+    const target = renderer.screen.getByRole(role, { name });
+    assert.equal(target.node?.state.disabled, true, `${name} must be unavailable`);
+    const result = await renderer.user.clickTarget(target);
+    assert.ok(result.ok);
     await idle();
   }
   async function focus(role: "button" | "textbox" | "listitem", name: string) {
@@ -340,6 +353,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
     stops,
     idle,
     click,
+    pressUnavailable,
     focus,
     enter,
     open,
@@ -485,7 +499,7 @@ void test("workspace model browser preserves active work and destination drafts"
       assert.match(renderer.screen.captureText(), /Retained model transcript/u);
       assert.match(renderer.screen.captureText(), /Admitted task continued/u);
       await current.click("button", "Profiles");
-      await current.click("button", "Save");
+      await current.click("button", "Save ALL profile changes");
       assert.deepEqual(current.publications, ["save:work"]);
       assert.equal(
         current.catalog.resolve("saved-observer", "work").sections.authReferences.values[
@@ -516,19 +530,21 @@ void test("workspace model browser fences stale context and holds uncertain draf
     await current.click("button", "Close");
     await current.click("button", "Profiles");
     assert.match(renderer.screen.captureText(), /Destination update pending/u);
-    await current.click("button", "Save");
+    await current.pressUnavailable("button", "Save ALL profile changes");
     await current.click("textbox", "New profile name");
     assert.ok((await renderer.user.fill("Destination copy")).ok);
     await current.idle();
-    await current.click("button", "Save as copy");
+    await current.pressUnavailable("button", "Save as copy");
     await current.click("button", "Close editor");
-    await current.click("button", "Save and close");
+    // Closing is refused outright, so no save-and-close prompt can reach the peer.
+    assert.equal(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+    assert.ok(renderer.screen.getByRole("button", { name: "Close editor" }));
+    assert.match(renderer.screen.captureText(), /Destination update pending/u);
     assert.deepEqual(
       current.publications,
       [],
       "all actual publication entry points must stop before the peer",
     );
-    await current.click("button", "Cancel");
     current.release();
     await assert.rejects(heldSelection, /synthetic response lost after destination mutation/u);
     assert.ok((await current.idle()).ok);
@@ -541,15 +557,17 @@ void test("workspace model browser fences stale context and holds uncertain draf
     );
     await current.click("button", "Saved profiles");
     await current.click("option", "personal");
-    await current.click("button", "Save");
+    await current.click("button", "Save ALL profile changes");
     assert.deepEqual(
       current.publications,
       ["save:personal"],
       "an unrelated profile remains publishable",
     );
+    // A saved draft completes the editor; reopen it before switching profiles.
+    await current.click("button", "Open profile editor");
     await current.click("button", "Saved profiles");
     await current.click("option", "work");
-    await current.click("button", "Save");
+    await current.pressUnavailable("button", "Save ALL profile changes");
     assert.deepEqual(
       current.publications,
       ["save:personal"],
@@ -560,7 +578,8 @@ void test("workspace model browser fences stale context and holds uncertain draf
     assert.ok(renderer.screen.queryByText(/Draft read back/u));
     await current.click("button", "Close");
     await current.click("button", "Profiles");
-    await current.click("button", "Save");
+    await current.click("button", "Save ALL profile changes");
+    await current.click("button", "Open profile editor");
     await current.click("textbox", "New profile name");
     assert.ok((await renderer.user.fill("Recovered destination copy")).ok);
     await current.idle();

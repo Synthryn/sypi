@@ -339,6 +339,14 @@ void test(
               true,
             );
             assert.equal((await renderer.user.idle()).ok, true);
+            // The guarded draft opens over the runtime transport and keeps the fields disabled
+            // until it settles; yield real I/O turns until it does.
+            const deadline = Date.now() + 5_000;
+            while (!/Save ALL profile changes to publish/u.test(renderer.screen.captureText())) {
+              assert.ok(Date.now() < deadline, "profile draft did not open within 5000ms");
+              await new Promise<void>((resolve) => setImmediate(resolve));
+              assert.equal((await renderer.user.idle()).ok, true);
+            }
             const nameInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
             assert.equal((await renderer.user.clickTarget(nameInput)).ok, true);
             assert.equal((await renderer.user.text("Studio draft")).ok, true);

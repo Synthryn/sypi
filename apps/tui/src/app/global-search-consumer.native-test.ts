@@ -277,14 +277,15 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     await current.click("button", "Search");
     await current.query("@profiles work");
     const resultBeforeModal = current.retainResult();
-    const openDelete = workspace.actions["profile.delete.request"];
-    assert.ok(openDelete);
-    const opening = openDelete();
+    // Profile controls are fenced while Search is open, so dismiss it before the modal.
+    assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
+    await current.click("button", "Delete profile");
     const refused = resultBeforeModal();
     assert.deepEqual(current.selectedProfiles, ["personal"]);
     assert.deepEqual(current.draftOperations, []);
     assert.equal(workspace.session.snapshot?.profile.id, "personal");
-    await opening;
     await refused;
     await renderer.user.idle();
     assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));

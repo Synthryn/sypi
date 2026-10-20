@@ -971,8 +971,28 @@ void test("client workspace preserves drafts across runtime and profile navigati
     }).node?.bounds;
     assert.match(currentSession, /Research runtime context/u);
     assert.match(currentSession, /Research/u);
-    assert.match(currentSession, /run-research/u);
-    assert.match(currentSession, /generation-research/u);
+    // At this width the runtime context sits behind its details dialog.
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Runtime context details" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    const contextDetails = renderer.screen.captureText();
+    assert.match(contextDetails, /run-research/u);
+    assert.match(contextDetails, /generation-research/u);
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Close runtime context details" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
     assert.match(currentSession, /keep this message/u);
     assert.equal(sentFrames.length, 0);
 
@@ -1062,7 +1082,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Save and close" }),
+          renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
         )
       ).ok,
       true,
@@ -1102,7 +1122,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Discard changes" }),
+          renderer.screen.getByRole("button", { name: "Discard ALL profile changes and close" }),
         )
       ).ok,
       true,

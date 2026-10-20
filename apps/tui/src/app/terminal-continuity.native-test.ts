@@ -78,6 +78,10 @@ void test(
       acknowledgeA = resolve;
     });
     let serveFresh = false;
+    let refreshServed!: () => void;
+    const refreshRequested = new Promise<void>((resolve) => {
+      refreshServed = resolve;
+    });
     const workspace = createClientWorkspace({
       initialSnapshotFrame: initial.frame,
       initialSnapshot: initial.runtime,
@@ -86,7 +90,10 @@ void test(
       profilePeer: createProfileEditorPeer(catalog(), "decision-order-client"),
       requestResync: (reason) => {
         resyncs.push(reason);
-        if (serveFresh) workspace.updateSnapshot(fresh.runtime, fresh.frame, nextApproval, target);
+        if (serveFresh) {
+          workspace.updateSnapshot(fresh.runtime, fresh.frame, nextApproval, target);
+          if (reason === "runtime-pending-approval-refresh") refreshServed();
+        }
       },
       sendFrame: async () => {
         throw new Error("file decisions must not submit a turn");
@@ -145,6 +152,8 @@ void test(
       assert.equal(decisions.length, 1);
       serveFresh = true;
       acknowledgeA();
+      // The acknowledgement settles through several promise hops before the refresh is requested.
+      await refreshRequested;
       await renderer.user.idle();
       assert.deepEqual(
         [...resyncs],
