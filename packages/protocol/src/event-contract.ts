@@ -509,13 +509,14 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
 function receiptsMatchState(receipts: readonly Receipt[], state: EventProjectionState): boolean {
   // Walk the retained tail backwards: older queued/waiting receipts describe prior, not final state.
   const prior = mutableState(state);
+  let runtimeReceiptSeen = false;
   for (let index = receipts.length - 1; index >= 0; index--) {
     const receipt = receipts[index];
     if (!receipt) return false;
     const event = receipt.frame.event;
     if (event.kind === "runtime.quiescence") {
-      if (prior.runtime !== "unknown" && prior.runtime !== event.state) return false;
-      prior.runtime = "unknown";
+      if (!runtimeReceiptSeen && prior.runtime !== event.state) return false;
+      runtimeReceiptSeen = true;
     } else if (event.kind === "stream.completed") {
       if (!prior.completedStreams.delete(executionKey(event.execution))) return false;
     } else if (event.kind === "approval.waiting") {

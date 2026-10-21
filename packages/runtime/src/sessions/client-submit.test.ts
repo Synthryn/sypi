@@ -14,7 +14,7 @@ import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profile
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { openJournal, type Journal, type QueueJournal } from "../storage/journal.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
-import { createClientSubmitHandler } from "./client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {
@@ -39,6 +39,7 @@ function profiles(): ProfileDraftCatalog {
   };
   const entries = new Map<string, ProfileEntry>([
     ["profile-a", { status: "available", definition }],
+    ["profile-b", { status: "available", definition: { ...definition, id: "profile-b" } }],
   ]);
   return new ProfileDraftCatalog({
     profiles: entries,
@@ -60,7 +61,7 @@ function request(
   rpcId: RpcId,
   sequenceId: string,
   text: string,
-  selectionRevision = execution.configRevision,
+  selectionRevision = issueClientSelectionToken({ identity, clientId: "client-a", execution }),
 ) {
   return encodeRpcRequest("client.session.submit", rpcId, {
     sequenceId,
@@ -132,21 +133,36 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     );
     expect(statusOf(stale.response, "rpc-stale")).toBe("conflict");
 
-    const forged = await submit(
-      encodeRpcRequest("client.session.submit", "rpc-forged", {
-        sequenceId: "forged-sequence",
+    const prohibited: Record<string, ControlValue> = {
+      execution: { ...execution },
+      clientId: "frame-controlled-client",
+      identity: { ...identity },
+      profileId: "profile-b",
+      grants: [{ directory: ".", operations: ["read", "edit"] }],
+      workspaceRoot: temporary,
+      role: "owner",
+    };
+    for (const [field, value] of Object.entries(prohibited)) {
+      const forged = await submit(
+        encodeRpcRequest("client.session.submit", "rpc-forged", {
+          sequenceId: "forged-sequence",
+          selectionRevision: issueClientSelectionToken(trusted),
+          payload: { text: "Should not be admitted" },
+          [field]: value,
+        }),
+      );
+      expect(statusOf(forged.response, "rpc-forged")).toBe("invalid submission");
+      expect(forged.admitted).toBeUndefined();
+      expect(await journal.lastSequence()).toBe("0");
+    }
+    const forgedPayload = await submit(
+      encodeRpcRequest("client.session.submit", "rpc-role", {
+        sequenceId: "forged-role",
+        selectionRevision: issueClientSelectionToken(trusted),
         payload: { text: "Should not be admitted", role: "owner" },
-        execution: {
-          profileId: execution.profileId,
-          runId: execution.runId,
-          generation: execution.generation,
-          configRevision: execution.configRevision,
-        },
-        clientId: "frame-controlled-client",
-        grants: [{ directory: ".", operations: ["read", "edit"] }],
       }),
     );
-    expect(statusOf(forged.response, "rpc-forged")).toBe("invalid submission");
+    expect(statusOf(forgedPayload.response, "rpc-role")).toBe("invalid submission");
     expect(await journal.lastSequence()).toBe("0");
 
     const first = await submit(request("rpc-one", "sequence-one", "Update the notes"));
@@ -176,8 +192,7 @@ it("client submissions use trusted identity and preserve duplicate admission", a
       runtime: executionOwner,
       trusted: {
         ...trusted,
-        selectionRevision: "selection:2",
-        execution: { ...execution, runId: "next-run" },
+        execution: { ...execution, profileId: "profile-b" },
       },
     });
     const replayAfterSelectionChange = await rotated(
@@ -268,5 +283,46 @@ it("client submissions use trusted identity and preserve duplicate admission", a
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("distinct profiles with equal revisions cannot cross-admit", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-equal-profile-revisions-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: root,
+      profiles: profiles(),
+      journal,
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+    });
+    const a = { identity, clientId: "client-a", execution };
+    const b = { ...a, execution: { ...execution, profileId: "profile-b" } };
+    const tokenA = issueClientSelectionToken(a);
+    const tokenB = issueClientSelectionToken(b);
+    expect(tokenA).not.toBe(tokenB);
+    expect(a.execution.configRevision).toBe(b.execution.configRevision);
+    const first = await createClientSubmitHandler({ runtime, trusted: a })(
+      request(1, "a", "A", tokenA),
+    );
+    expect(statusOf(first.response, 1)).toBe("admitted");
+    const selectedB = createClientSubmitHandler({ runtime, trusted: b });
+    expect(statusOf((await selectedB(request(2, "late-a", "A", tokenA))).response, 2)).toBe(
+      "conflict",
+    );
+    const retry = await selectedB(request(3, "a", "A", tokenA));
+    expect(retry.admitted).toBe(first.admitted);
+    const permitted = await selectedB(request(4, "b", "B", tokenB));
+    expect(statusOf(permitted.response, 4)).toBe("admitted");
+    expect(permitted.admitted?.admission.profileId).toBe("profile-b");
+    expect(await journal.lastSequence()).toBe("2");
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

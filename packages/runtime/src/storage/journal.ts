@@ -74,6 +74,7 @@ import type {
   JournalQueueReceipt,
   JournalQueueState,
   JournalApprovalReceipt,
+  JournalFrozenSelection,
 } from "./journal-worker.ts";
 
 // Keep worker source in the selected input closure; its main-thread branch is inert.
@@ -97,6 +98,7 @@ export type {
   JournalQueueReceipt,
   JournalQueueState,
   JournalApprovalReceipt,
+  JournalFrozenSelection,
 };
 
 export const MAX_JOURNAL_DISCOVERY_RESULTS = journalWorkerModule.MAX_JOURNAL_DISCOVERY_RESULTS;
@@ -1309,6 +1311,16 @@ export async function openJournal(databasePath: string): Promise<
           selectionRevision: enqueue.selectionRevision,
           message: journalPayload(enqueue.message).value,
           references: { ...enqueue.references },
+          ...(enqueue.profileRevisions === undefined
+            ? {}
+            : { profileRevisions: { ...enqueue.profileRevisions } }),
+          ...(enqueue.frozenSelection === undefined
+            ? {}
+            : {
+                frozenSelection: JSON.parse(
+                  JSON.stringify(enqueue.frozenSelection),
+                ) as journalWorkerModule.JournalFrozenSelection,
+              }),
         };
       }
       return request<JournalTransition>({

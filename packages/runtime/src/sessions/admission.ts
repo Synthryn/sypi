@@ -5,6 +5,7 @@ import {
   type Journal,
   type JournalScope,
   type JournalSubmission,
+  type JournalFrozenSelection,
 } from "../storage/journal.ts";
 import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { SkillSettingsSnapshot } from "../skills/settings.ts";
@@ -27,6 +28,7 @@ export interface AcceptedRuntimeSubmission {
   readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
   readonly receipt: JournalSubmission;
   readonly sequence: string;
+  readonly frozenSelection?: JournalFrozenSelection;
 }
 
 export type RuntimeSubmissionAdmissionResult =
@@ -55,6 +57,7 @@ interface Entry {
   readonly selectionRevision?: string;
   readonly selectionReferences?: Readonly<Record<string, string>>;
   readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
+  frozenSelection?: JournalFrozenSelection;
   pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
   result: RuntimeSubmissionAdmissionResult | undefined;
 }
@@ -136,12 +139,26 @@ function reconciliation(transition: JournalAdmission): RuntimeSubmissionAdmissio
 export class RuntimeSubmissionAdmission {
   readonly #profiles: ProfileDraftCatalog;
   readonly #journal: Journal;
+  readonly #captureExecution:
+    | ((
+        profile: ProfileAdmissionSnapshot,
+        settings?: SkillSettingsSnapshot,
+      ) => Promise<ControlValue>)
+    | undefined;
   // ponytail: entries live for this runtime instance; bound them when snapshot-owner release exists.
   readonly #entries = new Map<string, Entry>();
 
-  constructor(input: { readonly profiles: ProfileDraftCatalog; readonly journal: Journal }) {
+  constructor(input: {
+    readonly profiles: ProfileDraftCatalog;
+    readonly journal: Journal;
+    readonly captureExecution?: (
+      profile: ProfileAdmissionSnapshot,
+      settings?: SkillSettingsSnapshot,
+    ) => Promise<ControlValue>;
+  }) {
     this.#profiles = input.profiles;
     this.#journal = input.journal;
+    this.#captureExecution = input.captureExecution;
   }
 
   admit(
@@ -162,7 +179,7 @@ export class RuntimeSubmissionAdmission {
     )
       throw new TypeError("selection revision is invalid");
     const payload = freezeValue({
-      profileId: input.profileId,
+      ...(input.selectionRevision === undefined ? { profileId: input.profileId } : {}),
       message,
       ...(input.selectionRevision === undefined
         ? {}
@@ -257,8 +274,63 @@ export class RuntimeSubmissionAdmission {
     return this.#persist(entry);
   }
 
+  /** Explicit trusted Resume only; ordinary retries never reauthorize or replay work. */
+  async rehydrate(
+    scope: JournalScope,
+    revalidate: (selection: JournalFrozenSelection) => Promise<string | undefined>,
+  ): Promise<RuntimeSubmissionAdmissionResult> {
+    const receipt = await this.#journal.readSubmission(freezeScope(scope));
+    const queue = receipt?.queue;
+    const frozen = queue?.enqueue.frozenSelection;
+    if (!receipt || !queue || queue.state !== "suspended" || !frozen)
+      return { status: "invalid", error: "frozen suspended selection is unavailable" };
+    if (!this.#profiles.getEditorState(scope.clientId, queue.enqueue.profileId))
+      return { status: "invalid", error: "admitted profile was deleted or is unavailable" };
+    let error: string | undefined;
+    try {
+      error = await revalidate(frozen);
+    } catch {
+      error = "frozen selection authority is unavailable";
+    }
+    if (error) return { status: "invalid", error };
+    return {
+      status: "admitted",
+      admission: freezeTree({
+        scope: receipt.scope,
+        profileId: queue.enqueue.profileId,
+        message: queue.enqueue.message,
+        profile: frozen.profile,
+        ...(frozen.skillSettingsSnapshot === undefined
+          ? {}
+          : { skillSettingsSnapshot: frozen.skillSettingsSnapshot }),
+        frozenSelection: frozen,
+        receipt,
+        sequence: queue.admissionSequence,
+      }),
+    };
+  }
+
   #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
     const pending = Promise.resolve()
+      .then(async () => {
+        if (!entry.frozenSelection && entry.profile) {
+          entry.frozenSelection = freezeTree({
+            profile: entry.profile,
+            ...(entry.skillSettingsSnapshot === undefined
+              ? {}
+              : { skillSettingsSnapshot: entry.skillSettingsSnapshot }),
+            ...(this.#captureExecution === undefined
+              ? {}
+              : {
+                  execution: await this.#captureExecution(
+                    entry.profile,
+                    entry.skillSettingsSnapshot,
+                  ),
+                }),
+          });
+        }
+        return entry.frozenSelection;
+      })
       .then(() =>
         this.#journal.admit({
           scope: entry.scope,
@@ -270,15 +342,16 @@ export class RuntimeSubmissionAdmission {
                   profileId: entry.profileId,
                   message: entry.message,
                   selectionRevision: entry.selectionRevision,
-                  references: {
-                    ...entry.selectionReferences,
-                    ...Object.fromEntries(
-                      (entry.profile?.revisions ?? []).map((revision) => [
-                        revision.profileId,
-                        revision.status === "available" ? revision.revision : revision.status,
-                      ]),
-                    ),
-                  },
+                  references: { ...entry.selectionReferences },
+                  profileRevisions: Object.fromEntries(
+                    (entry.profile?.revisions ?? []).map((revision) => [
+                      revision.profileId,
+                      revision.status === "available" ? revision.revision : revision.status,
+                    ]),
+                  ),
+                  ...(entry.frozenSelection === undefined
+                    ? {}
+                    : { frozenSelection: entry.frozenSelection }),
                 },
               }),
         }),
@@ -298,6 +371,9 @@ export class RuntimeSubmissionAdmission {
                     : { skillSettingsSnapshot: entry.skillSettingsSnapshot }),
                   receipt: transition.submission,
                   sequence: transition.sequence,
+                  ...(entry.frozenSelection === undefined
+                    ? {}
+                    : { frozenSelection: entry.frozenSelection }),
                 }),
               })
             : reconciliation(transition);

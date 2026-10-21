@@ -3,7 +3,8 @@ import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { registerSelectedSkillSnapshot } from "../usage/contributors.ts";
-import type { Journal } from "../storage/journal.ts";
+import type { Journal, JournalScope, JournalFrozenSelection } from "../storage/journal.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   captureManagedFileSnapshotForAdmission,
   createManagedFileTools,
@@ -268,6 +269,20 @@ async function captureSkillInstructions(input: {
   });
 }
 
+interface FrozenFileSelection {
+  readonly workspaceRoot: string;
+  readonly executionIdentity: ManagedFileExecution;
+  readonly workspaceIdentity: string | null;
+  readonly policy: ManagedFileUserPolicy;
+  readonly selection: {
+    readonly selectedSkillIds: readonly string[];
+    readonly disabledSkillIds: readonly string[];
+    readonly settingsRevision: number;
+  };
+  readonly skills: readonly Omit<RuntimeSkillInstruction, "execution">[];
+  readonly skillStatus: "ready" | "unavailable";
+}
+
 /** Internal runtime owner; authority is supplied at bootstrap, never by a submission. */
 export class RuntimeFileExecutionOwner {
   readonly #admission: RuntimeSubmissionAdmission;
@@ -279,6 +294,9 @@ export class RuntimeFileExecutionOwner {
   readonly #selectedSkillIds: readonly string[] | undefined;
   readonly #skillSettings: SkillSettingsStore | undefined;
   readonly #workspaceIdentity: string | undefined;
+  readonly #checkResumeBindings:
+    | ((profile: ProfileAdmissionSnapshot) => Promise<boolean>)
+    | undefined;
   readonly #skillSelections = new WeakMap<
     AcceptedRuntimeSubmission,
     {
@@ -303,6 +321,8 @@ export class RuntimeFileExecutionOwner {
     readonly selectedSkillIds?: readonly string[];
     readonly skillSettings?: SkillSettingsStore;
     readonly workspaceIdentity?: string;
+    /** Checks credential/provider/model references against current availability, never resolves replacements. */
+    readonly checkResumeBindings?: (profile: ProfileAdmissionSnapshot) => Promise<boolean>;
   }) {
     if (!isAbsolute(input.workspaceRoot) || input.workspaceRoot.includes("\0")) {
       throw new TypeError("workspace root must be an absolute path");
@@ -320,6 +340,7 @@ export class RuntimeFileExecutionOwner {
     this.#journal = input.journal;
     this.#skillSettings = input.skillSettings;
     this.#workspaceIdentity = input.workspaceIdentity;
+    this.#checkResumeBindings = input.checkResumeBindings;
     if (input.skillSettings && (!input.workspaceIdentity || !isAbsolute(input.workspaceIdentity)))
       throw new TypeError("Skill settings require the canonical workspace identity");
     if (
@@ -336,6 +357,40 @@ export class RuntimeFileExecutionOwner {
     this.#admission = new RuntimeSubmissionAdmission({
       profiles: input.profiles,
       journal: input.journal,
+      captureExecution: async (profile, skillSettingsSnapshot) => {
+        const selection = this.#captureSelection({
+          profile,
+          ...(skillSettingsSnapshot === undefined ? {} : { skillSettingsSnapshot }),
+        });
+        const captured =
+          selection.disabledSkillIds.length > 0
+            ? unavailableSkillInstructions()
+            : await captureSkillInstructions({
+                workspaceRoot: this.#workspaceRoot,
+                selectedSkillIds: selection.selectedSkillIds,
+                policy: this.#policy,
+                owner: this.#owner,
+              });
+        const frozen: FrozenFileSelection = {
+          workspaceRoot: this.#workspaceRoot,
+          workspaceIdentity: this.#workspaceIdentity ?? null,
+          executionIdentity: Object.freeze({
+            profileId: profile.profile.profileId,
+            runId: randomUUID(),
+            generation: randomUUID(),
+            configRevision: configRevision(
+              profile,
+              selection.settingsRevision,
+              this.#workspaceIdentity ?? "",
+            ),
+          }),
+          policy: this.#policy,
+          selection,
+          skills: captured.skills,
+          skillStatus: captured.status,
+        };
+        return frozen as unknown as ControlValue;
+      },
     });
   }
 
@@ -364,88 +419,11 @@ export class RuntimeFileExecutionOwner {
       }
     }
     const admit = (settings?: SkillSettingsSnapshot): Promise<RuntimeFileExecutionResult> =>
-      this.#admission.admit(input, profileDraftClientId, settings).then((result) => {
-        if (result.status !== "admitted") return result;
-
-        const existing = this.#executions.get(result.admission);
-        if (existing) return existing;
-
-        const selection =
-          this.#skillSelections.get(result.admission) ?? this.#captureSelection(result.admission);
-        this.#skillSelections.set(result.admission, selection);
-
-        const created = Promise.resolve().then(async () => {
-          const admission = result.admission;
-          const profileId = admission.profile.profile.profileId;
-          if (profileId !== admission.profileId) {
-            throw new TypeError("admitted profile identity does not match its snapshot");
-          }
-          const execution = Object.freeze({
-            profileId,
-            runId: randomUUID(),
-            generation: randomUUID(),
-            configRevision: configRevision(
-              admission.profile,
-              selection.settingsRevision,
-              this.#workspaceIdentity ?? "",
-            ),
-          });
-          const originalStore =
-            this.#originalsDirectory === undefined
-              ? undefined
-              : createOriginalStore({
-                  directory: this.#originalsDirectory,
-                  scope: admission.scope,
-                  journal: this.#journal,
-                });
-          const capturedSkills =
-            selection.disabledSkillIds.length > 0
-              ? unavailableSkillInstructions()
-              : await captureSkillInstructions({
-                  workspaceRoot: this.#workspaceRoot,
-                  selectedSkillIds: selection.selectedSkillIds,
-                  policy: this.#policy,
-                  owner: this.#owner,
-                });
-          const skillInstructions: RuntimeSkillInstructions = Object.freeze({
-            ...capturedSkills,
-            skills: Object.freeze(
-              capturedSkills.skills.map((skill) =>
-                registerSelectedSkillSnapshot(Object.freeze({ ...skill, execution })),
-              ),
-            ),
-          });
-          const tools = await createManagedFileTools({
-            root: this.#workspaceRoot,
-            execution,
-            scope: admission.scope,
-            policy: this.#policy,
-            owner: this.#owner,
-            journal: this.#journal,
-            skillSources:
-              skillInstructions.status === "ready"
-                ? skillInstructions.skills.map((skill) => ({
-                    skillId: skill.skillId,
-                    skillDirectory: skill.source.skillDirectory,
-                    sourceFile: skill.source.skillFile,
-                    grantId: skill.source.grantId,
-                    directoryIdentity: skill.source.directoryIdentity,
-                  }))
-                : [],
-            ...(originalStore === undefined ? {} : { originalStore }),
-          });
-          return Object.freeze({
-            status: "admitted" as const,
-            admission,
-            tools,
-            execution,
-            skillInstructions,
-            ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
-          });
-        });
-        this.#executions.set(result.admission, created);
-        return created;
-      });
+      this.#admission
+        .admit(input, profileDraftClientId, settings)
+        .then((result) =>
+          result.status === "admitted" ? this.#executeAdmission(result.admission) : result,
+        );
     if (
       !this.#skillSettings ||
       (this.#selectedSkillIds !== undefined && this.#selectedSkillIds.length === 0)
@@ -462,7 +440,162 @@ export class RuntimeFileExecutionOwner {
     }
   }
 
-  #captureSelection(admission: AcceptedRuntimeSubmission) {
+  /** Rebuilds tools for explicit Resume without resolving today's profile or Skill settings. */
+  async rehydrate(scope: JournalScope): Promise<RuntimeFileExecutionResult> {
+    const result = await this.#admission.rehydrate(scope, (frozen) => this.#revalidate(frozen));
+    return result.status === "admitted" ? this.#executeAdmission(result.admission) : result;
+  }
+
+  async #revalidate(frozen: JournalFrozenSelection): Promise<string | undefined> {
+    const context = frozen.execution as unknown as FrozenFileSelection | undefined;
+    if (
+      !context ||
+      context.workspaceRoot !== this.#workspaceRoot ||
+      context.workspaceIdentity !== (this.#workspaceIdentity ?? null)
+    )
+      return "frozen workspace is unavailable";
+    if (context.skillStatus !== "ready") return "admitted Skill snapshot is unavailable";
+    if (context.executionIdentity.profileId !== frozen.profile.profile.profileId)
+      return "admitted execution identity is unavailable";
+    for (const grant of context.policy.grants) {
+      const current = this.#policy.grants.find((candidate) => candidate.id === grant.id);
+      const revoked: unknown = await this.#owner.isRevoked(grant.id);
+      const revokedNow: unknown = this.#owner.isRevokedNow(grant.id);
+      if (
+        !current ||
+        current.directory !== grant.directory ||
+        grant.operations.some((operation) => !current.operations.includes(operation)) ||
+        revoked !== false ||
+        revokedNow !== false
+      )
+        return "admitted grant was revoked or is unavailable";
+    }
+    if (this.#checkResumeBindings) {
+      if (!(await this.#checkResumeBindings(frozen.profile)))
+        return "admitted credential or provider binding was revoked or is unavailable";
+    } else if (Object.keys(frozen.profile.profile.sections.authReferences.values).length > 0) {
+      return "admitted credential or provider binding cannot be revalidated";
+    }
+    return undefined;
+  }
+
+  #executeAdmission(admission: AcceptedRuntimeSubmission): Promise<RuntimeFileExecutionResult> {
+    const existing = this.#executions.get(admission);
+    if (existing) return existing;
+
+    const frozen = admission.frozenSelection?.execution as unknown as
+      | FrozenFileSelection
+      | undefined;
+    const selection =
+      frozen?.selection ??
+      this.#skillSelections.get(admission) ??
+      this.#captureSelection(admission);
+    this.#skillSelections.set(admission, selection);
+
+    const created = Promise.resolve().then(async () => {
+      const profileId = admission.profile.profile.profileId;
+      if (profileId !== admission.profileId) {
+        throw new TypeError("admitted profile identity does not match its snapshot");
+      }
+      const execution =
+        frozen?.executionIdentity ??
+        Object.freeze({
+          profileId,
+          runId: randomUUID(),
+          generation: randomUUID(),
+          configRevision: configRevision(
+            admission.profile,
+            selection.settingsRevision,
+            this.#workspaceIdentity ?? "",
+          ),
+        });
+      const originalStore =
+        this.#originalsDirectory === undefined
+          ? undefined
+          : createOriginalStore({
+              directory: this.#originalsDirectory,
+              scope: admission.scope,
+              journal: this.#journal,
+            });
+      const capturedSkills: CapturedSkillInstructions = frozen
+        ? {
+            status: frozen.skillStatus,
+            skills: frozen.skills,
+            hasCurrentAuthority: () => {
+              try {
+                for (const skill of frozen.skills) {
+                  const revoked: unknown = this.#owner.isRevokedNow(skill.source.grantId);
+                  if (revoked !== false) return false;
+                }
+                return frozen.skillStatus === "ready";
+              } catch {
+                return false;
+              }
+            },
+            isCurrent: async () => {
+              try {
+                for (const skill of frozen.skills) {
+                  const revoked: unknown = await this.#owner.isRevoked(skill.source.grantId);
+                  const revokedNow: unknown = this.#owner.isRevokedNow(skill.source.grantId);
+                  if (revoked !== false || revokedNow !== false) return false;
+                }
+                return frozen.skillStatus === "ready";
+              } catch {
+                return false;
+              }
+            },
+          }
+        : selection.disabledSkillIds.length > 0
+          ? unavailableSkillInstructions()
+          : await captureSkillInstructions({
+              workspaceRoot: this.#workspaceRoot,
+              selectedSkillIds: selection.selectedSkillIds,
+              policy: this.#policy,
+              owner: this.#owner,
+            });
+      const skillInstructions: RuntimeSkillInstructions = Object.freeze({
+        ...capturedSkills,
+        skills: Object.freeze(
+          capturedSkills.skills.map((skill) =>
+            registerSelectedSkillSnapshot(Object.freeze({ ...skill, execution })),
+          ),
+        ),
+      });
+      const tools = await createManagedFileTools({
+        root: this.#workspaceRoot,
+        execution,
+        scope: admission.scope,
+        policy: frozen?.policy ?? this.#policy,
+        owner: this.#owner,
+        journal: this.#journal,
+        skillSources:
+          skillInstructions.status === "ready"
+            ? skillInstructions.skills.map((skill) => ({
+                skillId: skill.skillId,
+                skillDirectory: skill.source.skillDirectory,
+                sourceFile: skill.source.skillFile,
+                grantId: skill.source.grantId,
+                directoryIdentity: skill.source.directoryIdentity,
+              }))
+            : [],
+        ...(originalStore === undefined ? {} : { originalStore }),
+      });
+      return Object.freeze({
+        status: "admitted" as const,
+        admission,
+        tools,
+        execution,
+        skillInstructions,
+        ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
+      });
+    });
+    this.#executions.set(admission, created);
+    return created;
+  }
+
+  #captureSelection(
+    admission: Pick<AcceptedRuntimeSubmission, "profile" | "skillSettingsSnapshot">,
+  ) {
     if (this.#selectedSkillIds !== undefined && this.#selectedSkillIds.length === 0) {
       return Object.freeze({
         selectedSkillIds: Object.freeze([]),

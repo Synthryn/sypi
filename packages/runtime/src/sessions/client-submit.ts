@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import {
   encodeRpcResponse,
@@ -48,7 +49,25 @@ function objectWithKeys(value: unknown, keys: readonly string[]): value is Recor
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitContext {
+/** Server-issued opaque token; clients must echo it, not a profile's revision. */
+export function issueClientSelectionToken(context: TrustedClientSubmitContext): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        context.identity,
+        context.execution,
+        context.selectionRevision ?? null,
+        Object.entries(context.selectionReferences ?? {}).toSorted(([a], [b]) =>
+          a.localeCompare(b),
+        ),
+      ]),
+    )
+    .digest("base64url");
+}
+
+function copyContext(
+  context: TrustedClientSubmitContext,
+): TrustedClientSubmitContext & { readonly selectionRevision: string } {
   const { identity, execution } = context;
   if (
     !identifier(identity.runtimeId) ||
@@ -75,7 +94,7 @@ function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitCo
       ? {}
       : { profileDraftClientId: context.profileDraftClientId }),
     execution: Object.freeze({ ...execution }),
-    selectionRevision: context.selectionRevision ?? execution.configRevision,
+    selectionRevision: issueClientSelectionToken(context),
     selectionReferences: Object.freeze({
       generation: execution.generation,
       configRevision: execution.configRevision,
@@ -156,7 +175,7 @@ export function createClientSubmitHandler(input: {
           profileId: trusted.execution.profileId,
           message: submission.payload,
           selectionRevision: submission.selectionRevision,
-          currentSelectionRevision: trusted.selectionRevision ?? trusted.execution.configRevision,
+          currentSelectionRevision: trusted.selectionRevision,
           ...(trusted.selectionReferences === undefined
             ? {}
             : { selectionReferences: trusted.selectionReferences }),

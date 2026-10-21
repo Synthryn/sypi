@@ -1,3 +1,5 @@
+import type { ProfileAdmissionSnapshot } from "../profiles/drafts.ts";
+import type { SkillSettingsSnapshot } from "../skills/settings.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
@@ -200,12 +202,25 @@ export type JournalQueueState =
   | "failed"
   | "cancelled";
 
-/** Only nonsecret input and immutable selection references belong in this record. */
+/**
+ * V3 enqueues retain resolved settings, Skill snapshots and execution policy for manual Resume.
+ * Auth settings contain credential references only, never credential bytes. Missing snapshots
+ * refuse Resume; recovery never resolves replacement settings or automatically replays effects.
+ */
+export interface JournalFrozenSelection {
+  readonly profile: ProfileAdmissionSnapshot;
+  readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
+  readonly execution?: ControlValue;
+}
+
+/** Profile revisions are separate from account/workspace/generation references to avoid id collisions. */
 export interface JournalEnqueue {
   readonly profileId: string;
   readonly message: ControlValue;
   readonly selectionRevision: string;
   readonly references: Readonly<Record<string, string>>;
+  readonly profileRevisions?: Readonly<Record<string, string>>;
+  readonly frozenSelection?: JournalFrozenSelection;
 }
 
 export interface JournalQueueReceipt {

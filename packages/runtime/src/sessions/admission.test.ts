@@ -18,15 +18,15 @@ const admissionSchemas: SectionSchemas = {
   pluginConfiguration: { kind: "namespaces" },
 };
 
-function catalog(): ProfileDraftCatalog {
+function catalog(profileId = "profile-a"): ProfileDraftCatalog {
   const definition: ProfileDefinition = {
-    id: "profile-a",
+    id: profileId,
     displayName: "Profile A",
     revision: "saved:1",
     sections: { appearance: { local: { theme: "day" } } },
   };
   const profiles = new Map<string, ProfileEntry>([
-    ["profile-a", { status: "available", definition }],
+    [profileId, { status: "available", definition }],
   ]);
   return new ProfileDraftCatalog({
     profiles,
@@ -337,7 +337,8 @@ it("selection revisions freeze queue admission before later draft changes", asyn
         profileId: "profile-a",
         message: { text: "frozen" },
         selectionRevision: "selection:1",
-        references: { "profile-a": "saved:1", account: "account-a", workspace: "workspace-a" },
+        references: { account: "account-a", workspace: "workspace-a" },
+        profileRevisions: { "profile-a": "saved:1" },
       },
     });
     expect(
@@ -373,6 +374,31 @@ it("selection revisions freeze queue admission before later draft changes", asyn
       reason: "profile-revision",
     });
     expect(await journal.lastSequence()).toBe("1");
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("profile id cannot overwrite frozen references", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-profile-reference-collision-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const admission = new RuntimeSubmissionAdmission({ profiles: catalog("generation"), journal });
+    const result = await admission.admit({
+      scope: admissionScope,
+      profileId: "generation",
+      message: { text: "frozen" },
+      selectionRevision: "opaque-selection",
+      selectionReferences: { generation: "plugin-generation", account: "account" },
+    });
+    expect(result.status).toBe("admitted");
+    const stored = await journal.readQueue(admissionScope);
+    expect(stored?.enqueue.references).toEqual({
+      generation: "plugin-generation",
+      account: "account",
+    });
+    expect(stored?.enqueue.profileRevisions).toEqual({ generation: "saved:1" });
   } finally {
     await journal.close();
     rmSync(root, { recursive: true, force: true });

@@ -8,9 +8,18 @@ import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profile
 import { openJournal, type JournalScope } from "../storage/journal.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import type { RuntimeSubmissionInput } from "./admission.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 const schemas: SectionSchemas = {
-  authReferences: { kind: "object", fields: {} },
+  authReferences: {
+    kind: "object",
+    fields: {
+      credentialReference: { kind: "string", binding: "credential" },
+      modelReference: { kind: "string", binding: "model" },
+      provider: { kind: "string" },
+      effort: { kind: "string" },
+    },
+  },
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
   permissionRequests: {
     kind: "object",
@@ -23,7 +32,7 @@ const schemas: SectionSchemas = {
   pluginConfiguration: { kind: "namespaces" },
 };
 
-function profiles(): ProfileDraftCatalog {
+function profiles(authReferences: ControlObject = {}): ProfileDraftCatalog {
   const definitions: ProfileDefinition[] = [
     {
       id: "profile-a",
@@ -47,13 +56,13 @@ function profiles(): ProfileDraftCatalog {
     builtin: {
       revision: "builtin:1",
       sections: {
-        authReferences: {},
+        authReferences,
         appearance: { theme: "default" },
         permissionRequests: {},
         pluginConfiguration: {},
       },
     },
-    bindings: { credential: new Set(), model: new Set() },
+    bindings: { credential: new Set(["credential-a"]), model: new Set(["model-a"]) },
   });
 }
 
@@ -251,5 +260,118 @@ it("admitted file execution retains profile snapshots and deduplicates submissio
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("restart resume rehydrates the frozen selection and refuses revoked or deleted bindings", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-frozen-resume-"));
+  const workspaceRoot = join(root, "workspace");
+  const skillDirectory = join(workspaceRoot, "allowed", "reader");
+  mkdirSync(skillDirectory, { recursive: true });
+  const skillFile = join(skillDirectory, "SKILL.md");
+  writeFileSync(
+    skillFile,
+    "---\nname: reader\ndescription: Read notes\n---\nFrozen skill instructions\n",
+  );
+  writeFileSync(join(workspaceRoot, "allowed", "notes.txt"), "retained\n");
+  const databasePath = join(root, "journal.sqlite");
+  const catalog = profiles({
+    credentialReference: "credential-a",
+    modelReference: "model-a",
+    provider: "provider-a",
+    effort: "high",
+  });
+  const secret = "SECRET_CREDENTIAL_BYTES_NEVER_PERSIST";
+  const credentials = new Map([["credential-a", secret]]);
+  let grantRevoked = false;
+  let journal = await openJournal(databasePath);
+  const owner: ManagedFileOwnerPort = {
+    requestEdit: async () => undefined,
+    isRevoked: () => grantRevoked,
+    isRevokedNow: () => grantRevoked,
+  };
+  const runtime = (selectedSkillIds: readonly string[]) =>
+    new RuntimeFileExecutionOwner({
+      workspaceRoot,
+      profiles: catalog,
+      journal,
+      policy: { grants: [{ id: "workspace-grant", directory: "allowed", operations: ["read"] }] },
+      owner,
+      selectedSkillIds,
+      checkResumeBindings: async (snapshot) => {
+        const values = snapshot.profile.sections.authReferences.values;
+        return (
+          typeof values["credentialReference"] === "string" &&
+          credentials.has(values["credentialReference"]) &&
+          values["modelReference"] === "model-a" &&
+          values["provider"] === "provider-a"
+        );
+      },
+    });
+  try {
+    const original = await runtime(["reader"]).submit({
+      scope: scope("frozen"),
+      profileId: "profile-a",
+      message: { text: "later" },
+      selectionRevision: "server-selection",
+      selectionReferences: { workspace: workspaceRoot, generation: "plugin-generation" },
+    });
+    if (original.status !== "admitted") throw new Error("enqueue failed");
+    expect(original.skillInstructions.status).toBe("ready");
+    const originalSkills = original.skillInstructions.skills.map(
+      ({ execution: _execution, ...skill }) => skill,
+    );
+    catalog.openDraft("client-1", "profile-a");
+    catalog.updateDraft("client-1", "profile-a", {
+      appearance: { local: { theme: "night" } },
+      authReferences: { local: { effort: "low" } },
+    });
+    writeFileSync(
+      skillFile,
+      "---\nname: reader\ndescription: Changed\n---\nToday's instructions\n",
+    );
+    await journal.close();
+    journal = await openJournal(databasePath);
+    expect((await journal.readQueue(scope("frozen")))?.state).toBe("suspended");
+    // A fresh owner has no in-memory admission and today's empty Skill selection.
+    const restored = await runtime([]).rehydrate(scope("frozen"));
+    if (restored.status !== "admitted") throw new Error(JSON.stringify(restored));
+    expect(restored.admission.profile).toEqual(original.admission.profile);
+    expect(restored.execution).toEqual(original.execution);
+    expect(restored.admission.profile.profile.sections.authReferences.values["effort"]).toBe(
+      "high",
+    );
+    expect(
+      restored.skillInstructions.skills.map(({ execution: _execution, ...skill }) => skill),
+    ).toEqual(originalSkills);
+    expect(restored.skillInstructions.skills[0]?.instructions).toContain(
+      "Frozen skill instructions",
+    );
+    expect((await journal.readQueue(scope("frozen")))?.state).toBe("suspended");
+    credentials.delete("credential-a");
+    expect(await runtime([]).rehydrate(scope("frozen"))).toMatchObject({
+      status: "invalid",
+      error: "admitted credential or provider binding was revoked or is unavailable",
+    });
+    credentials.set("credential-a", secret);
+    grantRevoked = true;
+    expect(await runtime([]).rehydrate(scope("frozen"))).toMatchObject({
+      status: "invalid",
+      error: "admitted grant was revoked or is unavailable",
+    });
+    grantRevoked = false;
+    catalog.deleteProfile("profile-a");
+    expect(await runtime([]).rehydrate(scope("frozen"))).toMatchObject({
+      status: "invalid",
+      error: "admitted profile was deleted or is unavailable",
+    });
+    const stored = await journal.readQueue(scope("frozen"));
+    expect(JSON.stringify(stored)).not.toContain(secret);
+    expect(JSON.stringify(stored)).toContain("credential-a");
+    await journal.close();
+    expect(readFileSync(databasePath).includes(Buffer.from(secret))).toBe(false);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

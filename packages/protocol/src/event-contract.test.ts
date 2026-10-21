@@ -438,3 +438,29 @@ it("queued started and approval resolved replay consistently", () => {
     ),
   ).toEqual({ status: "rejected", reason: "invalid-snapshot" });
 });
+
+it("contradictory runtime snapshot is rejected", () => {
+  const receipt = {
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    cursor: "1",
+    event: { kind: "runtime.quiescence", state: "active" },
+  };
+  const snapshot = {
+    kind: "snapshot",
+    version: receipt.version,
+    identity: receipt.identity,
+    cursor: "1",
+    state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
+    recent: [receipt],
+  };
+  expect(replayEventProjection(encoder.encode(`${JSON.stringify(snapshot)}\n`), [])).toEqual({
+    status: "rejected",
+    reason: "invalid-snapshot",
+  });
+  snapshot.state.runtime = "active";
+  expect(replayEventProjection(encoder.encode(`${JSON.stringify(snapshot)}\n`), []).status).toBe(
+    "applied",
+  );
+});
