@@ -305,3 +305,76 @@ it("failed admission retries retain the captured profile and Skill settings bund
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("selection revisions freeze queue admission before later draft changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-queue-selection-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const profiles = catalog();
+    const admissions = new RuntimeSubmissionAdmission({ profiles, journal });
+    const input = {
+      scope: admissionScope,
+      profileId: "profile-a",
+      message: { text: "frozen" },
+      selectionRevision: "selection:1",
+      currentSelectionRevision: "selection:1",
+      selectionReferences: { account: "account-a", workspace: "workspace-a" },
+    };
+    const pending = admissions.admit(input);
+    input.message.text = "mutated";
+    input.selectionReferences.account = "account-b";
+    profiles.openDraft(admissionScope.clientId, "profile-a");
+    profiles.updateDraft(admissionScope.clientId, "profile-a", {
+      appearance: { local: { theme: "night" } },
+    });
+    const first = await pending;
+    if (first.status !== "admitted") throw new Error("queue admission failed");
+    expect(first.admission.receipt.queue).toMatchObject({
+      state: "queued",
+      scope: admissionScope,
+      admissionSequence: "1",
+      enqueue: {
+        profileId: "profile-a",
+        message: { text: "frozen" },
+        selectionRevision: "selection:1",
+        references: { "profile-a": "saved:1", account: "account-a", workspace: "workspace-a" },
+      },
+    });
+    expect(
+      await admissions.admit({
+        ...input,
+        message: { text: "frozen" },
+        currentSelectionRevision: "selection:2",
+      }),
+    ).toBe(first);
+    expect(await admissions.admit({ ...input, selectionRevision: "selection:2" })).toMatchObject({
+      status: "conflict",
+      reason: "payload-mismatch",
+    });
+    const restartedAdmissionOwner = new RuntimeSubmissionAdmission({ profiles, journal });
+    expect(
+      await restartedAdmissionOwner.admit({
+        ...input,
+        message: { text: "frozen" },
+        currentSelectionRevision: "selection:2",
+      }),
+    ).toMatchObject({
+      status: "reconciliation-required",
+      receipt: { queue: first.admission.receipt.queue },
+    });
+    expect(
+      await restartedAdmissionOwner.admit({
+        ...input,
+        scope: { ...admissionScope, submissionId: "stale-new" },
+        currentSelectionRevision: "selection:2",
+      }),
+    ).toMatchObject({
+      status: "conflict",
+      reason: "profile-revision",
+    });
+    expect(await journal.lastSequence()).toBe("1");
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

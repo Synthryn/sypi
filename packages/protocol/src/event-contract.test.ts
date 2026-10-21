@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { replayEventProjection } from "./event-contract.ts";
+import {
+  replayEventProjection,
+  type LifecycleEvent,
+  type EventProjectionSnapshot,
+} from "./event-contract.ts";
 
 const encoder = new TextEncoder();
 const snapshotFrame = encoder.encode(
@@ -319,4 +323,118 @@ it("replay reconstructs dispositions without resubmitting work", () => {
     expect(result.status).toBe("repair-required");
     expect(result).not.toHaveProperty("projection");
   }
+});
+
+it("queued started and approval resolved replay consistently", () => {
+  const execution = {
+    profileId: "profile-a",
+    runId: "run-a",
+    generation: "generation-a",
+    configRevision: "revision-a",
+  };
+  const identity = { runtimeId: "runtime-a", historyId: "history-a", sessionId: "session-a" };
+  const version = { major: 1, minor: 1 };
+  const initial: EventProjectionSnapshot = {
+    kind: "snapshot",
+    version,
+    identity,
+    cursor: "0",
+    state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
+    recent: [],
+  };
+  const wire = (value: unknown) => encoder.encode(`${JSON.stringify(value)}\n`);
+  const events: LifecycleEvent[] = [
+    { kind: "submission.accepted", submissionId: "first", disposition: "queued", execution },
+    { kind: "submission.started", submissionId: "first", execution },
+    { kind: "approval.waiting", submissionId: "first", approvalId: "approval-a", execution },
+    {
+      kind: "approval.resolved",
+      submissionId: "first",
+      approvalId: "approval-a",
+      execution,
+      decision: "approved",
+    },
+    { kind: "submission.terminal", submissionId: "first", outcome: "completed" },
+    {
+      kind: "submission.accepted",
+      submissionId: "second",
+      disposition: "queued",
+      execution: { ...execution, runId: "run-b" },
+    },
+    { kind: "submission.suspended", submissionId: "second" },
+    { kind: "submission.resumed", submissionId: "second" },
+    { kind: "submission.removed", submissionId: "second" },
+  ];
+  const envelopes = events.map((event, index) => ({
+    kind: "event",
+    version,
+    identity,
+    cursor: String(index + 1),
+    event,
+  }));
+  const frames = envelopes.map(wire);
+  const result = requireApplied(replayEventProjection(wire(initial), frames));
+  expect(result.projection.waitingApprovals).toEqual([]);
+  expect(result.projection.submissions).toEqual([
+    { submissionId: "first", disposition: "started", execution, terminal: "completed" },
+    {
+      submissionId: "second",
+      disposition: "queued",
+      execution: { ...execution, runId: "run-b" },
+      terminal: "cancelled",
+    },
+  ]);
+  const snapshot = {
+    ...initial,
+    cursor: result.projection.cursor,
+    state: {
+      submissions: result.projection.submissions,
+      completedStreams: result.projection.completedStreams,
+      waitingApprovals: result.projection.waitingApprovals,
+      runtime: result.projection.runtime,
+    },
+    recent: result.projection.recent,
+  };
+  expect(requireApplied(replayEventProjection(wire(snapshot), frames)).duplicates).toBe(
+    frames.length,
+  );
+  const wrongTarget = {
+    ...envelopes[3],
+    event: { ...events[3], execution: { ...execution, runId: "wrong-run" } },
+  };
+  expect(replayEventProjection(wire(initial), [...frames.slice(0, 3), wire(wrongTarget)])).toEqual({
+    status: "conflict",
+    reason: "lifecycle-conflict",
+  });
+  expect(
+    replayEventProjection(wire(initial), [
+      ...frames.slice(0, 3),
+      wire({ ...envelopes[3], event: { ...events[3], decision: "maybe" } }),
+    ]),
+  ).toEqual({ status: "rejected", reason: "invalid-event" });
+  expect(
+    replayEventProjection(wire(initial), [
+      ...frames.slice(0, 7),
+      wire({
+        ...envelopes[7],
+        event: {
+          kind: "submission.started",
+          submissionId: "second",
+          execution: { ...execution, runId: "run-b" },
+        },
+      }),
+    ]),
+  ).toEqual({ status: "conflict", reason: "lifecycle-conflict" });
+  expect(
+    replayEventProjection(
+      wire({
+        ...snapshot,
+        state: {
+          ...snapshot.state,
+          waitingApprovals: [{ approvalId: "approval-a", submissionId: "first", execution }],
+        },
+      }),
+      [],
+    ),
+  ).toEqual({ status: "rejected", reason: "invalid-snapshot" });
 });

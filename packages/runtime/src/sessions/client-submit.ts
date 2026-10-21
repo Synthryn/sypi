@@ -16,6 +16,8 @@ export interface TrustedClientSubmitContext {
   readonly clientId: string;
   readonly profileDraftClientId?: string;
   readonly execution: ExecutionIdentity;
+  readonly selectionRevision?: string;
+  readonly selectionReferences?: Readonly<Record<string, string>>;
 }
 
 export interface ClientSubmitResult {
@@ -27,12 +29,12 @@ export interface ClientSubmitResult {
 interface ValidSubmission {
   readonly sequenceId: string;
   readonly payload: { readonly text: string };
+  readonly selectionRevision: string;
 }
 
 type SubmissionParseResult =
   | { readonly status: "valid"; readonly submission: ValidSubmission }
-  | { readonly status: "invalid" }
-  | { readonly status: "stale" };
+  | { readonly status: "invalid" };
 
 function identifier(value: unknown): value is string {
   return (
@@ -57,7 +59,12 @@ function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitCo
     !identifier(execution.profileId) ||
     !identifier(execution.runId) ||
     !identifier(execution.generation) ||
-    !identifier(execution.configRevision)
+    !identifier(execution.configRevision) ||
+    (context.selectionRevision !== undefined && !identifier(context.selectionRevision)) ||
+    (context.selectionReferences !== undefined &&
+      Object.entries(context.selectionReferences).some(
+        ([key, value]) => !identifier(key) || !identifier(value),
+      ))
   ) {
     throw new TypeError("trusted client submission context is invalid");
   }
@@ -68,39 +75,37 @@ function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitCo
       ? {}
       : { profileDraftClientId: context.profileDraftClientId }),
     execution: Object.freeze({ ...execution }),
+    selectionRevision: context.selectionRevision ?? execution.configRevision,
+    selectionReferences: Object.freeze({
+      generation: execution.generation,
+      configRevision: execution.configRevision,
+      ...context.selectionReferences,
+    }),
   });
 }
 
-function parseSubmission(
-  params: RpcParams | undefined,
-  expected: ExecutionIdentity,
-): SubmissionParseResult {
-  if (!objectWithKeys(params, ["sequenceId", "payload", "execution"])) {
+function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
+  if (!objectWithKeys(params, ["sequenceId", "payload", "selectionRevision"])) {
     return { status: "invalid" };
   }
   const sequenceId = params["sequenceId"];
   const payload = params["payload"];
-  const execution = params["execution"];
+  const selectionRevision = params["selectionRevision"];
   if (
     !identifier(sequenceId) ||
+    !identifier(selectionRevision) ||
     !objectWithKeys(payload, ["text"]) ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
     payload["text"].length > MAX_TEXT_LENGTH ||
-    payload["text"].trim().length === 0 ||
-    !objectWithKeys(execution, ["profileId", "runId", "generation", "configRevision"])
+    payload["text"].trim().length === 0
   ) {
     return { status: "invalid" };
   }
-  if (
-    execution["profileId"] !== expected.profileId ||
-    execution["runId"] !== expected.runId ||
-    execution["generation"] !== expected.generation ||
-    execution["configRevision"] !== expected.configRevision
-  ) {
-    return { status: "stale" };
-  }
-  return { status: "valid", submission: { sequenceId, payload: { text: payload["text"] } } };
+  return {
+    status: "valid",
+    submission: { sequenceId, payload: { text: payload["text"] }, selectionRevision },
+  };
 }
 
 function errorResponse(id: RpcId, code: number, message: string): ClientSubmitResult {
@@ -132,11 +137,10 @@ export function createClientSubmitHandler(input: {
     if (request.kind !== "request") return {};
     if (request.method !== METHOD) return errorResponse(request.id, -32601, "method not found");
 
-    const parsedSubmission = parseSubmission(request.params, trusted.execution);
+    const parsedSubmission = parseSubmission(request.params);
     if (parsedSubmission.status === "invalid") {
       return errorResponse(request.id, -32602, "invalid submission");
     }
-    if (parsedSubmission.status === "stale") return statusResponse(request.id, "conflict");
     const { submission } = parsedSubmission;
 
     const scope = {
@@ -151,6 +155,11 @@ export function createClientSubmitHandler(input: {
           scope,
           profileId: trusted.execution.profileId,
           message: submission.payload,
+          selectionRevision: submission.selectionRevision,
+          currentSelectionRevision: trusted.selectionRevision ?? trusted.execution.configRevision,
+          ...(trusted.selectionReferences === undefined
+            ? {}
+            : { selectionReferences: trusted.selectionReferences }),
         },
         trusted.profileDraftClientId,
       );
@@ -161,7 +170,20 @@ export function createClientSubmitHandler(input: {
 
     if (result.status === "admitted") {
       return {
-        ...statusResponse(request.id, "admitted"),
+        response: encodeRpcResponse(request.id, {
+          result: {
+            status: "admitted",
+            receipt: {
+              scope: {
+                identity: { ...scope.identity },
+                clientId: scope.clientId,
+                submissionId: scope.submissionId,
+              },
+              admissionSequence: result.admission.sequence,
+              state: result.admission.receipt.queue?.state ?? "running",
+            },
+          },
+        }),
         admitted: result,
       };
     }

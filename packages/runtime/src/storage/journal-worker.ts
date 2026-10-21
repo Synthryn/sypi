@@ -1,6 +1,8 @@
 import { parentPort, workerData } from "node:worker_threads";
+import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { conversationTextLimits, type ConversationTextPart } from "./conversation-text.ts";
 import { isConversationSearchQuery } from "./conversation-search.ts";
 import {
@@ -23,10 +25,11 @@ const SQLITE_SOURCE_ID =
   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618";
 const FORMAT = "journal-candidate-v1";
 const INDEXED_FORMAT = "journal-candidate-v2-indexed";
+const QUEUE_FORMAT = "journal-candidate-v3-queue";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 2;
+const JOURNAL_SCHEMA_VERSION = 3;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -34,7 +37,8 @@ export function assertJournalSchemaVersion(
   format: unknown,
   supported = JOURNAL_SCHEMA_VERSION,
 ): number {
-  const version = format === FORMAT ? 1 : format === INDEXED_FORMAT ? 2 : undefined;
+  const version =
+    format === FORMAT ? 1 : format === INDEXED_FORMAT ? 2 : format === QUEUE_FORMAT ? 3 : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -44,11 +48,42 @@ export function assertJournalSchemaVersion(
 
 export function upgradeJournalSchema(database: Database): void {
   transaction(database, () => {
-    database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
+    const row = database.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get() as
+      | { value: string }
+      | undefined;
+    const version = assertJournalSchemaVersion(row?.value);
+    if (version === 3) return;
+    if (version === 1)
+      database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
       length(admission_sequence) DESC, admission_sequence DESC
     )`);
-    database.exec(`UPDATE journal_meta SET value = '${INDEXED_FORMAT}' WHERE key = 'format'`);
+    database.exec(`
+      CREATE TABLE journal_queue_v3 (
+        admission_sequence TEXT PRIMARY KEY,
+        enqueue_json TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('queued','running','removed','suspended','completed','failed','cancelled')),
+        version TEXT NOT NULL,
+        terminal_sequence TEXT,
+        FOREIGN KEY(admission_sequence) REFERENCES journal_events(sequence)
+      ) STRICT;
+      CREATE TABLE journal_queue_events_v3 (
+        sequence TEXT PRIMARY KEY,
+        admission_sequence TEXT NOT NULL,
+        state TEXT NOT NULL,
+        FOREIGN KEY(admission_sequence) REFERENCES journal_queue_v3(admission_sequence)
+      ) STRICT;
+      CREATE TABLE journal_approvals_v3 (
+        admission_sequence TEXT NOT NULL,
+        approval_id TEXT NOT NULL,
+        target_digest TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('approved','denied','cancelled')),
+        sequence TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(admission_sequence, approval_id),
+        FOREIGN KEY(admission_sequence) REFERENCES journal_events(sequence)
+      ) STRICT;
+    `);
+    database.exec(`UPDATE journal_meta SET value = '${QUEUE_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -156,12 +191,47 @@ export interface JournalEffect {
   readonly recovery: "outcome-unknown" | EffectOutcome;
 }
 
+export type JournalQueueState =
+  | "queued"
+  | "running"
+  | "removed"
+  | "suspended"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** Only nonsecret input and immutable selection references belong in this record. */
+export interface JournalEnqueue {
+  readonly profileId: string;
+  readonly message: ControlValue;
+  readonly selectionRevision: string;
+  readonly references: Readonly<Record<string, string>>;
+}
+
+export interface JournalQueueReceipt {
+  readonly scope: JournalScope;
+  readonly admissionSequence: string;
+  readonly state: JournalQueueState;
+  readonly version: string;
+  readonly enqueue: JournalEnqueue;
+  readonly terminalSequence: string | null;
+}
+
+export interface JournalApprovalReceipt {
+  readonly scope: JournalScope;
+  readonly admissionSequence: string;
+  readonly approvalId: string;
+  readonly targetDigest: string;
+  readonly decision: "approved" | "denied" | "cancelled";
+  readonly sequence: string;
+}
 export interface JournalSubmission {
   readonly scope: JournalScope;
   readonly payloadDigest: string;
   readonly admissionSequence: string;
   readonly recovery: RecoveryState;
   readonly effects: readonly JournalEffect[];
+  readonly queue?: JournalQueueReceipt;
 }
 
 export interface ConversationCompletion {
@@ -209,7 +279,27 @@ export type JournalCommand =
       readonly sequenceCut: string | null;
       readonly afterSequence: string | null;
     }
-  | { readonly type: "admit"; readonly scope: JournalScope; readonly payloadDigest: string }
+  | {
+      readonly type: "admit";
+      readonly scope: JournalScope;
+      readonly payloadDigest: string;
+      readonly enqueue?: JournalEnqueue;
+    }
+  | { readonly type: "queue-read"; readonly scope: JournalScope }
+  | {
+      readonly type: "queue-transition";
+      readonly scope: JournalScope;
+      readonly expectedVersion: string;
+      readonly state: JournalQueueState;
+      readonly revalidated: boolean;
+    }
+  | {
+      readonly type: "approval-decision";
+      readonly scope: JournalScope;
+      readonly approvalId: string;
+      readonly targetDigest: string;
+      readonly decision: JournalApprovalReceipt["decision"];
+    }
   | {
       readonly type: "intent";
       readonly scope: JournalScope;
@@ -587,12 +677,14 @@ function readSubmission(database: Database, scope: JournalScope): JournalSubmiss
         : effects.every((effect) => effect.outcome === "completed")
           ? "completed"
           : "terminal";
+  const queue = readQueue(database, scope);
   return {
     scope,
     payloadDigest: row.payload_digest,
     admissionSequence: row.admission_sequence,
     recovery,
     effects,
+    ...(queue ? { queue } : {}),
   };
 }
 
@@ -942,7 +1034,159 @@ function pageSubmissions(
   };
 }
 
-function submit(database: Database, scope: JournalScope, payloadDigest: string): JournalTransition {
+function readQueue(database: Database, scope: JournalScope): JournalQueueReceipt | undefined {
+  const admission = findSubmission(database, scope);
+  if (!admission) return undefined;
+  const row = database
+    .prepare("SELECT * FROM journal_queue_v3 WHERE admission_sequence = ?")
+    .get(admission.admission_sequence) as
+    | {
+        enqueue_json: string;
+        state: JournalQueueState;
+        version: string;
+        terminal_sequence: string | null;
+      }
+    | undefined;
+  if (!row) return undefined;
+  return {
+    scope,
+    admissionSequence: admission.admission_sequence,
+    state: row.state,
+    version: row.version,
+    enqueue: JSON.parse(row.enqueue_json) as JournalEnqueue,
+    terminalSequence: row.terminal_sequence,
+  };
+}
+
+function advanceQueue(
+  database: Database,
+  receipt: JournalQueueReceipt,
+  state: JournalQueueState,
+): JournalQueueReceipt {
+  const sequence = nextSequence(database);
+  const terminal = ["removed", "completed", "failed", "cancelled"].includes(state)
+    ? sequence
+    : null;
+  database
+    .prepare(
+      "UPDATE journal_queue_v3 SET state = ?, version = ?, terminal_sequence = ? WHERE admission_sequence = ? AND version = ?",
+    )
+    .run(state, sequence, terminal, receipt.admissionSequence, receipt.version);
+  database
+    .prepare("INSERT INTO journal_queue_events_v3 VALUES (?, ?, ?)")
+    .run(sequence, receipt.admissionSequence, state);
+  database.prepare("UPDATE journal_meta SET value = ? WHERE key = 'last_sequence'").run(sequence);
+  return { ...receipt, state, version: sequence, terminalSequence: terminal };
+}
+
+function transitionQueue(
+  database: Database,
+  scope: JournalScope,
+  expectedVersion: string,
+  state: JournalQueueState,
+  revalidated: boolean,
+): JournalQueueReceipt {
+  return transaction(database, () => {
+    const prior = readQueue(database, scope);
+    if (!prior || prior.version !== expectedVersion) conflict("queue version conflict");
+    const allowed =
+      prior.state === "queued"
+        ? ["running", "removed", "suspended"].includes(state)
+        : prior.state === "suspended"
+          ? state === "removed" || (state === "queued" && revalidated)
+          : prior.state === "running" && ["completed", "failed", "cancelled"].includes(state);
+    if (!allowed) conflict("queue transition is not permitted");
+    return advanceQueue(database, prior, state);
+  });
+}
+
+function suspendQueuedAdmissions(database: Database): void {
+  transaction(database, () => {
+    const rows = database
+      .prepare(`SELECT runtime_id, history_id, session_id, client_id, submission_id
+      FROM journal_submissions JOIN journal_queue_v3 USING(admission_sequence) WHERE state = 'queued'
+      ORDER BY length(admission_sequence), admission_sequence`)
+      .all() as {
+      runtime_id: string;
+      history_id: string;
+      session_id: string;
+      client_id: string;
+      submission_id: string;
+    }[];
+    for (const row of rows) {
+      const scope = {
+        identity: {
+          runtimeId: row.runtime_id,
+          historyId: row.history_id,
+          sessionId: row.session_id,
+        },
+        clientId: row.client_id,
+        submissionId: row.submission_id,
+      };
+      const receipt = readQueue(database, scope);
+      if (!receipt) throw new Error("queued admission disappeared during recovery");
+      advanceQueue(database, receipt, "suspended");
+    }
+  });
+}
+
+function decideApproval(
+  database: Database,
+  command: Extract<JournalCommand, { type: "approval-decision" }>,
+): JournalApprovalReceipt {
+  return transaction(database, () => {
+    const admission = findSubmission(database, command.scope);
+    if (!admission) conflict("approval submission is not admitted");
+    const prior = database
+      .prepare(
+        "SELECT * FROM journal_approvals_v3 WHERE admission_sequence = ? AND approval_id = ?",
+      )
+      .get(admission.admission_sequence, command.approvalId) as
+      | {
+          target_digest: string;
+          decision: JournalApprovalReceipt["decision"];
+          sequence: string;
+        }
+      | undefined;
+    if (
+      prior &&
+      (prior.target_digest !== command.targetDigest || prior.decision !== command.decision)
+    )
+      conflict("approval decision conflict");
+    const sequence = prior?.sequence ?? nextSequence(database);
+    if (!prior) {
+      const queue = readQueue(database, command.scope);
+      if (queue && queue.state !== "running") conflict("approval submission is not running");
+      database
+        .prepare("INSERT INTO journal_approvals_v3 VALUES (?, ?, ?, ?, ?)")
+        .run(
+          admission.admission_sequence,
+          command.approvalId,
+          command.targetDigest,
+          command.decision,
+          sequence,
+        );
+      database
+        .prepare("UPDATE journal_meta SET value = ? WHERE key = 'last_sequence'")
+        .run(sequence);
+    }
+    return {
+      scope: command.scope,
+      admissionSequence: admission.admission_sequence,
+      approvalId: command.approvalId,
+      targetDigest: command.targetDigest,
+      decision: command.decision,
+      sequence,
+    };
+  });
+}
+
+function submit(
+  database: Database,
+  scope: JournalScope,
+  payloadDigest: string,
+  enqueue?: JournalEnqueue,
+): JournalTransition {
   return transaction(database, () => {
     const existing = findSubmission(database, scope);
     if (existing) {
@@ -951,6 +1195,14 @@ function submit(database: Database, scope: JournalScope, payloadDigest: string):
       }
       const submission = readSubmission(database, scope);
       if (!submission) throw new Error("journal submission disappeared");
+      if (
+        enqueue &&
+        (!submission.queue ||
+          submission.queue.enqueue.profileId !== enqueue.profileId ||
+          submission.queue.enqueue.selectionRevision !== enqueue.selectionRevision ||
+          !isDeepStrictEqual(submission.queue.enqueue.message, enqueue.message))
+      )
+        conflict("submission identity was already enqueued with a different selection");
       return { created: false, sequence: existing.admission_sequence, submission };
     }
 
@@ -964,6 +1216,14 @@ function submit(database: Database, scope: JournalScope, payloadDigest: string):
       )
       .run(...identityValues(scope), payloadDigest, sequence);
     writeEvent(database, sequence, "submission.admitted", scope, null, payloadDigest, null);
+    if (enqueue) {
+      database
+        .prepare("INSERT INTO journal_queue_v3 VALUES (?, ?, 'queued', ?, NULL)")
+        .run(sequence, JSON.stringify(enqueue), sequence);
+      database
+        .prepare("INSERT INTO journal_queue_events_v3 VALUES (?, ?, 'queued')")
+        .run(sequence, sequence);
+    }
     const submission = readSubmission(database, scope);
     if (!submission) throw new Error("journal submission insert failed");
     return { created: true, sequence, submission };
@@ -996,6 +1256,8 @@ function recordIntent(
       if (!effect) throw new Error("journal effect disappeared");
       return { created: false, sequence: effect.intentSequence, submission, effect };
     }
+    const queue = readQueue(database, scope);
+    if (queue && queue.state !== "running") conflict("queued submission is not running");
 
     const existingConversationResult = database
       .prepare(
@@ -2198,6 +2460,13 @@ async function openDatabase(
       ...currentConversationSchemaObjects,
       LATEST_ADMISSION_INDEX,
     ]);
+    const queueSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2253,7 +2522,7 @@ async function openDatabase(
       });
       transaction(database, () => createConversationSchema(database));
     } else {
-      if (!baseSchema && !currentConversationSchema && !indexedSchema) {
+      if (!baseSchema && !currentConversationSchema && !indexedSchema && !queueSchema) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
         );
@@ -2264,7 +2533,7 @@ async function openDatabase(
       }[];
       const values = new Map(meta.map(({ key, value }) => [key, value]));
       schemaVersion = assertJournalSchemaVersion(values.get("format"));
-      if ((schemaVersion === 2) !== indexedSchema)
+      if ((schemaVersion === 2) !== indexedSchema || (schemaVersion === 3) !== queueSchema)
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
       if (!lastSequence || !validSequence(lastSequence)) {
@@ -2274,7 +2543,9 @@ async function openDatabase(
       }
       const lastEvent = database
         .prepare(
-          "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
+          schemaVersion === 3
+            ? "SELECT sequence FROM (SELECT sequence FROM journal_events UNION ALL SELECT sequence FROM journal_queue_events_v3 UNION ALL SELECT sequence FROM journal_approvals_v3) ORDER BY length(sequence) DESC, sequence DESC LIMIT 1"
+            : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
         )
         .get() as { readonly sequence: string } | undefined;
       if ((lastEvent?.sequence ?? "0") !== lastSequence) {
@@ -2290,7 +2561,8 @@ async function openDatabase(
         validateConversationSchema(database);
       }
     }
-    if (schemaVersion === 1) upgradeJournalSchema(database);
+    if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
+    suspendQueuedAdmissions(database);
 
     return {
       database,
@@ -2340,7 +2612,22 @@ async function startWorker(databasePath: string): Promise<void> {
             );
             break;
           case "admit":
-            value = submit(database, message.scope, message.payloadDigest);
+            value = submit(database, message.scope, message.payloadDigest, message.enqueue);
+            break;
+          case "queue-read":
+            value = readQueue(database, message.scope);
+            break;
+          case "queue-transition":
+            value = transitionQueue(
+              database,
+              message.scope,
+              message.expectedVersion,
+              message.state,
+              message.revalidated,
+            );
+            break;
+          case "approval-decision":
+            value = decideApproval(database, message);
             break;
           case "intent":
             value = recordIntent(

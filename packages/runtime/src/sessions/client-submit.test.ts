@@ -12,7 +12,7 @@ import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { openJournal, type Journal } from "../storage/journal.ts";
+import { openJournal, type Journal, type QueueJournal } from "../storage/journal.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import { createClientSubmitHandler } from "./client-submit.ts";
 
@@ -60,17 +60,12 @@ function request(
   rpcId: RpcId,
   sequenceId: string,
   text: string,
-  requestExecution: ExecutionIdentity = execution,
+  selectionRevision = execution.configRevision,
 ) {
   return encodeRpcRequest("client.session.submit", rpcId, {
     sequenceId,
+    selectionRevision,
     payload: { text },
-    execution: {
-      profileId: requestExecution.profileId,
-      runId: requestExecution.runId,
-      generation: requestExecution.generation,
-      configRevision: requestExecution.configRevision,
-    },
   });
 }
 
@@ -111,7 +106,7 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     isRevokedNow: () => false,
   };
   const catalog = profiles();
-  let journal: Journal | undefined;
+  let journal: QueueJournal | undefined;
 
   const runtime = (currentJournal: Journal) =>
     new RuntimeFileExecutionOwner({
@@ -129,13 +124,11 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     mkdirSync(allowed, { recursive: true });
     writeFileSync(file, "original\n");
     journal = await openJournal(databasePath);
-    const submit = createClientSubmitHandler({ runtime: runtime(journal), trusted });
+    const executionOwner = runtime(journal);
+    const submit = createClientSubmitHandler({ runtime: executionOwner, trusted });
 
     const stale = await submit(
-      request("rpc-stale", "stale-sequence", "Should not be admitted", {
-        ...execution,
-        generation: "old-generation",
-      }),
+      request("rpc-stale", "stale-sequence", "Should not be admitted", "old-selection"),
     );
     expect(statusOf(stale.response, "rpc-stale")).toBe("conflict");
 
@@ -158,6 +151,18 @@ it("client submissions use trusted identity and preserve duplicate admission", a
 
     const first = await submit(request("rpc-one", "sequence-one", "Update the notes"));
     expect(statusOf(first.response, "rpc-one")).toBe("admitted");
+    const envelope = first.response && parseRpcEnvelope(first.response);
+    expect(envelope).toMatchObject({
+      kind: "response",
+      result: {
+        status: "admitted",
+        receipt: {
+          scope: { identity, clientId: "client-a", submissionId: "sequence-one" },
+          admissionSequence: "1",
+          state: "queued",
+        },
+      },
+    });
     if (!first.admitted) throw new Error("admission did not return its runtime tools out of band");
     expect(first.response && new TextDecoder().decode(first.response)).not.toMatch(
       /tools|workspace|secret/iu,
@@ -167,6 +172,25 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     expect(statusOf(duplicate.response, "rpc-two")).toBe("admitted");
     expect(duplicate.admitted).toBe(first.admitted);
     expect(await journal.lastSequence()).toBe("1");
+    const rotated = createClientSubmitHandler({
+      runtime: executionOwner,
+      trusted: {
+        ...trusted,
+        selectionRevision: "selection:2",
+        execution: { ...execution, runId: "next-run" },
+      },
+    });
+    const replayAfterSelectionChange = await rotated(
+      request("rpc-replay-old", "sequence-one", "Update the notes"),
+    );
+    expect(statusOf(replayAfterSelectionChange.response, "rpc-replay-old")).toBe("admitted");
+    expect(replayAfterSelectionChange.admitted).toBe(first.admitted);
+    expect(
+      statusOf(
+        (await rotated(request("rpc-stale-new", "new-sequence", "Not admitted"))).response,
+        "rpc-stale-new",
+      ),
+    ).toBe("conflict");
 
     const changed = await submit(request("rpc-changed", "sequence-one", "Different payload"));
     expect(statusOf(changed.response, "rpc-changed")).toBe("conflict");
@@ -182,6 +206,18 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     expect(independent.admitted).toBeDefined();
     expect(await journal.lastSequence()).toBe("2");
 
+    const queue = await journal.readSubmission({
+      identity,
+      clientId: "client-a",
+      submissionId: "sequence-one",
+    });
+    if (!queue?.queue) throw new Error("missing queued receipt");
+    // Explicit start is required before managed tools can record an effect.
+    await journal.transitionQueue({
+      scope: queue.scope,
+      expectedVersion: queue.queue.version,
+      state: "running",
+    });
     const tools = first.admitted.tools;
     const read = await tools.read({ callId: "read-notes", path: "allowed/notes.txt" });
     expect(read).toMatchObject({ status: "completed", operation: "read", text: "original\n" });

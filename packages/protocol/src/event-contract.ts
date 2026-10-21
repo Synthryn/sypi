@@ -21,7 +21,7 @@ export interface EventProtocolVersion {
   readonly minor: number;
 }
 
-export type SubmissionDisposition = "started" | "queued" | "handled";
+export type SubmissionDisposition = "started" | "queued" | "handled" | "suspended";
 export type SubmissionTerminal = "completed" | "failed" | "cancelled";
 
 export type LifecycleEvent =
@@ -30,6 +30,21 @@ export type LifecycleEvent =
       readonly submissionId: string;
       readonly disposition: SubmissionDisposition;
       readonly execution: ExecutionIdentity | null;
+    }
+  | {
+      readonly kind: "submission.started";
+      readonly submissionId: string;
+      readonly execution: ExecutionIdentity;
+    }
+  | { readonly kind: "submission.removed"; readonly submissionId: string }
+  | { readonly kind: "submission.suspended"; readonly submissionId: string }
+  | { readonly kind: "submission.resumed"; readonly submissionId: string }
+  | {
+      readonly kind: "approval.resolved";
+      readonly approvalId: string;
+      readonly submissionId: string;
+      readonly execution: ExecutionIdentity;
+      readonly decision: "approved" | "denied" | "cancelled";
     }
   | {
       readonly kind: "submission.terminal";
@@ -265,6 +280,32 @@ function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undef
     if ((disposition === "handled") !== (execution === null)) return undefined;
     return { kind, submissionId, disposition, execution };
   }
+  if (kind === "submission.started" && exactKeys(fields, ["kind", "submissionId", "execution"])) {
+    const submissionId = text(fields["submissionId"]);
+    const execution = executionIdentity(fields["execution"]);
+    return submissionId && execution ? { kind, submissionId, execution } : undefined;
+  }
+  if (
+    (kind === "submission.removed" ||
+      kind === "submission.suspended" ||
+      kind === "submission.resumed") &&
+    exactKeys(fields, ["kind", "submissionId"])
+  ) {
+    const submissionId = text(fields["submissionId"]);
+    return submissionId ? { kind, submissionId } : undefined;
+  }
+  if (
+    kind === "approval.resolved" &&
+    exactKeys(fields, ["kind", "approvalId", "submissionId", "execution", "decision"])
+  ) {
+    const approvalId = text(fields["approvalId"]);
+    const submissionId = text(fields["submissionId"]);
+    const execution = executionIdentity(fields["execution"]);
+    const decision = oneOf(fields["decision"], ["approved", "denied", "cancelled"] as const);
+    return approvalId && submissionId && execution && decision
+      ? { kind, approvalId, submissionId, execution, decision }
+      : undefined;
+  }
   if (kind === "submission.terminal" && exactKeys(fields, ["kind", "submissionId", "outcome"])) {
     const submissionId = text(fields["submissionId"]);
     const outcome = oneOf(fields["outcome"], ["completed", "failed", "cancelled"] as const);
@@ -311,7 +352,12 @@ function projectedSubmission(value: ControlValue | undefined): ProjectedSubmissi
   if (!fields || !exactKeys(fields, ["submissionId", "disposition", "execution", "terminal"]))
     return undefined;
   const submissionId = text(fields["submissionId"]);
-  const disposition = oneOf(fields["disposition"], ["started", "queued", "handled"] as const);
+  const disposition = oneOf(fields["disposition"], [
+    "started",
+    "queued",
+    "handled",
+    "suspended",
+  ] as const);
   const execution = fields["execution"] === null ? null : executionIdentity(fields["execution"]);
   const terminal =
     fields["terminal"] === null
@@ -461,53 +507,72 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
 }
 
 function receiptsMatchState(receipts: readonly Receipt[], state: EventProjectionState): boolean {
-  // ponytail: at most 64 receipts x 128 projection entries; index if either cap grows.
-  const submissions = new Map(state.submissions.map((item) => [item.submissionId, item]));
-  const terminals = new Map<
-    string,
-    { readonly index: number; readonly outcome: SubmissionTerminal }
-  >();
-  for (const [index, { frame }] of receipts.entries()) {
-    if (frame.event.kind !== "submission.terminal") continue;
-    if (terminals.has(frame.event.submissionId)) return false;
-    terminals.set(frame.event.submissionId, { index, outcome: frame.event.outcome });
-  }
-
-  let latestRuntime: "active" | "quiescent" | undefined;
-  for (const [index, { frame }] of receipts.entries()) {
-    const event = frame.event;
-    if (event.kind === "submission.accepted") {
-      const submission = submissions.get(event.submissionId);
-      const terminal = terminals.get(event.submissionId);
-      const expectedTerminal = terminal && terminal.index > index ? terminal.outcome : null;
-      if (
-        !submission ||
-        submission.disposition !== event.disposition ||
-        !sameOptionalExecution(submission.execution, event.execution) ||
-        submission.terminal !== expectedTerminal
-      )
-        return false;
-    } else if (event.kind === "submission.terminal") {
-      if (submissions.get(event.submissionId)?.terminal !== event.outcome) return false;
+  // Walk the retained tail backwards: older queued/waiting receipts describe prior, not final state.
+  const prior = mutableState(state);
+  for (let index = receipts.length - 1; index >= 0; index--) {
+    const receipt = receipts[index];
+    if (!receipt) return false;
+    const event = receipt.frame.event;
+    if (event.kind === "runtime.quiescence") {
+      if (prior.runtime !== "unknown" && prior.runtime !== event.state) return false;
+      prior.runtime = "unknown";
     } else if (event.kind === "stream.completed") {
-      if (!state.completedStreams.some((item) => sameExecution(item, event.execution)))
-        return false;
+      if (!prior.completedStreams.delete(executionKey(event.execution))) return false;
     } else if (event.kind === "approval.waiting") {
+      const approval = prior.approvals.get(event.approvalId);
       if (
-        !state.waitingApprovals.some(
-          (item) =>
-            item.approvalId === event.approvalId &&
-            item.submissionId === event.submissionId &&
-            sameExecution(item.execution, event.execution),
-        )
+        !approval ||
+        approval.submissionId !== event.submissionId ||
+        !sameExecution(approval.execution, event.execution)
       )
         return false;
+      prior.approvals.delete(event.approvalId);
+    } else if (event.kind === "approval.resolved") {
+      if (prior.approvals.has(event.approvalId)) return false;
+      prior.approvals.set(event.approvalId, {
+        approvalId: event.approvalId,
+        submissionId: event.submissionId,
+        execution: event.execution,
+      });
     } else {
-      latestRuntime = event.state;
+      const submission = prior.submissions.get(event.submissionId);
+      if (!submission) return false;
+      if (event.kind === "submission.accepted") {
+        if (
+          submission.disposition !== event.disposition ||
+          submission.terminal !== null ||
+          !sameOptionalExecution(submission.execution, event.execution)
+        )
+          return false;
+        prior.submissions.delete(event.submissionId);
+      } else if (event.kind === "submission.terminal" || event.kind === "submission.removed") {
+        if (
+          submission.terminal !==
+          (event.kind === "submission.removed" ? "cancelled" : event.outcome)
+        )
+          return false;
+        prior.submissions.set(event.submissionId, { ...submission, terminal: null });
+      } else {
+        const expected =
+          event.kind === "submission.started"
+            ? "started"
+            : event.kind === "submission.suspended"
+              ? "suspended"
+              : "queued";
+        if (submission.disposition !== expected || submission.terminal !== null) return false;
+        if (
+          event.kind === "submission.started" &&
+          !sameOptionalExecution(submission.execution, event.execution)
+        )
+          return false;
+        prior.submissions.set(event.submissionId, {
+          ...submission,
+          disposition: event.kind === "submission.resumed" ? "suspended" : "queued",
+        });
+      }
     }
   }
-  // Events outside the receipt window are unknown; only verify the retained runtime tail.
-  return latestRuntime === undefined || latestRuntime === state.runtime;
+  return receipts.every(({ frame }) => applyEvent(prior, frame.event));
 }
 
 function mutableState(state: EventProjectionState): MutableState {
@@ -520,6 +585,45 @@ function mutableState(state: EventProjectionState): MutableState {
 }
 
 function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
+  if (
+    event.kind === "submission.started" ||
+    event.kind === "submission.removed" ||
+    event.kind === "submission.suspended" ||
+    event.kind === "submission.resumed"
+  ) {
+    const prior = state.submissions.get(event.submissionId);
+    if (!prior || prior.terminal !== null) return false;
+    if (event.kind === "submission.started") {
+      if (
+        prior.disposition !== "queued" ||
+        !prior.execution ||
+        !sameExecution(prior.execution, event.execution)
+      )
+        return false;
+      state.submissions.set(event.submissionId, { ...prior, disposition: "started" });
+    } else if (event.kind === "submission.removed") {
+      if (prior.disposition !== "queued" && prior.disposition !== "suspended") return false;
+      state.submissions.set(event.submissionId, { ...prior, terminal: "cancelled" });
+    } else if (event.kind === "submission.suspended") {
+      if (prior.disposition !== "queued") return false;
+      state.submissions.set(event.submissionId, { ...prior, disposition: "suspended" });
+    } else {
+      if (prior.disposition !== "suspended") return false;
+      state.submissions.set(event.submissionId, { ...prior, disposition: "queued" });
+    }
+    return true;
+  }
+  if (event.kind === "approval.resolved") {
+    const prior = state.approvals.get(event.approvalId);
+    if (
+      !prior ||
+      prior.submissionId !== event.submissionId ||
+      !sameExecution(prior.execution, event.execution)
+    )
+      return false;
+    state.approvals.delete(event.approvalId);
+    return true;
+  }
   if (event.kind === "submission.accepted") {
     if (
       state.submissions.has(event.submissionId) ||

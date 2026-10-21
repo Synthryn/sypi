@@ -2,7 +2,11 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { Worker } from "node:worker_threads";
 import { isAbsolute, resolve } from "node:path";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  parseControlFrame,
+  type ControlValue,
+  type ParsedControlFrame,
+} from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
 import {
   filterIdentifier,
@@ -66,6 +70,10 @@ import type {
   JournalSubmission,
   JournalTransition,
   EffectOutcome,
+  JournalEnqueue,
+  JournalQueueReceipt,
+  JournalQueueState,
+  JournalApprovalReceipt,
 } from "./journal-worker.ts";
 
 // Keep worker source in the selected input closure; its main-thread branch is inert.
@@ -85,6 +93,10 @@ export type {
   JournalEffect,
   JournalScope,
   JournalSubmission,
+  JournalEnqueue,
+  JournalQueueReceipt,
+  JournalQueueState,
+  JournalApprovalReceipt,
 };
 
 export const MAX_JOURNAL_DISCOVERY_RESULTS = journalWorkerModule.MAX_JOURNAL_DISCOVERY_RESULTS;
@@ -94,6 +106,7 @@ export interface Journal {
   admit(input: {
     readonly scope: JournalScope;
     readonly payload: ControlValue;
+    readonly enqueue?: JournalEnqueue;
   }): Promise<JournalTransition>;
   /** Records a boundary only; it does not authorize or execute the described operation. */
   recordIntent(
@@ -122,6 +135,24 @@ export interface Journal {
 
 export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
+}
+
+/** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */
+export interface QueueJournal extends OpenJournal {
+  readQueue(scope: JournalScope): Promise<JournalQueueReceipt | undefined>;
+  transitionQueue(input: {
+    readonly scope: JournalScope;
+    readonly expectedVersion: string;
+    readonly state: JournalQueueState;
+    /** True only after the runtime revalidates the frozen selection and current authority. */
+    readonly revalidated?: boolean;
+  }): Promise<JournalQueueReceipt>;
+  resolveApproval(input: {
+    readonly scope: JournalScope;
+    readonly approvalId: string;
+    readonly target: ControlValue;
+    readonly decision: JournalApprovalReceipt["decision"];
+  }): Promise<JournalApprovalReceipt>;
 }
 
 interface JournalSubmissionPage {
@@ -167,7 +198,7 @@ function checkedScope(scope: JournalScope): JournalScope {
   return scope;
 }
 
-function digest(value: ControlValue): string {
+function journalPayload(value: ControlValue): ParsedControlFrame {
   let json: string | undefined;
   try {
     json = JSON.stringify(value, (_key, item: unknown) => {
@@ -180,7 +211,11 @@ function digest(value: ControlValue): string {
     throw new TypeError("journal payload must be JSON-compatible");
   }
   if (json === undefined) throw new TypeError("journal payload must be JSON-compatible");
-  const parsed = parseControlFrame(new TextEncoder().encode(`${json}\n`));
+  return parseControlFrame(new TextEncoder().encode(`${json}\n`));
+}
+
+function digest(value: ControlValue): string {
+  const parsed = journalPayload(value);
   return createHash("sha256").update(parsed.logicalIdentity).digest("hex");
 }
 
@@ -828,7 +863,7 @@ function checkedJournalSubmissionPageRead(
  * WAL does not support network filesystems, and this candidate makes no power-loss claim.
  */
 export async function openJournal(databasePath: string): Promise<
-  OpenJournal & {
+  QueueJournal & {
     pageConversationAdmissions(
       identity: EventHistoryIdentity,
       clientId: string,
@@ -1255,9 +1290,62 @@ export async function openJournal(databasePath: string): Promise<
       if (nextCursor === current) throw new Error("nonprogressing conversation text cursor");
       return Object.freeze({ messages, cursor: current, nextCursor });
     },
-    admit: async ({ scope: unverifiedScope, payload }) => {
+    admit: async ({ scope: unverifiedScope, payload, enqueue }) => {
       const scope = checkedScope(unverifiedScope);
-      return request<JournalTransition>({ type: "admit", scope, payloadDigest: digest(payload) });
+      const payloadDigest = digest(payload);
+      let frozenEnqueue: JournalEnqueue | undefined;
+      if (enqueue !== undefined) {
+        if (
+          !validIdentifier(enqueue.profileId) ||
+          !validIdentifier(enqueue.selectionRevision) ||
+          !isRecord(enqueue.references) ||
+          Object.entries(enqueue.references).some(
+            ([key, value]) => !validIdentifier(key) || !validIdentifier(value),
+          )
+        )
+          throw new TypeError("invalid nonsecret enqueue references");
+        frozenEnqueue = {
+          profileId: enqueue.profileId,
+          selectionRevision: enqueue.selectionRevision,
+          message: journalPayload(enqueue.message).value,
+          references: { ...enqueue.references },
+        };
+      }
+      return request<JournalTransition>({
+        type: "admit",
+        scope,
+        payloadDigest,
+        ...(frozenEnqueue === undefined ? {} : { enqueue: frozenEnqueue }),
+      });
+    },
+    readQueue: (scope) =>
+      request<JournalQueueReceipt | undefined>({ type: "queue-read", scope: checkedScope(scope) }),
+    transitionQueue: ({ scope, expectedVersion, state, revalidated = false }) => {
+      if (
+        !validSequence(expectedVersion) ||
+        !["queued", "running", "removed", "suspended", "completed", "failed", "cancelled"].includes(
+          state,
+        )
+      )
+        throw new TypeError("invalid queue transition");
+      return request<JournalQueueReceipt>({
+        type: "queue-transition",
+        scope: checkedScope(scope),
+        expectedVersion,
+        state,
+        revalidated,
+      });
+    },
+    resolveApproval: ({ scope, approvalId, target, decision }) => {
+      if (!validIdentifier(approvalId) || !["approved", "denied", "cancelled"].includes(decision))
+        throw new TypeError("invalid approval decision");
+      return request<JournalApprovalReceipt>({
+        type: "approval-decision",
+        scope: checkedScope(scope),
+        approvalId,
+        targetDigest: digest(target),
+        decision,
+      });
     },
     recordIntent: async (unverifiedScope, effectId, operation) => {
       const scope = checkedScope(unverifiedScope);

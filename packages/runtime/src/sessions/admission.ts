@@ -13,6 +13,10 @@ export interface RuntimeSubmissionInput {
   readonly scope: JournalScope;
   readonly profileId: string;
   readonly message: ControlValue;
+  readonly selectionRevision?: string;
+  readonly currentSelectionRevision?: string;
+  /** Trusted nonsecret account, workspace and capability-generation references. */
+  readonly selectionReferences?: Readonly<Record<string, string>>;
 }
 
 export interface AcceptedRuntimeSubmission {
@@ -48,6 +52,8 @@ interface Entry {
   readonly message: ControlValue;
   readonly payload: ControlValue;
   readonly profile?: ProfileAdmissionSnapshot;
+  readonly selectionRevision?: string;
+  readonly selectionReferences?: Readonly<Record<string, string>>;
   readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
   pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
   result: RuntimeSubmissionAdmissionResult | undefined;
@@ -147,7 +153,21 @@ export class RuntimeSubmissionAdmission {
     if (typeof input.profileId !== "string" || input.profileId.length === 0)
       throw new TypeError("profile id is required");
     const message = freezeValue(input.message);
-    const payload = freezeValue({ profileId: input.profileId, message });
+    if (
+      input.selectionRevision !== undefined &&
+      (typeof input.selectionRevision !== "string" ||
+        !input.selectionRevision ||
+        input.selectionRevision.length > 256 ||
+        input.selectionRevision.includes("\0"))
+    )
+      throw new TypeError("selection revision is invalid");
+    const payload = freezeValue({
+      profileId: input.profileId,
+      message,
+      ...(input.selectionRevision === undefined
+        ? {}
+        : { selectionRevision: input.selectionRevision }),
+    });
     const requestFingerprint = fingerprint(payload);
     const key = entryKey(scope);
     const previous = this.#entries.get(key);
@@ -156,6 +176,31 @@ export class RuntimeSubmissionAdmission {
       if (previous.result) return Promise.resolve(previous.result);
       if (previous.pending) return previous.pending;
       return this.#persist(previous);
+    }
+    if (
+      input.selectionRevision !== undefined &&
+      input.currentSelectionRevision !== undefined &&
+      input.selectionRevision !== input.currentSelectionRevision
+    ) {
+      const entry: Entry = {
+        fingerprint: requestFingerprint,
+        scope,
+        profileId: input.profileId,
+        message,
+        payload,
+        pending: undefined,
+        result: undefined,
+      };
+      this.#entries.set(key, entry);
+      return this.#checkPriorReceipt(
+        key,
+        entry,
+        Object.freeze({
+          status: "conflict",
+          reason: "profile-revision",
+          changedProfileIds: [input.profileId],
+        }),
+      );
     }
 
     if (
@@ -196,6 +241,14 @@ export class RuntimeSubmissionAdmission {
       message,
       payload,
       profile: profileAdmission.snapshot,
+      ...(input.selectionReferences === undefined
+        ? {}
+        : {
+            selectionReferences: Object.freeze({ ...input.selectionReferences }),
+          }),
+      ...(input.selectionRevision === undefined
+        ? {}
+        : { selectionRevision: input.selectionRevision }),
       ...(skillSettingsSnapshot === undefined ? {} : { skillSettingsSnapshot }),
       pending: undefined,
       result: undefined,
@@ -206,7 +259,30 @@ export class RuntimeSubmissionAdmission {
 
   #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
     const pending = Promise.resolve()
-      .then(() => this.#journal.admit({ scope: entry.scope, payload: entry.payload }))
+      .then(() =>
+        this.#journal.admit({
+          scope: entry.scope,
+          payload: entry.payload,
+          ...(entry.selectionRevision === undefined
+            ? {}
+            : {
+                enqueue: {
+                  profileId: entry.profileId,
+                  message: entry.message,
+                  selectionRevision: entry.selectionRevision,
+                  references: {
+                    ...entry.selectionReferences,
+                    ...Object.fromEntries(
+                      (entry.profile?.revisions ?? []).map((revision) => [
+                        revision.profileId,
+                        revision.status === "available" ? revision.revision : revision.status,
+                      ]),
+                    ),
+                  },
+                },
+              }),
+        }),
+      )
       .then((transition): RuntimeSubmissionAdmissionResult => {
         const result =
           transition.created && entry.profile

@@ -3,11 +3,16 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync as SqliteDatabase } from "node:sqlite";
+import { DatabaseSync as SqliteDatabase, DatabaseSync as QueueDatabase } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { expect, it, vi } from "vitest";
-import { JournalConflictError, openJournal, type JournalScope } from "./journal.ts";
+import {
+  JournalConflictError,
+  openJournal,
+  type JournalScope,
+  type QueueJournal,
+} from "./journal.ts";
 import {
   assertJournalSchemaVersion,
   LATEST_ADMISSION_QUERY,
@@ -913,6 +918,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       before = snapshot(legacy);
       const interrupted = new Proxy(legacy, {
         get(target, key) {
+          if (key === "prepare") return target.prepare.bind(target);
           if (key === "exec")
             return (sql: string) => {
               if (sql.startsWith("UPDATE journal_meta")) throw new Error("interrupted upgrade");
@@ -945,14 +951,14 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
             : {
                 ...table,
                 rows: table.rows.map((row) =>
-                  row["key"] === "format" ? { ...row, value: "journal-candidate-v2-indexed" } : row,
+                  row["key"] === "format" ? { ...row, value: "journal-candidate-v3-queue" } : row,
                 ),
               },
         ),
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v2-indexed" });
+      ).toMatchObject({ value: "journal-candidate-v3-queue" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -967,7 +973,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
-      ).toHaveLength(schema.length + 1);
+      ).toHaveLength(schema.length + 4);
       expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
         expect.objectContaining({ name: index, unique: 0 }),
       );
@@ -977,6 +983,9 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
         .prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
         .all() as { name: string }[];
       expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
+        { name: "journal_approvals_v3" },
+        { name: "journal_queue_events_v3" },
+        { name: "journal_queue_v3" },
         { name: index },
       ]);
       const plan = upgraded
@@ -1014,4 +1023,282 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
     await journal?.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+const queueScope: JournalScope = {
+  identity: { runtimeId: "queue-runtime", historyId: "queue-history", sessionId: "queue-session" },
+  clientId: "client-a",
+  submissionId: "first",
+};
+const enqueue = {
+  profileId: "profile-a",
+  message: { text: "frozen message" },
+  selectionRevision: "selection:1",
+  references: { profile: "profile:1", account: "account-reference", plugin: "generation:1" },
+};
+
+async function withQueueJournal(run: (journal: QueueJournal, path: string) => Promise<void>) {
+  const root = mkdtempSync(join(tmpdir(), "sypi-durable-queue-"));
+  const path = join(root, "journal.sqlite");
+  const journal = await openJournal(path);
+  try {
+    await run(journal, path);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it("concurrent enqueues commit one total order", async () => {
+  await withQueueJournal(async (journal) => {
+    const submissions = await Promise.all(
+      ["a", "b", "c"].map((submissionId) =>
+        journal.admit({
+          scope: { ...queueScope, submissionId },
+          payload: { text: submissionId },
+          enqueue,
+        }),
+      ),
+    );
+    const order = submissions
+      .map((item) => item.sequence)
+      .toSorted((a, b) => Number(BigInt(a) - BigInt(b)));
+    expect(order).toEqual(["1", "2", "3"]);
+    for (const item of submissions) {
+      expect(await journal.readQueue(item.submission.scope)).toEqual(item.submission.queue);
+      expect(item.submission.queue).toMatchObject({
+        state: "queued",
+        admissionSequence: item.sequence,
+        version: item.sequence,
+      });
+    }
+    expect(await journal.lastSequence()).toBe("3");
+  });
+});
+
+it("same key replays frozen admission and changed payload conflicts", async () => {
+  await withQueueJournal(async (journal) => {
+    const input = {
+      scope: queueScope,
+      payload: { text: "original", selectionRevision: "selection:1" },
+      enqueue: { ...structuredClone(enqueue), accessToken: "must-not-be-stored" },
+    };
+    const first = await journal.admit(input);
+    input.enqueue.references.profile = "profile:changed";
+    const replay = await journal.admit(input);
+    expect(replay).toMatchObject({ created: false, sequence: first.sequence });
+    expect(replay.submission.queue?.enqueue).toEqual(enqueue);
+    expect(JSON.stringify(replay.submission.queue)).not.toContain("must-not-be-stored");
+    await expect(journal.admit({ ...input, payload: { text: "changed" } })).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
+    await expect(
+      journal.admit({ ...input, enqueue: { ...enqueue, selectionRevision: "selection:2" } }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    expect(await journal.lastSequence()).toBe(first.sequence);
+  });
+});
+
+it("queued start and removal have one winner", async () => {
+  await withQueueJournal(async (journal) => {
+    const first = await journal.admit({ scope: queueScope, payload: {}, enqueue });
+    const results = await Promise.allSettled(
+      ["running", "removed"].map((state) =>
+        journal.transitionQueue({
+          scope: queueScope,
+          expectedVersion: first.sequence,
+          state: state as "running" | "removed",
+        }),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(await journal.lastSequence()).toBe("2");
+    const removedScope = { ...queueScope, submissionId: "removed-control" };
+    const control = await journal.admit({ scope: removedScope, payload: {}, enqueue });
+    await journal.transitionQueue({
+      scope: removedScope,
+      expectedVersion: control.sequence,
+      state: "removed",
+    });
+    await expect(journal.recordIntent(removedScope, "provider", {})).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
+    expect((await journal.readSubmission(removedScope))?.effects).toEqual([]);
+  });
+});
+
+it("reopened unstarted admissions are suspended and never dispatch", async () => {
+  await withQueueJournal(async (journal, path) => {
+    const first = await journal.admit({ scope: queueScope, payload: {}, enqueue });
+    const runningScope = { ...queueScope, submissionId: "running" };
+    const running = await journal.admit({ scope: runningScope, payload: {}, enqueue });
+    await journal.transitionQueue({
+      scope: runningScope,
+      expectedVersion: running.sequence,
+      state: "running",
+    });
+    await journal.recordIntent(runningScope, "unknown-effect", {});
+    await journal.close();
+    const reopened = await openJournal(path);
+    try {
+      const suspended = await reopened.readQueue(queueScope);
+      expect(suspended).toMatchObject({
+        state: "suspended",
+        enqueue,
+        admissionSequence: first.sequence,
+      });
+      if (!suspended) throw new Error("missing suspended admission");
+      await expect(reopened.recordIntent(queueScope, "provider", {})).rejects.toBeInstanceOf(
+        JournalConflictError,
+      );
+      await expect(
+        reopened.transitionQueue({
+          scope: queueScope,
+          expectedVersion: suspended.version,
+          state: "running",
+        }),
+      ).rejects.toBeInstanceOf(JournalConflictError);
+      await expect(
+        reopened.transitionQueue({
+          scope: queueScope,
+          expectedVersion: suspended.version,
+          state: "queued",
+        }),
+      ).rejects.toBeInstanceOf(JournalConflictError);
+      expect((await reopened.readSubmission(queueScope))?.effects).toEqual([]);
+      expect((await reopened.readSubmission(runningScope))?.recovery).toBe("outcome-unknown");
+      expect((await reopened.readQueue(runningScope))?.state).toBe("running");
+      const resumed = await reopened.transitionQueue({
+        scope: queueScope,
+        expectedVersion: suspended.version,
+        state: "queued",
+        revalidated: true,
+      });
+      const started = await reopened.transitionQueue({
+        scope: queueScope,
+        expectedVersion: resumed.version,
+        state: "running",
+      });
+      expect(started.enqueue).toEqual(enqueue);
+      expect((await reopened.recordIntent(queueScope, "provider", {})).created).toBe(true);
+      const terminal = await reopened.transitionQueue({
+        scope: queueScope,
+        expectedVersion: started.version,
+        state: "completed",
+      });
+      expect(terminal.terminalSequence).toBe(terminal.version);
+    } finally {
+      await reopened.close();
+    }
+  });
+});
+
+it("approval decision compare-and-set has one winner", async () => {
+  await withQueueJournal(async (journal, path) => {
+    const first = await journal.admit({ scope: queueScope, payload: {}, enqueue });
+    await journal.transitionQueue({
+      scope: queueScope,
+      expectedVersion: first.sequence,
+      state: "running",
+    });
+    const input = {
+      scope: queueScope,
+      approvalId: "approval",
+      target: {
+        argumentsDigest: "exact-arguments",
+        workspace: "workspace",
+        run: "run:1",
+        generation: "generation:1",
+        policy: "policy:1",
+      },
+    };
+    const results = await Promise.allSettled(
+      (["approved", "denied"] as const).map((decision) =>
+        journal.resolveApproval({ ...input, decision }),
+      ),
+    );
+    const winners = results.filter((result) => result.status === "fulfilled");
+    expect(winners).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const winner = winners[0];
+    if (winner?.status !== "fulfilled") throw new Error("missing approval winner");
+    expect(await journal.resolveApproval({ ...input, decision: winner.value.decision })).toEqual(
+      winner.value,
+    );
+    await expect(
+      journal.resolveApproval({
+        ...input,
+        target: { ...input.target, run: "run:2" },
+        decision: winner.value.decision,
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    expect(await journal.lastSequence()).toBe("3");
+    await journal.close();
+    const reopened = await openJournal(path);
+    try {
+      expect(await reopened.resolveApproval({ ...input, decision: winner.value.decision })).toEqual(
+        winner.value,
+      );
+      await expect(
+        reopened.resolveApproval({
+          ...input,
+          decision: winner.value.decision === "approved" ? "denied" : "approved",
+        }),
+      ).rejects.toBeInstanceOf(JournalConflictError);
+      expect((await reopened.readSubmission(queueScope))?.effects).toEqual([]);
+      expect(await reopened.lastSequence()).toBe("3");
+    } finally {
+      await reopened.close();
+    }
+  });
+});
+
+it("queue schema upgrade is atomic and newer formats refuse downgrade", async () => {
+  await withQueueJournal(async (journal, path) => {
+    const legacy = await journal.admit({
+      scope: queueScope,
+      payload: { text: "ambiguous legacy" },
+    });
+    await journal.close();
+    const database = new QueueDatabase(path);
+    try {
+      database.exec(
+        "DROP TABLE journal_approvals_v3; DROP TABLE journal_queue_events_v3; DROP TABLE journal_queue_v3; UPDATE journal_meta SET value = 'journal-candidate-v2-indexed' WHERE key = 'format'",
+      );
+      const interrupted = new Proxy(database, {
+        get(target, key) {
+          if (key === "prepare") return target.prepare.bind(target);
+          if (key === "exec")
+            return (sql: string) => {
+              if (sql.startsWith("UPDATE journal_meta"))
+                throw new Error("interrupted queue upgrade");
+              return target.exec(sql);
+            };
+          return Reflect.get(target, key, target);
+        },
+      });
+      expect(() => upgradeJournalSchema(interrupted)).toThrow("interrupted queue upgrade");
+      expect(
+        database.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
+      ).toMatchObject({ value: "journal-candidate-v2-indexed" });
+      expect(
+        database.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'journal_%_v3'").all(),
+      ).toEqual([]);
+      upgradeJournalSchema(database);
+      expect(() => assertJournalSchemaVersion("journal-candidate-v3-queue", 2)).toThrow(
+        "refusing downgrade",
+      );
+      expect(database.prepare("SELECT * FROM journal_queue_v3").all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+    const reopened = await openJournal(path);
+    try {
+      expect(await reopened.readSubmission(queueScope)).toEqual(legacy.submission);
+      expect(await reopened.readQueue(queueScope)).toBeUndefined();
+    } finally {
+      await reopened.close();
+    }
+  });
 });
