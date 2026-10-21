@@ -117,17 +117,23 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
     [],
   );
 
-  assert.deepEqual(forgejo.jobs.package.needs, ["gate"]);
+  assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
   assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
-  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check"]);
+  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check", "package"]);
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
   // SYPI-423 (0eee4eca734d17ebf8b9afc863bc77f089cf6e0b), approved stage cutover.
   assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master", "sypi/reworkv2"]);
+  assert.equal(forgejo.on.workflow_dispatch.inputs.tier.default, "dev");
+  assert.deepEqual(forgejo.on.workflow_dispatch.inputs.tier.options, ["dev", "staging", "master"]);
   assert.equal(forgejo.permissions.contents, "read");
-  assert.match(forgejo.concurrency.group, /forgejo[.]ref/);
-  assert.equal(forgejo.concurrency["cancel-in-progress"], true);
+  assert.match(forgejo.concurrency.group, /forgejo[.]event[.]number/);
+  const cancellation = forgejo.concurrency["cancel-in-progress"];
+  assert.match(cancellation, /event_name == 'push'.*refs\/heads\/dev/u);
+  assert.match(cancellation, /event_name == 'pull_request'.*base_ref == 'dev'/u);
+  assert.match(cancellation, /event_name == 'workflow_dispatch'.*inputs[.]tier == 'dev'/u);
+  assert.doesNotMatch(cancellation, /staging|master/u);
   assert.equal(forgejo.env.NODE_VERSION, "22.23.2");
   assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
   assert.equal(forgejo.env.npm_config_jobs, "1");
@@ -153,22 +159,36 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   }
 
   assert.ok(findNamed(forgejo, "history", "validate actual pull request history").run);
+  assert.equal(forgejo.jobs.check.outputs.tier, "${{ steps.tier.outputs.tier }}");
+  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /PR_BASE_REF/u);
+  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /EVENT_REF/u);
+  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
+  assert.equal(
+    findNamed(forgejo, "check", "verify fixed branch tier routing").run,
+    "timeout --signal=TERM 120s node --test --test-concurrency=1 scripts/ci-tier.test.mjs",
+  );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
+  assert.match(forgejo.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
     "run maintained protocol and measurement tests",
     "verify exact selected-test isolation",
-  ]) {
-    assert.ok(findNamed(forgejo, "check", name).run);
-  }
-  for (const name of [
-    "prepare clean pinned dependencies",
     "qualify pinned Linux native inputs",
     "build private package",
     "qualify packed runtime closure and native presentations",
   ]) {
     assert.ok(findNamed(forgejo, "package", name).run);
+    assert.equal(
+      forgejo.jobs.check.steps.some((step) => step.name === name),
+      false,
+    );
   }
+  assert.ok(findNamed(forgejo, "package", "prepare clean pinned dependencies").run);
+  assert.equal(
+    findNamed(forgejo, "package", "hold master pending approved staging identity and smoke inputs")
+      .if,
+    "needs.check.outputs.tier == 'master'",
+  );
 });
 
 test("downloads an authenticated pinned Forgejo bundle into a new directory", async () => {
