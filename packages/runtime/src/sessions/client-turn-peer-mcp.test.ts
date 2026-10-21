@@ -23,6 +23,14 @@ import {
   type ClientTurnUsage,
 } from "./client-turn-peer.ts";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 const identity = {
   runtimeId: "runtime-mcp-peer",
   historyId: "history-mcp-peer",
@@ -529,11 +537,11 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       { status: "reconciliation-required", providerCalls: 1, invocations: 1, selectorCalls: 2 },
     ]);
 
-    const { promise: entered, resolve: providerEntered } = Promise.withResolvers<void>();
-    const { promise: released, resolve: releaseProvider } = Promise.withResolvers<void>();
+    const { promise: entered, resolve: providerEntered } = deferred<void>();
+    const { promise: released, resolve: releaseProvider } = deferred<void>();
     let recoveryRequests = 0;
     let recoverySelections = 0;
-    const { promise: replayAdmission, resolve: replaySubmitted } = Promise.withResolvers<void>();
+    const { promise: replayAdmission, resolve: replaySubmitted } = deferred<void>();
     const recoveredResults: ClientTurnDisplayResult[] = [];
     const recoveredUsage: ClientTurnUsage[] = [];
     const recoveryInput = {
