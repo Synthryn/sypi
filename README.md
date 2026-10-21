@@ -461,8 +461,9 @@ future submissions:
 - `always-ask` — per-command human approval.
 - `auto-approve` — a separately selected, tool-less reviewer checks the exact
   action and bounded task context. A missing/unavailable backend, malformed or
-  uncertain result, timeout, abort, or hard human gate falls back to approval
-  of that exact command.
+  uncertain result, reviewer failure/timeout, or hard human gate falls back to
+  approval of that exact command. Caller Stop/cancellation cancels the command
+  and cannot resume execution through human fallback.
 - `approve-all (danger)` — skips only per-command human/model review; it does
   not override command grants, revocation, resource bounds, per-grant human
   gates, or hard denials (including known privilege-elevation executables).
