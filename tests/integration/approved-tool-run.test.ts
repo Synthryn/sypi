@@ -1,0 +1,358 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "vitest";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../packages/client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  privateRuntimeCommandApproval,
+  privateRuntimeCommandResult,
+} from "../../packages/client/src/remote-profile-peer.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+} from "../../packages/runtime/src/service/application.ts";
+
+function response(id: string, output: readonly ControlObject[]): Response {
+  const events: ControlObject[] = [];
+  for (const [index, item] of output.entries()) {
+    events.push({ type: "response.output_item.added", response_id: id, output_index: index, item });
+    if (item["type"] === "function_call") {
+      events.push({
+        type: "response.function_call_arguments.done",
+        response_id: id,
+        output_index: index,
+        item_id: item["id"] as string,
+        arguments: item["arguments"] as string,
+      });
+    }
+    events.push({ type: "response.output_item.done", response_id: id, output_index: index, item });
+  }
+  events.push({
+    type: "response.completed",
+    response_id: id,
+    response: { id, status: "completed", output },
+  });
+  return new Response(
+    events
+      .map((event) => {
+        assert.equal(typeof event["type"], "string");
+        return `event: ${event["type"] as string}\ndata: ${JSON.stringify(event)}\n\n`;
+      })
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+interface NotificationObserver {
+  next(method: string): Promise<unknown>;
+  close(): void;
+}
+
+function notifications(connection: PrivateLocalConnection): NotificationObserver {
+  const pending = new Set<{
+    method: string;
+    resolve(value: unknown): void;
+    reject(error: Error): void;
+    timer: NodeJS.Timeout;
+  }>();
+  const unsubscribe = connection.onFrame((frame) => {
+    const envelope = parseRpcEnvelope(frame);
+    if (envelope.kind !== "notification") return;
+    for (const waiter of pending) {
+      if (waiter.method !== envelope.method) continue;
+      pending.delete(waiter);
+      clearTimeout(waiter.timer);
+      waiter.resolve(envelope.params);
+    }
+  });
+  return {
+    next(method: string): Promise<unknown> {
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      // Real IPC notifications need a platform-clock watchdog, not fake timers.
+      const waiter = {
+        method,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          pending.delete(waiter);
+          reject(new Error(`missing ${method} notification within 5s`));
+        }, 5_000),
+      };
+      pending.add(waiter);
+      // A failed earlier assertion may leave a pre-registered barrier unused.
+      void promise.catch(() => undefined);
+      return promise;
+    },
+    close(): void {
+      unsubscribe();
+      for (const waiter of pending) {
+        clearTimeout(waiter.timer);
+        waiter.reject(new Error("notification observer closed"));
+      }
+      pending.clear();
+    },
+  };
+}
+
+function object(value: unknown): Record<string, unknown> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
+  return value as Record<string, unknown>;
+}
+
+it("public client command approval stores original and reconnects without replay", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-approved-command-"));
+  const workspace = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "state");
+  const node = realpathSync(process.execPath);
+  const marker = join(workspace, "executions.txt");
+  const deniedMarker = join(workspace, "denied.txt");
+  const script =
+    "require('node:fs').appendFileSync('executions.txt', 'once\\n'); process.stdout.write('approved-command-output\\n');";
+  const deniedScript = "require('node:fs').writeFileSync('denied.txt', 'must not run');";
+  const clients: PrivateLocalConnection[] = [];
+  const observers: NotificationObserver[] = [];
+  let application: PrivateRuntimeApplication | undefined;
+  let requests = 0;
+  const failures: unknown[] = [];
+  try {
+    mkdirSync(workspace);
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory: workspace,
+      commandPolicy: {
+        grants: [{ id: "fixture-node", executable: node, directory: "." }],
+        limits: {
+          deadlineMs: 2_000,
+          cleanupBudgetMs: 1_000,
+          terminationGraceMs: 100,
+          maxStdoutBytes: 1024,
+          maxStderrBytes: 1024,
+        },
+      },
+      provider: {
+        label: "Command journey fixture",
+        credentialReference: "command-fixture-credential",
+        modelReference: "command-fixture-model",
+        selection: {
+          accountId: "command-fixture-account",
+          apiKey: "fixture-only-key",
+          model: "command-fixture-model",
+        },
+        fetcher: async (_input, init) => {
+          requests++;
+          assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-only-key");
+          assert.ok(
+            requests <= 4,
+            "reconnect and stored-original reads must not call the provider",
+          );
+          if (requests === 1 || requests === 3) {
+            const approved = requests === 1;
+            return response(`response-${requests}`, [
+              {
+                id: `item-${requests}`,
+                type: "function_call",
+                call_id: approved ? "approved-command" : "denied-command",
+                name: "command",
+                arguments: JSON.stringify({
+                  executable: node,
+                  argv: ["-e", approved ? script : deniedScript],
+                  cwd: ".",
+                  why: approved
+                    ? "Emit the requested output and record one execution."
+                    : "Request a separate command for explicit denial.",
+                }),
+              },
+            ]);
+          }
+          return response(`response-${requests}`, [
+            {
+              id: `message-${requests}`,
+              type: "message",
+              status: "completed",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Command outcome received." }],
+            },
+          ]);
+        },
+      },
+    });
+    const connect = async () => {
+      assert.ok(application);
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      clients.push(connection);
+      return connection;
+    };
+    const connection = await connect();
+    const peer = createRemoteProfilePeer(connection);
+    const observer = notifications(connection);
+    observers.push(observer);
+    const opened = await peer.openWorkspace();
+    assert.equal((await peer.getCommandState()).settings.mode, "always-ask");
+    const submit = async (sequenceId: string) => {
+      const snapshot = await peer.openWorkspace();
+      const ready = snapshot.runtime.projection.submissions.findLast(
+        (entry) => entry.terminal === null && entry.execution !== null,
+      );
+      assert.ok(ready?.execution);
+      const result = parseRpcEnvelope(
+        await connection.sendFrame(
+          encodeRpcRequest("client.session.submit", `submit-${sequenceId}`, {
+            sequenceId,
+            payload: { text: "Run the requested fixture command." },
+            execution: ready.execution,
+          }),
+        ),
+      );
+      assert.equal(result.kind, "response");
+      assert.ok(result.kind === "response" && "result" in result);
+      assert.equal(object(result.result)["status"], "admitted");
+    };
+    const run = async (
+      sequenceId: string,
+      decision: "approve" | "deny",
+      expectedScript: string,
+    ) => {
+      const approvalNotice = observer.next("runtime.command.approval.pending");
+      const resultNotice = observer.next("runtime.command.result");
+      const terminalNotice = observer.next("runtime.session.terminal");
+      const admission = submit(sequenceId);
+      void admission.catch(() => undefined);
+      const approval = privateRuntimeCommandApproval(await approvalNotice);
+      assert.ok(approval);
+      assert.equal(approval.callId, `${decision === "approve" ? "approved" : "denied"}-command`);
+      assert.equal(approval.execution.profileId, opened.runtime.profile.id);
+      assert.deepEqual(approval.action["argv"], ["-e", expectedScript]);
+      assert.equal(approval.mode, "always-ask");
+      assert.equal(existsSync(decision === "approve" ? marker : deniedMarker), false);
+      assert.deepEqual((await peer.getCommandState()).pendingApproval, approval);
+      await peer.decideCommandApproval(
+        {
+          approvalId: approval.approvalId,
+          callId: approval.callId,
+          execution: approval.execution,
+          binding: approval.bindings.decision,
+        },
+        decision,
+      );
+      await admission;
+      const result = privateRuntimeCommandResult(await resultNotice);
+      const terminal = object(await terminalNotice);
+      assert.equal(terminal["submissionId"], result.submissionId);
+      assert.equal(terminal["status"], "completed");
+      assert.deepEqual(result.execution, approval.execution);
+      assert.deepEqual(result.identity, opened.runtime.projection.identity);
+      await application?.waitForActiveDispatches();
+      return result;
+    };
+    const approved = await run("approved-sequence", "approve", script);
+    assert.equal(approved.status, "completed");
+    assert.equal(approved.exitCode, 0);
+    assert.equal(approved.stdout?.text, "approved-command-output\\u000a");
+    assert.equal(approved.stdout?.transformed, true);
+    assert.equal(approved.decision?.source, "user");
+    assert.equal(approved.cleanup?.status, "complete");
+    assert.equal(readFileSync(marker, "utf8"), "once\n");
+    const denied = await run("denied-sequence", "deny", deniedScript);
+    assert.equal(denied.status, "denied");
+    assert.equal(denied.reason, "policy");
+    assert.equal(existsSync(deniedMarker), false);
+    assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(requests, 4);
+
+    const original = await peer.getSessionOriginal(approved.submissionId, approved.callId);
+    assert.equal(original["status"], "available");
+    assert.equal(original["truncated"], false);
+    assert.deepEqual(original["reference"], {
+      submissionId: approved.submissionId,
+      effectId: approved.callId,
+    });
+    const originalText = original["text"];
+    assert.ok(typeof originalText === "string");
+    const stored = object(JSON.parse(originalText));
+    const operation = object(stored["operation"]);
+    assert.equal(operation["kind"], "direct-command");
+    assert.equal(operation["callId"], approved.callId);
+    assert.equal(operation["grantId"], "fixture-node");
+    assert.deepEqual(operation["execution"], approved.execution);
+    assert.deepEqual(object(operation["action"])["argv"], ["-e", script]);
+    assert.equal(object(stored["result"])["stdout"], "approved-command-output\\u000a");
+    assert.equal(object(stored["result"])["stdoutTransformed"], true);
+    assert.equal(object(stored["result"])["status"], "completed");
+    assert.equal(object(stored["result"])["exitCode"], 0);
+    assert.deepEqual(object(stored["result"])["decision"], approved.decision);
+    const range = await peer.getSessionOriginalRange(approved.submissionId, approved.callId, 0, 64);
+    assert.equal(range["status"], "available");
+    const base64 = range["base64"];
+    assert.ok(typeof base64 === "string");
+    assert.equal(Buffer.from(base64, "base64").toString("utf8"), originalText.slice(0, 64));
+    assert.deepEqual(range["origin"], original["origin"]);
+    observer.close();
+    await connection.close();
+
+    const reconnected = await connect();
+    const recoveredPeer = createRemoteProfilePeer(reconnected);
+    const recovered = await recoveredPeer.openWorkspace();
+    assert.deepEqual(recovered.runtime.projection.identity, approved.identity);
+    const completed = recovered.runtime.projection.submissions.find(
+      (entry) => entry.submissionId === approved.submissionId,
+    );
+    assert.ok(completed?.terminal);
+    assert.deepEqual(completed.execution, approved.execution);
+    assert.deepEqual(
+      await recoveredPeer.getSessionOriginal(approved.submissionId, approved.callId),
+      original,
+    );
+    assert.equal((await recoveredPeer.getCommandState()).pendingApproval, undefined);
+    await recoveredPeer.revokeCommandGrant("fixture-node");
+    assert.deepEqual(
+      await recoveredPeer.getSessionOriginal(approved.submissionId, approved.callId),
+      { status: "unavailable" },
+    );
+    assert.deepEqual(
+      await recoveredPeer.getSessionOriginalRange(approved.submissionId, approved.callId, 0, 64),
+      { status: "unavailable" },
+    );
+    await application.waitForActiveDispatches();
+    assert.equal(requests, 4);
+    assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(existsSync(deniedMarker), false);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    for (const observer of observers) {
+      try {
+        observer.close();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    const cleanup = await Promise.allSettled(clients.map(async (client) => client.close()));
+    for (const result of cleanup) {
+      if (result.status === "rejected") failures.push(result.reason);
+    }
+    try {
+      await application?.close();
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      rmSync(temporary, { recursive: true, force: true });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "command journey or resource cleanup failed");
+  }
+}, 20_000);
