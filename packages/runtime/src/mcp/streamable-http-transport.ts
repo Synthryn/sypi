@@ -727,6 +727,9 @@ export function createStatelessHttpTransport(
         }).then(fenceResponse),
       );
       assertCurrent();
+      if (response === undefined) {
+        throw new TypeError("MCP HTTP request did not return a response");
+      }
       validateResponse(response);
 
       if (message.kind !== "request") {

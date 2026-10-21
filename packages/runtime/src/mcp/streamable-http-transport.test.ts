@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   encodeRpcNotification,
   encodeRpcRequest,
@@ -330,6 +330,10 @@ it("anonymous loopback HTTP transport rejects redirects, sessions and invalid re
     ).rejects.toThrow(expectedError);
     expect(calls).toBe(1);
   };
+  await rejectOne(
+    vi.fn().mockResolvedValue(undefined),
+    "MCP HTTP request did not return a response",
+  );
   await rejectOne(
     async () => new Response(null, { status: 302 }),
     "MCP HTTP request did not receive a 200 response",
