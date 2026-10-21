@@ -557,7 +557,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   assert.deepEqual(process.execArgv, ["--max-old-space-size=128"], "unreviewed sample arguments");
   assert.equal(process.argv.length, 2, "unexpected sample workload arguments");
   assert.equal(process.env["NODE_OPTIONS"] ?? "", "", "unreviewed sample Node options");
-  assert.ok(process.send, "sample must be started by the selected workload test");
+  assert.ok(
+    typeof process.send === "function",
+    "sample must be started by the selected workload test",
+  );
   assert.equal(process.connected, true, "sample IPC must be connected");
   process.send({ kind: "ready", pid: process.pid });
   process.once("message", (message) => {

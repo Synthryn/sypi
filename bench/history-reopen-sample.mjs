@@ -18,6 +18,7 @@ const note = sourceText("history reopen source", SOURCE_BYTES);
 const userText = (index) =>
   `${sourceText(`submission ${index + 1}`, USER_BYTES)}\nRead allowed/history.txt once.`;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const errorText = (error) => (error instanceof Error ? error.message : String(error));
 const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
 function providerResponse(index, round, answer = "History read complete.") {
@@ -411,19 +412,17 @@ export async function runSample({ root, directory }) {
   } catch (error) {
     failure = error;
   } finally {
-    for (const [resource, close] of [
-      ["baseline journal", () => baselineJournal?.close()],
-      ["reopened journal", () => reopenedJournal?.close()],
-      ["connection", () => connection?.close()],
-      ["application dispatches", () => application?.waitForActiveDispatches()],
-      ["application", () => application?.close()],
+    for (const { resource, close } of [
+      { resource: "baseline journal", close: () => baselineJournal?.close() },
+      { resource: "reopened journal", close: () => reopenedJournal?.close() },
+      { resource: "connection", close: () => connection?.close() },
+      { resource: "application dispatches", close: () => application?.waitForActiveDispatches() },
+      { resource: "application", close: () => application?.close() },
     ]) {
       try {
         await close();
       } catch (error) {
-        cleanupErrors.push(
-          `${resource}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        cleanupErrors.push(`${resource}: ${errorText(error)}`);
       }
     }
     fs.promises.open = originalOpen;
@@ -435,7 +434,7 @@ export async function runSample({ root, directory }) {
       boundary: report.boundaries.provider,
     };
     if (cleanupErrors.length) report.failures.push(...cleanupErrors);
-    if (failure) report.failures.push(failure instanceof Error ? failure.message : String(failure));
+    if (failure) report.failures.push(errorText(failure));
   }
   if (failure || cleanupErrors.length) {
     const error = new AggregateError(

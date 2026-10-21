@@ -488,11 +488,11 @@ async function runWorkload(outputPath) {
   assert.equal(report.samples.length, report.selection.repeats);
 }
 
-test(CASE, { timeout: 105_000 }, async () => {
+await test(CASE, { timeout: 105_000 }, async () => {
   await runWorkload(process.env["SYPI_TOOL_OUTPUT_REPORT"]);
 });
 
-test(
+await test(
   "packed tool-output workflow never writes rejected report targets",
   { timeout: 5_000 },
   async () => {
