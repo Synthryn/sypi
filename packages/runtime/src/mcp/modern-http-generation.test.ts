@@ -10,6 +10,14 @@ import {
   type ModernHttpGenerationOptions,
 } from "./modern-http-generation.ts";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 const encoder = new TextEncoder();
 const discovery: ControlObject = {
   resultType: "complete",
@@ -416,13 +424,13 @@ it("closes the bootstrap SSE stream after completed discovery and fences revoked
 
 it("fences late discovery after revocation or abort without listing or exposing a generation", async () => {
   for (const action of ["control", "revoke", "abort"] as const) {
-    const { promise: started, resolve: entered } = Promise.withResolvers<void>();
-    const { promise: late, resolve: release } = Promise.withResolvers<Response>();
+    const { promise: started, resolve: entered } = deferred<void>();
+    const { promise: late, resolve: release } = deferred<Response>();
     let requestId: RpcId = 0;
     let current = true;
     let calls = 0;
     let cancelled = 0;
-    const { promise: disposal, resolve: disposed } = Promise.withResolvers<void>();
+    const { promise: disposal, resolve: disposed } = deferred<void>();
     const abort = new AbortController();
     const pending = prepareModernHttpGeneration(
       options(
