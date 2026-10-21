@@ -249,9 +249,12 @@ function responseToolNames(
 }
 
 function requestBody(init: RequestInit | undefined): Record<string, unknown> {
-  if (typeof init?.body !== "string")
-    throw new Error("synthetic provider request omitted its body");
-  return JSON.parse(init.body) as Record<string, unknown>;
+  const body = init?.body;
+  if (typeof body !== "string") throw new Error("synthetic provider request omitted its body");
+  const parsed: unknown = JSON.parse(body);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error("synthetic provider request body was not an object");
+  return parsed as Record<string, unknown>;
 }
 
 function argsFor(input: {
@@ -686,10 +689,16 @@ it("admitted command modes bind decisions and execution", async () => {
       }),
       undefined,
     );
+    assert.ok(
+      storedOriginal !== null &&
+        typeof storedOriginal === "object" &&
+        !Array.isArray(storedOriginal),
+    );
+    const retainedRecord = Object.fromEntries(Object.entries(storedOriginal));
     assert.equal(
       responseOwner.retainedOriginal({
         ...retainedInput,
-        value: { ...storedOriginal, result: { status: "completed", operation: "command" } },
+        value: { ...retainedRecord, result: { status: "completed", operation: "command" } },
       }),
       undefined,
     );
