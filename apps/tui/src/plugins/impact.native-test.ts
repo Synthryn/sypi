@@ -127,13 +127,14 @@ void test("user inspects declared installation impact without authorizing effect
     },
   });
   const capturedRefresh: { context: UIActionContext | null } = { context: null };
+  let dispatchRefresh = false;
   const renderer = testRender(view.source, {
     viewport: { columns: 120, rows: 32 },
     actions: {
       ...view.actions,
       "installation-impact.refresh": async (context: UIActionContext) => {
         capturedRefresh.context = context;
-        await view.actions["installation-impact.refresh"](context);
+        if (dispatchRefresh) await view.actions["installation-impact.refresh"](context);
       },
     },
   });
@@ -265,7 +266,11 @@ void test("user inspects declared installation impact without authorizing effect
       ...oldContext,
       inputRoute: "programmatic",
     } as unknown as UIActionContext);
-    assert.equal(calls, 1, "non-user routes cannot initiate inspection");
+    assert.equal(calls, 0, "non-user routes cannot initiate inspection");
+    await view.actions["installation-impact.refresh"](oldContext);
+    assert.equal(calls, 1, "the same current native user route must initiate inspection");
+    dispatchRefresh = true;
+    await renderer.user.idle();
     const first = await inspectPluginInstallation(input, []);
     assert.equal(first.status, "inspection-only");
     if (first.status !== "inspection-only") throw new Error("Missing permitted reader control");
