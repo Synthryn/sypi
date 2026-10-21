@@ -51,6 +51,15 @@ as in `packages/runtime/src/main.test.ts`. FIFO originals regressions use this
 route too; no separately compiled modules or module-path environment variables
 are required.
 
+The SDK framing case in `packages/plugin-sdk/src/protocol-peer.test.ts` imports
+the source SDK barrel so ordinary tests work without `dist/`. It checks the
+shared inert corpus without launching compilers or Python. Packed-package
+resolution and type contracts are checked separately with
+`tests/fixtures/sdk-consumer` against the archive from `npm run build`;
+run its `tsconfig.json` with both NodeNext and Bundler resolution, then
+`node consumer.mjs`. The separate Python corpus check is
+`python3 tests/fixtures/protocol-peer/peer.py tests/fixtures/protocol-peer/control-values.json`.
+
 `npm run lint:tests` reports advisory constant/self-comparison assertions,
 production-source spelling checks, and potentially empty universal assertions.
 Pass literal test paths with `npm run lint:tests -- path/to/example.test.ts`;

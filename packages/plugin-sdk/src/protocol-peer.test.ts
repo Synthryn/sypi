@@ -9,7 +9,7 @@ import {
   parsePublicResult,
   parsePublicFailure,
   PUBLIC_BOOTSTRAP_LIMITS,
-} from "sypi/sdk/protocol";
+} from "./protocol.ts";
 
 interface Control {
   name: string;
