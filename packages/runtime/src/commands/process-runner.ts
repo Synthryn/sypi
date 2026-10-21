@@ -1,15 +1,30 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { constants as bufferConstants } from "node:buffer";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
 const DEFAULT_CLEANUP_BUDGET_MS = 1_000;
 const GROUP_POLL_MS = 20;
 const ERROR_TEXT_LIMIT = 512;
+const census = promisify(execFile);
+
+// POSIX reserves a live session leader's PID/PGID. Keep this anchor alive after the
+// plugin exits; only the final group KILL releases it. Never signal after it exits.
+const SESSION_ANCHOR = `
+const {spawn} = require("node:child_process");
+process.on("SIGTERM", () => {});
+const child = spawn(process.argv[1], process.argv.slice(2), {
+  stdio: [0, 1, 2], env: process.env
+});
+child.on("error", error => process.send({error: error.message}));
+child.on("exit", (code, signal) => process.send({code, signal}));
+process.on("disconnect", () => process.exit(1));
+`;
 
 export interface OwnedCommandInput {
   readonly executable: string;
@@ -247,15 +262,17 @@ function errorMessage(error: unknown): string {
   return message.slice(0, ERROR_TEXT_LIMIT);
 }
 
-function groupState(pid: number): GroupState {
+async function groupState(pid: number): Promise<GroupState> {
   try {
-    process.kill(-pid, 0);
-    return "present";
-  } catch (error) {
-    if (error !== null && typeof error === "object" && "code" in error) {
-      if (error.code === "ESRCH") return "empty";
-      if (error.code === "EPERM") return "unknown";
-    }
+    // A census cannot signal a recycled PGID. After the anchor dies, even signal
+    // zero is forbidden; a reused group conservatively prevents certification.
+    const { stdout: groups } = await census("/bin/ps", ["-axo", "pgid="], {
+      encoding: "utf8",
+      timeout: 100,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    return groups.split("\n").some((line) => Number(line.trim()) === pid) ? "present" : "empty";
+  } catch {
     return "unknown";
   }
 }
@@ -264,18 +281,9 @@ function leaderIsLive(child: ChildProcess): boolean {
   return child.pid !== undefined && child.exitCode === null && child.signalCode === null;
 }
 
-function signalOwnedGroup(
-  child: ChildProcess,
-  signal: NodeJS.Signals,
-  afterLeaderExit = false,
-): GroupSignal {
+function signalOwnedGroup(child: ChildProcess, signal: NodeJS.Signals): GroupSignal {
   const pid = child.pid;
-  if (pid === undefined || (!afterLeaderExit && !leaderIsLive(child))) return "not_sent";
-  const state = groupState(pid);
-  if (state === "empty") return "not_sent";
-  if (state === "unknown") return "unknown";
-  // Sessions retain their group through leader exit; command callers retain the old live-leader guard.
-  if (!afterLeaderExit && !leaderIsLive(child)) return "not_sent";
+  if (pid === undefined || !leaderIsLive(child)) return "not_sent";
   try {
     process.kill(-pid, signal);
     return "sent";
@@ -306,13 +314,13 @@ function captureChunk(chunk: Buffer, chunks: Buffer[], current: number, cap: num
 }
 
 async function waitForEmptyGroup(pid: number, until: number): Promise<GroupState> {
-  let state = groupState(pid);
+  let state = await groupState(pid);
   // POSIX group state has no close event; poll only within the reserved cleanup window.
-  while (state === "present" && performance.now() < until) {
+  while (state !== "empty" && performance.now() < until) {
     await new Promise<void>((resolveWait) => {
       setTimeout(resolveWait, Math.min(GROUP_POLL_MS, Math.max(1, until - performance.now())));
     });
-    state = groupState(pid);
+    state = await groupState(pid);
   }
   return state;
 }
@@ -399,14 +407,18 @@ async function runOwnedProcess(
   if (performance.now() >= executionDeadlineAt) return notStartedResult("timed_out");
   let child: ChildProcess;
   try {
-    child = spawn(input.executable, [...input.argv], {
-      cwd: input.cwd,
-      env,
-      detached: true,
-      shell: false,
-      stdio: [session ? "pipe" : "ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    child = spawn(
+      session ? process.execPath : input.executable,
+      session ? ["-e", SESSION_ANCHOR, input.executable, ...input.argv] : [...input.argv],
+      {
+        cwd: input.cwd,
+        env,
+        detached: true,
+        shell: false,
+        stdio: session ? ["pipe", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      },
+    );
   } catch (error) {
     return notStartedResult("spawn_error", { error: errorMessage(error) });
   }
@@ -429,14 +441,28 @@ async function runOwnedProcess(
   const stopRequested = new Promise<StopCause>((resolveStopRequested) => {
     resolveStop = resolveStopRequested;
   });
+  let pluginExit: ExitRecord | undefined;
+  if (session)
+    child.on("message", (message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      if ("error" in message) {
+        spawnError = new Error(String(message.error));
+        requestStop("exited");
+      } else if ("code" in message && "signal" in message) {
+        pluginExit = message as ExitRecord;
+        exit = pluginExit;
+        session.exited(pluginExit);
+        requestStop("exited");
+      }
+    });
   const closed = new Promise<ExitRecord>((resolveClosed) => {
     child.once("exit", (code, signal) => {
-      exit = { code, signal };
-      session?.exited(exit);
+      exit = pluginExit ?? { code, signal };
+      if (!pluginExit) session?.exited(exit);
       if (session) requestStop("exited");
     });
     child.once("close", (code, signal) => {
-      exit = { code, signal };
+      exit = pluginExit ?? { code, signal };
       closeAt = performance.now();
       stdioClosed = true;
       resolveClosed(exit);
@@ -503,7 +529,7 @@ async function runOwnedProcess(
     abortSignal?.removeEventListener("abort", onAbort);
     if (child.pid === undefined && spawnError)
       return notStartedResult("spawn_error", { error: errorMessage(spawnError) });
-    const group = child.pid === undefined ? "unknown" : groupState(child.pid);
+    const group = child.pid === undefined ? "unknown" : await groupState(child.pid);
     const cleanup = cleanupResult(group, stdioClosed, signalSent);
     if (cleanup.status !== "complete")
       return result("incomplete", output(), first.value, cleanup, { cause: "exited" });
@@ -517,17 +543,14 @@ async function runOwnedProcess(
   }
 
   const stoppedBy = stopCause ?? "timed_out";
-  if (
-    (session || closeAt === undefined) &&
-    signalOwnedGroup(child, "SIGTERM", !!session) === "sent"
-  )
-    signalSent = "SIGTERM";
+  if (signalOwnedGroup(child, "SIGTERM") === "sent") signalSent = "SIGTERM";
   const cleanupUntil = Math.min(deadlineAt, performance.now() + cleanupBudgetMs);
   const termUntil = Math.min(cleanupUntil, performance.now() + terminationGraceMs);
-  let exitAfterStop = await waitForClose(closed, Math.max(0, termUntil - performance.now()));
-  let group = child.pid === undefined ? "unknown" : groupState(child.pid);
-  if (group === "present" && (session || (exitAfterStop === undefined && leaderIsLive(child)))) {
-    if (signalOwnedGroup(child, "SIGKILL", !!session) === "sent") signalSent = "SIGKILL";
+  // Stdio closure is not group quiescence, and must not shorten TERM's grace.
+  let group = child.pid === undefined ? "unknown" : await waitForEmptyGroup(child.pid, termUntil);
+  let exitAfterStop = stdioClosed ? exit : undefined;
+  if (group !== "empty" && leaderIsLive(child)) {
+    if (signalOwnedGroup(child, "SIGKILL") === "sent") signalSent = "SIGKILL";
   }
   const groupCompletion =
     child.pid === undefined
@@ -574,7 +597,12 @@ export interface OwnedSession {
   stop(): Promise<OwnedCommandResult>;
 }
 
-/** Bounded duplex transport; exit is independent of inherited stdout/stderr handles. */
+/**
+ * Bounded duplex transport with a PID-reserving POSIX session anchor.
+ * exited describes the plugin, not the anchor; retirement also reconciles the
+ * group via /bin/ps. An unavailable census is unknown, never certified cleanup.
+ * Detached descendants remain outside this boundary; this is not a sandbox.
+ */
 export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
   if (!Number.isSafeInteger(input.maxPendingStdinBytes) || input.maxPendingStdinBytes < 1)
     throw new TypeError("invalid stdin capacity");

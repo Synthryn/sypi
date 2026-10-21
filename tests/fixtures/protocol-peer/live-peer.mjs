@@ -10,13 +10,33 @@ if (mode === "runner-echo") {
     process.exitCode = 0;
     process.stdin.destroy();
   });
-} else if (mode === "orphan") {
+} else if (mode === "runner-blocked") {
+  let count = 0;
+  const watchdog = setTimeout(() => process.exit(2), 3000);
+  process.on("SIGUSR1", () => {
+    clearTimeout(watchdog);
+    process.stdin.on("data", (bytes) => {
+      count += bytes.length;
+    });
+    process.stdin.on("end", () => {
+      process.stdout.write(`eof:${count}\n`);
+    });
+    process.stdin.resume();
+  });
+  process.stdout.write(`blocked:${process.pid}\n`);
+} else if (mode === "orphan" || mode === "orphan-grace") {
+  const code =
+    mode === "orphan-grace"
+      ? "require('node:fs').closeSync(1);require('node:fs').closeSync(2);process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),100));"
+      : "process.on('SIGTERM',()=>{});";
   const child = spawn(
     process.execPath,
-    ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"],
-    { stdio: ["ignore", "inherit", "inherit"] },
+    ["-e", `${code}setTimeout(()=>process.exit(2),2500);process.send(process.pid);`],
+    { stdio: ["ignore", "inherit", "inherit", "ipc"] },
   );
-  child.once("spawn", () => process.exit(0));
+  child.once("message", (pid) => {
+    process.stdout.write(`descendant-ready:${pid}\n`, () => process.exit(0));
+  });
 } else {
   const waiting = new Map();
   let instanceId;
@@ -46,6 +66,17 @@ if (mode === "runner-echo") {
     } else if (request.method === "plugin.invoke") {
       if (mode === "malformed") process.stdout.write("not-json\n");
       else if (mode === "crash") process.exit(7);
+      else if (mode === "delayed")
+        setTimeout(
+          () =>
+            reply(request, {
+              instanceId,
+              invocationId: request.params.invocationId,
+              status: "completed",
+              output: request.params.input,
+            }),
+          120,
+        );
       else if (mode === "hang" || request.params.input === "wait")
         waiting.set(request.params.invocationId, request);
       else

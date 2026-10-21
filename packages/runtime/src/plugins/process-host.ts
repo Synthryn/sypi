@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import {
   PluginHostFramer,
   encodePluginHostFrame,
@@ -76,7 +77,7 @@ export class ProcessPluginHost {
   private readonly outputs = new Map<string, PluginHostJson>();
   private partial: number[] = [];
   private timer: ReturnType<typeof setInterval>;
-  private lastTraffic = Date.now();
+  private lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
   private failed = false;
   readonly stateDirectory: string;
@@ -102,46 +103,62 @@ export class ProcessPluginHost {
   private constructor(input: ProcessPluginHostInput, directory: string) {
     this.input = input;
     this.stateDirectory = directory;
-    this.model = new PluginHostStateModel(input.ledger, input.instance, Date.now());
-    for (const item of input.handlers)
-      this.model.registerHandlerModel(item.handler, item.validators);
+    this.model = new PluginHostStateModel(
+      input.ledger,
+      input.instance,
+      Math.floor(performance.now()),
+    );
+    try {
+      for (const item of input.handlers)
+        this.model.registerHandlerModel(item.handler, item.validators);
+    } catch (error) {
+      this.model.fail(Math.floor(performance.now()));
+      this.retire();
+      throw error;
+    }
     // Callers may await startup after scheduling other hosts; keep failure observed in the meantime.
     void this.ready.catch(() => {});
-    this.session = startOwnedSession({
-      executable: input.executable,
-      argv: input.argv,
-      cwd: input.cwd,
-      env: { ...input.env, SYPI_PLUGIN_STATE_DIR: directory },
-      deadlineMs: 2_147_483_647,
-      cleanupBudgetMs: 1000,
-      terminationGraceMs: 150,
-      maxStdoutBytes: 0,
-      maxStderrBytes: 4096,
-      maxPendingStdinBytes: 131072,
-      onStdout: (chunk) => this.receive(chunk),
-    });
+    try {
+      this.session = startOwnedSession({
+        executable: input.executable,
+        argv: input.argv,
+        cwd: input.cwd,
+        env: { ...input.env, SYPI_PLUGIN_STATE_DIR: directory },
+        deadlineMs: 2_147_483_647,
+        cleanupBudgetMs: 1000,
+        terminationGraceMs: 150,
+        maxStdoutBytes: 0,
+        maxStderrBytes: 4096,
+        maxPendingStdinBytes: 131072,
+        onStdout: (chunk) => this.receive(chunk),
+      });
+    } catch (error) {
+      this.model.fail(Math.floor(performance.now()));
+      this.retire();
+      throw error;
+    }
     this.completed = this.session.completed;
     void this.session.exited.then(() => this.fail(new Error("plugin exited")));
     void this.completed.then((result) => {
       clearInterval(this.timer);
       this.settle();
-      if (result.cleanup.status === "complete") {
-        this.model.retireModel({
-          instanceId: input.instance.instanceId,
-          generation: input.instance.generation,
-          transportClosed: true,
-          handlesClosed: true,
-          ownedTreeReconciled: true,
-          invocationsReconciled: true,
-        });
+      if (result.cleanup.status === "complete" || result.cleanup.status === "not_started") {
+        if (!this.failed) this.fail(new Error("plugin exited"));
+        this.retire();
       }
       return result;
     });
     this.timer = setInterval(() => {
       try {
-        const now = Date.now();
+        const now = Math.floor(performance.now());
+        const before = this.model.phase;
         this.model.tick(now);
-        if (["draining", "cleanup-incomplete"].includes(this.model.phase) && !this.stopping)
+        if (
+          (this.model.phase === "cleanup-incomplete" ||
+            (before !== "draining" && this.model.phase === "draining") ||
+            [...this.waiters.keys()].some((id) => this.model.outcome(id) === "unknown")) &&
+          !this.failed
+        )
           this.fail(new Error("plugin deadline expired"));
         else if (this.model.phase === "active" && now - this.lastTraffic >= 30000) {
           this.send(this.model.ping(randomUUID(), now));
@@ -154,7 +171,7 @@ export class ProcessPluginHost {
     }, 50);
   }
   private send(request: PluginHostRequest): void {
-    const outgoing = this.model.markSent(request.id, Date.now());
+    const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
     this.correlations.set(outgoing.id, outgoing.method);
     this.write(outgoing);
   }
@@ -185,7 +202,7 @@ export class ProcessPluginHost {
           ...(method ? { responseMethod: method } : {}),
         });
         if (!frame) throw new Error("missing plugin frame");
-        const now = Date.now();
+        const now = Math.floor(performance.now());
         if (this.model.phase === "starting") {
           const response = this.model.handshake(
             raw,
@@ -231,6 +248,10 @@ export class ProcessPluginHost {
   ): Promise<PluginInvocationResult> {
     const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
     if (!registered) throw new Error("unknown handler");
+    // Refuse before model admission: markSent's six wire slots must be atomic
+    // with registration, otherwise the refused call retains a live reference.
+    if ([...this.correlations.values()].filter((method) => method === "plugin.invoke").length >= 6)
+      throw new Error("invoke wire slots unavailable");
     const request = this.model.invoke(
       invocationId,
       scope,
@@ -239,7 +260,7 @@ export class ProcessPluginHost {
       registered.validators,
       remainingMs,
       invocationId,
-      Date.now(),
+      Math.floor(performance.now()),
     );
     const waiter = deferred<PluginInvocationResult>();
     this.waiters.set(invocationId, waiter);
@@ -247,7 +268,7 @@ export class ProcessPluginHost {
     return waiter.promise;
   }
   cancel(invocationId: string, scope: PluginHostScope): void {
-    const request = this.model.cancel(invocationId, scope, "user", Date.now());
+    const request = this.model.cancel(invocationId, scope, "user", Math.floor(performance.now()));
     if (request) this.send(request);
     this.settle();
   }
@@ -268,15 +289,38 @@ export class ProcessPluginHost {
     if (this.failed) return;
     this.failed = true;
     this.readyGate.reject(error);
-    this.model.fail(Date.now());
+    this.model.fail(Math.floor(performance.now()));
     this.settle();
-    this.stopping ??= this.session.stop();
+    const stopped = this.session.stop();
+    this.stopping ??= stopped;
   }
-  shutdown(): Promise<OwnedCommandResult> {
-    if (this.stopping) return this.stopping;
-    const request = this.model.shutdown("drained", Date.now());
-    this.send(request);
+  private retire(): void {
+    this.model.retireModel({
+      instanceId: this.input.instance.instanceId,
+      generation: this.input.instance.generation,
+      transportClosed: true,
+      handlesClosed: true,
+      ownedTreeReconciled: true,
+      invocationsReconciled: true,
+    });
+  }
+  /** Drain admitted calls by default; "failed" explicitly cancels, including an existing drain. */
+  shutdown(reason: "drained" | "failed" = "drained"): Promise<OwnedCommandResult> {
+    if (this.stopping) {
+      if (reason === "failed" && !this.failed) this.fail(new Error("plugin shutdown cancelled"));
+      return this.stopping;
+    }
+    this.model.drain(reason, Math.floor(performance.now()));
     this.stopping = (async () => {
+      if (reason === "drained") {
+        await Promise.all([...this.waiters.values()].map((waiter) => waiter.promise));
+        if (this.failed) return this.session.stop();
+      } else {
+        this.model.fail(Math.floor(performance.now()));
+        this.settle();
+      }
+      const request = this.model.shutdown(reason, Math.floor(performance.now()));
+      this.send(request);
       const timeout = deferred<void>();
       const timer = setTimeout(() => timeout.resolve(), 500);
       await Promise.race([this.session.exited, timeout.promise]);

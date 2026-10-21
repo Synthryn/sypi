@@ -1,8 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
+import { expect, it, vi } from "vitest";
 import { runOwnedCommand, startOwnedSession } from "./process-runner.ts";
 
 const node = realpathSync(process.execPath);
@@ -289,13 +291,8 @@ it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () =
     controller.abort();
     await running;
     expect(ownedPid, "owned readiness PID was not captured").toBeDefined();
-    let postFinishGroupError: NodeJS.ErrnoException | undefined;
-    try {
-      if (ownedPid !== undefined) process.kill(-ownedPid, 0);
-    } catch (error) {
-      postFinishGroupError = error as NodeJS.ErrnoException;
-    }
-    expect(postFinishGroupError?.code).toBe("ESRCH");
+    const groups = execFileSync("/bin/ps", ["-axo", "pgid="], { encoding: "utf8" });
+    expect(groups.split("\n").map((pgid) => Number(pgid.trim()))).not.toContain(ownedPid);
   }
 }, 8_000);
 
@@ -326,10 +323,35 @@ it("owned session pipes stdin and reports exit promptly", async () => {
   }
 }, 5000);
 
-it("descendant surviving leader exit is retired or reported incomplete", async () => {
+async function reconcileDescendant(pid: number | undefined): Promise<void> {
+  expect(pid, "descendant readiness must identify cleanup ownership").toBeDefined();
+  const until = performance.now() + 3000;
+  for (;;) {
+    const census = execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8" });
+    if (!census.split("\n").some((line) => Number(line.trim()) === pid)) return;
+    if (performance.now() >= until) throw new Error("owned descendant cleanup incomplete");
+    await delay(20);
+  }
+}
+
+it("descendant surviving leader exit retains a live anchor through escalation", async () => {
   const liveFixture = fileURLToPath(
     new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
   );
+  let descendant: number | undefined;
+  const signals: string[] = [];
+  const anchorStates: string[] = [];
+  const kill = process.kill.bind(process);
+  const observer = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (pid < 0) {
+      const census = execFileSync("/bin/ps", ["-p", String(-pid), "-o", "stat="], {
+        encoding: "utf8",
+      });
+      anchorStates.push(census.trim());
+      signals.push(String(signal));
+    }
+    return kill(pid, signal);
+  });
   const session = startOwnedSession({
     executable: node,
     argv: [liveFixture, "orphan"],
@@ -337,21 +359,110 @@ it("descendant surviving leader exit is retired or reported incomplete", async (
     env,
     deadlineMs: 4000,
     cleanupBudgetMs: 1000,
-    maxStdoutBytes: 0,
+    maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
     maxPendingStdinBytes: 16,
+    onStdout: (chunk) => {
+      const match = /descendant-ready:(\d+)/.exec(chunk.toString());
+      if (match) descendant = Number(match[1]);
+    },
   });
   try {
     expect((await session.exited).code).toBe(0);
     const result = await session.completed;
-    expect(result.cleanup.scope).toBe("posix-process-group-only");
-    expect(["complete", "incomplete", "unknown"]).toContain(result.cleanup.status);
-    expect(
-      result.cleanup.status === "complete"
-        ? result.cleanup.groupEmpty
-        : result.status === "incomplete",
-    ).toBe(true);
-    expect(result.cleanup.signalSent).not.toBeNull();
+    expect(descendant).toBeGreaterThan(0);
+    expect(result.cleanup.status).toBe("complete");
+    expect(result.cleanup.signalSent).toBe("SIGKILL");
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(anchorStates).toHaveLength(2);
+    expect(anchorStates.every((state) => state.length > 0 && !state.startsWith("Z"))).toBe(true);
+    const census = execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8" });
+    expect(census.split("\n").map((pid) => Number(pid.trim()))).not.toContain(descendant);
+  } finally {
+    await session.stop();
+    observer.mockRestore();
+    await reconcileDescendant(descendant);
+  }
+}, 5000);
+
+it("closed stdio does not shorten owned-group termination grace", async () => {
+  let descendant: number | undefined;
+  const sent = new Map<string, number>();
+  const kill = process.kill.bind(process);
+  const observer = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (pid < 0) sent.set(String(signal), performance.now());
+    return kill(pid, signal);
+  });
+  const session = startOwnedSession({
+    executable: node,
+    argv: [
+      fileURLToPath(
+        new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+      ),
+      "orphan-grace",
+    ],
+    cwd,
+    env,
+    deadlineMs: 4000,
+    cleanupBudgetMs: 1000,
+    terminationGraceMs: 300,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 16,
+    onStdout: (chunk) => {
+      const match = /descendant-ready:(\d+)/.exec(chunk.toString());
+      if (match) descendant = Number(match[1]);
+    },
+  });
+  try {
+    expect((await session.exited).code).toBe(0);
+    const result = await session.completed;
+    expect(result.cleanup.status).toBe("complete");
+    expect(sent.get("SIGKILL")).toBeGreaterThanOrEqual((sent.get("SIGTERM") ?? Infinity) + 300);
+  } finally {
+    await session.stop();
+    observer.mockRestore();
+    await reconcileDescendant(descendant);
+  }
+}, 5000);
+
+it("pending stdin bytes are bounded and recover before EOF", async () => {
+  let ready!: (pid: number) => void;
+  const readiness = new Promise<number>((resolve) => {
+    ready = resolve;
+  });
+  const session = startOwnedSession({
+    executable: node,
+    argv: [
+      fileURLToPath(
+        new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+      ),
+      "runner-blocked",
+    ],
+    cwd,
+    env,
+    deadlineMs: 4000,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 3 * 65536,
+    onStdout: (chunk) => {
+      const match = /blocked:(\d+)/.exec(chunk.toString());
+      if (match) ready(Number(match[1]));
+    },
+  });
+  try {
+    const pid = await readiness;
+    const writes = [1, 2, 3].map(() => session.write(Buffer.alloc(65536)));
+    const writing = Promise.all(writes);
+    void writing.catch(() => {});
+    await expect(session.write(Buffer.alloc(65536))).rejects.toThrow("capacity");
+    process.kill(pid, "SIGUSR1");
+    await writing;
+    await session.write(Buffer.from("recovered"));
+    session.closeInput();
+    const result = await session.completed;
+    expect(result.stdout.toString()).toContain(`eof:${3 * 65536 + 9}\n`);
+    expect(result.cleanup.status).toBe("complete");
   } finally {
     await session.stop();
   }

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
@@ -43,7 +43,12 @@ async function peers(
   try {
     await run(async (mode, python = false) => {
       const host = await ProcessPluginHost.start({
-        executable: python ? realpathSync("/usr/bin/python3") : node,
+        executable:
+          mode === "unavailable"
+            ? "/unavailable/plugin"
+            : python
+              ? realpathSync("/usr/bin/python3")
+              : node,
         argv: python
           ? [pythonFixture, "--live", JSON.stringify(pkg)]
           : [fixture, mode, JSON.stringify(pkg)],
@@ -65,7 +70,13 @@ async function peers(
           currentAuthority: true,
           registrationValidators: true,
         },
-        handlers: [{ handler, validators }],
+        handlers:
+          mode === "invalid-handler"
+            ? [
+                { handler, validators },
+                { handler, validators },
+              ]
+            : [{ handler, validators }],
         ledger,
       });
       hosts.push(host);
@@ -73,7 +84,11 @@ async function peers(
       return host;
     });
   } finally {
-    await Promise.all(hosts.map((host) => host.shutdown()));
+    await Promise.allSettled(hosts.map((host) => host.shutdown("failed")));
+    for (const host of hosts) {
+      const result = await host.completed;
+      expect(["complete", "not_started"]).toContain(result.cleanup.status);
+    }
     await rm(root, { recursive: true, force: true });
   }
 }
@@ -139,5 +154,85 @@ it("python peer registers invokes and cancels through the same host", async () =
     host.cancel("cancel", scope);
     expect(await cancelled).toEqual({ status: "cancelled" });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
+  });
+}, 5000);
+
+it("wire saturation refuses atomically and capacity recovers", async () => {
+  await peers(async (start) => {
+    const host = await start("echo");
+    const calls = Array.from({ length: 6 }, (_, id) =>
+      host.invoke(`call-${id}`, scope, handler, id),
+    );
+    expect(() => host.invoke("refused", scope, handler, 7)).toThrow("wire slots");
+    expect(await Promise.all(calls)).toEqual(
+      Array.from({ length: 6 }, (_, output) => ({ status: "completed", output })),
+    );
+    expect(await host.invoke("refused", scope, handler, 7)).toEqual({
+      status: "completed",
+      output: 7,
+    });
+    expect((await host.shutdown()).cleanup.status).toBe("complete");
+  });
+}, 5000);
+
+it("construction failure releases shared admission", async () => {
+  await peers(async (start) => {
+    for (let attempt = 0; attempt < 5; attempt++)
+      await expect(start("invalid-handler")).rejects.toThrow("invalid model handler registration");
+    const healthy = await start("echo");
+    expect(await healthy.invoke("good", scope, handler, "ok")).toEqual({
+      status: "completed",
+      output: "ok",
+    });
+    expect((await healthy.shutdown()).cleanup.status).toBe("complete");
+  });
+}, 5000);
+
+it("not-started failure releases shared admission", async () => {
+  await peers(async (start) => {
+    for (let attempt = 0; attempt < 5; attempt++)
+      await expect(start("unavailable")).rejects.toThrow("plugin exited");
+    const healthy = await start("echo");
+    expect(await healthy.invoke("good", scope, handler, "ok")).toEqual({
+      status: "completed",
+      output: "ok",
+    });
+    expect((await healthy.shutdown()).cleanup.status).toBe("complete");
+  });
+}, 5000);
+
+it("draining preserves pending work across ticks and explicit failure cancels", async () => {
+  await peers(async (start) => {
+    const host = await start("delayed");
+    const call = host.invoke("draining", scope, handler, "kept");
+    const shutdown = host.shutdown();
+    expect(await call).toEqual({ status: "completed", output: "kept" });
+    expect((await shutdown).cleanup.status).toBe("complete");
+    const hung = await start("hang");
+    const cancelled = hung.invoke("stopped", scope, handler, "wait");
+    const draining = hung.shutdown();
+    const stopped = hung.shutdown("failed");
+    expect(await cancelled).toEqual({ status: "unknown" });
+    expect((await stopped).cleanup.status).toBe("complete");
+    expect(await draining).toBe(await stopped);
+  });
+}, 5000);
+
+it("wall-clock reversal does not corrupt invocation or failure handling", async () => {
+  await peers(async (start) => {
+    let wall = 200000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => wall--);
+    try {
+      const healthy = await start("echo");
+      expect(await healthy.invoke("good", scope, handler, "ok")).toEqual({
+        status: "completed",
+        output: "ok",
+      });
+      const malformed = await start("malformed");
+      expect(await malformed.invoke("bad", scope, handler, "go")).toEqual({ status: "unknown" });
+      expect((await malformed.completed).cleanup.status).toBe("complete");
+    } finally {
+      clock.mockRestore();
+    }
   });
 }, 5000);
