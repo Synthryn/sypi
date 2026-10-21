@@ -153,7 +153,7 @@ void test(
       await view.user.idle();
       const overflowing = Array.from(
         { length: 40 },
-        (_, index) => `Instruction row ${index}: Preserve the user's exact wording.`,
+        (_, index) => `Instruction row ${index}: Keep text.`,
       ).join("\n");
       await peer.setInstructionsText(identity.id, overflowing);
       await view.user.idle();
