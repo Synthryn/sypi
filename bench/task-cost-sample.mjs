@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // Select SYPI_PACKED_ROOT, external SYPI_TASK_COST_DIRECTORY, and an external
 // SYPI_TASK_COST_HELPER_MANIFEST containing sourceSha256, javascriptPath,
 // javascriptSha256, and qualificationEvidence for the unchanged compiled measurement helper.
+// Artifact paths exclude the owning checkout, including its .worktrees, and the packed root.
 // This synthetic workload measures neither live model quality nor billed cost.
 
 export const fixture = Object.freeze({
@@ -20,7 +21,9 @@ export const fixture = Object.freeze({
 export const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const revision = (bytes) => `sha256:${hash(bytes)}`;
 const sourceRoot = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
-const mainRoot = dirname(dirname(sourceRoot));
+const checkoutRoot = sourceRoot.includes(`${sep}.worktrees${sep}`)
+  ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
+  : sourceRoot;
 const within = (root, path) => {
   const name = relative(root, path);
   return name === "" || (name !== ".." && !name.startsWith(`..${sep}`) && !isAbsolute(name));
@@ -28,7 +31,7 @@ const within = (root, path) => {
 export function externalDirectory(path, packedRoot) {
   assert.ok(isAbsolute(path), "external directory must be absolute");
   const resolved = realpathSync(path);
-  for (const root of [sourceRoot, mainRoot, realpathSync(packedRoot)])
+  for (const root of [sourceRoot, checkoutRoot, realpathSync(packedRoot)])
     assert.equal(
       within(root, resolved),
       false,
