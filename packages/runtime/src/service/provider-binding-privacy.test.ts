@@ -18,7 +18,7 @@ const apiKey = 'synthetic-"selected\\key\nvalue';
 const escapedKey = JSON.stringify(apiKey).slice(1, -1);
 const fields = ["label", "credentialReference", "modelReference"] as const;
 
-function provider(key: string, fetcher: typeof fetch): PrivateRuntimeProvider {
+function provider(key: string, fetcher: typeof fetch) {
   return {
     label: "Synthetic provider",
     credentialReference: "credential-safe",
@@ -26,7 +26,7 @@ function provider(key: string, fetcher: typeof fetch): PrivateRuntimeProvider {
     selection: { accountId: "account-safe", apiKey: key, model: "model-safe" },
     fetcher,
     toolDescriptions: {},
-  };
+  } satisfies PrivateRuntimeProvider;
 }
 
 for (const field of fields) {
@@ -47,7 +47,7 @@ for (const field of fields) {
         // Both the selected provider and a different provider must reject every known key.
         for (const crossProvider of [false, true]) {
           const stateDirectory = join(temporary, crossProvider ? "cross-state" : "own-state");
-          const contaminated = {
+          const contaminated: PrivateRuntimeProvider = {
             ...selected,
             ...(crossProvider
               ? {
