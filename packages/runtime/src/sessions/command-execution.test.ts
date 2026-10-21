@@ -362,6 +362,256 @@ async function sendRpc(
   return response;
 }
 
+it("revoking an active command grant preserves partial receipts and prevents replay", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-revocation-"));
+  const workspace = join(temporary, "workspace");
+  const originals = join(temporary, "originals");
+  let journal: OpenJournal | undefined;
+  try {
+    mkdirSync(workspace);
+    const opened = await openJournal(join(temporary, "journal.sqlite"));
+    journal = opened;
+    const files = fileRuntime({ workspace, profiles: catalog(), journal: opened });
+    const admission = async (sequenceId: string) => {
+      const execution = {
+        profileId,
+        runId: `run-${sequenceId}`,
+        generation: `generation-${sequenceId}`,
+        configRevision: `revision-${sequenceId}`,
+      };
+      const submit = createClientSubmitHandler({
+        runtime: files,
+        trusted: {
+          identity: { ...identity, sessionId: `session-${sequenceId}` },
+          clientId: "command-test-client",
+          execution,
+        },
+      });
+      return submitted(
+        await submit(
+          encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
+            sequenceId,
+            payload: { text: "Run the requested command and report its output." },
+            execution,
+          }),
+        ),
+      );
+    };
+    const owner = commandOwner({ workspace, originals });
+    const controlAdmitted = await admission("revocation-permitted-control");
+    const controlExecutor = owner.createTurnExecutor({
+      admitted: controlAdmitted,
+      journal: opened,
+      approval: owner.approvalOptions({ mode: "approve-all" }),
+      requestUserApproval: () => {
+        throw new Error("Approve all must not request per-command approval");
+      },
+    });
+    let controlRequests = 0;
+    const controlCall = {
+      ...argsFor({
+        executable: node,
+        argv: [commandFixture, "normal"],
+        why: "Verify the command grant permits an ordinary command before revocation.",
+      }),
+      callId: "revocation-control-call",
+    };
+    const controlTurn = await runAdmittedResponsesFileLoop({
+      admitted: controlAdmitted,
+      selection: { accountId: "control-account", apiKey: "control-key", model: "control-model" },
+      journal: opened,
+      maxModelRequests: 2,
+      commandExecutor: controlExecutor,
+      fetcher: async () =>
+        ++controlRequests === 1
+          ? responsesResponse("revocation-control-tools", [responsesCommand(controlCall)])
+          : responsesResponse("revocation-control-done", [messageItem("control-done", "done")]),
+    });
+    assert.equal(controlTurn.status, "completed");
+    assert.equal(controlRequests, 2);
+    const controlResult = controlTurn.toolResults[0]?.result;
+    assert.equal(controlResult?.status, "completed");
+    if (
+      !controlResult ||
+      controlResult.status !== "completed" ||
+      controlResult.operation !== "command"
+    )
+      throw new Error("permitted control command did not complete");
+    assert.equal(controlResult.exitCode, 0);
+    assert.match(controlResult.stdout, /normal:/u);
+    assert.equal(controlResult.stderr, "normal stderr\\u000a");
+    assert.equal(controlResult.stderrTransformed, true);
+    const controlReceipt = await opened.readSubmission(controlAdmitted.admission.scope);
+    assert.equal(
+      controlReceipt?.effects.find((effect) => effect.effectId === controlCall.callId)?.outcome,
+      "completed",
+    );
+
+    const admitted = await admission("active-grant-revocation");
+    const executor = owner.createTurnExecutor({
+      admitted,
+      journal: opened,
+      approval: owner.approvalOptions({ mode: "approve-all" }),
+      requestUserApproval: () => {
+        throw new Error("Approve all must not request per-command approval");
+      },
+    });
+    const marker = join(workspace, "active-command-started.txt");
+    const pendingMarker = join(workspace, "active-command-started.pending");
+    const call = {
+      ...argsFor({
+        executable: node,
+        argv: [
+          "-e",
+          `process.stdout.write("partial stdout\\n", () => process.stderr.write("partial stderr\\n", () => { const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(pendingMarker)}, "started\\n", { flag: "wx" }); fs.renameSync(${JSON.stringify(pendingMarker)}, ${JSON.stringify(marker)}); })); setTimeout(() => process.exit(71), 15000);`,
+        ],
+        why: "Retain partial output when the trusted user revokes the active command grant.",
+      }),
+      callId: "active-revoked-call",
+    };
+    const controller = new AbortController();
+    const watcher = watch(workspace, { persistent: false });
+    const {
+      promise: started,
+      resolve: resolveStarted,
+      reject: rejectStarted,
+    } = Promise.withResolvers<void>();
+    watcher.on("change", (_event, filename) => {
+      if ((filename === null || filename.toString() === basename(marker)) && existsSync(marker))
+        resolveStarted();
+    });
+    watcher.on("error", rejectStarted);
+    const turnPromise = runAdmittedResponsesFileLoop({
+      admitted,
+      selection: {
+        accountId: "revocation-account",
+        apiKey: "revocation-key",
+        model: "revocation-model",
+      },
+      journal: opened,
+      maxModelRequests: 2,
+      commandExecutor: executor,
+      signal: controller.signal,
+      fetcher: async (_url, init) => {
+        assert.ok(responseToolNames("responses", requestBody(init)).includes("command"));
+        return responsesResponse("active-revocation-tools", [responsesCommand(call)]);
+      },
+    });
+    // Real child-process readiness needs a platform-clock watchdog, not fake timers.
+    const watchdog = Promise.withResolvers<never>();
+    const timer = setTimeout(
+      () => watchdog.reject(new Error("command did not reach revocation readiness")),
+      5_000,
+    );
+    try {
+      await Promise.race([
+        started,
+        turnPromise.then(() => {
+          throw new Error("command finished before revocation readiness");
+        }),
+        watchdog.promise,
+      ]);
+      assert.equal(owner.revokeGrant("node-command"), true);
+      const turn = await turnPromise;
+      assert.equal(turn.status, "reconciliation-required");
+      assert.equal(turn.toolResults.length, 1);
+      const result = turn.toolResults[0]?.result;
+      if (
+        !result ||
+        result.status !== "reconcile" ||
+        !("operation" in result) ||
+        result.operation !== "command" ||
+        !result.partial
+      )
+        throw new Error("revoked command omitted its truthful partial outcome");
+      assert.equal(result.reason, "outcome-unknown");
+      assert.equal(result.partial.stdout, "partial stdout\\u000a");
+      assert.equal(result.partial.stderr, "partial stderr\\u000a");
+      assert.equal(result.partial.stdoutTransformed, true);
+      assert.equal(result.partial.stderrTransformed, true);
+      assert.equal(result.partial.stdoutTruncated, false);
+      assert.equal(result.partial.stderrTruncated, false);
+      assert.deepEqual(result.partial.cleanup, {
+        status: "complete",
+        scope: "posix-process-group-only",
+        groupEmpty: true,
+        stdioClosed: true,
+        detachedDescendants: "not_certified",
+        signalSent: "SIGTERM",
+      });
+      const receipt = await opened.readSubmission(admitted.admission.scope);
+      assert.ok(receipt);
+      const requestId = "__sypi_file_loop_provider_round_1__";
+      assert.deepEqual(
+        receipt.effects.map((effect) => effect.effectId),
+        [requestId, call.callId],
+      );
+      const commandReceipt = receipt.effects.find((effect) => effect.effectId === call.callId);
+      assert.ok(commandReceipt);
+      assert.equal(commandReceipt.outcome, null);
+      assert.equal(commandReceipt.recovery, "outcome-unknown");
+      const cut = await opened.conversation.readRequestCut(
+        {
+          ...admitted.admission.scope,
+          profileId: admitted.admission.profileId,
+        },
+        requestId,
+      );
+      assert.ok(cut);
+      assert.equal(
+        cut.records.some((record) => record.effectId === call.callId),
+        false,
+      );
+      assert.deepEqual(await executor.execute({ call, requestId }), {
+        status: "denied",
+        reason: "revoked",
+      });
+      // A separately trusted synthetic grant still cannot replay the journal's unknown effect.
+      const replayOwner = commandOwner({ workspace, originals });
+      const replayExecutor = replayOwner.createTurnExecutor({
+        admitted,
+        journal: opened,
+        approval: replayOwner.approvalOptions({ mode: "approve-all" }),
+        requestUserApproval: () => {
+          throw new Error("unknown effects must not be approved again");
+        },
+      });
+      assert.deepEqual(await replayExecutor.execute({ call, requestId }), {
+        status: "reconcile",
+        operation: "command",
+        reason: "outcome-unknown",
+      });
+      assert.deepEqual(
+        await executor.execute({ call: { ...call, callId: "fresh-revoked-call" }, requestId }),
+        {
+          status: "denied",
+          reason: "revoked",
+        },
+      );
+      assert.equal(readFileSync(marker, "utf8"), "started\n");
+      assert.deepEqual(
+        (await opened.readSubmission(admitted.admission.scope))?.effects,
+        receipt.effects,
+      );
+      assert.deepEqual(
+        await opened.readSubmission(controlAdmitted.admission.scope),
+        controlReceipt,
+      );
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      watcher.close();
+      await Promise.allSettled([turnPromise]);
+    }
+  } finally {
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+}, 30_000);
+
 it("admitted command modes bind decisions and execution", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-execution-"));
   const workspace = join(temporary, "workspace");
