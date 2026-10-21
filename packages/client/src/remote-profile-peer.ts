@@ -203,6 +203,13 @@ export interface RemoteProfilePeer {
   ): Promise<RecordedAdmissionPage>;
   getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
+  /**
+   * Private user-only metadata, at most 64 identities per page. Membership uses the
+   * existing identity cursor; admission/completion metadata is current at read,
+   * not frozen by that cursor. Missing exact conversation evidence is unavailable.
+   * Never reads message bodies or runs providers; callers cannot supply a namespace.
+   */
+  pageRecordedSummaries?(cursor?: string): Promise<RemoteRecordedSummaryPage>;
   previewRecordedReply?(identity: EventHistoryIdentity): Promise<RecordedReplyPreview>;
   pageRecordedMessages?(
     identity: EventHistoryIdentity,
@@ -343,6 +350,19 @@ export interface RemoteProfilePeer {
     submissionId: string,
     execution: ExecutionIdentity,
   ): Promise<void>;
+}
+
+/** Identity membership is cursor-stable; summary metadata is current at each read. */
+export interface RemoteRecordedSummaryPage {
+  readonly summaries: readonly {
+    readonly identity: EventHistoryIdentity;
+    readonly submissionId: string;
+    readonly admissionSequence: string;
+    readonly completion: "completed" | "incomplete" | "unavailable";
+  }[];
+  readonly nextCursor: string | null;
+  readonly truncated: boolean;
+  readonly metadataTiming: "current-records";
 }
 
 export interface RemoteRecordedSessionPage {
@@ -2415,6 +2435,69 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid recorded reply preview");
       return preview;
+    },
+    async pageRecordedSummaries(cursor): Promise<RemoteRecordedSummaryPage> {
+      const value = resultObject(
+        await call(
+          "client.session.recorded.summaries.page",
+          cursor === undefined ? {} : { cursor },
+        ),
+      );
+      const rows = value["summaries"];
+      const nextCursor = value["nextCursor"];
+      const truncated = value["truncated"];
+      if (
+        Object.keys(value).length !== 4 ||
+        value["metadataTiming"] !== "current-records" ||
+        !Array.isArray(rows) ||
+        rows.length > 64 ||
+        typeof truncated !== "boolean" ||
+        (nextCursor !== null &&
+          (typeof nextCursor !== "string" ||
+            nextCursor.length === 0 ||
+            nextCursor.length > 16_384)) ||
+        truncated !== (nextCursor !== null) ||
+        (truncated && rows.length !== 64)
+      )
+        throw new Error("private runtime returned invalid recorded summary page");
+      const summaries: RemoteRecordedSummaryPage["summaries"][number][] = [];
+      for (const row of rows) {
+        if (
+          !record(row) ||
+          Object.keys(row).length !== 4 ||
+          !record(row["identity"]) ||
+          Object.keys(row["identity"]).length !== 3 ||
+          !stopIdentifier(row["identity"]["runtimeId"]) ||
+          !stopIdentifier(row["identity"]["historyId"]) ||
+          !stopIdentifier(row["identity"]["sessionId"]) ||
+          !stopIdentifier(row["submissionId"]) ||
+          typeof row["admissionSequence"] !== "string" ||
+          !/^[1-9]\d{0,127}$/u.test(row["admissionSequence"]) ||
+          (row["completion"] !== "completed" &&
+            row["completion"] !== "incomplete" &&
+            row["completion"] !== "unavailable")
+        )
+          throw new Error("private runtime returned invalid recorded summary");
+        const identity = {
+          runtimeId: row["identity"]["runtimeId"],
+          historyId: row["identity"]["historyId"],
+          sessionId: row["identity"]["sessionId"],
+        };
+        const first = summaries[0]?.identity;
+        if (
+          (first &&
+            (first.runtimeId !== identity.runtimeId || first.historyId !== identity.historyId)) ||
+          summaries.some((previous) => previous.identity.sessionId === identity.sessionId)
+        )
+          throw new Error("private runtime returned inconsistent recorded summaries");
+        summaries.push({
+          identity,
+          submissionId: row["submissionId"],
+          admissionSequence: row["admissionSequence"],
+          completion: row["completion"],
+        });
+      }
+      return { summaries, nextCursor, truncated, metadataTiming: "current-records" };
     },
     async pageRecordedSessions(cursor): Promise<RemoteRecordedSessionPage> {
       const value = resultObject(

@@ -22,9 +22,56 @@ const SQLITE_VERSION = "3.51.3";
 const SQLITE_SOURCE_ID =
   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618";
 const FORMAT = "journal-candidate-v1";
+const INDEXED_FORMAT = "journal-candidate-v2-indexed";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
+const JOURNAL_SCHEMA_VERSION = 2;
+const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
+
+/** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
+export function assertJournalSchemaVersion(
+  format: unknown,
+  supported = JOURNAL_SCHEMA_VERSION,
+): number {
+  const version = format === FORMAT ? 1 : format === INDEXED_FORMAT ? 2 : undefined;
+  if (version === undefined || version > supported)
+    throw new Error(
+      `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
+    );
+  return version;
+}
+
+export function upgradeJournalSchema(database: Database): void {
+  transaction(database, () => {
+    database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
+      runtime_id, history_id, client_id, session_id,
+      length(admission_sequence) DESC, admission_sequence DESC
+    )`);
+    database.exec(`UPDATE journal_meta SET value = '${INDEXED_FORMAT}' WHERE key = 'format'`);
+  });
+}
+
+export const LATEST_ADMISSION_QUERY = `
+  SELECT admission.submission_id, admission.admission_sequence,
+    conversation.admission_sequence AS conversation_sequence, conversation.completed
+  FROM journal_submissions AS admission
+  LEFT JOIN conversation_submissions_v1 AS conversation
+    ON conversation.runtime_id = admission.runtime_id
+    AND conversation.history_id = admission.history_id
+    AND conversation.client_id = admission.client_id
+    AND conversation.session_id = admission.session_id
+    AND conversation.submission_id = admission.submission_id
+  WHERE admission.runtime_id = ? AND admission.history_id = ?
+    AND admission.client_id = ? AND admission.session_id = ?
+  ORDER BY length(admission.admission_sequence) DESC, admission.admission_sequence DESC LIMIT 1`;
+
+export interface RecordedSessionSummary {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly admissionSequence: string;
+  readonly completion: "completed" | "incomplete" | "unavailable";
+}
 const MAX_CONVERSATION_RECORDS = 128;
 const MAX_CONVERSATION_BYTES = 4 * 1_048_576;
 const CONVERSATION_TABLES = [
@@ -129,6 +176,11 @@ export interface JournalTransition {
 }
 
 export type JournalCommand =
+  | {
+      readonly type: "latest-admission";
+      readonly identity: EventHistoryIdentity;
+      readonly clientId: string;
+    }
   | {
       readonly type: "session-filter-page";
       readonly scope: JournalSessionDiscoveryScope;
@@ -426,6 +478,37 @@ function findSubmission(database: Database, scope: JournalScope): RawSubmission 
        WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
     )
     .get(...identityValues(scope)) as RawSubmission | undefined;
+}
+
+function readLatestAdmission(
+  database: Database,
+  identity: EventHistoryIdentity,
+  clientId: string,
+): RecordedSessionSummary | undefined {
+  const row = database
+    .prepare(LATEST_ADMISSION_QUERY)
+    .get(identity.runtimeId, identity.historyId, clientId, identity.sessionId) as
+    | {
+        submission_id: string;
+        admission_sequence: string;
+        conversation_sequence: string | null;
+        completed: number | null;
+      }
+    | undefined;
+  if (!row) return undefined;
+  return {
+    identity,
+    submissionId: row.submission_id,
+    admissionSequence: row.admission_sequence,
+    completion:
+      row.conversation_sequence !== row.admission_sequence
+        ? "unavailable"
+        : row.completed === 1
+          ? "completed"
+          : row.completed === 0
+            ? "incomplete"
+            : "unavailable",
+  };
 }
 
 function readAdmissionMetadata(
@@ -2092,6 +2175,7 @@ async function openDatabase(
       );
     }
 
+    let schemaVersion = 1;
     const objects = database
       .prepare(
         "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -2110,6 +2194,10 @@ async function openDatabase(
     ];
     const baseSchema = isExactSchema(objects, baseSchemaObjects);
     const currentConversationSchema = isExactSchema(objects, currentConversationSchemaObjects);
+    const indexedSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2165,7 +2253,7 @@ async function openDatabase(
       });
       transaction(database, () => createConversationSchema(database));
     } else {
-      if (!baseSchema && !currentConversationSchema) {
+      if (!baseSchema && !currentConversationSchema && !indexedSchema) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
         );
@@ -2175,8 +2263,11 @@ async function openDatabase(
         readonly value: string;
       }[];
       const values = new Map(meta.map(({ key, value }) => [key, value]));
+      schemaVersion = assertJournalSchemaVersion(values.get("format"));
+      if ((schemaVersion === 2) !== indexedSchema)
+        throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
-      if (values.get("format") !== FORMAT || !lastSequence || !validSequence(lastSequence)) {
+      if (!lastSequence || !validSequence(lastSequence)) {
         throw new Error(
           "unsupported or invalid SQLite journal format; refusing implicit migration or downgrade",
         );
@@ -2199,6 +2290,7 @@ async function openDatabase(
         validateConversationSchema(database);
       }
     }
+    if (schemaVersion === 1) upgradeJournalSchema(database);
 
     return {
       database,
@@ -2260,6 +2352,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "result":
             value = recordResult(database, message.scope, message.effectId, message.outcome);
+            break;
+          case "latest-admission":
+            value = readLatestAdmission(database, message.identity, message.clientId);
             break;
           case "admission-metadata":
             value = readAdmissionMetadata(database, message.scope);

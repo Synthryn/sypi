@@ -1998,6 +1998,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
       "client.session.recorded.page",
+      "client.session.recorded.summaries.page",
       "client.session.recorded.preview",
       "client.session.recorded.messages.page",
       "client.session.recorded.messages.search",
@@ -3692,6 +3693,33 @@ export async function startPrivateRuntimeApplication(
             // Missing or invalid retained evidence is not permission to replay or use older text.
           }
           return response(call, { ...preview, identity: { ...preview.identity } });
+        }
+        case "client.session.recorded.summaries.page": {
+          const params = objectParamsWithOptional(call.params, [], ["cursor"]);
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16_384))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          const page = await journal.pageSessions(
+            { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID },
+            typeof cursor === "string" ? cursor : undefined,
+          );
+          const summaries = [];
+          for (const identity of page.sessions) {
+            const summary = await journal.readLatestAdmission(identity, CLIENT_ID);
+            if (!summary) throw new Error("recorded summary admission unavailable");
+            summaries.push({ ...summary, identity: { ...summary.identity } });
+          }
+          return response(call, {
+            summaries,
+            nextCursor: page.nextCursor ?? null,
+            truncated: page.truncated,
+            metadataTiming: "current-records",
+          });
         }
         case "client.session.recorded.page": {
           const params = objectParamsWithOptional(call.params, [], ["cursor"]);

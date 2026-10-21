@@ -51,6 +51,7 @@ import {
 } from "./conversation.ts";
 import type {
   AdmissionMetadata,
+  RecordedSessionSummary,
   ConversationCompletion,
   JournalDiscoveryBatch,
   JournalDiscoverySubmission,
@@ -833,6 +834,10 @@ export async function openJournal(databasePath: string): Promise<
       cursor?: string,
     ): Promise<ConversationTextPage | undefined>;
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
+    readLatestAdmission(
+      identity: EventHistoryIdentity,
+      clientId: string,
+    ): Promise<RecordedSessionSummary | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
     pageFilteredSessions(
@@ -1350,6 +1355,14 @@ export async function openJournal(databasePath: string): Promise<
         sessions: Object.freeze(rows.slice(0, 32)),
         cursor: signSessionFilterCursor(scope, filter, current, sessionPageCursorKey),
         ...(nextCursor === undefined ? {} : { nextCursor }),
+      });
+    },
+    readLatestAdmission: async (identity, clientId) => {
+      checkedScope({ identity, clientId, submissionId: "metadata" });
+      return request<RecordedSessionSummary | undefined>({
+        type: "latest-admission",
+        identity,
+        clientId,
       });
     },
     pageSessions: async (unverifiedScope, cursor) => {

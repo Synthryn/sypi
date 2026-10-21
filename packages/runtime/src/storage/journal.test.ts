@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { JournalConflictError, openJournal, type JournalScope } from "./journal.ts";
+import {
+  assertJournalSchemaVersion,
+  LATEST_ADMISSION_QUERY,
+  upgradeJournalSchema,
+} from "./journal-worker.ts";
 
 it("recovery preserves one admitted submission and unknown effects", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-journal-candidate-"));
@@ -662,6 +667,161 @@ it("assistant display reads preserve exact ownership and journal state across re
     expect(await journal.readSubmission(scope)).toEqual(before);
     expect(await journal.lastSequence()).toBe(sequence);
     expect(metadata()).toEqual(conversationSequence);
+  } finally {
+    await journal?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("versioned index upgrade preserves legacy rows and rolls back interruption", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-journal-upgrade-"));
+  const sourcePath = join(root, "source.sqlite");
+  const path = join(root, "legacy.sqlite");
+  const { DatabaseSync } = await import("node:sqlite");
+  const index = "journal_submissions_session_latest_v1";
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(sourcePath);
+    const scope = {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      clientId: "client",
+      submissionId: "saved",
+      profileId: "profile",
+    };
+    await journal.admit({ scope, payload: { text: "preserve" } });
+    await journal.recordIntent(scope, "effect", { operation: "preserve" });
+    await journal.recordResult(scope, "effect", "completed");
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "preserve" },
+    });
+    await journal.conversation.completeSubmission(scope);
+    await journal.close();
+    journal = undefined;
+    const source = new DatabaseSync(sourcePath, { readOnly: true });
+    const legacy = new DatabaseSync(path);
+    const schema = source
+      .prepare(
+        "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
+      )
+      .all() as { name: string; type: string; sql: string }[];
+    const parents = ["journal_submissions", "conversation_submissions_v1"];
+    const tables = schema
+      .filter((row) => row.type === "table")
+      .toSorted(
+        (left, right) =>
+          (parents.indexOf(left.name) === -1 ? 2 : parents.indexOf(left.name)) -
+          (parents.indexOf(right.name) === -1 ? 2 : parents.indexOf(right.name)),
+      );
+    const snapshot = (database: InstanceType<typeof DatabaseSync>) =>
+      tables.map(({ name }) => ({
+        name,
+        rows: database.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(),
+      }));
+    let before: ReturnType<typeof snapshot>;
+    try {
+      // Create the previous schema directly: same tables and original indexes, format v1.
+      for (const row of schema) if (row.name !== index) legacy.exec(row.sql);
+      legacy.prepare("ATTACH DATABASE ? AS original").run(sourcePath);
+      // Seed parents first so the previous schema's real foreign keys remain enforced.
+      for (const { name } of tables)
+        legacy.exec(`INSERT INTO ${name} SELECT * FROM original.${name}`);
+      expect(legacy.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      legacy.exec("DETACH DATABASE original");
+      legacy.exec("UPDATE journal_meta SET value = 'journal-candidate-v1' WHERE key = 'format'");
+      before = snapshot(legacy);
+      const interrupted = new Proxy(legacy, {
+        get(target, key) {
+          if (key === "exec")
+            return (sql: string) => {
+              if (sql.startsWith("UPDATE journal_meta")) throw new Error("interrupted upgrade");
+              return target.exec(sql);
+            };
+          return Reflect.get(target, key, target);
+        },
+      });
+      expect(() => upgradeJournalSchema(interrupted)).toThrow("interrupted upgrade");
+      expect(
+        legacy.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
+      ).toMatchObject({ value: "journal-candidate-v1" });
+      expect(
+        legacy.prepare("SELECT name FROM sqlite_schema WHERE name = ?").get(index),
+      ).toBeUndefined();
+      expect(snapshot(legacy)).toEqual(before);
+    } finally {
+      legacy.close();
+      source.close();
+    }
+    journal = await openJournal(path);
+    expect(await journal.readSubmission(scope)).toMatchObject({ recovery: "completed" });
+    await journal.close();
+    journal = undefined;
+    const upgraded = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(snapshot(upgraded)).toEqual(
+        before.map((table) =>
+          table.name !== "journal_meta"
+            ? table
+            : {
+                ...table,
+                rows: table.rows.map((row) =>
+                  row["key"] === "format" ? { ...row, value: "journal-candidate-v2-indexed" } : row,
+                ),
+              },
+        ),
+      );
+      expect(
+        upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
+      ).toMatchObject({ value: "journal-candidate-v2-indexed" });
+      expect(
+        upgraded
+          .prepare(
+            "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
+          )
+          .all(),
+      ).toEqual(expect.arrayContaining(schema));
+      expect(
+        upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
+      ).toHaveLength(schema.length);
+      expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
+        expect.objectContaining({ name: index, unique: 0 }),
+      );
+      expect(() => assertJournalSchemaVersion("journal-candidate-v2-indexed", 1)).toThrow(
+        "unsupported SQLite journal format journal-candidate-v2-indexed; binary supports version 1; refusing downgrade",
+      );
+      const plan = upgraded
+        .prepare(`EXPLAIN QUERY PLAN ${LATEST_ADMISSION_QUERY}`)
+        .all("runtime", "history", "client", "session");
+      expect(plan).toContainEqual(
+        expect.objectContaining({
+          detail: expect.stringContaining(`USING INDEX ${index}`),
+        }),
+      );
+      process.stdout.write(`Latest admission query plan: ${JSON.stringify(plan)}\n`);
+    } finally {
+      upgraded.close();
+    }
+    journal = await openJournal(path);
+    expect(await journal.readLatestAdmission(scope.identity, scope.clientId)).toMatchObject({
+      submissionId: "saved",
+      admissionSequence: "1",
+      completion: "completed",
+    });
+    await journal.admit({ scope: { ...scope, submissionId: "current" }, payload: {} });
+    for (const distractor of [
+      { ...scope, clientId: "foreign" },
+      { ...scope, identity: { ...scope.identity, runtimeId: "foreign" } },
+      { ...scope, identity: { ...scope.identity, historyId: "foreign" } },
+      { ...scope, identity: { ...scope.identity, sessionId: "foreign" } },
+    ])
+      await journal.admit({ scope: distractor, payload: {} });
+    expect(await journal.readLatestAdmission(scope.identity, scope.clientId)).toMatchObject({
+      submissionId: "current",
+      admissionSequence: "4",
+      completion: "unavailable",
+    });
   } finally {
     await journal?.close();
     rmSync(root, { recursive: true, force: true });
