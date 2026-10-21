@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createConnection, type Socket } from "node:net";
@@ -118,6 +119,8 @@ function settlePending(
 export async function connectPrivateLocalService(input: {
   readonly socketPath: string;
   readonly credentialPath: string;
+  /** Reuse this key when reconnecting an existing client instance. */
+  readonly clientInstanceId?: string;
 }): Promise<PrivateLocalConnection> {
   if (process.platform === "win32") {
     throw new Error("private local transport requires POSIX Unix sockets");
@@ -221,7 +224,10 @@ export async function connectPrivateLocalService(input: {
   });
   socket.on("error", () => terminate(disconnected(), true));
 
-  const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, { token: credential });
+  const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
+    token: credential,
+    clientInstanceId: input.clientInstanceId ?? randomUUID(),
+  });
   if (!writeBounded(socket, auth)) terminate(disconnected(), true);
   try {
     await authReady;

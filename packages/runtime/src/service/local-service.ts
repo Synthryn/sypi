@@ -179,7 +179,16 @@ function exactTokenParameter(call: RpcCallEnvelope): string | undefined {
     return undefined;
   }
   const keys = Reflect.ownKeys(params);
-  if (keys.length !== 1 || keys[0] !== "token") return undefined;
+  if (keys.length !== 2 || !keys.includes("token") || !keys.includes("clientInstanceId"))
+    return undefined;
+  const clientInstanceId = Reflect.get(params, "clientInstanceId");
+  if (
+    typeof clientInstanceId !== "string" ||
+    clientInstanceId.length === 0 ||
+    clientInstanceId.length > 256 ||
+    clientInstanceId.includes("\0")
+  )
+    return undefined;
   const token = Reflect.get(params, "token");
   return typeof token === "string" ? token : undefined;
 }
@@ -256,6 +265,7 @@ export async function startPrivateLocalService(input: {
   readonly onConnectionAuthenticated?: (
     connectionId: string,
     principal: PrivateLocalPrincipal,
+    clientInstanceId: string,
   ) => void;
   readonly onConnectionClosed?: (
     connectionId: string,
@@ -346,7 +356,11 @@ export async function startPrivateLocalService(input: {
           principal = authenticated.principal;
           if (!writeBounded(socket, responseFor(call.id, { authenticated: true })))
             throw new Error("private runtime authentication response could not be sent");
-          input.onConnectionAuthenticated?.(connectionId, principal);
+          input.onConnectionAuthenticated?.(
+            connectionId,
+            principal,
+            Reflect.get(call.params as object, "clientInstanceId") as string,
+          );
           if (principal === "user") {
             const sendNotice = (outgoing: Uint8Array): boolean => {
               if (

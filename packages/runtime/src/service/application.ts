@@ -1,3 +1,4 @@
+import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { parseRecordedAdmissionPage } from "../sessions/recorded-admissions.ts";
 import {
@@ -117,6 +118,9 @@ import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
   openJournal,
   type Journal,
+  type JournalQueueReceipt,
+  type JournalScope,
+  type JournalApprovalReceipt,
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../storage/journal.ts";
@@ -139,8 +143,13 @@ import {
   type RuntimeCommandApprovalPrompt,
   type RuntimeCommandPolicy,
   type RuntimeCommandSettingsSummary,
+  type RuntimeCommandApprovalOptions,
 } from "../sessions/command-execution.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import {
+  createClientSubmitHandler,
+  issueClientSelectionToken,
+  type ClientSubmitResult,
+} from "../sessions/client-submit.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -187,7 +196,7 @@ const MAX_HISTORY_ENTRIES = 32;
 const MAX_HISTORY_TEXT = 4_096;
 const DEFAULT_LAST_USER_DETACH_GRACE_MS = 5_000;
 export const MAX_LAST_USER_DETACH_GRACE_MS = 60_000;
-// ponytail: one active local turn; add per-profile queues only when concurrency is needed.
+// Provider capacity is global even though foreground ordering is per session.
 const MAX_ACTIVE_SESSIONS = 1;
 
 interface PrivateRuntimeProviderBase {
@@ -287,6 +296,28 @@ export interface PrivateRuntimeProfileSummary {
 
 export interface PrivateRuntimeSnapshot {
   readonly savedSidebar: PrivateSavedSidebarRead;
+  readonly selectionRevision?: string;
+  readonly queue?: {
+    readonly epoch: string;
+    readonly cursor: string;
+    readonly providerCapacity: 1;
+    readonly paused: boolean;
+    readonly mode: "fifo" | "single-controller";
+    readonly controller: string | null;
+    readonly approvals: readonly JournalApprovalReceipt[];
+    readonly waitingApprovals: readonly {
+      readonly approvalId: string;
+      readonly target: ControlValue;
+    }[];
+    readonly rows: readonly {
+      readonly scope: JournalScope;
+      readonly admissionSequence: string;
+      readonly state: JournalQueueReceipt["state"];
+      readonly version: string;
+      readonly profileId: string;
+      readonly text: string;
+    }[];
+  };
   readonly frame: string;
   readonly profile: { readonly id: string; readonly label: string };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
@@ -335,6 +366,7 @@ export interface PrivateRuntimeApplication {
 interface SessionContext {
   profile: ProfileDefinition;
   readonly identity: EventHistoryIdentity;
+  readonly selectionExecution: SessionContext["execution"];
   snapshotFrame: Uint8Array;
   execution: {
     readonly profileId: string;
@@ -963,6 +995,7 @@ function resolvedView(
   clientId: string,
   profileId: string,
   providers: readonly PrivateRuntimeProvider[],
+  selectionRevision: string,
 ) {
   const editorState = catalog.getEditorState(clientId, profileId);
   if (editorState?.sidebar.status === "invalid")
@@ -972,6 +1005,7 @@ function resolvedView(
     };
   return {
     editorState,
+    selectionRevision,
     profile: catalog.resolve(clientId, profileId),
     nextDestination: nextMessageDestination(catalog, clientId, profileId, providers),
     draftName: catalog.getDraftName(clientId, profileId),
@@ -1069,27 +1103,6 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
   return value as unknown as PrivateRuntimeApproval;
 }
 
-function sameApproval(left: PrivateRuntimeApproval, right: PrivateRuntimeApproval): boolean {
-  return (
-    left.approvalId === right.approvalId &&
-    left.approvalBinding === right.approvalBinding &&
-    left.operation === right.operation &&
-    left.principal?.kind === right.principal?.kind &&
-    left.principal?.provider === right.principal?.provider &&
-    left.principal?.model === right.principal?.model &&
-    left.grantId === right.grantId &&
-    left.path === right.path &&
-    left.resourcePath === right.resourcePath &&
-    left.expectedRevision === right.expectedRevision &&
-    left.replacementDigest === right.replacementDigest &&
-    left.replacement === right.replacement &&
-    left.execution.profileId === right.execution.profileId &&
-    left.execution.runId === right.execution.runId &&
-    left.execution.generation === right.execution.generation &&
-    left.execution.configRevision === right.execution.configRevision
-  );
-}
-
 function commandApprovalTarget(value: unknown): PrivateRuntimeCommandApprovalTarget | undefined {
   if (!isRecord(value) || !exactKeys(value, ["approvalId", "callId", "execution", "binding"])) {
     return undefined;
@@ -1109,18 +1122,6 @@ function commandApprovalTarget(value: unknown): PrivateRuntimeCommandApprovalTar
     return undefined;
   }
   return value as unknown as PrivateRuntimeCommandApprovalTarget;
-}
-
-function matchesCommandApprovalTarget(
-  pending: PrivateRuntimeCommandApproval,
-  target: PrivateRuntimeCommandApprovalTarget,
-): boolean {
-  return (
-    pending.approvalId === target.approvalId &&
-    pending.callId === target.callId &&
-    pending.bindings.decision === target.binding &&
-    sameExecution(pending.execution, target.execution)
-  );
 }
 
 function assistantDisplayKey(scope: ConversationScope): string {
@@ -1272,6 +1273,7 @@ function initialSession(
   const accepted: LifecycleEvent = {
     kind: "submission.accepted",
     submissionId: readyId,
+    clientId: CLIENT_ID,
     disposition: "started",
     execution,
   };
@@ -1283,7 +1285,15 @@ function initialSession(
     cursor: canSubmit ? "1" : "0",
     state: {
       submissions: canSubmit
-        ? [{ submissionId: readyId, disposition: "started", execution, terminal: null }]
+        ? [
+            {
+              clientId: CLIENT_ID,
+              submissionId: readyId,
+              disposition: "started",
+              execution,
+              terminal: null,
+            },
+          ]
         : [],
       completedStreams: [],
       waitingApprovals: [],
@@ -1299,6 +1309,7 @@ function initialSession(
     identity,
     snapshotFrame,
     execution,
+    selectionExecution: execution,
     readyId,
     frames: [],
     projection: replay.projection,
@@ -1495,6 +1506,40 @@ function nextMessageDestination(
   };
 }
 
+async function storeView(
+  current: SessionContext,
+  admitted: NonNullable<
+    Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
+  >,
+  status:
+    | "completed"
+    | "provider-failed"
+    | "invalid-tool-batch"
+    | "continuation-required"
+    | "reconciliation-required"
+    | "stopped"
+    | "context-unavailable",
+  text: string | undefined,
+  currentJournal: Journal,
+  viewStore: SessionViewStore,
+): Promise<boolean> {
+  const { scope } = admitted.admission;
+  const journalEntry = await currentJournal.readSubmission(scope);
+  if (!journalEntry) return false;
+  const savedStatus = status === "context-unavailable" ? "provider-failed" : status;
+  return (
+    viewStore.saveSessionView({
+      identity: current.identity,
+      clientId: scope.clientId,
+      submissionId: scope.submissionId,
+      profileId: admitted.admission.profileId,
+      sequence: admitted.admission.sequence,
+      status: savedStatus,
+      ...(text === undefined ? {} : { text }),
+      journal: journalEntry,
+    }) === "saved"
+  );
+}
 /** Opens the existing private stores and socket without resuming any saved producer work. */
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
@@ -1715,23 +1760,294 @@ export async function startPrivateRuntimeApplication(
     pendingApproval?: PrivateRuntimeApproval,
     activeStop?: PrivateRuntimeSnapshot["activeStop"],
   ): PrivateRuntimeSnapshot {
-    return makeSnapshotFor(
-      session,
-      catalog,
-      viewStore,
-      configuredProviders,
-      profileDraftClientId,
-      { epoch: savedEpoch, sequence: savedSequence },
-      pendingApproval,
-      activeStop,
-      startupRecovery.get(session.profile.id),
-      assistantText,
-      userText,
-    );
+    return {
+      ...makeSnapshotFor(
+        session,
+        catalog,
+        viewStore,
+        configuredProviders,
+        profileDraftClientId,
+        { epoch: savedEpoch, sequence: savedSequence },
+        pendingApproval,
+        activeStop,
+        startupRecovery.get(session.profile.id),
+        assistantText,
+        userText,
+      ),
+      ...(catalog.loadProfile(session.profile.id)?.status === "available"
+        ? {
+            selectionRevision: issueClientSelectionToken(
+              trustedSelection(session, profileDraftClientId),
+            ),
+          }
+        : {}),
+      queue: queueSnapshot(),
+    };
   }
-  const activeSessions = new Map<string, SessionContext>();
   const activeDispatches = new Set<Promise<void>>();
   const activeTurns = new Map<string, ActiveTurn>();
+  const sessions = new Map<string, SessionContext>();
+  const clientInstances = new Map<string, string>();
+  const queue = new Map<
+    string,
+    {
+      receipt: JournalQueueReceipt;
+      run?: () => Promise<void>;
+    }
+  >();
+  try {
+    const identity = sessionIdentity(stateDirectory, "");
+    let afterSequence: string | undefined;
+    do {
+      const page = await journal.pageQueue(identity, afterSequence);
+      for (const receipt of page.receipts) {
+        queue.set(JSON.stringify(receipt.scope), { receipt });
+      }
+      afterSequence = page.nextSequence;
+    } while (afterSequence !== undefined);
+  } catch (error) {
+    await journal.close().catch(() => undefined);
+    throw new Error("could not enumerate durable queue admissions", { cause: error });
+  }
+  const queueEpoch = randomUUID();
+  let queueCursor = 0n;
+  let queuePaused = false;
+  let queueMode: "fifo" | "single-controller" = "fifo";
+  let queueController: string | null = null;
+  let queueBusy = false;
+  const continueAfterStop = new Set<string>();
+  let arbitration = Promise.resolve();
+  const queueFollowers = new Set<string>();
+  const approvalRecords = new Map<
+    string,
+    {
+      readonly scope: JournalScope;
+      readonly session: SessionContext;
+      readonly execution: SessionContext["execution"];
+      readonly target: ControlValue;
+      readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
+      receipt?: JournalApprovalReceipt;
+    }
+  >();
+  const queueReplay: { cursor: string; frame: Uint8Array }[] = [];
+  function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = arbitration.then(operation);
+    arbitration = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+  function queueSnapshot(): NonNullable<PrivateRuntimeSnapshot["queue"]> {
+    return {
+      epoch: queueEpoch,
+      cursor: queueCursor.toString(),
+      providerCapacity: 1,
+      paused: queuePaused,
+      mode: queueMode,
+      approvals: [...approvalRecords.values()].flatMap((entry) =>
+        entry.receipt ? [entry.receipt] : [],
+      ),
+      waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
+        entry.receipt ? [] : [{ approvalId, target: entry.target }],
+      ),
+      controller: queueController,
+      rows: [...queue.values()]
+        .map(({ receipt }) => receipt)
+        .toSorted((a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1))
+        .map((receipt) => ({
+          scope: receipt.scope,
+          admissionSequence: receipt.admissionSequence,
+          state: receipt.state,
+          version: receipt.version,
+          profileId: receipt.enqueue.profileId,
+          text:
+            isRecord(receipt.enqueue.message) && typeof receipt.enqueue.message["text"] === "string"
+              ? receipt.enqueue.message["text"].slice(0, 200)
+              : "",
+        })),
+    };
+  }
+  function fanout(frame: Uint8Array): boolean {
+    let sent = false;
+    const notice = parseRpcEnvelope(frame);
+    for (const [connectionId, send] of savedNoticeChannels) {
+      try {
+        let outgoing = frame;
+        if (
+          notice.kind === "notification" &&
+          isRecord(notice.params) &&
+          isRecord(notice.params["snapshot"])
+        ) {
+          const snapshot = notice.params["snapshot"];
+          const profile = snapshot["profile"];
+          if (isRecord(profile) && typeof profile["id"] === "string") {
+            const { selectionRevision: _originSelection, ...retained } = snapshot;
+            outgoing = encodeRpcNotification(
+              notice.method,
+              controlValue({
+                ...notice.params,
+                snapshot: {
+                  ...retained,
+                  ...(profileCatalog.loadProfile(profile["id"])?.status === "available"
+                    ? { selectionRevision: selectionToken(profile["id"], connectionId) }
+                    : {}),
+                },
+              }) as ControlObject,
+            );
+          }
+        }
+        sent = send(outgoing) || sent;
+      } catch {
+        /* Other recipients still receive the commit. */
+      }
+    }
+    return sent;
+  }
+  function publishQueue(): void {
+    queueCursor++;
+    const frame = encodeRpcNotification(
+      "runtime.queue.changed",
+      controlValue(queueSnapshot()) as ControlObject,
+    );
+    queueReplay.push({ cursor: queueCursor.toString(), frame });
+    if (queueReplay.length > 64) queueReplay.shift();
+    for (const id of queueFollowers) {
+      try {
+        if (savedNoticeChannels.get(id)?.(frame)) continue;
+      } catch {
+        /* A dead client cannot roll back a queue commit. */
+      }
+      queueFollowers.delete(id);
+    }
+  }
+  function trustedSelection(current: SessionContext, connectionId: string) {
+    return {
+      identity: current.identity,
+      clientId: clientInstances.get(connectionId) ?? CLIENT_ID,
+      profileDraftClientId: connectionId,
+      execution: current.selectionExecution,
+      selectionRevision: digest(
+        JSON.stringify(profileCatalog.admit(connectionId, current.profile.id)),
+      ),
+      selectionReferences: {
+        workspace: workspaceIdentity,
+        skills: String(skillSettingsGeneration),
+        commandApproval: digest(JSON.stringify(commandApprovalOptions)),
+      },
+    };
+  }
+  function selectionToken(profileId: string, connectionId: string): string {
+    let current = sessions.get(profileId);
+    if (!current) {
+      const profile = profileCatalog.loadProfile(profileId);
+      if (profile?.status !== "available") throw new Error("selection profile unavailable");
+      current = initialSession(stateDirectory, profile.definition, providers.length > 0);
+      sessions.set(profileId, current);
+    }
+    return issueClientSelectionToken(trustedSelection(current, connectionId));
+  }
+  function promoteQueue(): void {
+    void serializeQueue(async () => {
+      if (closing || queuePaused || queueBusy || activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
+      const head = [...queue.values()]
+        .filter((entry) => entry.receipt.state === "queued")
+        .toSorted((a, b) =>
+          BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
+        )[0];
+      if (!head?.run) return;
+      head.receipt = await journal.transitionQueue({
+        scope: head.receipt.scope,
+        expectedVersion: head.receipt.version,
+        state: "running",
+      });
+      queueBusy = true;
+      publishQueue();
+      let work: Promise<void>;
+      work = head
+        .run()
+        .then(
+          () => undefined,
+          () => {
+            queuePaused = true;
+          },
+        )
+        .then(async () => {
+          await serializeQueue(async () => {
+            const view = views
+              .loadSessionView(head.receipt.scope.identity)
+              .find(
+                (candidate) =>
+                  candidate.clientId === head.receipt.scope.clientId &&
+                  candidate.submissionId === head.receipt.scope.submissionId,
+              );
+            const state =
+              view?.status === "completed"
+                ? "completed"
+                : view?.status === "stopped"
+                  ? "cancelled"
+                  : "failed";
+            if (!view || view.status === "reconciliation-required") queuePaused = true;
+            head.receipt = await journal.transitionQueue({
+              scope: head.receipt.scope,
+              expectedVersion: head.receipt.version,
+              state,
+            });
+            const stopKey =
+              JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
+            if (
+              continueAfterStop.delete(stopKey) &&
+              view?.status === "stopped" &&
+              controllingUsers.size > 0
+            )
+              queuePaused = false;
+            queueBusy = false;
+            publishQueue();
+          });
+          activeDispatches.delete(work);
+          promoteQueue();
+          return undefined;
+        });
+      activeDispatches.add(work);
+    }).catch(() => {
+      queuePaused = true;
+      publishQueue();
+    });
+  }
+  async function commitApproval(
+    approvalId: string,
+    target: ControlValue,
+    decision: JournalApprovalReceipt["decision"],
+  ): Promise<JournalApprovalReceipt> {
+    const entry = approvalRecords.get(approvalId);
+    if (!entry || JSON.stringify(entry.target) !== JSON.stringify(target))
+      throw new Error("approval target changed or unavailable");
+    const receipt = await journal.resolveApproval({
+      scope: entry.scope,
+      approvalId,
+      target,
+      decision,
+    });
+    if (!entry.receipt) {
+      entry.receipt = receipt;
+      appendEvent(
+        entry.session,
+        {
+          kind: "approval.resolved",
+          approvalId,
+          submissionId: entry.scope.submissionId,
+          clientId: entry.scope.clientId,
+          execution: entry.execution,
+          decision: receipt.decision,
+        },
+        fanout,
+      );
+      entry.settle(receipt.decision);
+      notify(fanout, "runtime.approval.resolved", receipt);
+      publishQueue();
+    }
+    return receipt;
+  }
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const approvalChannels = new Map<
@@ -1783,10 +2099,41 @@ export async function startPrivateRuntimeApplication(
         replacementDigest: projected.replacementDigest,
         resolve: resolveApproval,
       });
-      if (!notify(channel.sendFrame, "runtime.approval.pending", projected)) {
+      const active = [...activeTurns.values()].find((turn) =>
+        sameExecution(turn.execution, target.execution),
+      );
+      if (!active) {
         pendingApprovals.delete(approvalId);
         resolveApproval(undefined);
+        return;
       }
+      approvalRecords.set(approvalId, {
+        scope: target.journalScope,
+        session: active.session,
+        execution: active.execution,
+        target: controlValue(projected),
+        settle: (decision) => {
+          pendingApprovals.delete(approvalId);
+          resolveApproval(
+            decision === "approved"
+              ? { approvalId, approvalBinding: projected.approvalBinding }
+              : undefined,
+          );
+        },
+      });
+      appendEvent(
+        active.session,
+        {
+          kind: "approval.waiting",
+          approvalId,
+          submissionId: active.submissionId,
+          clientId: target.journalScope.clientId,
+          execution: active.execution,
+        },
+        fanout,
+      );
+      notify(fanout, "runtime.approval.pending", projected);
+      publishQueue();
     });
   };
   const requestCommandApproval = (
@@ -1807,10 +2154,49 @@ export async function startPrivateRuntimeApplication(
         request,
         resolve: resolveDecision,
       });
-      if (!notify(channel.sendFrame, "runtime.command.approval.pending", request)) {
+      const active = [...activeTurns.values()].find((turn) =>
+        sameExecution(turn.execution, prompt.execution),
+      );
+      const entry = [...queue.values()].find(
+        ({ receipt }) =>
+          receipt.state === "running" && receipt.scope.submissionId === active?.submissionId,
+      );
+      if (!active || !entry) {
         pendingCommandApprovals.delete(request.approvalId);
         resolveDecision(denied);
+        return;
       }
+      approvalRecords.set(request.approvalId, {
+        scope: entry.receipt.scope,
+        session: active.session,
+        execution: active.execution,
+        target: controlValue({
+          approvalId: request.approvalId,
+          callId: request.callId,
+          execution: request.execution,
+          binding: request.bindings.decision,
+        }),
+        settle: (decision) => {
+          pendingCommandApprovals.delete(request.approvalId);
+          resolveDecision({
+            status: decision === "approved" ? "approved" : "denied",
+            binding: prompt.bindings.decision,
+          });
+        },
+      });
+      appendEvent(
+        active.session,
+        {
+          kind: "approval.waiting",
+          approvalId: request.approvalId,
+          submissionId: active.submissionId,
+          clientId: entry.receipt.scope.clientId,
+          execution: active.execution,
+        },
+        fanout,
+      );
+      notify(fanout, "runtime.command.approval.pending", request);
+      publishQueue();
     });
   const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
     for (const active of activeTurns.values()) {
@@ -1833,41 +2219,40 @@ export async function startPrivateRuntimeApplication(
     if (detachTimer !== undefined) clearTimeout(detachTimer);
     detachTimer = undefined;
   };
-  const stopActiveTurn = (active: ActiveTurn): boolean => {
+  const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
+    queuePaused = true;
+    publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
-    for (const [approvalId, pending] of pendingApprovals) {
-      if (
-        pending.request.target.journalScope.submissionId !== active.submissionId ||
-        !sameHistoryIdentity(pending.request.target.journalScope.identity, active.identity) ||
-        !sameExecution(pending.request.target.execution, active.execution)
-      ) {
-        continue;
-      }
-      pendingApprovals.delete(approvalId);
-      pending.resolve(undefined);
-    }
-    for (const [approvalId, pending] of pendingCommandApprovals) {
-      if (!sameExecution(active.execution, pending.request.execution)) continue;
-      pendingCommandApprovals.delete(approvalId);
-      pending.resolve({
-        status: "denied",
-        binding: pending.request.bindings.decision,
-      });
+    for (const [approvalId, entry] of approvalRecords) {
+      if (!entry.receipt && sameExecution(entry.execution, active.execution))
+        await commitApproval(approvalId, entry.target, "cancelled");
     }
     return startedStopping;
   };
   const stopDetachedWork = () => {
-    for (const active of activeTurns.values()) stopActiveTurn(active);
+    queuePaused = true;
+    void serializeQueue(async () => {
+      for (const active of activeTurns.values()) await stopActiveTurn(active);
+    }).catch(() => {
+      queuePaused = true;
+    });
   };
-  const connectionAuthenticated = (connectionId: string, principal: PrivateLocalPrincipal) => {
+  const connectionAuthenticated = (
+    connectionId: string,
+    principal: PrivateLocalPrincipal,
+    clientInstanceId: string,
+  ) => {
     if (closing || principal !== "user") return;
     controllingUsers.add(connectionId);
+    clientInstances.set(connectionId, clientInstanceId);
     clearDetachTimer();
   };
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
     savedSubscribers.delete(connectionId);
     savedNoticeChannels.delete(connectionId);
+    queueFollowers.delete(connectionId);
+    clientInstances.delete(connectionId);
     if (
       closing ||
       principal !== "user" ||
@@ -1893,6 +2278,7 @@ export async function startPrivateRuntimeApplication(
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
+  sessions.set(session.profile.id, session);
   await refreshAssistantWindow(session);
   let skillSettingsGeneration = 0;
   const workspaceIdentityIsCurrent = (): boolean => {
@@ -1910,6 +2296,8 @@ export async function startPrivateRuntimeApplication(
     journal,
     skillSettings: skillSettingsStore,
     workspaceIdentity,
+    checkResumeBindings: async (snapshot) =>
+      providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
     owner: {
       requestEdit: async (request) => {
@@ -1922,6 +2310,242 @@ export async function startPrivateRuntimeApplication(
     } satisfies ManagedFileOwnerPort,
   });
   let service: PrivateLocalService | undefined;
+  type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+  async function executeQueued(
+    current: SessionContext,
+    admitted: Admitted,
+    connectionId: string,
+    sendFrame: (frame: Uint8Array) => boolean,
+    approvalSettingsForRequest: RuntimeCommandApprovalOptions,
+    mcpTools?: readonly SelectedMcpTool[],
+  ): Promise<void> {
+    if (generatedConversationProfiles.has(current.execution.profileId))
+      registerPrivateConversationOrigin(admitted, {
+        profileId: current.execution.profileId,
+        runtimeId: current.identity.runtimeId,
+      });
+    const actualExecution = executionOf(admitted);
+    const priorSubmission = current.projection.submissions.find(
+      (submission) =>
+        submission.clientId === admitted.admission.scope.clientId &&
+        submission.submissionId === admitted.admission.scope.submissionId,
+    );
+    if (
+      priorSubmission &&
+      priorSubmission.terminal !== null &&
+      priorSubmission.execution !== null &&
+      sameExecution(actualExecution, priorSubmission.execution)
+    ) {
+      return;
+    }
+    const commandGrantAvailable = commandApprovalSettingsSnapshot().grants.some(
+      (grant) => !grant.revoked,
+    );
+    const commandExecutor = commandGrantAvailable
+      ? (() => {
+          const owned = commandExecution.createTurnExecutor({
+            admitted,
+            journal,
+            approval: approvalSettingsForRequest,
+            ...(usageReceipts === undefined ? {} : { usageReceipts }),
+            requestUserApproval: requestCommandApproval,
+          });
+          return Object.freeze({
+            execute: async (input: Parameters<typeof owned.execute>[0]) => {
+              const result = await owned.execute(input);
+              try {
+                notify(
+                  sendFrame,
+                  "runtime.command.result",
+                  projectRuntimeCommandResult({
+                    identity: current.identity,
+                    submissionId: admitted.admission.scope.submissionId,
+                    call: input.call,
+                    execution: actualExecution,
+                    result,
+                    workspaceRoot: workspaceDirectory,
+                  }),
+                );
+              } catch {
+                // A result presentation failure cannot change the recorded command outcome.
+              }
+              return result;
+            },
+          });
+        })()
+      : undefined;
+    appendEvent(
+      current,
+      {
+        kind: "submission.started",
+        submissionId: admitted.admission.scope.submissionId,
+        clientId: admitted.admission.scope.clientId,
+        execution: actualExecution,
+      },
+      sendFrame,
+    );
+    const admittedProfile = admitted.admission.profile.profile;
+    const selectedProvider = providerBindingFor(admittedProfile, providers);
+    const selection = selectionFor(selectedProvider);
+    if (!selection || !selectedProvider) {
+      let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
+      try {
+        await appendAdmittedUserMessage(journal, admitted);
+        if (!(await completeRefusedConversationIfSafe(journal, admitted))) {
+          status = "reconciliation-required";
+        }
+      } catch {
+        status = "reconciliation-required";
+      }
+      await storeView(current, admitted, status, undefined, journal, views);
+      finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame, connectionId);
+      return;
+    }
+    const activeTurn: ActiveTurn = {
+      identity: current.identity,
+      submissionId: admitted.admission.scope.submissionId,
+      execution: actualExecution,
+      controller: new AbortController(),
+      connectionId,
+      sendFrame,
+      session: current,
+      provider: selectedProvider,
+    };
+    activeTurns.set(activeTurn.submissionId, activeTurn);
+    approvalChannels.set(actualExecution.runId, {
+      sendFrame,
+      signal: activeTurn.controller.signal,
+    });
+    commandApprovalChannels.set(actualExecution.runId, {
+      sendFrame,
+      signal: activeTurn.controller.signal,
+    });
+    notify(sendFrame, "runtime.session.stop.state", {
+      snapshot: snapshotFor(
+        current,
+        profileCatalog,
+        views,
+        providers,
+        connectionId,
+        pendingApprovalSnapshot(),
+        activeStopSnapshot(),
+      ),
+    });
+    notify(sendFrame, "runtime.command.stop.state", {
+      activeStop: activeStopSnapshot() ?? null,
+    });
+    let outcome: ClientTurnDisplayResult | undefined;
+    let capturedText: string | undefined;
+    const peerOptions = {
+      ...(mcpTools === undefined ? {} : { selectMcpTools: () => mcpTools }),
+      recordContributors: (observation: ContributorObservation) => {
+        contributorReceipts?.record(observation);
+      },
+      recordUsage: (observation: UsageObservation) => {
+        usageReceipts?.record(observation);
+      },
+      journal,
+      maxModelRequests: 3,
+      publish: (result: ClientTurnDisplayResult) => {
+        outcome = result;
+        return true;
+      },
+      publishProgress: (progress: ClientTurnProgress) => {
+        capturedText = progress.text;
+        return notify(sendFrame, "runtime.session.progress", {
+          identity: progress.identity,
+          submissionId: progress.submissionId,
+          profileId: progress.profileId,
+          execution: progress.actualExecution,
+          text: progress.text,
+        });
+      },
+      publishUsage: (usage: ClientTurnUsage) =>
+        notify(sendFrame, "runtime.session.usage", {
+          identity: usage.identity,
+          submissionId: usage.submissionId,
+          execution: usage.execution,
+          calls: usage.calls,
+        }),
+      fetcher: selectedProvider.fetcher,
+      ...(selectedProvider.toolDescriptions === undefined
+        ? {}
+        : { toolDescriptions: selectedProvider.toolDescriptions }),
+      ...(commandExecutor === undefined ? {} : { commandExecutor }),
+      signal: activeTurn.controller.signal,
+    };
+    const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
+    try {
+      await turnPeer.runAdmitted(admitted);
+    } catch {
+      outcome = {
+        identity: current.identity,
+        clientId: admitted.admission.scope.clientId,
+        submissionId: admitted.admission.scope.submissionId,
+        profileId: admitted.admission.profileId,
+        sequence: admitted.admission.sequence,
+        status: "reconciliation-required",
+      };
+    } finally {
+      turnPeer.dispose();
+      approvalChannels.delete(actualExecution.runId);
+      commandApprovalChannels.delete(actualExecution.runId);
+      if (activeTurns.get(activeTurn.submissionId) === activeTurn)
+        activeTurns.delete(activeTurn.submissionId);
+      notify(sendFrame, "runtime.command.stop.state", {
+        activeStop: activeStopSnapshot() ?? null,
+      });
+    }
+    const result = outcome;
+    const stopped = result?.status === "stopped";
+    const interrupted = stopped || activeTurn.controller.signal.aborted;
+    const status = stopped
+      ? "stopped"
+      : interrupted
+        ? "reconciliation-required"
+        : (result?.status ?? "reconciliation-required");
+    const text =
+      result?.status === "completed"
+        ? result.text
+        : stopped
+          ? (capturedText ?? "")
+          : interrupted
+            ? capturedText
+            : undefined;
+    const saved = await storeView(
+      current,
+      admitted,
+      status,
+      status === "completed" || status === "stopped" ? text : undefined,
+      journal,
+      views,
+    );
+    await refreshAssistantWindow(current);
+    if (!saved) {
+      finishTurn(
+        current,
+        admitted,
+        actualExecution,
+        interrupted ? "cancelled" : "failed",
+        text,
+        sendFrame,
+        connectionId,
+        interrupted && !stopped,
+      );
+      return;
+    }
+    finishTurn(
+      current,
+      admitted,
+      actualExecution,
+      interrupted ? "cancelled" : status === "completed" ? "completed" : "failed",
+      text,
+      sendFrame,
+      connectionId,
+      interrupted && !stopped,
+    );
+    return;
+  }
 
   const dispatchCore = async (
     frame: Uint8Array,
@@ -1992,6 +2616,13 @@ export async function startPrivateRuntimeApplication(
       "client.profile.select",
       "client.session.submit",
       "client.session.stop",
+      "client.session.stopAndContinue",
+      "client.queue.snapshot",
+      "client.queue.follow",
+      "client.queue.policy.set",
+      "client.queue.continue",
+      "client.queue.remove",
+      "client.queue.resume",
       "client.session.original.get",
       "client.session.original.range.get",
       "client.session.usage.get",
@@ -2215,7 +2846,13 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result: { status, editorState: profileCatalog.getEditorState(connectionId, profileId) },
             view: {
-              ...resolvedView(profileCatalog, connectionId, profileId, providers),
+              ...resolvedView(
+                profileCatalog,
+                connectionId,
+                profileId,
+                providers,
+                selectionToken(profileId, connectionId),
+              ),
               ...(savedResult
                 ? {
                     result: savedResult,
@@ -2248,10 +2885,201 @@ export async function startPrivateRuntimeApplication(
         )
           return response(
             call,
-            resolvedView(profileCatalog, connectionId, params["profileId"], providers),
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              params["profileId"],
+              providers,
+              selectionToken(params["profileId"], connectionId),
+            ),
           );
       }
       switch (call.method) {
+        case "client.queue.snapshot": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, queueSnapshot());
+        }
+        case "client.queue.follow": {
+          const params = objectParams(call.params, ["epoch", "cursor"]);
+          if (
+            !params ||
+            typeof params["cursor"] !== "string" ||
+            !/^(0|[1-9]\d*)$/u.test(params["cursor"])
+          )
+            return rpcError(call, -32602, "invalid queue cursor");
+          const cursor = BigInt(params["cursor"]);
+          const oldest = queueReplay[0];
+          if (
+            params["epoch"] !== queueEpoch ||
+            cursor > queueCursor ||
+            (oldest && cursor < BigInt(oldest.cursor) - 1n)
+          ) {
+            queueFollowers.delete(connectionId);
+            return response(call, { status: "resync-required", snapshot: queueSnapshot() });
+          }
+          const channel = savedNoticeChannels.get(connectionId);
+          if (!channel) return rpcError(call, -32004, "notice channel unavailable");
+          for (const entry of queueReplay) {
+            if (BigInt(entry.cursor) > cursor && !channel(entry.frame))
+              return rpcError(call, -32004, "notice channel unavailable");
+          }
+          queueFollowers.add(connectionId);
+          return response(call, {
+            status: "following",
+            epoch: queueEpoch,
+            cursor: queueCursor.toString(),
+          });
+        }
+        case "client.queue.policy.set": {
+          const params = objectParams(call.params, ["mode", "controller"]);
+          if (
+            !params ||
+            (params["mode"] !== "fifo" && params["mode"] !== "single-controller") ||
+            (params["mode"] === "fifo"
+              ? params["controller"] !== null
+              : !identifier(params["controller"]))
+          )
+            return rpcError(call, -32602, "invalid queue policy");
+          const mode = params["mode"];
+          const controller = params["controller"];
+          return serializeQueue(async () => {
+            queueMode = mode;
+            queueController = typeof controller === "string" ? controller : null;
+            publishQueue();
+            return response(call, queueSnapshot());
+          });
+        }
+        case "client.queue.continue": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return serializeQueue(async () => {
+            if ([...activeTurns.values()].some((active) => active.controller.signal.aborted))
+              return rpcError(call, -32006, "stop has not been confirmed");
+            queuePaused = false;
+            publishQueue();
+            promoteQueue();
+            return response(call, queueSnapshot());
+          });
+        }
+        case "client.queue.remove":
+        case "client.queue.resume": {
+          const params = objectParams(call.params, ["scope", "expectedVersion"]);
+          const target = params?.["scope"];
+          if (
+            !params ||
+            !isRecord(target) ||
+            !exactKeys(target, ["identity", "clientId", "submissionId"]) ||
+            !isRecord(target["identity"]) ||
+            !exactKeys(target["identity"], ["runtimeId", "historyId", "sessionId"]) ||
+            !Object.values(target["identity"]).every(identifier) ||
+            !identifier(target["clientId"]) ||
+            !identifier(target["submissionId"]) ||
+            !identifier(params["expectedVersion"])
+          )
+            return rpcError(call, -32602, "invalid queue target");
+          const scope: JournalScope = {
+            identity: {
+              runtimeId: target["identity"]["runtimeId"] as string,
+              historyId: target["identity"]["historyId"] as string,
+              sessionId: target["identity"]["sessionId"] as string,
+            },
+            clientId: target["clientId"],
+            submissionId: target["submissionId"],
+          };
+          const resume = call.method === "client.queue.resume";
+          return serializeQueue(async () => {
+            const entry = [...queue.values()].find(
+              ({ receipt }) =>
+                sameHistoryIdentity(receipt.scope.identity, scope.identity) &&
+                receipt.scope.clientId === scope.clientId &&
+                receipt.scope.submissionId === scope.submissionId,
+            );
+            if (
+              !entry ||
+              entry.receipt.version !== params["expectedVersion"] ||
+              (resume
+                ? entry.receipt.state !== "suspended"
+                : entry.receipt.state !== "queued" && entry.receipt.state !== "suspended")
+            )
+              return rpcError(call, -32007, "queue target changed");
+            let current = sessions.get(entry.receipt.enqueue.profileId);
+            if (resume) {
+              const available = profileCatalog.loadProfile(entry.receipt.enqueue.profileId);
+              if (
+                available?.status !== "available" ||
+                selectMcpTools ||
+                entry.receipt.enqueue.references["commandApproval"] !==
+                  digest(JSON.stringify(commandApprovalOptions))
+              )
+                return rpcError(call, -32004, "frozen selection bindings unavailable");
+              const admitted = await runtime.rehydrate(scope);
+              if (admitted.status !== "admitted")
+                return rpcError(call, -32004, "frozen selection could not be revalidated");
+              current ??= initialSession(
+                stateDirectory,
+                available.definition,
+                providers.length > 0,
+              );
+              sessions.set(current.profile.id, current);
+              if (
+                !current.projection.submissions.some(
+                  (submission) =>
+                    submission.clientId === scope.clientId &&
+                    submission.submissionId === scope.submissionId,
+                )
+              ) {
+                appendEvent(
+                  current,
+                  {
+                    kind: "submission.accepted",
+                    clientId: scope.clientId,
+                    submissionId: scope.submissionId,
+                    disposition: "queued",
+                    execution: executionOf(admitted),
+                  },
+                  fanout,
+                );
+                appendEvent(
+                  current,
+                  {
+                    kind: "submission.suspended",
+                    clientId: scope.clientId,
+                    submissionId: scope.submissionId,
+                  },
+                  fanout,
+                );
+              }
+              const retained = current;
+              const approvalSettings = commandExecution.approvalOptions(commandApprovalOptions);
+              entry.run = () =>
+                executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
+            }
+            entry.receipt = await journal.transitionQueue({
+              scope,
+              expectedVersion: entry.receipt.version,
+              state: resume ? "queued" : "removed",
+              ...(resume ? { revalidated: true } : {}),
+            });
+            if (
+              current?.projection.submissions.some(
+                (submission) =>
+                  submission.clientId === scope.clientId &&
+                  submission.submissionId === scope.submissionId,
+              )
+            )
+              appendEvent(
+                current,
+                {
+                  kind: resume ? "submission.resumed" : "submission.removed",
+                  submissionId: scope.submissionId,
+                  clientId: scope.clientId,
+                },
+                fanout,
+              );
+            publishQueue();
+            if (resume) promoteQueue();
+            return response(call, entry.receipt);
+          });
+        }
         case "client.runtime.open":
         case "client.profile.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
@@ -2536,9 +3364,27 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           if (profileCatalog.getEditorState(connectionId, profileId)?.sidebar.status === "invalid")
-            return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+            return response(
+              call,
+              resolvedView(
+                profileCatalog,
+                connectionId,
+                profileId,
+                providers,
+                selectionToken(profileId, connectionId),
+              ),
+            );
           profileCatalog.openDraft(connectionId, profileId);
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.authReferences.select": {
           const params = objectParams(call.params, [
@@ -2579,7 +3425,16 @@ export async function startPrivateRuntimeApplication(
               },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.name.set": {
           const params = objectParams(call.params, ["profileId", "displayName"]);
@@ -2600,7 +3455,13 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.theme.set": {
@@ -2623,7 +3484,16 @@ export async function startPrivateRuntimeApplication(
               local: { ...appearance.local, theme: params["theme"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.appearance.settings.set": {
           const patch = parseAppearanceSettingsPatch(call.params);
@@ -2678,7 +3548,16 @@ export async function startPrivateRuntimeApplication(
             ...draft.sections,
             appearance: nextAppearance,
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.authReferences.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
@@ -2694,7 +3573,13 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.authReferences.freeze": {
@@ -2706,7 +3591,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.authReferences.detach": {
@@ -2718,7 +3609,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachAuthReferencesSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.appearance.follow": {
@@ -2735,7 +3632,13 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.appearance.freeze": {
@@ -2747,7 +3650,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAppearance(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.appearance.detach": {
@@ -2761,7 +3670,13 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.pluginConfiguration.follow": {
@@ -2778,7 +3693,13 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.pluginConfiguration.freeze": {
@@ -2790,7 +3711,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.pluginConfiguration.detach": {
@@ -2802,7 +3729,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.instructions.set": {
@@ -2822,7 +3755,16 @@ export async function startPrivateRuntimeApplication(
               local: { ...draft.sections.instructions?.local, text: params["text"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.instructions.preview": {
           const params = objectParams(call.params, ["profileId"]);
@@ -2926,7 +3868,16 @@ export async function startPrivateRuntimeApplication(
             },
           });
           skillSettingsGeneration++;
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.skills.clear": {
           const params = objectParams(call.params, ["profileId"]);
@@ -2940,7 +3891,16 @@ export async function startPrivateRuntimeApplication(
           if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
           const previous = draft.sections.skills ?? {};
           if (!Object.hasOwn(previous.local ?? {}, "selectedSkillIds"))
-            return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+            return response(
+              call,
+              resolvedView(
+                profileCatalog,
+                connectionId,
+                profileId,
+                providers,
+                selectionToken(profileId, connectionId),
+              ),
+            );
           const local = { ...previous.local };
           Reflect.deleteProperty(local, "selectedSkillIds");
           const skills = { ...previous };
@@ -2951,7 +3911,16 @@ export async function startPrivateRuntimeApplication(
             skills,
           });
           skillSettingsGeneration++;
-          return response(call, resolvedView(profileCatalog, connectionId, profileId, providers));
+          return response(
+            call,
+            resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
+          );
         }
         case "client.profile.skills.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
@@ -2969,7 +3938,13 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "updated") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.skills.freeze": {
@@ -2987,7 +3962,13 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "frozen") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.skills.detach": {
@@ -3005,7 +3986,13 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "detached") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.instructions.follow": {
@@ -3022,7 +4009,13 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.instructions.freeze": {
@@ -3034,7 +4027,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedInstructions(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.instructions.detach": {
@@ -3046,7 +4045,13 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachInstructionsSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.theme.revert": {
@@ -3073,7 +4078,13 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             changed,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.discard": {
@@ -3088,7 +4099,13 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             discarded,
-            ...resolvedView(profileCatalog, connectionId, profileId, providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              profileId,
+              providers,
+              selectionToken(profileId, connectionId),
+            ),
           });
         }
         case "client.profile.save": {
@@ -3106,7 +4123,13 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
-            ...resolvedView(profileCatalog, connectionId, params["profileId"], providers),
+            ...resolvedView(
+              profileCatalog,
+              connectionId,
+              params["profileId"],
+              providers,
+              selectionToken(params["profileId"], connectionId),
+            ),
           });
         }
         case "client.profile.export": {
@@ -3247,7 +4270,10 @@ export async function startPrivateRuntimeApplication(
             const entry = profileCatalog.loadProfile(selectedId);
             if (entry?.status !== "available")
               return rpcError(call, -32004, "fallback profile unavailable");
-            session = initialSession(stateDirectory, entry.definition, providers.length > 0);
+            session =
+              sessions.get(selectedId) ??
+              initialSession(stateDirectory, entry.definition, providers.length > 0);
+            sessions.set(selectedId, session);
             await refreshAssistantWindow(session);
           }
           return response(call, {
@@ -3275,10 +4301,11 @@ export async function startPrivateRuntimeApplication(
           skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);
           // In-flight submissions retain their session through persistence and publication.
-          const retainedSession = activeSessions.get(selectedId);
+          const retainedSession = sessions.get(selectedId);
           session =
             retainedSession ??
             initialSession(stateDirectory, entry.definition, providers.length > 0);
+          sessions.set(selectedId, session);
           await refreshAssistantWindow(session);
           return response(
             call,
@@ -3353,24 +4380,18 @@ export async function startPrivateRuntimeApplication(
           const decision = params?.["decision"];
           if (!params || !supplied || (decision !== "approve" && decision !== "deny"))
             return rpcError(call, -32602, "invalid approval decision");
-          const pending = pendingApprovals.get(supplied.approvalId);
-          if (!pending) return rpcError(call, -32004, "approval is not pending");
-          const expected = publicApproval(supplied.approvalId, pending.request);
-          if (
-            !sameApproval(expected, supplied) ||
-            pending.replacementDigest !== supplied.replacementDigest
-          )
-            return rpcError(call, -32007, "approval target changed");
-          pendingApprovals.delete(supplied.approvalId);
-          pending.resolve(
-            decision === "approve"
-              ? {
-                  approvalId: supplied.approvalId,
-                  approvalBinding: supplied.approvalBinding,
-                }
-              : undefined,
-          );
-          return response(call, { decision, approvalId: supplied.approvalId });
+          return serializeQueue(async () => {
+            try {
+              const receipt = await commitApproval(
+                supplied.approvalId,
+                controlValue(supplied),
+                decision === "approve" ? "approved" : "denied",
+              );
+              return response(call, { decision, approvalId: supplied.approvalId, receipt });
+            } catch {
+              return rpcError(call, -32007, "approval decision conflicts or could not commit");
+            }
+          });
         }
         case "client.command.approval.decide": {
           const params = objectParams(call.params, ["target", "decision"]);
@@ -3379,17 +4400,22 @@ export async function startPrivateRuntimeApplication(
           if (!params || !supplied || (decision !== "approve" && decision !== "deny")) {
             return rpcError(call, -32602, "invalid command approval decision");
           }
-          const pending = pendingCommandApprovals.get(supplied.approvalId);
-          if (!pending) return rpcError(call, -32004, "command approval is not pending");
-          if (!matchesCommandApprovalTarget(pending.request, supplied)) {
-            return rpcError(call, -32007, "command approval target changed");
-          }
-          pendingCommandApprovals.delete(supplied.approvalId);
-          pending.resolve({
-            status: decision === "approve" ? "approved" : "denied",
-            binding: pending.request.bindings.decision,
+          return serializeQueue(async () => {
+            try {
+              const receipt = await commitApproval(
+                supplied.approvalId,
+                controlValue(supplied),
+                decision === "approve" ? "approved" : "denied",
+              );
+              return response(call, { decision, approvalId: supplied.approvalId, receipt });
+            } catch {
+              return rpcError(
+                call,
+                -32007,
+                "command approval decision conflicts or could not commit",
+              );
+            }
           });
-          return response(call, { decision, approvalId: supplied.approvalId });
         }
         case "client.session.admission.metadata.get": {
           const params = objectParams(call.params, ["submissionId"]);
@@ -3911,7 +4937,8 @@ export async function startPrivateRuntimeApplication(
             }),
           );
         }
-        case "client.session.stop": {
+        case "client.session.stop":
+        case "client.session.stopAndContinue": {
           const target = stopTarget(call.params);
           if (!target) return rpcError(call, -32602, "invalid stop target");
           const active = activeTurns.get(target.submissionId);
@@ -3922,7 +4949,11 @@ export async function startPrivateRuntimeApplication(
           ) {
             return rpcError(call, -32008, "stale runtime execution");
           }
-          const startedStopping = stopActiveTurn(active);
+          const startedStopping = await serializeQueue(async () => {
+            if (call.method === "client.session.stopAndContinue")
+              continueAfterStop.add(JSON.stringify(active.identity) + active.submissionId);
+            return stopActiveTurn(active);
+          });
           if (startedStopping) {
             const activeSnapshot = snapshotFor(
               active.session,
@@ -3962,276 +4993,75 @@ export async function startPrivateRuntimeApplication(
               -32012,
               "no model provider is configured; request was not admitted",
             );
-          if (activeSessions.size >= MAX_ACTIVE_SESSIONS)
-            return rpcError(call, -32006, "session already has active work");
           const current = session;
-          const params = isRecord(call.params) ? call.params : undefined;
-          if (!params || !sameExecution(current.execution, params["execution"]))
-            return rpcError(call, -32008, "stale runtime execution");
-          const selectionFrame = current.execution;
-          const scopeKey = current.identity.sessionId;
+          const trusted = trustedSelection(current, connectionId);
           const approvalSettingsForRequest =
             commandExecution.approvalOptions(commandApprovalOptions);
-          activeSessions.set(scopeKey, current);
-          try {
-            const submit = createClientSubmitHandler({
-              runtime,
-              trusted: {
-                identity: current.identity,
-                clientId: CLIENT_ID,
-                profileDraftClientId: connectionId,
-                execution: selectionFrame,
-              },
-            });
-            const admittedResult = await submit(frame);
-            if (!admittedResult.response)
-              return rpcError(call, -32602, "invalid session submission");
-            const parsed = parseRpcEnvelope(admittedResult.response);
-            if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
-              return admittedResult.response;
-            const admitted = admittedResult.admitted;
-            if (generatedConversationProfiles.has(current.execution.profileId))
-              registerPrivateConversationOrigin(admitted, {
-                profileId: current.execution.profileId,
-                runtimeId: current.identity.runtimeId,
-              });
-            const actualExecution = executionOf(admitted);
-            const priorSubmission = current.projection.submissions.find(
-              (submission) => submission.submissionId === admitted.admission.scope.submissionId,
-            );
-            if (
-              priorSubmission &&
-              priorSubmission.terminal !== null &&
-              priorSubmission.execution !== null &&
-              sameExecution(actualExecution, priorSubmission.execution)
-            ) {
-              return admittedResult.response;
-            }
-            const commandGrantAvailable = commandApprovalSettingsSnapshot().grants.some(
-              (grant) => !grant.revoked,
-            );
-            const commandExecutor = commandGrantAvailable
-              ? (() => {
-                  const owned = commandExecution.createTurnExecutor({
-                    admitted,
-                    journal,
-                    approval: approvalSettingsForRequest,
-                    ...(usageReceipts === undefined ? {} : { usageReceipts }),
-                    requestUserApproval: requestCommandApproval,
-                  });
-                  return Object.freeze({
-                    execute: async (input: Parameters<typeof owned.execute>[0]) => {
-                      const result = await owned.execute(input);
-                      try {
-                        notify(
-                          sendFrame,
-                          "runtime.command.result",
-                          projectRuntimeCommandResult({
-                            identity: current.identity,
-                            submissionId: admitted.admission.scope.submissionId,
-                            call: input.call,
-                            execution: actualExecution,
-                            result,
-                            workspaceRoot: workspaceDirectory,
-                          }),
-                        );
-                      } catch {
-                        // A result presentation failure cannot change the recorded command outcome.
-                      }
-                      return result;
-                    },
-                  });
-                })()
-              : undefined;
-            appendEvent(
-              current,
-              {
-                kind: "submission.accepted",
-                submissionId: admitted.admission.scope.submissionId,
-                disposition: "started",
-                execution: actualExecution,
-              },
-              sendFrame,
-            );
-            const admittedProfile = admitted.admission.profile.profile;
-            const selectedProvider = providerBindingFor(admittedProfile, providers);
-            const selection = selectionFor(selectedProvider);
-            if (!selection || !selectedProvider) {
-              let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
-              try {
-                await appendAdmittedUserMessage(journal, admitted);
-                if (!(await completeRefusedConversationIfSafe(journal, admitted))) {
-                  status = "reconciliation-required";
-                }
-              } catch {
-                status = "reconciliation-required";
-              }
-              await storeView(current, admitted, status, undefined, journal, views);
-              finishTurn(
-                current,
-                admitted,
-                actualExecution,
-                "failed",
-                undefined,
-                sendFrame,
-                connectionId,
-              );
-              return admittedResult.response;
-            }
-            const activeTurn: ActiveTurn = {
-              identity: current.identity,
-              submissionId: admitted.admission.scope.submissionId,
-              execution: actualExecution,
-              controller: new AbortController(),
-              connectionId,
-              sendFrame,
-              session: current,
-              provider: selectedProvider,
-            };
-            activeTurns.set(activeTurn.submissionId, activeTurn);
-            approvalChannels.set(actualExecution.runId, {
-              sendFrame,
-              signal: activeTurn.controller.signal,
-            });
-            commandApprovalChannels.set(actualExecution.runId, {
-              sendFrame,
-              signal: activeTurn.controller.signal,
-            });
-            notify(sendFrame, "runtime.session.stop.state", {
-              snapshot: snapshotFor(
-                current,
-                profileCatalog,
-                views,
-                providers,
-                connectionId,
-                pendingApprovalSnapshot(),
-                activeStopSnapshot(),
-              ),
-            });
-            notify(sendFrame, "runtime.command.stop.state", {
-              activeStop: activeStopSnapshot() ?? null,
-            });
-            let outcome: ClientTurnDisplayResult | undefined;
-            let capturedText: string | undefined;
-            const peerOptions = {
-              ...(selectMcpTools === undefined ? {} : { selectMcpTools }),
-              recordContributors: (observation: ContributorObservation) => {
-                contributorReceipts?.record(observation);
-              },
-              recordUsage: (observation: UsageObservation) => {
-                usageReceipts?.record(observation);
-              },
-              submit,
-              journal,
-              maxModelRequests: 3,
-              publish: (result: ClientTurnDisplayResult) => {
-                outcome = result;
-                return true;
-              },
-              publishProgress: (progress: ClientTurnProgress) => {
-                capturedText = progress.text;
-                return notify(sendFrame, "runtime.session.progress", {
-                  identity: progress.identity,
-                  submissionId: progress.submissionId,
-                  profileId: progress.profileId,
-                  execution: progress.actualExecution,
-                  text: progress.text,
-                });
-              },
-              publishUsage: (usage: ClientTurnUsage) =>
-                notify(sendFrame, "runtime.session.usage", {
-                  identity: usage.identity,
-                  submissionId: usage.submissionId,
-                  execution: usage.execution,
-                  calls: usage.calls,
-                }),
-              fetcher: selectedProvider.fetcher,
-              ...(selectedProvider.toolDescriptions === undefined
-                ? {}
-                : { toolDescriptions: selectedProvider.toolDescriptions }),
-              ...(commandExecutor === undefined ? {} : { commandExecutor }),
-              signal: activeTurn.controller.signal,
-            };
-            const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
+          return serializeQueue(async () => {
+            if (queueMode === "single-controller" && queueController !== trusted.clientId)
+              return rpcError(call, -32006, "only the selected queue controller may enqueue");
             try {
-              await turnPeer.sendFrame(frame);
-            } catch {
-              outcome = {
-                identity: current.identity,
-                clientId: CLIENT_ID,
-                submissionId: admitted.admission.scope.submissionId,
-                profileId: admitted.admission.profileId,
-                sequence: admitted.admission.sequence,
-                status: "reconciliation-required",
-              };
-            } finally {
-              turnPeer.dispose();
-              approvalChannels.delete(actualExecution.runId);
-              commandApprovalChannels.delete(actualExecution.runId);
-              if (activeTurns.get(activeTurn.submissionId) === activeTurn)
-                activeTurns.delete(activeTurn.submissionId);
-              notify(sendFrame, "runtime.command.stop.state", {
-                activeStop: activeStopSnapshot() ?? null,
+              const submit = createClientSubmitHandler({
+                runtime,
+                trusted,
               });
-            }
-            const result = outcome;
-            const stopped = result?.status === "stopped";
-            const interrupted = stopped || activeTurn.controller.signal.aborted;
-            const status = stopped
-              ? "stopped"
-              : interrupted
-                ? "reconciliation-required"
-                : (result?.status ?? "reconciliation-required");
-            const text =
-              result?.status === "completed"
-                ? result.text
-                : stopped
-                  ? (capturedText ?? "")
-                  : interrupted
-                    ? capturedText
-                    : undefined;
-            const saved = await storeView(
-              current,
-              admitted,
-              status,
-              status === "completed" || status === "stopped" ? text : undefined,
-              journal,
-              views,
-            );
-            await refreshAssistantWindow(current);
-            if (!saved) {
-              finishTurn(
-                current,
-                admitted,
-                actualExecution,
-                interrupted ? "cancelled" : "failed",
-                text,
-                sendFrame,
-                connectionId,
-                interrupted && !stopped,
-              );
+              const admittedResult = await submit(frame);
+              if (!admittedResult.response)
+                return rpcError(call, -32602, "invalid session submission");
+              const parsed = parseRpcEnvelope(admittedResult.response);
+              if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
+                return admittedResult.response;
+              const admitted = admittedResult.admitted;
+              const key = JSON.stringify(admitted.admission.scope);
+              if (!queue.has(key)) {
+                const receipt = await journal.readQueue(admitted.admission.scope);
+                if (!receipt) return rpcError(call, -32009, "queue admission receipt unavailable");
+                const capturedMcpTools =
+                  selectMcpTools === undefined
+                    ? undefined
+                    : captureSelectedMcpTools(
+                        selectMcpTools({
+                          execution: admitted.execution,
+                          scope: admitted.admission.scope,
+                        }),
+                        [],
+                        [],
+                      );
+                queue.set(key, {
+                  receipt,
+                  run: () =>
+                    executeQueued(
+                      current,
+                      admitted,
+                      connectionId,
+                      fanout,
+                      approvalSettingsForRequest,
+                      capturedMcpTools,
+                    ),
+                });
+                appendEvent(
+                  current,
+                  {
+                    kind: "submission.accepted",
+                    submissionId: admitted.admission.scope.submissionId,
+                    clientId: admitted.admission.scope.clientId,
+                    disposition: "queued",
+                    execution: executionOf(admitted),
+                  },
+                  fanout,
+                );
+                publishQueue();
+              }
+              promoteQueue();
               return admittedResult.response;
+            } catch {
+              return rpcError(
+                call,
+                -32009,
+                "runtime could not complete the admitted request; inspect saved status before retrying",
+              );
             }
-            finishTurn(
-              current,
-              admitted,
-              actualExecution,
-              interrupted ? "cancelled" : status === "completed" ? "completed" : "failed",
-              text,
-              sendFrame,
-              connectionId,
-              interrupted && !stopped,
-            );
-            return admittedResult.response;
-          } catch {
-            return rpcError(
-              call,
-              -32009,
-              "runtime could not complete the admitted request; inspect saved status before retrying",
-            );
-          } finally {
-            activeSessions.delete(scopeKey);
-          }
+          });
         }
         default:
           return rpcError(call, -32601, "method not found");
@@ -4262,41 +5092,6 @@ export async function startPrivateRuntimeApplication(
     });
   };
 
-  async function storeView(
-    current: SessionContext,
-    admitted: NonNullable<
-      Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
-    >,
-    status:
-      | "completed"
-      | "provider-failed"
-      | "invalid-tool-batch"
-      | "continuation-required"
-      | "reconciliation-required"
-      | "stopped"
-      | "context-unavailable",
-    text: string | undefined,
-    currentJournal: Journal,
-    viewStore: SessionViewStore,
-  ): Promise<boolean> {
-    const { scope } = admitted.admission;
-    const journalEntry = await currentJournal.readSubmission(scope);
-    if (!journalEntry) return false;
-    const savedStatus = status === "context-unavailable" ? "provider-failed" : status;
-    return (
-      viewStore.saveSessionView({
-        identity: current.identity,
-        clientId: CLIENT_ID,
-        submissionId: scope.submissionId,
-        profileId: admitted.admission.profileId,
-        sequence: admitted.admission.sequence,
-        status: savedStatus,
-        ...(text === undefined ? {} : { text }),
-        journal: journalEntry,
-      }) === "saved"
-    );
-  }
-
   function finishTurn(
     current: SessionContext,
     admitted: NonNullable<
@@ -4310,7 +5105,16 @@ export async function startPrivateRuntimeApplication(
     outcomeUnknown = false,
   ): void {
     const submissionId = admitted.admission.scope.submissionId;
-    appendEvent(current, { kind: "submission.terminal", submissionId, outcome }, sendFrame);
+    appendEvent(
+      current,
+      {
+        kind: "submission.terminal",
+        clientId: admitted.admission.scope.clientId,
+        submissionId,
+        outcome,
+      },
+      sendFrame,
+    );
     appendEvent(current, { kind: "stream.completed", execution }, sendFrame);
     const nextExecution = Object.freeze({
       profileId: current.profile.id,
@@ -4324,6 +5128,7 @@ export async function startPrivateRuntimeApplication(
       {
         kind: "submission.accepted",
         submissionId: nextReadyId,
+        clientId: CLIENT_ID,
         disposition: "started",
         execution: nextExecution,
       },

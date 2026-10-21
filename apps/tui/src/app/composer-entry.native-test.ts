@@ -33,6 +33,7 @@ function capture(historyId = "history-1", generation = "generation-1", streamed 
       state: {
         submissions: [
           {
+            clientId: "client-1",
             submissionId: "original",
             disposition: "started",
             execution: { ...execution, generation },
@@ -50,6 +51,7 @@ function capture(historyId = "history-1", generation = "generation-1", streamed 
   if (result.status !== "applied") throw new Error("invalid composer host fixture");
   const snapshot: RuntimeClientSnapshot = {
     connection: "connected",
+    selectionRevision: JSON.stringify(execution),
     profile: { id: execution.profileId, label: "Work" },
     projection: result.projection,
     transcript: [{ id: "answer", kind: "assistant", status: "running", content: streamed }],
@@ -74,7 +76,7 @@ function request(frame: Uint8Array) {
   assert.equal(envelope.method, "client.session.submit");
   const params = envelope.params as {
     sequenceId: string;
-    execution: typeof execution;
+    selectionRevision: string;
     payload: { text: string };
   };
   assert.match(
@@ -160,7 +162,7 @@ void test("shell composer preserves streamed resized selection and submits exact
     const firstFrame = current.sent[0];
     assert.ok(firstFrame);
     const first = request(firstFrame);
-    assert.deepEqual({ ...first.execution }, execution);
+    assert.equal(first.selectionRevision, JSON.stringify(execution));
     assert.equal(first.payload.text, text);
     assert.equal(current.shell.draft.snapshot.value, text);
     await current.idle();
@@ -241,7 +243,7 @@ void test("shell composer retains failed unknown and stale admissions without re
       "unknown admission is not replayed or rebound to the new generation",
     );
     assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
-    assert.deepEqual({ ...request(thirdFrame).execution }, execution);
+    assert.equal(request(thirdFrame).selectionRevision, JSON.stringify(execution));
   } finally {
     current.dispose();
   }
@@ -472,6 +474,7 @@ function admitted(submissionId: string, historyId = "history-1", profileId = exe
       cursor: "1",
       event: {
         kind: "submission.accepted",
+        clientId: "client-1",
         submissionId,
         disposition: "started",
         execution: {
@@ -528,7 +531,7 @@ void test("trusted matching admission clears the sent draft before a deferred tu
     response.resolve();
     await accepted.idle();
     assert.equal(accepted.shell.draft.snapshot.value, "next independent draft");
-    assert.deepEqual({ ...submitted.execution }, execution);
+    assert.equal(submitted.selectionRevision, JSON.stringify(execution));
     assert.equal(submitted.payload.text, "original prompt");
   } finally {
     accepted.dispose();
@@ -674,7 +677,7 @@ void test("submission key option reaches both presentation composers", async () 
       assert.ok(firstSubmission);
       const submitted = request(firstSubmission);
       assert.equal(submitted.payload.text, exactDraft);
-      assert.deepEqual({ ...submitted.execution }, execution);
+      assert.equal(submitted.selectionRevision, JSON.stringify(execution));
       assert.equal(submissions().length, 1);
 
       assert.equal(

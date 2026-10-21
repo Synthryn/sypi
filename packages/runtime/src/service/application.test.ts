@@ -7343,3 +7343,139 @@ it("profile switches preserve admitted work and approval targets", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 15_000);
+
+it("two clients submit in committed order without overlapping foreground turns", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-queue-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  let releaseFirst!: () => void;
+  let releaseSecond!: () => void;
+  let markFirst!: () => void;
+  let markSecond!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirst = resolve;
+  });
+  const secondStarted = new Promise<void>((resolve) => {
+    markSecond = resolve;
+  });
+  const requests: CapturedRequest[] = [];
+  let active = 0;
+  let maximumActive = 0;
+  const queueFetcher: typeof fetch = async (input, init) => {
+    active++;
+    maximumActive = Math.max(maximumActive, active);
+    requests.push(captureRequest(input, init));
+    const ordinal = requests.length;
+    try {
+      if (ordinal === 1) {
+        markFirst();
+        await firstGate;
+      }
+      if (ordinal === 2) {
+        markSecond();
+        await secondGate;
+      }
+      return response(providerEvents("messages", "final").join(""));
+    } finally {
+      active--;
+    }
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  let first: PrivateLocalConnection | undefined;
+  let second: PrivateLocalConnection | undefined;
+  let notices: ReturnType<typeof notificationReader> | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: createProvider("messages", queueFetcher, {}),
+    });
+    first = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "queue-first-client",
+    });
+    second = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "queue-second-client",
+    });
+    notices = notificationReader(first);
+    const opened = object(result(await rpc(first, "client.runtime.open", {})));
+    const attached = object(result(await rpc(second, "client.runtime.open", {})));
+    const a = object(
+      result(
+        await rpc(first, "client.session.submit", {
+          sequenceId: "queue-first",
+          payload: { text: "First queued request" },
+          selectionRevision: opened["selectionRevision"],
+        }),
+      ),
+    );
+    await waitForBarrier(firstStarted, "first foreground dispatch");
+    const b = object(
+      result(
+        await rpc(second, "client.session.submit", {
+          sequenceId: "queue-second",
+          payload: { text: "Second queued request" },
+          selectionRevision: attached["selectionRevision"],
+        }),
+      ),
+    );
+    const c = object(
+      result(
+        await rpc(first, "client.session.submit", {
+          sequenceId: "queue-third",
+          payload: { text: "Later queued request" },
+          selectionRevision: opened["selectionRevision"],
+        }),
+      ),
+    );
+    expect(a["status"]).toBe("admitted");
+    expect(b["status"]).toBe("admitted");
+    expect(c["status"]).toBe("admitted");
+    const sequences = [a, b, c].map((receipt) => {
+      const sequence = object(receipt["receipt"])["admissionSequence"];
+      if (typeof sequence !== "string") throw new Error("admission sequence missing");
+      return BigInt(sequence);
+    });
+    const [firstSequence, secondSequence, thirdSequence] = sequences;
+    if (firstSequence === undefined || secondSequence === undefined || thirdSequence === undefined)
+      throw new Error("queue receipts missing");
+    expect(firstSequence).toBeLessThan(secondSequence);
+    expect(secondSequence).toBeLessThan(thirdSequence);
+    expect(requests).toHaveLength(1);
+    releaseFirst();
+    await waitForBarrier(secondStarted, "second foreground dispatch");
+    expect(requests).toHaveLength(2);
+    const causalInput = JSON.stringify(requests[1]?.body["messages"]);
+    expect(causalInput).toContain("First queued request");
+    expect(causalInput).toContain(finalText);
+    expect(causalInput).toContain("Second queued request");
+    expect(causalInput).not.toContain("Later queued request");
+    releaseSecond();
+    for (;;) {
+      const terminal = object((await notices.wait("runtime.session.terminal")).params);
+      expect(terminal["status"]).toBe("completed");
+      if (terminal["submissionId"] === "queue-third") break;
+    }
+    expect(requests).toHaveLength(3);
+    expect(maximumActive).toBe(1);
+  } finally {
+    releaseFirst();
+    releaseSecond();
+    notices?.close();
+    await first?.close();
+    await second?.close();
+    await closeRuntimeApplication(application);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 15_000);

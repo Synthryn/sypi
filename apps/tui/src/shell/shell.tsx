@@ -47,6 +47,7 @@ export interface RuntimeClientSnapshot {
   readonly profile: { readonly id: string; readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
+  readonly selectionRevision?: string;
 }
 
 /** The runtime accepted this exact submitted text for the captured profile and session. */
@@ -62,9 +63,14 @@ export interface RuntimeClientAdmissionUncertain {
   readonly sequenceId: string;
 }
 
-export type RuntimeClientPeer = (
-  frame: Uint8Array,
-) => Promise<void | RuntimeClientAdmissionUncertain>;
+export type RuntimeClientPeer = (frame: Uint8Array) => Promise<
+  | void
+  | RuntimeClientAdmissionUncertain
+  | {
+      readonly status: "admitted";
+      readonly sequenceId: string;
+    }
+>;
 
 function sameExecution(left: ExecutionIdentity | null, right: ExecutionIdentity | null): boolean {
   return left === null
@@ -107,6 +113,7 @@ export function createRuntimeClientShell(
   submitKey?: MultilineComposerOptions["submitKey"],
   getSavedSidebar?: () => PrivateSavedSidebarRead | undefined,
   onUserAdmitted?: (admitted: RuntimeUserAdmission) => void,
+  getSelectionRevision?: () => string | undefined,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -579,9 +586,11 @@ export function createRuntimeClientShell(
     const captured = snapshot;
     const execution = activeExecution(captured.projection);
     const text = draft.snapshot.value;
+    const selectionRevision = getSelectionRevision?.() ?? captured.selectionRevision;
     if (
       captured.connection !== "connected" ||
       !execution ||
+      !selectionRevision ||
       captured.profile.id !== execution.profileId ||
       text.trim().length === 0
     ) {
@@ -595,12 +604,7 @@ export function createRuntimeClientShell(
     const frame = encodeRpcRequest("client.session.submit", requestId, {
       sequenceId: submissionId,
       payload: { text },
-      execution: {
-        profileId: execution.profileId,
-        runId: execution.runId,
-        generation: execution.generation,
-        configRevision: execution.configRevision,
-      },
+      selectionRevision,
     });
     admissionObserved = false;
     observeAdmission = (next) => {
@@ -617,7 +621,7 @@ export function createRuntimeClientShell(
       const accepted = next.projection.submissions.find(
         (submission) =>
           submission.submissionId === submissionId &&
-          submission.disposition === "started" &&
+          (submission.disposition === "started" || submission.disposition === "queued") &&
           submission.execution !== null &&
           submission.execution.profileId === execution.profileId,
       );
@@ -665,6 +669,24 @@ export function createRuntimeClientShell(
           return null;
         }
         if (acknowledgment !== undefined) {
+          if (acknowledgment.status === "admitted" && acknowledgment.sequenceId === submissionId) {
+            admissionObserved = true;
+            if (
+              contextRevision === contextAtSubmit &&
+              draftContentRevision === draftRevisionAtSubmit &&
+              draft.snapshot.value === text
+            )
+              draft.setValue("");
+            onUserAdmitted?.({
+              submissionId,
+              text,
+              profileId: captured.profile.id,
+              identity: captured.projection.identity,
+            });
+            sendError = false;
+            source.invalidate();
+            return null;
+          }
           if (
             acknowledgment.status === "reconciliation-required" &&
             acknowledgment.sequenceId === submissionId

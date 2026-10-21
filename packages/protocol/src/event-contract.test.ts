@@ -11,19 +11,19 @@ const snapshotFrame = encoder.encode(
 );
 
 const started = encoder.encode(
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-started","disposition":"started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-started","disposition":"started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
 );
 const startedReordered = encoder.encode(
-  '{"event":{"execution":{"configRevision":"revision-1","generation":"generation-1","runId":"run-1","profileId":"profile-1"},"disposition":"started","submissionId":"s-started","kind":"submission.accepted"},"cursor":"9007199254740993","identity":{"sessionId":"session-1","historyId":"history-1","runtimeId":"runtime-1"},"version":{"minor":0,"major":1},"kind":"event"}\n',
+  '{"event":{"execution":{"configRevision":"revision-1","generation":"generation-1","runId":"run-1","profileId":"profile-1"},"disposition":"started","submissionId":"s-started","clientId":"client-1","kind":"submission.accepted"},"cursor":"9007199254740993","identity":{"sessionId":"session-1","historyId":"history-1","runtimeId":"runtime-1"},"version":{"minor":0,"major":1},"kind":"event"}\n',
 );
 const queued = encoder.encode(
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740994","event":{"kind":"submission.accepted","submissionId":"s-queued","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-2","generation":"generation-1","configRevision":"revision-1"}}}\n',
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740994","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-queued","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-2","generation":"generation-1","configRevision":"revision-1"}}}\n',
 );
 const handled = encoder.encode(
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740995","event":{"kind":"submission.accepted","submissionId":"s-handled","disposition":"handled","execution":null}}\n',
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740995","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-handled","disposition":"handled","execution":null}}\n',
 );
 const approval = encoder.encode(
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740996","event":{"kind":"approval.waiting","approvalId":"approval-1","submissionId":"s-started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740996","event":{"kind":"approval.waiting","approvalId":"approval-1","clientId":"client-1","submissionId":"s-started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
 );
 const active = encoder.encode(
   '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740997","event":{"kind":"runtime.quiescence","state":"active"}}\n',
@@ -32,38 +32,38 @@ const streamComplete = encoder.encode(
   '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740998","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
 );
 const handledTerminal = encoder.encode(
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740999","event":{"kind":"submission.terminal","submissionId":"s-handled","outcome":"completed"}}\n',
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740999","event":{"kind":"submission.terminal","clientId":"client-1","submissionId":"s-handled","outcome":"completed"}}\n',
 );
 const queuedStreamComplete = encoder.encode(
   '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254741000","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-2","generation":"generation-1","configRevision":"revision-1"}}}\n',
 );
 
 const receiptEvent =
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
 const invalidReceiptSnapshot = encoder.encode(
   `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${receiptEvent}]}\n`,
 );
 const validReceiptSnapshot = encoder.encode(
-  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${receiptEvent}]}\n`,
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"clientId":"client-1","submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${receiptEvent}]}\n`,
 );
 const receiptDuplicate = encoder.encode(`${receiptEvent}\n`);
 const queuedReceiptAccepted =
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
 const queuedReceiptComplete =
   '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
 const queuedStreamSnapshot = encoder.encode(
-  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}],"waitingApprovals":[],"runtime":"unknown"},"recent":[${queuedReceiptAccepted},${queuedReceiptComplete}]}\n`,
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"clientId":"client-1","submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}],"waitingApprovals":[],"runtime":"unknown"},"recent":[${queuedReceiptAccepted},${queuedReceiptComplete}]}\n`,
 );
 const queuedReceiptDuplicate = encoder.encode(`${queuedReceiptComplete}\n`);
 const terminalReceiptAccepted =
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
 const terminalReceiptCompleted =
-  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","event":{"kind":"submission.terminal","submissionId":"s-terminal-receipt","outcome":"completed"}}';
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","event":{"kind":"submission.terminal","clientId":"client-1","submissionId":"s-terminal-receipt","outcome":"completed"}}';
 const invalidTerminalSnapshot = encoder.encode(
-  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted}]}\n`,
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"clientId":"client-1","submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted}]}\n`,
 );
 const validTerminalSnapshot = encoder.encode(
-  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted},${terminalReceiptCompleted}]}\n`,
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"clientId":"client-1","submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted},${terminalReceiptCompleted}]}\n`,
 );
 const terminalReceiptDuplicate = encoder.encode(`${terminalReceiptCompleted}\n`);
 
@@ -80,14 +80,18 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   expect(accepted.duplicates).toBe(1);
   expect(accepted.projection.cursor).toBe("9007199254740995");
   expect(
-    accepted.projection.submissions.map(({ submissionId, disposition, execution, terminal }) => ({
-      submissionId,
-      disposition,
-      execution,
-      terminal,
-    })),
+    accepted.projection.submissions.map(
+      ({ clientId, submissionId, disposition, execution, terminal }) => ({
+        clientId,
+        submissionId,
+        disposition,
+        execution,
+        terminal,
+      }),
+    ),
   ).toEqual([
     {
+      clientId: "client-1",
       submissionId: "s-started",
       disposition: "started",
       execution: {
@@ -99,6 +103,7 @@ it("replay reconstructs dispositions without resubmitting work", () => {
       terminal: null,
     },
     {
+      clientId: "client-1",
       submissionId: "s-queued",
       disposition: "queued",
       execution: {
@@ -109,7 +114,13 @@ it("replay reconstructs dispositions without resubmitting work", () => {
       },
       terminal: null,
     },
-    { submissionId: "s-handled", disposition: "handled", execution: null, terminal: null },
+    {
+      clientId: "client-1",
+      submissionId: "s-handled",
+      disposition: "handled",
+      execution: null,
+      terminal: null,
+    },
   ]);
   expect(accepted.projection.completedStreams).toEqual([]);
   expect(accepted.projection.waitingApprovals).toEqual([]);
@@ -159,6 +170,7 @@ it("replay reconstructs dispositions without resubmitting work", () => {
     {
       approvalId: "approval-1",
       submissionId: "s-started",
+      clientId: "client-1",
       execution: {
         profileId: "profile-1",
         runId: "run-1",
@@ -179,6 +191,7 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   expect(receiptReplay.duplicates).toBe(1);
   expect(receiptReplay.projection.submissions).toEqual([
     {
+      clientId: "client-1",
       submissionId: "s-receipt",
       disposition: "started",
       execution: {
@@ -229,7 +242,7 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   expect(quiescentOnly.projection.completedStreams).toEqual([]);
 
   const changedDuplicate = encoder.encode(
-    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-started","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-started","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
   );
   expect(replayEventProjection(snapshotFrame, [started, changedDuplicate])).toEqual({
     status: "conflict",
@@ -301,7 +314,7 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   });
 
   const missingExecution = encoder.encode(
-    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-handled","disposition":"handled"}}\n',
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","clientId":"client-1","submissionId":"s-handled","disposition":"handled"}}\n',
   );
   expect(replayEventProjection(snapshotFrame, [missingExecution])).toEqual({
     status: "rejected",
@@ -344,26 +357,45 @@ it("queued started and approval resolved replay consistently", () => {
   };
   const wire = (value: unknown) => encoder.encode(`${JSON.stringify(value)}\n`);
   const events: LifecycleEvent[] = [
-    { kind: "submission.accepted", submissionId: "first", disposition: "queued", execution },
-    { kind: "submission.started", submissionId: "first", execution },
-    { kind: "approval.waiting", submissionId: "first", approvalId: "approval-a", execution },
+    {
+      kind: "submission.accepted",
+      clientId: "client-1",
+      submissionId: "first",
+      disposition: "queued",
+      execution,
+    },
+    { kind: "submission.started", clientId: "client-1", submissionId: "first", execution },
+    {
+      kind: "approval.waiting",
+      clientId: "client-1",
+      submissionId: "first",
+      approvalId: "approval-a",
+      execution,
+    },
     {
       kind: "approval.resolved",
+      clientId: "client-1",
       submissionId: "first",
       approvalId: "approval-a",
       execution,
       decision: "approved",
     },
-    { kind: "submission.terminal", submissionId: "first", outcome: "completed" },
+    {
+      kind: "submission.terminal",
+      clientId: "client-1",
+      submissionId: "first",
+      outcome: "completed",
+    },
     {
       kind: "submission.accepted",
+      clientId: "client-1",
       submissionId: "second",
       disposition: "queued",
       execution: { ...execution, runId: "run-b" },
     },
-    { kind: "submission.suspended", submissionId: "second" },
-    { kind: "submission.resumed", submissionId: "second" },
-    { kind: "submission.removed", submissionId: "second" },
+    { kind: "submission.suspended", clientId: "client-1", submissionId: "second" },
+    { kind: "submission.resumed", clientId: "client-1", submissionId: "second" },
+    { kind: "submission.removed", clientId: "client-1", submissionId: "second" },
   ];
   const envelopes = events.map((event, index) => ({
     kind: "event",
@@ -376,8 +408,15 @@ it("queued started and approval resolved replay consistently", () => {
   const result = requireApplied(replayEventProjection(wire(initial), frames));
   expect(result.projection.waitingApprovals).toEqual([]);
   expect(result.projection.submissions).toEqual([
-    { submissionId: "first", disposition: "started", execution, terminal: "completed" },
     {
+      clientId: "client-1",
+      submissionId: "first",
+      disposition: "started",
+      execution,
+      terminal: "completed",
+    },
+    {
+      clientId: "client-1",
       submissionId: "second",
       disposition: "queued",
       execution: { ...execution, runId: "run-b" },
@@ -419,6 +458,7 @@ it("queued started and approval resolved replay consistently", () => {
         ...envelopes[7],
         event: {
           kind: "submission.started",
+          clientId: "client-1",
           submissionId: "second",
           execution: { ...execution, runId: "run-b" },
         },
@@ -431,7 +471,9 @@ it("queued started and approval resolved replay consistently", () => {
         ...snapshot,
         state: {
           ...snapshot.state,
-          waitingApprovals: [{ approvalId: "approval-a", submissionId: "first", execution }],
+          waitingApprovals: [
+            { approvalId: "approval-a", clientId: "client-1", submissionId: "first", execution },
+          ],
         },
       }),
       [],
@@ -463,4 +505,93 @@ it("contradictory runtime snapshot is rejected", () => {
   expect(replayEventProjection(encoder.encode(`${JSON.stringify(snapshot)}\n`), []).status).toBe(
     "applied",
   );
+});
+
+it("two client instances with equal sequence ids project distinct submissions", () => {
+  const initial = JSON.parse(new TextDecoder().decode(snapshotFrame)) as EventProjectionSnapshot;
+  const execution = {
+    profileId: "profile",
+    runId: "run-a",
+    generation: "generation",
+    configRevision: "revision",
+  };
+  const events: LifecycleEvent[] = [
+    {
+      kind: "submission.accepted",
+      clientId: "a",
+      submissionId: "1",
+      disposition: "queued",
+      execution,
+    },
+    {
+      kind: "submission.accepted",
+      clientId: "b",
+      submissionId: "1",
+      disposition: "queued",
+      execution: { ...execution, runId: "run-b" },
+    },
+    { kind: "submission.started", clientId: "a", submissionId: "1", execution },
+    {
+      kind: "approval.waiting",
+      clientId: "a",
+      submissionId: "1",
+      approvalId: "approval",
+      execution,
+    },
+    { kind: "submission.removed", clientId: "b", submissionId: "1" },
+    {
+      kind: "approval.resolved",
+      clientId: "a",
+      submissionId: "1",
+      approvalId: "approval",
+      execution,
+      decision: "approved",
+    },
+    { kind: "submission.terminal", clientId: "a", submissionId: "1", outcome: "completed" },
+  ];
+  const frames = events.map((event, index) =>
+    encoder.encode(
+      `${JSON.stringify({
+        kind: "event",
+        version: initial.version,
+        identity: initial.identity,
+        cursor: String(BigInt(initial.cursor) + BigInt(index + 1)),
+        event,
+      })}\n`,
+    ),
+  );
+  const applied = requireApplied(replayEventProjection(snapshotFrame, frames)).projection;
+  expect(applied.submissions.map(({ clientId, terminal }) => ({ clientId, terminal }))).toEqual([
+    { clientId: "a", terminal: "completed" },
+    { clientId: "b", terminal: "cancelled" },
+  ]);
+  const snapshot = encoder.encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: initial.version,
+      identity: initial.identity,
+      cursor: applied.cursor,
+      state: {
+        submissions: applied.submissions,
+        completedStreams: applied.completedStreams,
+        waitingApprovals: applied.waitingApprovals,
+        runtime: applied.runtime,
+      },
+      recent: applied.recent,
+    })}\n`,
+  );
+  expect(requireApplied(replayEventProjection(snapshot, frames)).duplicates).toBe(frames.length);
+  const wrongClient = encoder.encode(
+    `${JSON.stringify({
+      kind: "event",
+      version: initial.version,
+      identity: initial.identity,
+      cursor: String(BigInt(initial.cursor) + 6n),
+      event: { ...events[5], clientId: "b" },
+    })}\n`,
+  );
+  expect(replayEventProjection(snapshotFrame, [...frames.slice(0, 5), wrongClient])).toEqual({
+    status: "conflict",
+    reason: "lifecycle-conflict",
+  });
 });

@@ -256,6 +256,7 @@ export interface RemoteProfilePeer {
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
   profileCommandId(profileId: string): string;
   getNextDestination(profileId: string): PrivateNextDestination | null | undefined;
+  getSelectionRevision?(profileId: string): string | undefined;
   loadDraft(profileId: string): Promise<ResolvedProfile>;
   openDraft(profileId: string): Promise<void>;
   resolveDraft(profileId: string): ResolvedProfile;
@@ -1424,6 +1425,7 @@ export function createRemoteProfilePeer(
   connection: PrivateLocalConnection,
 ): RemoteProfilePeerWithTransfer {
   const views = new Map<string, CachedProfileView>();
+  const selectionTokens = new Map<string, string>();
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
   const skillsWriteGenerations = new Map<string, number>();
@@ -1879,6 +1881,9 @@ export function createRemoteProfilePeer(
     ) {
       throw new Error("private runtime returned invalid Skills provenance");
     }
+    if (text(view["selectionRevision"]))
+      selectionTokens.set(resolved.profileId, view["selectionRevision"]);
+    else selectionTokens.delete(resolved.profileId);
     const cached = Object.freeze({
       resolved,
       authReferencesSourceKind,
@@ -2166,11 +2171,17 @@ export function createRemoteProfilePeer(
       profile: { id: profile["id"], label: profile["label"] },
       projection: replay.projection,
       transcript: transcriptEntries(snapshot["transcript"]),
+      ...(text(snapshot["selectionRevision"])
+        ? { selectionRevision: snapshot["selectionRevision"] }
+        : {}),
     };
     const pendingApproval = privateRuntimeApproval(snapshot["pendingApproval"]);
     const activeStop = privateRuntimeActiveStop(snapshot["activeStop"]);
     const nextDestination = parsePrivateNextDestination(snapshot["nextDestination"], profile["id"]);
     const saved = acceptSaved(snapshot, profile["id"], savedCuts.get(snapshot));
+    if (text(snapshot["selectionRevision"]))
+      selectionTokens.set(profile["id"], snapshot["selectionRevision"]);
+    else selectionTokens.delete(profile["id"]);
     const cached = views.get(profile["id"]);
     if (cached) {
       views.set(
@@ -2598,6 +2609,7 @@ export function createRemoteProfilePeer(
     },
     listProfiles: () => profiles,
     getNextDestination: (profileId) => views.get(profileId)?.nextDestination,
+    getSelectionRevision: (profileId) => selectionTokens.get(profileId),
     profileCommandId(profileId): string {
       let commandId = commandIds.get(profileId);
       if (!commandId) {

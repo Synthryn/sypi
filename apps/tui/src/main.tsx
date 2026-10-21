@@ -794,7 +794,8 @@ export async function runPrivateNativeApplication(
               sequenceId,
             };
           }
-          if (response.result["status"] === "admitted") return undefined;
+          if (response.result["status"] === "admitted")
+            return { status: "admitted" as const, sequenceId };
           if (response.result["status"] === "conflict")
             throw new Error("private runtime rejected the request as a submission conflict");
           throw new Error("private runtime did not acknowledge the session submission");

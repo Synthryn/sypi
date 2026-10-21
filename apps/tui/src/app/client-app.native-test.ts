@@ -96,6 +96,7 @@ function initialSnapshotFrame(): Uint8Array {
     state: {
       submissions: [
         {
+          clientId: "client-1",
           submissionId: "submission-work",
           disposition: "started",
           execution: firstExecution,
@@ -918,11 +919,13 @@ void test("client workspace preserves drafts across runtime and profile navigati
       workspace.session.receiveEventFrames([
         eventFrame("1", {
           kind: "submission.terminal",
+          clientId: "client-1",
           submissionId: "submission-work",
           outcome: "completed",
         }),
         eventFrame("2", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: "submission-research",
           disposition: "started",
           execution: secondExecution,
@@ -1658,22 +1661,26 @@ void test("native client sends publish admitted runtime turn results", async (co
       workspace.session.receiveEventFrames([
         eventFrame("1", {
           kind: "submission.terminal",
+          clientId: "client-1",
           submissionId: "submission-work",
           outcome: "completed",
         }),
         eventFrame("2", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: firstSubmissionId,
           disposition: "started",
           execution: firstExecution,
         }),
         eventFrame("3", {
           kind: "submission.terminal",
+          clientId: "client-1",
           submissionId: firstSubmissionId,
           outcome: "completed",
         }),
         eventFrame("4", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: "submission-research",
           disposition: "started",
           execution: secondExecution,
@@ -1995,6 +2002,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     state: {
       submissions: [
         {
+          clientId: "client-1",
           submissionId: "ready-placeholder",
           disposition: "started",
           execution: firstExecution,
@@ -2127,6 +2135,7 @@ void test("workspace Stop targets current request and waits for terminal", async
       workspace.session.receiveEventFrames([
         eventFrame("1", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: "submission-work",
           disposition: "started",
           execution: firstExecution,
@@ -2159,12 +2168,14 @@ void test("workspace Stop targets current request and waits for terminal", async
       workspace.session.receiveEventFrames([
         eventFrame("3", {
           kind: "submission.terminal",
+          clientId: "client-1",
           submissionId: "submission-work",
           outcome: "cancelled",
         }),
         eventFrame("4", { kind: "stream.completed", execution: firstExecution }),
         eventFrame("5", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: "ready-after-work",
           disposition: "started",
           execution: secondExecution,
@@ -2188,6 +2199,7 @@ void test("workspace Stop targets current request and waits for terminal", async
       workspace.session.receiveEventFrames([
         eventFrame("7", {
           kind: "submission.accepted",
+          clientId: "client-1",
           submissionId: "submission-research",
           disposition: "started",
           execution: secondExecution,

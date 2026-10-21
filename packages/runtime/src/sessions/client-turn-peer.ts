@@ -93,6 +93,7 @@ export interface ClientAdmissionUncertainAcknowledgment {
 }
 
 type ClientSubmitter = (frame: Uint8Array) => Promise<ClientSubmitResult>;
+type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 type ClientTurnProvider =
   | { readonly provider?: "responses"; readonly selection: ResponsesSelection }
@@ -144,7 +145,7 @@ function requestSequenceId(params: unknown): string | undefined {
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
 export function createRuntimeClientPeer(
   input: {
-    readonly submit: ClientSubmitter;
+    readonly submit?: ClientSubmitter;
     readonly journal: OpenJournal;
     readonly recordUsage?: RecordUsage;
     readonly recordContributors?: RecordContributors;
@@ -163,6 +164,7 @@ export function createRuntimeClientPeer(
   } & ClientTurnProvider,
 ): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
+  readonly runAdmitted: (admitted: AdmittedSubmission) => Promise<void>;
   dispose(): void;
 } {
   const submit = input.submit;
@@ -248,6 +250,7 @@ export function createRuntimeClientPeer(
       throw new Error("runtime client peer accepts only session submissions");
     }
 
+    if (!submit) throw new Error("runtime peer has no wire admission handler");
     const submission = await submit(frame);
     if (!submission.response) throw new Error("runtime rejected client submission");
     const response = parseRpcEnvelope(submission.response);
@@ -270,7 +273,11 @@ export function createRuntimeClientPeer(
       throw new Error("runtime did not admit client submission");
     }
 
-    const admitted = submission.admitted;
+    return runAdmitted(submission.admitted);
+  };
+
+  const runAdmitted = async (admitted: AdmittedSubmission): Promise<void> => {
+    if (disposed) throw new Error("runtime client peer is disposed");
     const { scope } = admitted.admission;
     const displayIdentity = Object.freeze({
       identity: Object.freeze({ ...scope.identity }),
@@ -507,6 +514,7 @@ export function createRuntimeClientPeer(
 
   return {
     sendFrame,
+    runAdmitted,
     dispose(): void {
       disposed = true;
     },

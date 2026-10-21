@@ -9,7 +9,7 @@ export type ClientSessionResult =
   | { readonly status: "applied"; readonly duplicates: number }
   | { readonly status: "resync-required"; readonly reason: string };
 
-type RuntimeData = Pick<RuntimeClientSnapshot, "profile" | "transcript">;
+type RuntimeData = Pick<RuntimeClientSnapshot, "profile" | "transcript" | "selectionRevision">;
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
 
@@ -40,6 +40,9 @@ export function createClientSession(sink: SnapshotSink, requestResync: ResyncReq
       profile: { ...data.profile },
       projection,
       transcript: [...data.transcript],
+      ...(data.selectionRevision === undefined
+        ? {}
+        : { selectionRevision: data.selectionRevision }),
     };
     sink(snapshot);
   };

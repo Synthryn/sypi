@@ -51,6 +51,7 @@ function runtimeSnapshot(frame: Uint8Array, label: string, content: string) {
 it("client projection preserves state across connection changes and rejects discontinuous history", () => {
   const accepted = eventFrame("1", {
     kind: "submission.accepted",
+    clientId: "client-1",
     submissionId: "submission-1",
     disposition: "started",
     execution: {

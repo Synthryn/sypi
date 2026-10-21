@@ -107,6 +107,7 @@ export interface ClientWorkspaceOptions {
         | "getSavedSidebar"
         | "subscribeSavedSidebarChanges"
         | "refreshSavedSidebar"
+        | "getSelectionRevision"
       >
     >;
   readonly requestResync: (reason: string) => void;
@@ -801,6 +802,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       entries.splice(reply < 0 ? entries.length : reply, 0, user);
       session.updateRuntimeSnapshot({ ...runtimeSnapshot, transcript: entries.slice(-32) });
     },
+    () => options.profilePeer.getSelectionRevision?.(runtimeSnapshot.profile.id),
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;

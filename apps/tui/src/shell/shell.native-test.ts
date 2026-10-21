@@ -67,6 +67,7 @@ function runtimeProjection(
   const events: LifecycleEvent[] = [
     {
       kind: "submission.accepted",
+      clientId: "client-1",
       submissionId: `submission-${execution.runId}`,
       disposition: "started",
       execution,
@@ -75,6 +76,7 @@ function runtimeProjection(
   if (includeApproval) {
     events.push({
       kind: "approval.waiting",
+      clientId: "client-1",
       approvalId: "approval-1",
       submissionId: `submission-${execution.runId}`,
       execution,
@@ -82,6 +84,7 @@ function runtimeProjection(
   }
   events.push({
     kind: "submission.accepted",
+    clientId: "client-1",
     submissionId: `queued-${execution.profileId}`,
     disposition: "queued",
     execution: { ...execution, runId: `queued-${execution.profileId}` },
@@ -109,18 +112,9 @@ function assertCapturedExecution(
   const request = requestFrom(frame);
   assert.equal(request.method, "client.session.submit");
   const params = objectRecord(request.params);
-  const execution = objectRecord(params["execution"]);
+  assert.equal(params["selectionRevision"], JSON.stringify(expected));
   const payload = objectRecord(params["payload"]);
   assert.equal(payload["text"], expectedText);
-  assert.deepEqual(
-    {
-      profileId: execution["profileId"],
-      runId: execution["runId"],
-      generation: execution["generation"],
-      configRevision: execution["configRevision"],
-    },
-    expected,
-  );
 }
 
 function assertVisibleContext(frame: string, label: string, value: string): void {
@@ -187,6 +181,7 @@ void test("client draft survives runtime events and disconnection", async (testC
   ];
   const initial: RuntimeClientSnapshot = {
     connection: "connected",
+    selectionRevision: JSON.stringify(firstExecution),
     profile: { id: "profile-1", label: "Work" },
     projection: runtimeProjection(firstExecution, true),
     transcript: initialTranscript,
@@ -283,12 +278,14 @@ void test("client draft survives runtime events and disconnection", async (testC
     const changedProjection = projection([
       {
         kind: "submission.accepted",
+        clientId: "client-1",
         submissionId: "submission-run-1",
         disposition: "started",
         execution: firstExecution,
       },
       {
         kind: "approval.waiting",
+        clientId: "client-1",
         approvalId: "approval-1",
         submissionId: "submission-run-1",
         execution: firstExecution,
@@ -299,12 +296,14 @@ void test("client draft survives runtime events and disconnection", async (testC
       },
       {
         kind: "submission.accepted",
+        clientId: "client-1",
         submissionId: "submission-run-2",
         disposition: "started",
         execution: secondExecution,
       },
       {
         kind: "submission.accepted",
+        clientId: "client-1",
         submissionId: "queued-profile-2",
         disposition: "queued",
         execution: { ...secondExecution, runId: "queued-profile-2" },
@@ -345,6 +344,7 @@ void test("client draft survives runtime events and disconnection", async (testC
 
     shell.updateSnapshot({
       connection: "connected",
+      selectionRevision: JSON.stringify(secondExecution),
       profile: { id: "profile-2", label: "Research" },
       projection: changedProjection,
       transcript: runtimeTranscript,
@@ -439,6 +439,7 @@ void test("wrapped transcript text stays beside the sidebar without losing chara
     "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu";
   const initial: RuntimeClientSnapshot = {
     connection: "connected",
+    selectionRevision: JSON.stringify(firstExecution),
     profile: { id: "profile-1", label: "Work" },
     projection: runtimeProjection(firstExecution, false),
     transcript: [{ id: "long", kind: "assistant", status: "running", title: "assistant", content }],

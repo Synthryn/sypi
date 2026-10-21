@@ -72,7 +72,13 @@ function fixture(withDecision: boolean | "file" = false, mode: PresentationMode 
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: target.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "client-1",
+            submissionId: target.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],
@@ -86,6 +92,7 @@ function fixture(withDecision: boolean | "file" = false, mode: PresentationMode 
   if (replay.status !== "applied") throw new Error("invalid Escape fixture");
   const snapshot = {
     connection: "connected" as const,
+    selectionRevision: "selection-work",
     profile: { id: "work", label: "Work" },
     projection: replay.projection,
     transcript: [
@@ -290,12 +297,14 @@ void test(
           state: {
             submissions: [
               {
+                clientId: "client-1",
                 submissionId: target.submissionId,
                 disposition: "started",
                 execution,
                 terminal: "cancelled",
               },
               {
+                clientId: "client-1",
                 submissionId: "ready-after-stop",
                 disposition: "started",
                 execution: nextExecution,
@@ -314,7 +323,11 @@ void test(
       if (reconciled.status !== "applied") throw new Error("invalid reconciled Escape fixture");
       assert.deepEqual(reconciled.projection.identity, identity);
       workspace.updateSnapshot(
-        { ...current.snapshot, projection: reconciled.projection },
+        {
+          ...current.snapshot,
+          projection: reconciled.projection,
+          selectionRevision: JSON.stringify(nextExecution),
+        },
         reconciledFrame,
         undefined,
         undefined,
@@ -340,13 +353,10 @@ void test(
         assert.equal(submitted.method, "client.session.submit");
         const params = submitted.params;
         assert.ok(params && !Array.isArray(params));
-        const submittedExecution = (params as Record<string, unknown>)["execution"];
-        assert.ok(
-          submittedExecution &&
-            typeof submittedExecution === "object" &&
-            !Array.isArray(submittedExecution),
+        assert.equal(
+          (params as Record<string, unknown>)["selectionRevision"],
+          JSON.stringify(nextExecution),
         );
-        assert.deepEqual({ ...submittedExecution }, nextExecution);
         const payload = (params as Record<string, unknown>)["payload"];
         assert.ok(payload && typeof payload === "object" && !Array.isArray(payload));
         assert.deepEqual(

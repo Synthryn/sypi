@@ -28,27 +28,43 @@ export type LifecycleEvent =
   | {
       readonly kind: "submission.accepted";
       readonly submissionId: string;
+      readonly clientId: string;
       readonly disposition: SubmissionDisposition;
       readonly execution: ExecutionIdentity | null;
     }
   | {
       readonly kind: "submission.started";
       readonly submissionId: string;
+      readonly clientId: string;
       readonly execution: ExecutionIdentity;
     }
-  | { readonly kind: "submission.removed"; readonly submissionId: string }
-  | { readonly kind: "submission.suspended"; readonly submissionId: string }
-  | { readonly kind: "submission.resumed"; readonly submissionId: string }
+  | {
+      readonly kind: "submission.removed";
+      readonly submissionId: string;
+      readonly clientId: string;
+    }
+  | {
+      readonly kind: "submission.suspended";
+      readonly submissionId: string;
+      readonly clientId: string;
+    }
+  | {
+      readonly kind: "submission.resumed";
+      readonly submissionId: string;
+      readonly clientId: string;
+    }
   | {
       readonly kind: "approval.resolved";
       readonly approvalId: string;
       readonly submissionId: string;
+      readonly clientId: string;
       readonly execution: ExecutionIdentity;
       readonly decision: "approved" | "denied" | "cancelled";
     }
   | {
       readonly kind: "submission.terminal";
       readonly submissionId: string;
+      readonly clientId: string;
       readonly outcome: SubmissionTerminal;
     }
   | { readonly kind: "stream.completed"; readonly execution: ExecutionIdentity }
@@ -56,6 +72,7 @@ export type LifecycleEvent =
       readonly kind: "approval.waiting";
       readonly approvalId: string;
       readonly submissionId: string;
+      readonly clientId: string;
       readonly execution: ExecutionIdentity;
     }
   | { readonly kind: "runtime.quiescence"; readonly state: "active" | "quiescent" };
@@ -70,6 +87,7 @@ export interface EventEnvelope {
 
 export interface ProjectedSubmission {
   readonly submissionId: string;
+  readonly clientId: string;
   readonly disposition: SubmissionDisposition;
   readonly execution: ExecutionIdentity | null;
   /** Null means no terminal event is present; the field itself is required. */
@@ -79,6 +97,7 @@ export interface ProjectedSubmission {
 export interface ProjectedApproval {
   readonly approvalId: string;
   readonly submissionId: string;
+  readonly clientId: string;
   readonly execution: ExecutionIdentity;
 }
 
@@ -265,51 +284,66 @@ function executionKey(value: ExecutionIdentity): string {
   return JSON.stringify([value.profileId, value.runId, value.generation, value.configRevision]);
 }
 
+function submissionKey(value: {
+  readonly clientId: string;
+  readonly submissionId: string;
+}): string {
+  return JSON.stringify([value.clientId, value.submissionId]);
+}
+
 function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undefined {
   const fields = asObject(value);
   if (!fields) return undefined;
   const kind = fields["kind"];
+  const clientId = text(fields["clientId"]) ?? "";
+  if (kind !== "stream.completed" && kind !== "runtime.quiescence" && !clientId) return undefined;
   if (
     kind === "submission.accepted" &&
-    exactKeys(fields, ["kind", "submissionId", "disposition", "execution"])
+    exactKeys(fields, ["kind", "clientId", "submissionId", "disposition", "execution"])
   ) {
     const submissionId = text(fields["submissionId"]);
     const disposition = oneOf(fields["disposition"], ["started", "queued", "handled"] as const);
     const execution = fields["execution"] === null ? null : executionIdentity(fields["execution"]);
     if (!submissionId || !disposition || execution === undefined) return undefined;
     if ((disposition === "handled") !== (execution === null)) return undefined;
-    return { kind, submissionId, disposition, execution };
+    return { kind, clientId, submissionId, disposition, execution };
   }
-  if (kind === "submission.started" && exactKeys(fields, ["kind", "submissionId", "execution"])) {
+  if (
+    kind === "submission.started" &&
+    exactKeys(fields, ["kind", "clientId", "submissionId", "execution"])
+  ) {
     const submissionId = text(fields["submissionId"]);
     const execution = executionIdentity(fields["execution"]);
-    return submissionId && execution ? { kind, submissionId, execution } : undefined;
+    return submissionId && execution ? { kind, clientId, submissionId, execution } : undefined;
   }
   if (
     (kind === "submission.removed" ||
       kind === "submission.suspended" ||
       kind === "submission.resumed") &&
-    exactKeys(fields, ["kind", "submissionId"])
+    exactKeys(fields, ["kind", "clientId", "submissionId"])
   ) {
     const submissionId = text(fields["submissionId"]);
-    return submissionId ? { kind, submissionId } : undefined;
+    return submissionId ? { kind, clientId, submissionId } : undefined;
   }
   if (
     kind === "approval.resolved" &&
-    exactKeys(fields, ["kind", "approvalId", "submissionId", "execution", "decision"])
+    exactKeys(fields, ["kind", "approvalId", "clientId", "submissionId", "execution", "decision"])
   ) {
     const approvalId = text(fields["approvalId"]);
     const submissionId = text(fields["submissionId"]);
     const execution = executionIdentity(fields["execution"]);
     const decision = oneOf(fields["decision"], ["approved", "denied", "cancelled"] as const);
     return approvalId && submissionId && execution && decision
-      ? { kind, approvalId, submissionId, execution, decision }
+      ? { kind, approvalId, clientId, submissionId, execution, decision }
       : undefined;
   }
-  if (kind === "submission.terminal" && exactKeys(fields, ["kind", "submissionId", "outcome"])) {
+  if (
+    kind === "submission.terminal" &&
+    exactKeys(fields, ["kind", "clientId", "submissionId", "outcome"])
+  ) {
     const submissionId = text(fields["submissionId"]);
     const outcome = oneOf(fields["outcome"], ["completed", "failed", "cancelled"] as const);
-    return submissionId && outcome ? { kind, submissionId, outcome } : undefined;
+    return submissionId && outcome ? { kind, clientId, submissionId, outcome } : undefined;
   }
   if (kind === "stream.completed" && exactKeys(fields, ["kind", "execution"])) {
     const execution = executionIdentity(fields["execution"]);
@@ -317,13 +351,13 @@ function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undef
   }
   if (
     kind === "approval.waiting" &&
-    exactKeys(fields, ["kind", "approvalId", "submissionId", "execution"])
+    exactKeys(fields, ["kind", "approvalId", "clientId", "submissionId", "execution"])
   ) {
     const approvalId = text(fields["approvalId"]);
     const submissionId = text(fields["submissionId"]);
     const execution = executionIdentity(fields["execution"]);
     return approvalId && submissionId && execution
-      ? { kind, approvalId, submissionId, execution }
+      ? { kind, approvalId, clientId, submissionId, execution }
       : undefined;
   }
   if (kind === "runtime.quiescence" && exactKeys(fields, ["kind", "state"])) {
@@ -349,9 +383,14 @@ function eventEnvelope(value: ControlValue | undefined): EventEnvelope | undefin
 
 function projectedSubmission(value: ControlValue | undefined): ProjectedSubmission | undefined {
   const fields = asObject(value);
-  if (!fields || !exactKeys(fields, ["submissionId", "disposition", "execution", "terminal"]))
+  if (
+    !fields ||
+    !exactKeys(fields, ["clientId", "submissionId", "disposition", "execution", "terminal"])
+  )
     return undefined;
   const submissionId = text(fields["submissionId"]);
+  const clientId = text(fields["clientId"]);
+  if (!clientId) return undefined;
   const disposition = oneOf(fields["disposition"], [
     "started",
     "queued",
@@ -366,7 +405,7 @@ function projectedSubmission(value: ControlValue | undefined): ProjectedSubmissi
   if (!submissionId || !disposition || execution === undefined || terminal === undefined)
     return undefined;
   if ((disposition === "handled") !== (execution === null)) return undefined;
-  return { submissionId, disposition, execution, terminal };
+  return { clientId, submissionId, disposition, execution, terminal };
 }
 
 function projectionState(value: ControlValue | undefined): EventProjectionState | undefined {
@@ -396,8 +435,7 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
     if (!item) return undefined;
     submissionList.push(item);
   }
-  if (new Set(submissionList.map((item) => item.submissionId)).size !== submissionList.length)
-    return undefined;
+  if (new Set(submissionList.map(submissionKey)).size !== submissionList.length) return undefined;
 
   const streamList: ExecutionIdentity[] = [];
   for (const raw of streamValues) {
@@ -418,19 +456,23 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
   const approvalList: ProjectedApproval[] = [];
   for (const rawApproval of approvalValues) {
     const item = asObject(rawApproval);
-    if (!item || !exactKeys(item, ["approvalId", "submissionId", "execution"])) return undefined;
+    if (!item || !exactKeys(item, ["approvalId", "clientId", "submissionId", "execution"]))
+      return undefined;
     const approvalId = text(item["approvalId"]);
     const submissionId = text(item["submissionId"]);
+    const clientId = text(item["clientId"]);
+    if (!clientId) return undefined;
     const execution = executionIdentity(item["execution"]);
     if (!approvalId || !submissionId || !execution) return undefined;
-    approvalList.push({ approvalId, submissionId, execution });
+    approvalList.push({ approvalId, clientId, submissionId, execution });
   }
   if (new Set(approvalList.map((item) => item.approvalId)).size !== approvalList.length)
     return undefined;
   if (
     approvalList.some((item) => {
       const submission = submissionList.find(
-        (candidate) => candidate.submissionId === item.submissionId,
+        (candidate) =>
+          candidate.clientId === item.clientId && candidate.submissionId === item.submissionId,
       );
       return !submission?.execution || !sameExecution(submission.execution, item.execution);
     })
@@ -523,6 +565,7 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
       const approval = prior.approvals.get(event.approvalId);
       if (
         !approval ||
+        approval.clientId !== event.clientId ||
         approval.submissionId !== event.submissionId ||
         !sameExecution(approval.execution, event.execution)
       )
@@ -533,10 +576,11 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
       prior.approvals.set(event.approvalId, {
         approvalId: event.approvalId,
         submissionId: event.submissionId,
+        clientId: event.clientId,
         execution: event.execution,
       });
     } else {
-      const submission = prior.submissions.get(event.submissionId);
+      const submission = prior.submissions.get(submissionKey(event));
       if (!submission) return false;
       if (event.kind === "submission.accepted") {
         if (
@@ -545,14 +589,14 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
           !sameOptionalExecution(submission.execution, event.execution)
         )
           return false;
-        prior.submissions.delete(event.submissionId);
+        prior.submissions.delete(submissionKey(event));
       } else if (event.kind === "submission.terminal" || event.kind === "submission.removed") {
         if (
           submission.terminal !==
           (event.kind === "submission.removed" ? "cancelled" : event.outcome)
         )
           return false;
-        prior.submissions.set(event.submissionId, { ...submission, terminal: null });
+        prior.submissions.set(submissionKey(event), { ...submission, terminal: null });
       } else {
         const expected =
           event.kind === "submission.started"
@@ -566,7 +610,7 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
           !sameOptionalExecution(submission.execution, event.execution)
         )
           return false;
-        prior.submissions.set(event.submissionId, {
+        prior.submissions.set(submissionKey(event), {
           ...submission,
           disposition: event.kind === "submission.resumed" ? "suspended" : "queued",
         });
@@ -578,7 +622,7 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
 
 function mutableState(state: EventProjectionState): MutableState {
   return {
-    submissions: new Map(state.submissions.map((item) => [item.submissionId, item])),
+    submissions: new Map(state.submissions.map((item) => [submissionKey(item), item])),
     completedStreams: new Map(state.completedStreams.map((item) => [executionKey(item), item])),
     approvals: new Map(state.waitingApprovals.map((item) => [item.approvalId, item])),
     runtime: state.runtime,
@@ -592,7 +636,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     event.kind === "submission.suspended" ||
     event.kind === "submission.resumed"
   ) {
-    const prior = state.submissions.get(event.submissionId);
+    const prior = state.submissions.get(submissionKey(event));
     if (!prior || prior.terminal !== null) return false;
     if (event.kind === "submission.started") {
       if (
@@ -601,16 +645,16 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
         !sameExecution(prior.execution, event.execution)
       )
         return false;
-      state.submissions.set(event.submissionId, { ...prior, disposition: "started" });
+      state.submissions.set(submissionKey(event), { ...prior, disposition: "started" });
     } else if (event.kind === "submission.removed") {
       if (prior.disposition !== "queued" && prior.disposition !== "suspended") return false;
-      state.submissions.set(event.submissionId, { ...prior, terminal: "cancelled" });
+      state.submissions.set(submissionKey(event), { ...prior, terminal: "cancelled" });
     } else if (event.kind === "submission.suspended") {
       if (prior.disposition !== "queued") return false;
-      state.submissions.set(event.submissionId, { ...prior, disposition: "suspended" });
+      state.submissions.set(submissionKey(event), { ...prior, disposition: "suspended" });
     } else {
       if (prior.disposition !== "suspended") return false;
-      state.submissions.set(event.submissionId, { ...prior, disposition: "queued" });
+      state.submissions.set(submissionKey(event), { ...prior, disposition: "queued" });
     }
     return true;
   }
@@ -618,6 +662,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     const prior = state.approvals.get(event.approvalId);
     if (
       !prior ||
+      prior.clientId !== event.clientId ||
       prior.submissionId !== event.submissionId ||
       !sameExecution(prior.execution, event.execution)
     )
@@ -627,12 +672,13 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
   }
   if (event.kind === "submission.accepted") {
     if (
-      state.submissions.has(event.submissionId) ||
+      state.submissions.has(submissionKey(event)) ||
       state.submissions.size >= MAX_PROJECTION_ENTRIES
     )
       return false;
-    state.submissions.set(event.submissionId, {
+    state.submissions.set(submissionKey(event), {
       submissionId: event.submissionId,
+      clientId: event.clientId,
       disposition: event.disposition,
       execution: event.execution,
       terminal: null,
@@ -640,9 +686,9 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     return true;
   }
   if (event.kind === "submission.terminal") {
-    const prior = state.submissions.get(event.submissionId);
+    const prior = state.submissions.get(submissionKey(event));
     if (!prior || prior.terminal !== null) return false;
-    state.submissions.set(event.submissionId, { ...prior, terminal: event.outcome });
+    state.submissions.set(submissionKey(event), { ...prior, terminal: event.outcome });
     return true;
   }
   if (event.kind === "stream.completed") {
@@ -660,7 +706,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     return true;
   }
   if (event.kind === "approval.waiting") {
-    const submission = state.submissions.get(event.submissionId);
+    const submission = state.submissions.get(submissionKey(event));
     if (
       state.approvals.has(event.approvalId) ||
       state.approvals.size >= MAX_PROJECTION_ENTRIES ||
@@ -672,6 +718,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     state.approvals.set(event.approvalId, {
       approvalId: event.approvalId,
       submissionId: event.submissionId,
+      clientId: event.clientId,
       execution: event.execution,
     });
     return true;
