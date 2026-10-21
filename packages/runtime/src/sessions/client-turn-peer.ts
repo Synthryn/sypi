@@ -11,7 +11,11 @@ import {
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
-import type { CommandToolExecutor } from "../agent/file-turn-core.ts";
+import {
+  captureSelectedMcpTools,
+  type CommandToolExecutor,
+  type SelectedMcpTool,
+} from "../agent/file-turn-core.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -30,7 +34,7 @@ import {
   type ChatCompletionsSelection,
 } from "../providers/chat-completions-request.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
-import type { OpenJournal } from "../storage/journal.ts";
+import type { JournalScope, OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
 
 interface ClientTurnDisplayIdentity {
@@ -112,6 +116,12 @@ type ClientTurnProvider =
       readonly selection: ChatCompletionsSelection;
     } & ChatCompletionsOptions);
 
+// Replayed peers observe owned work without replacing its admitted tool selection.
+const admittedMcpSelections = new WeakMap<
+  object,
+  | { readonly status: "selected"; readonly tools: readonly SelectedMcpTool[] }
+  | { readonly status: "refused" }
+>();
 // A terminal display is attempted once per admitted object, even if its callback fails.
 const publishedTurns = new WeakSet<object>();
 const publishedUsage = new WeakSet<object>();
@@ -145,6 +155,10 @@ export function createRuntimeClientPeer(
     readonly fetcher?: typeof fetch;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly commandExecutor?: CommandToolExecutor;
+    readonly selectMcpTools?: (context: {
+      readonly execution: ManagedFileExecution;
+      readonly scope: JournalScope;
+    }) => readonly SelectedMcpTool[];
     readonly signal?: AbortSignal;
   } & ClientTurnProvider,
 ): {
@@ -190,6 +204,7 @@ export function createRuntimeClientPeer(
       : selection.apiKey,
   );
   const commandExecutor = input.commandExecutor;
+  const selectMcpTools = input.selectMcpTools;
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens =
     input.provider === "messages" ||
@@ -294,6 +309,28 @@ export function createRuntimeClientPeer(
     };
     let outcome: TurnOutcome;
     try {
+      let mcpSelection = admittedMcpSelections.get(admitted.admission);
+      if (!mcpSelection) {
+        // Keep a thrown or malformed selector terminal for this admission too.
+        admittedMcpSelections.set(admitted.admission, Object.freeze({ status: "refused" }));
+        let tools: readonly SelectedMcpTool[] = Object.freeze([]);
+        if (selectMcpTools) {
+          const selectedMcpTools = selectMcpTools(
+            Object.freeze({
+              execution: actualExecution,
+              scope: Object.freeze({ ...scope, identity: Object.freeze({ ...scope.identity }) }),
+            }),
+          );
+          if (!Array.isArray(selectedMcpTools))
+            throw new TypeError("MCP selection must be an array");
+          tools = captureSelectedMcpTools(selectedMcpTools, [], [selection.apiKey]);
+        }
+        mcpSelection = Object.freeze({ status: "selected", tools });
+        admittedMcpSelections.set(admitted.admission, mcpSelection);
+      }
+      if (mcpSelection.status === "refused")
+        throw new TypeError("Admitted MCP selection was refused");
+      const mcpTools = mcpSelection.tools;
       await appendAdmittedUserMessage(journal, admitted);
       if (provider === "chat-completions") {
         const { runAdmittedChatCompletionsFileLoop } =
@@ -339,6 +376,7 @@ export function createRuntimeClientPeer(
           journal,
           maxModelRequests,
           toolDescriptions,
+          mcpTools,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
@@ -362,6 +400,7 @@ export function createRuntimeClientPeer(
           maxModelRequests,
           maxOutputTokens,
           toolDescriptions,
+          mcpTools,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
@@ -386,6 +425,7 @@ export function createRuntimeClientPeer(
           maxModelRequests,
           maxOutputTokens,
           toolDescriptions,
+          mcpTools,
           ...(commandExecutor === undefined ? {} : { commandExecutor }),
           onProgress,
           ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
@@ -411,6 +451,7 @@ export function createRuntimeClientPeer(
             maxModelRequests,
             maxOutputTokens,
             toolDescriptions,
+            mcpTools,
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
@@ -430,6 +471,7 @@ export function createRuntimeClientPeer(
             journal,
             maxModelRequests,
             toolDescriptions,
+            mcpTools,
             ...(commandExecutor === undefined ? {} : { commandExecutor }),
             onProgress,
             ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),

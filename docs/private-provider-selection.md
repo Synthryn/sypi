@@ -84,3 +84,9 @@ Server-reported identity remains display data, not an authority grant.
 `ModernToolCatalogue` adapts that generation to selected-tool dispatch. Tool
 provenance comes from the trusted caller. Exact captured entries and live
 invocation authorization are required; uncertain effects are not retried.
+
+The private runtime peer optionally accepts a synchronous `selectMcpTools`
+callback. It receives only frozen admitted execution and journal scope, captures
+selection once per admission, and forwards it across the five provider families.
+Rejected, uncertain, and replayed submissions cannot acquire a new selection.
+An absent callback selects no MCP tools.
