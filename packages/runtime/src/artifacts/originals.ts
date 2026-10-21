@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import { link, mkdir, open, unlink } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import {
@@ -163,7 +164,8 @@ function scopeValue(value: ControlValue | undefined): JournalScope | undefined {
 async function readBounded(path: string): Promise<Buffer | undefined> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    handle = await open(path, "r");
+    // A substituted FIFO must reach descriptor validation without waiting for a writer.
+    handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const before = await handle.stat({ bigint: true });
     if (!before.isFile() || before.size < 1n || before.size > BigInt(MAX_CONTROL_FRAME_BYTES)) {
       return undefined;
