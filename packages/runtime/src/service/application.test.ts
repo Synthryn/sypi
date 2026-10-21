@@ -1820,7 +1820,7 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     const submitted = await rpc(client, "client.session.submit", {
       sequenceId: "selected-skill-provider-rounds",
       payload: { text: "Read the selected file." },
-      execution: executionOf(opened),
+      selectionRevision: opened["selectionRevision"],
     });
     expect(result(submitted)).toMatchObject({ status: "admitted" });
     expect(object((await terminalNotice).params)).toMatchObject({ status: "completed" });
@@ -1860,7 +1860,7 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     observedSubmission = rpc(client, "client.session.submit", {
       sequenceId: "selected-skill-revocation-round",
       payload: { text: "Continue with the selected reader." },
-      execution: executionOf(reopened),
+      selectionRevision: reopened["selectionRevision"],
     }).then(
       (frame) => {
         submissionSettled = true;
@@ -2381,7 +2381,7 @@ it("live Skill settings govern future admissions without rewriting captured work
       encodeRpcRequest("client.session.submit", "skill-captured-before-disable-rpc", {
         sequenceId: submissionId,
         payload: { text: "Use the selected reader." },
-        execution: executionOf(readyA),
+        selectionRevision: readyA["selectionRevision"],
       }),
     );
     pendingSubmissions.push(firstSubmission);
@@ -2421,7 +2421,7 @@ it("live Skill settings govern future admissions without rewriting captured work
       encodeRpcRequest("client.session.submit", "skill-disabled-future-admission-rpc", {
         sequenceId: disabledId,
         payload: { text: "The disabled Skill must not be sent." },
-        execution: executionOf(readyWhileDisabled),
+        selectionRevision: readyWhileDisabled["selectionRevision"],
       }),
     );
     pendingSubmissions.push(disabledSubmission);
@@ -2551,7 +2551,6 @@ it("admitted requests publish only transient reported usage", async () => {
       });
       notifications = notificationReader(client);
       const opened = object(result(await rpc(client, "client.runtime.open", {})));
-      const execution = executionOf(opened);
       const submissionId = `usage-${format}`;
       const admittedTarget = waitForAdmittedTarget(notifications, submissionId);
       const usageNotice = notifications.wait("runtime.session.usage");
@@ -2560,7 +2559,7 @@ it("admitted requests publish only transient reported usage", async () => {
         encodeRpcRequest("client.session.submit", `submit-${submissionId}`, {
           sequenceId: submissionId,
           payload: { text: "Show the selected response." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       );
 
@@ -2701,12 +2700,11 @@ it("private runtime binds selected native provider and approved file continuatio
       const opened = object(result(await rpc(client, "client.runtime.open", {})));
       const profileId = object(opened["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
-      const execution = executionOf(opened);
 
       const override = await rpc(client, "client.session.submit", {
         sequenceId: `override-${format}`,
         payload: { text: "attempt provider override" },
-        execution,
+        selectionRevision: opened["selectionRevision"],
         provider: "messages",
         accountId: "untrusted-account",
       });
@@ -2720,7 +2718,7 @@ it("private runtime binds selected native provider and approved file continuatio
         encodeRpcRequest("client.session.submit", `submit-${format}`, {
           sequenceId: `submission-${format}`,
           payload: { text: "Read and update the selected file." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       );
       void submit.then(
@@ -3126,7 +3124,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
         encodeRpcRequest("client.session.submit", `${id}-rpc`, {
           sequenceId: id,
           payload: { text },
-          execution: executionOf(snapshot),
+          selectionRevision: snapshot["selectionRevision"],
         }),
       );
       submissions.push(submission);
@@ -3595,7 +3593,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
       encodeRpcRequest("client.session.submit", "fallback-rpc", {
         sequenceId: "fallback-stopped",
         payload: { text: "receive fallback text before Stop" },
-        execution: executionOf(selectedB),
+        selectionRevision: selectedB["selectionRevision"],
       }),
     );
     submissions.push(bSubmit);
@@ -3636,7 +3634,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
       encodeRpcRequest("client.session.submit", "deleted-active-rpc", {
         sequenceId: "deleted-active",
         payload: { text: "retain this admitted owner after deletion" },
-        execution: executionOf(selectedA),
+        selectionRevision: selectedA["selectionRevision"],
       }),
     );
     submissions.push(aSubmit);
@@ -3846,7 +3844,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         encodeRpcRequest("client.session.submit", `${firstId}-rpc`, {
           sequenceId: firstId,
           payload: { text: "edit before the stopped provider request" },
-          execution: initialExecution,
+          selectionRevision: opened["selectionRevision"],
         }),
       );
       submissions.push(firstSubmit);
@@ -3975,7 +3973,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         encodeRpcRequest("client.session.submit", `${secondId}-rpc`, {
           sequenceId: secondId,
           payload: { text: "hold the unrelated approval until Stop" },
-          execution: executionOf(pendingSelection),
+          selectionRevision: pendingSelection["selectionRevision"],
         }),
       );
       submissions.push(secondSubmit);
@@ -4038,7 +4036,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         encodeRpcRequest("client.session.submit", `${independentId}-rpc`, {
           sequenceId: independentId,
           payload: { text: "complete an independent session" },
-          execution: executionOf(independentSelection),
+          selectionRevision: independentSelection["selectionRevision"],
         }),
       );
       submissions.push(independentSubmit);
@@ -4097,7 +4095,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           encodeRpcRequest("client.session.submit", `${drainId}-rpc`, {
             sequenceId: drainId,
             payload: { text: "stop this request while draining" },
-            execution: nextExecution,
+            selectionRevision: nextReady["selectionRevision"],
           }),
         );
         submissions.push(drainSubmit);
@@ -4328,7 +4326,7 @@ it("private detach policy preserves work ownership across user reconnect", async
       encodeRpcRequest("client.session.submit", "detach-default-submit", {
         sequenceId: "detach-default-submit",
         payload: { text: "continue after user disconnect" },
-        execution: executionOf(defaultReady),
+        selectionRevision: defaultReady["selectionRevision"],
       }),
     );
     void defaultSubmission.catch(() => undefined);
@@ -4393,7 +4391,7 @@ it("private detach policy preserves work ownership across user reconnect", async
       encodeRpcRequest("client.session.submit", "detach-reconnect-submit", {
         sequenceId: "detach-reconnect-submit",
         payload: { text: "keep admitted work on the same runtime" },
-        execution: executionOf(stopReady),
+        selectionRevision: stopReady["selectionRevision"],
       }),
     );
     void reconnectSubmission.catch(() => undefined);
@@ -5495,7 +5493,7 @@ it("configured auth inheritance preserves binding authority and section isolatio
         await rpc(reopenedClient, "client.session.submit", {
           sequenceId: "auth-inheritance-run",
           payload: { text: "use the configured profile" },
-          execution: executionOf(session),
+          selectionRevision: session["selectionRevision"],
         }),
       ),
     ).toMatchObject({ status: "admitted" });
@@ -6002,7 +6000,7 @@ it("next message destination matches configured admission without hidden request
       await rpc(client, "client.session.submit", {
         sequenceId: "conflicted-next-destination",
         payload: { text: "use the stale profile draft" },
-        execution: executionOf(conflicted),
+        selectionRevision: conflicted["selectionRevision"],
       }),
     );
     expect(object(rejected)["status"]).toBe("conflict");
@@ -6020,7 +6018,7 @@ it("next message destination matches configured admission without hidden request
         await rpc(client, "client.session.submit", {
           sequenceId: "configured-next-destination",
           payload: { text: "use the displayed configured model" },
-          execution: executionOf(current),
+          selectionRevision: current["selectionRevision"],
         }),
       ),
     );
@@ -6043,7 +6041,7 @@ it("next message destination matches configured admission without hidden request
         await rpc(client, "client.session.submit", {
           sequenceId: "unavailable-next-destination",
           payload: { text: "do not fall back to another model" },
-          execution: executionOf(unbound),
+          selectionRevision: unbound["selectionRevision"],
         }),
       ),
     );
@@ -6261,7 +6259,7 @@ it("private profile binding selection preserves admitted requests and saved choi
       encodeRpcRequest("client.session.submit", firstSubmissionId, {
         sequenceId: firstSubmissionId,
         payload: { text: "Use the saved provider binding." },
-        execution: executionOf(opened),
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const admittedTargetA = await acceptedA;
@@ -6328,7 +6326,7 @@ it("private profile binding selection preserves admitted requests and saved choi
         encodeRpcRequest("client.session.submit", submissionId, {
           sequenceId: submissionId,
           payload: { text: message },
-          execution: executionOf(ready),
+          selectionRevision: ready["selectionRevision"],
         }),
       );
       const [frame, notice] = await Promise.all([pending, terminal]);
@@ -6601,7 +6599,7 @@ it("private Google and Chat bindings continue plaintext history without replay o
         encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
           sequenceId: submissionId,
           payload: { text },
-          execution: executionOf(ready),
+          selectionRevision: ready["selectionRevision"],
         }),
       );
       const [frame, target, notice] = await Promise.all([pending, accepted, terminal]);
@@ -6946,7 +6944,7 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
       encodeRpcRequest("client.session.submit", `submit-${liveSubmissionId}`, {
         sequenceId: liveSubmissionId,
         payload: { text: "A fresh submission" },
-        execution: executionOf(selectedAgain),
+        selectionRevision: selectedAgain["selectionRevision"],
       }),
     );
     expect(
@@ -7095,7 +7093,6 @@ it("profile switches preserve admitted work and approval targets", async () => {
     const profileA = object(opened["profile"]);
     const profileAId = profileA["id"];
     if (typeof profileAId !== "string") throw new Error("initial profile identity was missing");
-    const readyExecutionA = executionOf(opened);
     const created = object(
       result(await rpc(controlClient, "client.profile.create", { displayName: "Profile B" })),
     );
@@ -7131,7 +7128,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
         sequenceId: submissionId,
         payload: { text: "Update the selected file." },
-        execution: readyExecutionA,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     submissions.push(submit);
@@ -7166,13 +7163,31 @@ it("profile switches preserve admitted work and approval targets", async () => {
     const executionB = executionOf(selectedB);
     expect(executionB["profileId"]).toBe(profileBId);
 
-    expect(
-      await rpc(controlClient, "client.session.submit", {
-        sequenceId: "profile-switch-capacity-check",
-        payload: { text: "Do not start while A owns the slot." },
-        execution: executionB,
+    const controlSelection = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    const queued = object(
+      result(
+        await rpc(controlClient, "client.session.submit", {
+          sequenceId: "profile-switch-capacity-check",
+          payload: { text: "Do not start while A owns the slot." },
+          selectionRevision: controlSelection["selectionRevision"],
+        }),
+      ),
+    );
+    expect(queued["status"]).toBe("admitted");
+    const queueSnapshot = object(result(await rpc(controlClient, "client.queue.snapshot", {})));
+    const queuedRows = queueSnapshot["rows"];
+    if (!Array.isArray(queuedRows)) throw new Error("queue snapshot missing");
+    const queuedRow = queuedRows
+      .map(object)
+      .find((entry) => object(entry["scope"])["submissionId"] === "profile-switch-capacity-check");
+    if (!queuedRow) throw new Error("queued admission missing");
+    expect(queuedRow["state"]).toBe("queued");
+    result(
+      await rpc(controlClient, "client.queue.remove", {
+        scope: queuedRow["scope"],
+        expectedVersion: queuedRow["version"],
       }),
-    ).toMatchObject({ kind: "response", error: { code: -32006 } });
+    );
     expect(requests).toHaveLength(1);
 
     expect(
@@ -7283,7 +7298,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       encodeRpcRequest("client.session.submit", `${bId}-rpc`, {
         sequenceId: bId,
         payload: { text: "Submit under the selected profile after A settles." },
-        execution: executionOf(stillSelectedB),
+        selectionRevision: stillSelectedB["selectionRevision"],
       }),
     );
     submissions.push(bSubmit);

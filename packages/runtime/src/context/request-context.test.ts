@@ -286,33 +286,63 @@ function rpcResult(envelope: RpcEnvelope): ControlValue {
 }
 
 let requestNumber = 0;
+async function connect(application: PrivateRuntimeApplication): Promise<PrivateLocalConnection> {
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+    clientInstanceId: "private-user",
+  });
+  return client;
+}
 
 async function rpc(
   client: PrivateLocalConnection,
   method: string,
   params: ControlObject,
 ): Promise<ControlValue> {
-  return rpcResult(
-    parseRpcEnvelope(
-      await client.sendFrame(
-        encodeRpcRequest(method, `request-context-${++requestNumber}`, params),
-      ),
-    ),
-  );
-}
-
-function activeExecution(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  const latest = Array.isArray(submissions) ? object(submissions.at(-1)) : undefined;
-  const execution = latest?.["execution"];
-  if (!execution || typeof execution !== "object" || Array.isArray(execution)) {
-    throw new Error("runtime snapshot omitted the active execution");
+  let resolveTerminal!: () => void;
+  const terminal = new Promise<void>((resolve) => {
+    resolveTerminal = resolve;
+  });
+  let detach: (() => void) | undefined;
+  if (method === "client.session.submit") {
+    const snapshot = object(await rpc(client, "client.queue.snapshot", {}));
+    detach = client.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind !== "notification" || notice.method !== "runtime.queue.changed") return;
+      const rows = object(notice.params)["rows"];
+      if (
+        Array.isArray(rows) &&
+        rows.some((row) => {
+          const entry = object(row);
+          return (
+            object(entry["scope"])["submissionId"] === params["sequenceId"] &&
+            (entry["state"] === "completed" ||
+              entry["state"] === "failed" ||
+              entry["state"] === "cancelled")
+          );
+        })
+      )
+        resolveTerminal();
+    });
+    await rpc(client, "client.queue.follow", {
+      epoch: snapshot["epoch"],
+      cursor: snapshot["cursor"],
+    });
   }
-  return object(execution);
+  try {
+    const value = rpcResult(
+      parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest(method, `request-context-${++requestNumber}`, params),
+        ),
+      ),
+    );
+    if (detach && object(value)["status"] === "admitted") await terminal;
+    return value;
+  } finally {
+    detach?.();
+  }
 }
 
 function historyIdentity(snapshot: ControlObject): EventHistoryIdentity {
@@ -462,10 +492,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
           grants: [{ id: "read-grant", directory: "allowed", operations: ["read"] as const }],
         };
         application = await startPrivateRuntimeApplication(options);
-        client = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.user,
-        });
+        client = await connect(application);
         const opened = object(await rpc(client, "client.runtime.open", {}));
         const identity = historyIdentity(opened);
         const profileId = object(opened["profile"])["id"];
@@ -473,10 +500,11 @@ it.each(["responses", "messages", "generate-content"] as const)(
         await rpc(client, "client.profile.instructions.set", { profileId, text: instructions });
         const saved = object(await rpc(client, "client.profile.save", { profileId }));
         expect(object(saved["result"])["status"]).toBe("saved");
+        const selected = object(await rpc(client, "client.runtime.open", {}));
         await rpc(client, "client.session.submit", {
           sequenceId: `${format}-first`,
           payload: { text: "first question" },
-          execution: activeExecution(opened),
+          selectionRevision: selected["selectionRevision"],
         });
         expect(requests).toHaveLength(2);
         await close(client, application);
@@ -486,17 +514,14 @@ it.each(["responses", "messages", "generate-content"] as const)(
         reopenedApplication = await startPrivateRuntimeApplication({
           ...options,
         });
-        reopenedClient = await connectPrivateLocalService({
-          socketPath: reopenedApplication.socketPath,
-          credentialPath: reopenedApplication.credentialPaths.user,
-        });
+        reopenedClient = await connect(reopenedApplication);
         const reopened = object(await rpc(reopenedClient, "client.runtime.open", {}));
         expect(object(reopened["profile"])["id"]).toBe(profileId);
         expect(requests).toHaveLength(2);
         await rpc(reopenedClient, "client.session.submit", {
           sequenceId: `${format}-second`,
           payload: { text: "second question" },
-          execution: activeExecution(reopened),
+          selectionRevision: reopened["selectionRevision"],
         });
         expect(requests).toHaveLength(3);
         const secondBody = requests[2]?.body;
@@ -599,16 +624,13 @@ it.each(["responses", "messages", "generate-content"] as const)(
           provider: providerFor(format, `account-changed-${format}`, requests),
           grants: options.grants,
         });
-        mismatchClient = await connectPrivateLocalService({
-          socketPath: mismatchApplication.socketPath,
-          credentialPath: mismatchApplication.credentialPaths.user,
-        });
+        mismatchClient = await connect(mismatchApplication);
         const mismatchSession = object(await rpc(mismatchClient, "client.runtime.open", {}));
         expect(requests).toHaveLength(3);
         await rpc(mismatchClient, "client.session.submit", {
           sequenceId: `${format}-changed-account`,
           payload: { text: "third question" },
-          execution: activeExecution(mismatchSession),
+          selectionRevision: mismatchSession["selectionRevision"],
         });
         expect(requests).toHaveLength(3);
         const mismatchSnapshot = object(await rpc(mismatchClient, "client.runtime.open", {}));
@@ -622,16 +644,13 @@ it.each(["responses", "messages", "generate-content"] as const)(
         mismatchApplication = undefined;
 
         recoveryApplication = await startPrivateRuntimeApplication(options);
-        recoveryClient = await connectPrivateLocalService({
-          socketPath: recoveryApplication.socketPath,
-          credentialPath: recoveryApplication.credentialPaths.user,
-        });
+        recoveryClient = await connect(recoveryApplication);
         const recoverySession = object(await rpc(recoveryClient, "client.runtime.open", {}));
         expect(requests).toHaveLength(3);
         await rpc(recoveryClient, "client.session.submit", {
           sequenceId: `${format}-original-binding-recovery`,
           payload: { text: "recovery question" },
-          execution: activeExecution(recoverySession),
+          selectionRevision: recoverySession["selectionRevision"],
         });
         expect(requests).toHaveLength(4);
         const recoveryBody = requests[3]?.body;
@@ -767,10 +786,7 @@ it("legacy context refuses continuation without recording effects", async () => 
         workspaceDirectory: legacyWorkspaceDirectory,
         provider: legacyProvider,
       });
-      legacyClient = await connectPrivateLocalService({
-        socketPath: legacyApplication.socketPath,
-        credentialPath: legacyApplication.credentialPaths.user,
-      });
+      legacyClient = await connect(legacyApplication);
       const beforeLegacySubmission = object(await rpc(legacyClient, "client.runtime.open", {}));
       const legacyIdentity = historyIdentity(beforeLegacySubmission);
       const legacyProfileId = object(beforeLegacySubmission["profile"])["id"];
@@ -816,16 +832,13 @@ it("legacy context refuses continuation without recording effects", async () => 
         workspaceDirectory: legacyWorkspaceDirectory,
         provider: legacyProvider,
       });
-      legacyReopenedClient = await connectPrivateLocalService({
-        socketPath: legacyReopenedApplication.socketPath,
-        credentialPath: legacyReopenedApplication.credentialPaths.user,
-      });
+      legacyReopenedClient = await connect(legacyReopenedApplication);
       const legacySession = object(await rpc(legacyReopenedClient, "client.runtime.open", {}));
       expect(legacyRequests).toHaveLength(0);
       await rpc(legacyReopenedClient, "client.session.submit", {
         sequenceId: "legacy-context-refusal",
         payload: { text: "new user message" },
-        execution: activeExecution(legacySession),
+        selectionRevision: legacySession["selectionRevision"],
       });
       expect(legacyRequests).toHaveLength(0);
       const legacySnapshot = object(await rpc(legacyReopenedClient, "client.runtime.open", {}));
@@ -897,16 +910,13 @@ it("oversized saved context refuses continuation without truncation", async () =
         workspaceDirectory: capacityWorkspaceDirectory,
         provider: capacityProvider,
       });
-      capacityClient = await connectPrivateLocalService({
-        socketPath: capacityApplication.socketPath,
-        credentialPath: capacityApplication.credentialPaths.user,
-      });
+      capacityClient = await connect(capacityApplication);
       const capacitySession = object(await rpc(capacityClient, "client.runtime.open", {}));
       const capacityIdentity = historyIdentity(capacitySession);
       await rpc(capacityClient, "client.session.submit", {
         sequenceId: "capacity-seed",
         payload: { text: "store the original opaque provider context" },
-        execution: activeExecution(capacitySession),
+        selectionRevision: capacitySession["selectionRevision"],
       });
       expect(capacityRequests).toHaveLength(1);
       await close(capacityClient, capacityApplication);
@@ -918,16 +928,13 @@ it("oversized saved context refuses continuation without truncation", async () =
         workspaceDirectory: capacityWorkspaceDirectory,
         provider: capacityProvider,
       });
-      capacityReopenedClient = await connectPrivateLocalService({
-        socketPath: capacityReopenedApplication.socketPath,
-        credentialPath: capacityReopenedApplication.credentialPaths.user,
-      });
+      capacityReopenedClient = await connect(capacityReopenedApplication);
       const capacityReopened = object(await rpc(capacityReopenedClient, "client.runtime.open", {}));
       expect(capacityRequests).toHaveLength(1);
       await rpc(capacityReopenedClient, "client.session.submit", {
         sequenceId: "capacity-refusal",
         payload: { text: "do not truncate the original provider context" },
-        execution: activeExecution(capacityReopened),
+        selectionRevision: capacityReopened["selectionRevision"],
       });
       expect(capacityRequests).toHaveLength(1);
       const capacitySnapshot = object(await rpc(capacityReopenedClient, "client.runtime.open", {}));
@@ -1021,10 +1028,7 @@ it("bounds provider and journal intent frames before recording effects", async (
         workspaceDirectory,
         provider,
       });
-      client = await connectPrivateLocalService({
-        socketPath: application.socketPath,
-        credentialPath: application.credentialPaths.user,
-      });
+      client = await connect(application);
       const snapshot = object(await rpc(client, "client.runtime.open", {}));
       const profileId = object(snapshot["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("capacity fixture profile is missing");
@@ -1048,16 +1052,13 @@ it("bounds provider and journal intent frames before recording effects", async (
         workspaceDirectory,
         provider,
       });
-      client = await connectPrivateLocalService({
-        socketPath: application.socketPath,
-        credentialPath: application.credentialPaths.user,
-      });
+      client = await connect(application);
       const before = object(await rpc(client, "client.runtime.open", {}));
       const identity = historyIdentity(before);
       await rpc(client, "client.session.submit", {
         sequenceId,
         payload: { text },
-        execution: activeExecution(before),
+        selectionRevision: before["selectionRevision"],
       });
       return {
         identity,
@@ -1199,23 +1200,20 @@ it("bounds provider and journal intent frames before recording effects", async (
           ...location,
           provider,
         });
-        client = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.user,
-        });
+        client = await connect(application);
         const seedSession = object(await rpc(client, "client.runtime.open", {}));
         identity = historyIdentity(seedSession);
         await rpc(client, "client.session.submit", {
           sequenceId: `${name}-seed`,
           payload: { text: "capacity seed" },
-          execution: activeExecution(seedSession),
+          selectionRevision: seedSession["selectionRevision"],
         });
         expect(requests).toHaveLength(1);
         const probeSession = object(await rpc(client, "client.runtime.open", {}));
         await rpc(client, "client.session.submit", {
           sequenceId: `${name}-probe`,
           payload: { text: "capacity probe" },
-          execution: activeExecution(probeSession),
+          selectionRevision: probeSession["selectionRevision"],
         });
         const snapshot = object(await rpc(client, "client.runtime.open", {}));
         const transcript = snapshot["transcript"];

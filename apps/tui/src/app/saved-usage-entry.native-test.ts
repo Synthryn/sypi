@@ -435,6 +435,7 @@ void test(
       assert.ok(retired && retiredInput);
       f.event({
         kind: "submission.accepted",
+        clientId: "usage-client",
         submissionId: "later-active",
         disposition: "started",
         execution: { ...execution, runId: "later-active-run" },
@@ -497,6 +498,7 @@ function fixture(
     state: {
       submissions: [
         {
+          clientId: "usage-client",
           submissionId: "first",
           disposition: "started",
           execution,
@@ -505,6 +507,7 @@ function fixture(
         ...(options.active
           ? [
               {
+                clientId: "usage-client",
                 submissionId: "unrelated-current-task",
                 disposition: "started",
                 execution: activeExecution,
@@ -970,11 +973,17 @@ void test(
     assert.equal(f.requests.length, 0);
     f.event({
       kind: "submission.accepted",
+      clientId: "usage-client",
       submissionId: "second",
       disposition: "started",
       execution: { ...execution, runId: "second-run" },
     });
-    f.event({ kind: "submission.terminal", submissionId: "second", outcome: "completed" });
+    f.event({
+      kind: "submission.terminal",
+      clientId: "usage-client",
+      submissionId: "second",
+      outcome: "completed",
+    });
     await f.renderer.user.idle();
     await f.click("Refresh");
     assert.deepEqual(f.requests, [{ profileId: "work", submissionId: "first" }]);
@@ -998,12 +1007,23 @@ void test(
     t.after(() => f.dispose());
     f.event({
       kind: "submission.accepted",
+      clientId: "usage-client",
       submissionId: "second",
       disposition: "started",
       execution: { ...execution, runId: "second-run" },
     });
-    f.event({ kind: "submission.terminal", submissionId: "second", outcome: "completed" });
-    f.event({ kind: "submission.terminal", submissionId: "first", outcome: "completed" });
+    f.event({
+      kind: "submission.terminal",
+      clientId: "usage-client",
+      submissionId: "second",
+      outcome: "completed",
+    });
+    f.event({
+      kind: "submission.terminal",
+      clientId: "usage-client",
+      submissionId: "first",
+      outcome: "completed",
+    });
     await f.renderer.user.idle();
     await f.click("Usage · latest completed request first");
     await f.click("Refresh");
@@ -1431,11 +1451,17 @@ void test(
       t.after(() => f.dispose());
       f.event({
         kind: "submission.accepted",
+        clientId: "usage-client",
         submissionId: "retained-5",
         disposition: "started",
         execution: { ...execution, runId: "retained-page-selection" },
       });
-      f.event({ kind: "submission.terminal", submissionId: "retained-5", outcome: "completed" });
+      f.event({
+        kind: "submission.terminal",
+        clientId: "usage-client",
+        submissionId: "retained-5",
+        outcome: "completed",
+      });
       t.diagnostic(minimal ? "older Minimal start" : "older Full start");
       await f.renderer.user.idle();
       await f.click("Usage");
@@ -1561,11 +1587,17 @@ void test(
       t.after(() => f.dispose());
       f.event({
         kind: "submission.accepted",
+        clientId: "usage-client",
         submissionId: "retained-5",
         disposition: "started",
         execution: { ...execution, runId: "retained-page-selection" },
       });
-      f.event({ kind: "submission.terminal", submissionId: "retained-5", outcome: "completed" });
+      f.event({
+        kind: "submission.terminal",
+        clientId: "usage-client",
+        submissionId: "retained-5",
+        outcome: "completed",
+      });
       t.diagnostic(minimal ? "fences Minimal start" : "fences Full start");
       await f.renderer.user.idle();
       const history = JSON.stringify(f.workspace.session.snapshot?.projection);
@@ -1906,11 +1938,12 @@ void test(
     ] as const) {
       f.event({
         kind: "submission.accepted",
+        clientId: "usage-client",
         submissionId,
         disposition: "started",
         execution: { ...execution, runId: submissionId },
       });
-      f.event({ kind: "submission.terminal", submissionId, outcome });
+      f.event({ kind: "submission.terminal", clientId: "usage-client", submissionId, outcome });
     }
     assert.ok((await f.renderer.user.idle()).ok);
     paintedUsageButton(f.renderer, "Stop");

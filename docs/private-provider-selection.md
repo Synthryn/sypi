@@ -55,6 +55,10 @@ the runtime-issued `selectionRevision`; clients do not choose execution identity
 Admissions are committed before acknowledgment and run FIFO with one global
 provider turn at a time. Profile edits and deletion do not rewrite admitted work.
 Lifecycle submissions are identified by both `clientId` and `submissionId`.
+The authenticated `clientInstanceId` remains stable across reconnects. Equal
+sequence IDs from different instances are independent submissions. Snapshot/follow
+resynchronization observes committed queue and approval decisions without sending
+the original submission again.
 
 After restart, never-started admissions are suspended, not automatically replayed.
 Queue discovery includes every authenticated client instance and retained profile

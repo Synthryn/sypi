@@ -71,6 +71,7 @@ function initialSnapshotFrame(): Uint8Array {
     state: {
       submissions: [
         {
+          clientId: "usage-client",
           submissionId: "submission-work",
           disposition: "started",
           execution: firstExecution,
@@ -237,6 +238,7 @@ void test("private usage remains informational and request targeted", async () =
         workspace.session.receiveEventFrames([
           eventFrame("1", {
             kind: "submission.accepted",
+            clientId: "usage-client",
             submissionId: "submission-queued",
             disposition: "queued",
             execution: queuedExecution,
@@ -251,12 +253,14 @@ void test("private usage remains informational and request targeted", async () =
         workspace.session.receiveEventFrames([
           eventFrame("2", {
             kind: "submission.terminal",
+            clientId: "usage-client",
             submissionId: "submission-work",
             outcome: "completed",
           }),
           eventFrame("3", { kind: "stream.completed", execution: firstExecution }),
           eventFrame("4", {
             kind: "submission.accepted",
+            clientId: "usage-client",
             submissionId: "ready-placeholder",
             disposition: "started",
             execution: readyExecution,
@@ -304,6 +308,7 @@ void test("private usage remains informational and request targeted", async () =
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.terminal", {
           identity: { ...history },
+          clientId: "usage-client",
           submissionId: "submission-work",
           execution: { ...firstExecution },
           status: "completed",
@@ -327,6 +332,7 @@ void test("private usage remains informational and request targeted", async () =
         workspace.session.receiveEventFrames([
           eventFrame("5", {
             kind: "submission.accepted",
+            clientId: "usage-client",
             submissionId: "submission-next",
             disposition: "started",
             execution: nextExecution,

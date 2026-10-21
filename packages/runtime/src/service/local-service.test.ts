@@ -61,7 +61,12 @@ function nextFrame(socket: Socket): Promise<Uint8Array> {
 
 async function authenticate(socket: Socket, token: string) {
   await once(socket, "connect");
-  socket.write(encodeRpcRequest("runtime.private.authenticate", "private-auth", { token }));
+  socket.write(
+    encodeRpcRequest("runtime.private.authenticate", "private-auth", {
+      token,
+      clientInstanceId: "local-service-test",
+    }),
+  );
   return parseRpcEnvelope(await nextFrame(socket));
 }
 

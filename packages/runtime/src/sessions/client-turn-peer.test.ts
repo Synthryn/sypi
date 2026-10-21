@@ -9,7 +9,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { openJournal, type Journal } from "../storage/journal.ts";
-import { createClientSubmitHandler } from "./client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import {
   createRuntimeClientPeer,
@@ -58,11 +58,19 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function frame(rpcId: string, sequenceId: string): Uint8Array {
+function frame(
+  rpcId: string,
+  sequenceId: string,
+  selectedIdentity: EventHistoryIdentity,
+): Uint8Array {
   return encodeRpcRequest("client.session.submit", rpcId, {
     sequenceId,
     payload: { text: "Show the selected live response." },
-    execution: viewExecution,
+    selectionRevision: issueClientSelectionToken({
+      identity: selectedIdentity,
+      clientId: "client-a",
+      execution: viewExecution,
+    }),
   });
 }
 
@@ -287,6 +295,7 @@ it("client turn progress precedes completion without leaking credentials", async
       journal: openedJournal,
     });
     const executions = new Map<string, unknown>();
+    const promotions = new Map<string, Promise<void>>();
     const submitFor = (trustedIdentity: EventHistoryIdentity) => {
       const baseSubmit = createClientSubmitHandler({
         runtime,
@@ -296,6 +305,22 @@ it("client turn progress precedes completion without leaking credentials", async
         const result = await baseSubmit(request);
         if (result.admitted) {
           executions.set(result.admitted.admission.scope.submissionId, result.admitted.execution);
+          const key = JSON.stringify(result.admitted.admission.scope);
+          let promotion = promotions.get(key);
+          if (!promotion) {
+            const scope = result.admitted.admission.scope;
+            promotion = (async () => {
+              const receipt = await openedJournal.readQueue(scope);
+              if (receipt?.state === "queued")
+                await openedJournal.transitionQueue({
+                  scope,
+                  expectedVersion: receipt.version,
+                  state: "running",
+                });
+            })();
+            promotions.set(key, promotion);
+          }
+          await promotion;
         }
         return result;
       };
@@ -414,9 +439,15 @@ it("client turn progress precedes completion without leaking credentials", async
       selection.apiKey = "mutated-after-peer-binding";
       selection.model = "mutated-model";
 
-      const sends = [peer.sendFrame(frame(`rpc-${input.sequenceId}`, input.sequenceId))];
+      const sends = [
+        peer.sendFrame(frame(`rpc-${input.sequenceId}`, input.sequenceId, scenarioIdentity)),
+      ];
       if (input.duplicate) {
-        sends.push(peer.sendFrame(frame(`rpc-${input.sequenceId}-duplicate`, input.sequenceId)));
+        sends.push(
+          peer.sendFrame(
+            frame(`rpc-${input.sequenceId}-duplicate`, input.sequenceId, scenarioIdentity),
+          ),
+        );
       }
       try {
         const terminalBeforeProgress = Promise.all(sends).then(
@@ -488,7 +519,9 @@ it("client turn progress precedes completion without leaking credentials", async
         expect(fetchCount).toBe(input.expectedFetchCount ?? 1);
         const fetchCountBeforeReplay = fetchCount;
         if (input.resubmitAfterCompletion) {
-          await peer.sendFrame(frame(`rpc-${input.sequenceId}-replay`, input.sequenceId));
+          await peer.sendFrame(
+            frame(`rpc-${input.sequenceId}-replay`, input.sequenceId, scenarioIdentity),
+          );
         }
         expect(fetchCount).toBe(fetchCountBeforeReplay);
         return { finalResults, progressResults, requestBodies, requestUrls, fetchCount };
