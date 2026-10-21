@@ -2047,15 +2047,26 @@ export async function startPrivateRuntimeApplication(
       };
       const retained =
         retainedSearchOriginal(retainedInput) ?? retainedFileReadOriginal(retainedInput);
-      if (!retained || revokedFileGrantIds.has(retained.grantId)) return undefined;
+      const command = retained
+        ? undefined
+        : commandExecution.retainedOriginal({
+            value,
+            effect,
+            profileId: selected.execution.profileId,
+          });
+      const origin = retained?.operation ?? command?.operation;
+      const isCurrent = retained
+        ? () => !revokedFileGrantIds.has(retained.grantId)
+        : command?.isCurrent;
+      if (!origin || !isCurrent || !isCurrent()) return undefined;
       const bytes = Buffer.from(JSON.stringify(value), "utf8");
-      if (session !== selected || revokedFileGrantIds.has(retained.grantId)) return undefined;
+      if (session !== selected || !isCurrent()) return undefined;
       return {
         bytes,
-        origin: retained.operation,
+        origin,
         reference: { submissionId: scope.submissionId, effectId: effect.effectId },
         selected,
-        grantId: retained.grantId,
+        isCurrent,
       };
     };
 
@@ -3728,8 +3739,7 @@ export async function startPrivateRuntimeApplication(
           if (!original || offset > original.bytes.length) return unavailable();
           const end = Math.min(offset + length, original.bytes.length);
           const bytes = original.bytes.subarray(offset, end);
-          if (session !== original.selected || revokedFileGrantIds.has(original.grantId))
-            return unavailable();
+          if (session !== original.selected || !original.isCurrent()) return unavailable();
           return response(call, {
             status: "available",
             format: "stored-json",
@@ -3755,8 +3765,7 @@ export async function startPrivateRuntimeApplication(
           let end = Math.min(bytes.length, 8192);
           while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
           const text = bytes.subarray(0, end).toString("utf8");
-          if (session !== original.selected || revokedFileGrantIds.has(original.grantId))
-            return unavailable();
+          if (session !== original.selected || !original.isCurrent()) return unavailable();
           return response(call, {
             status: "available",
             text,

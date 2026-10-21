@@ -33,6 +33,7 @@ import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
+import { createOriginalStore } from "../artifacts/originals.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -642,6 +643,64 @@ it("admitted command modes bind decisions and execution", async () => {
       responseReceipt?.effects.find((effect) => effect.effectId === responseEffect)?.outcome,
       "completed",
     );
+
+    const completedEffect = responseReceipt?.effects.find(
+      (effect) => effect.effectId === responseEffect,
+    );
+    assert.ok(completedEffect);
+    const storedOriginal = await createOriginalStore({
+      directory: originalDirectory,
+      scope: responseAdmitted.admission.scope,
+      journal: opened,
+    }).read(completedEffect);
+    const retainedInput = { value: storedOriginal, effect: completedEffect, profileId };
+    const retained = responseOwner.retainedOriginal(retainedInput);
+    assert.ok(retained);
+    assert.equal(retained.operation["kind"], "direct-command");
+    assert.equal(retained.operation["callId"], responseEffect);
+    assert.deepEqual(retained.operation["execution"], responseAdmitted.execution);
+    assert.equal(retained.isCurrent(), true);
+    assert.equal(
+      responseOwner.retainedOriginal({ ...retainedInput, profileId: "foreign-profile" }),
+      undefined,
+    );
+    assert.equal(defaultDeniedOwner.retainedOriginal(retainedInput), undefined);
+    assert.equal(
+      responseOwner.retainedOriginal({
+        ...retainedInput,
+        effect: { ...completedEffect, operationDigest: "mismatched" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      responseOwner.retainedOriginal({
+        ...retainedInput,
+        effect: { ...completedEffect, effectId: "foreign-effect" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      responseOwner.retainedOriginal({
+        ...retainedInput,
+        effect: { ...completedEffect, outcome: "cancelled" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      responseOwner.retainedOriginal({
+        ...retainedInput,
+        value: { ...storedOriginal, result: { status: "completed", operation: "command" } },
+      }),
+      undefined,
+    );
+    const revokedOriginalOwner = commandOwner(baseDirectory);
+    const beforeRevocation = revokedOriginalOwner.retainedOriginal(retainedInput);
+    assert.ok(beforeRevocation);
+    assert.equal(revokedOriginalOwner.revokeGrant("node-command"), true);
+    assert.equal(beforeRevocation.isCurrent(), false);
+    assert.equal(revokedOriginalOwner.retainedOriginal(retainedInput), undefined);
+    assert.equal(readFileSync(marker, "utf8"), "one\n");
+    assert.equal(prompts.length, 1);
 
     const reviewerCalls: string[] = [];
     const reviewBackends: NonNullable<RuntimeCommandPolicy["reviewBackends"]> = {

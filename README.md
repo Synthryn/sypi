@@ -503,6 +503,11 @@ detection. The sanitized model result is capped at 384 KiB per stream. Partial
 or unknown outcomes are labeled for reconciliation and are never presented as
 successful results or replayed.
 
+Completed command originals are available through the existing user-only
+original get/range requests while the matching command grant remains current.
+Retrieval validates the stored command and journal receipt and never reruns the
+command or its reviewer; revoked, mismatched, or incomplete originals are unavailable.
+
 ### Choose the terminal presentation
 
 Launch mode and presentation are separate choices: the combined command starts

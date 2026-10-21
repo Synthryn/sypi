@@ -31,7 +31,11 @@ import type {
   CommandToolResult,
 } from "../agent/file-turn-core.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
-import type { OpenJournal } from "../storage/journal.ts";
+import {
+  matchesJournalOperation,
+  type JournalEffect,
+  type OpenJournal,
+} from "../storage/journal.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { createReviewerAccounting } from "../usage/reviewer.ts";
@@ -763,6 +767,76 @@ export class RuntimeCommandExecutionOwner {
     this.#revoked.add(id);
     for (const controller of this.#active.get(id) ?? []) controller.abort();
     return true;
+  }
+
+  retainedOriginal(input: {
+    readonly value: unknown;
+    readonly effect: JournalEffect;
+    readonly profileId: string;
+  }): { readonly operation: ControlObject; readonly isCurrent: () => boolean } | undefined {
+    try {
+      const { value, effect } = input;
+      if (!isPlainRecord(value) || !exactDataKeys(value, ["operation", "result"])) return undefined;
+      const operation = value["operation"];
+      if (
+        !isPlainRecord(operation) ||
+        !originalResult(value["result"]) ||
+        effect.outcome !== "completed" ||
+        effect.resultSequence === null ||
+        operation["kind"] !== "direct-command" ||
+        operation["callId"] !== effect.effectId
+      )
+        return undefined;
+      const storedExecution = operation["execution"];
+      const storedAction = operation["action"];
+      if (
+        !isPlainRecord(storedExecution) ||
+        !isPlainRecord(storedAction) ||
+        storedExecution["profileId"] !== input.profileId ||
+        !Array.isArray(storedAction["argv"]) ||
+        !storedAction["argv"].every((arg) => typeof arg === "string" && !arg.includes("\0"))
+      )
+        return undefined;
+      const execution = {
+        profileId: input.profileId,
+        runId: text(storedExecution["runId"], "run id"),
+        generation: text(storedExecution["generation"], "generation"),
+        configRevision: text(storedExecution["configRevision"], "configuration revision"),
+      };
+      const executable = text(storedAction["executable"], "command executable", 8 * 1024);
+      const cwd = text(storedAction["cwd"], "command working directory", 8 * 1024);
+      if (!isAbsolute(cwd) || !relativeWithin(this.#workspaceRoot, cwd)) return undefined;
+      const action = actionForCall(
+        {
+          kind: "command",
+          callId: effect.effectId,
+          executable,
+          argv: storedAction["argv"],
+          cwd: relative(this.#workspaceRoot, cwd) || ".",
+          why: "",
+        },
+        this.#workspaceRoot,
+      );
+      const grant = this.#grants.find((candidate) => candidate.id === operation["grantId"]);
+      if (
+        !action ||
+        !grant ||
+        this.#revoked.has(grant.id) ||
+        grant.executable !== action.executable ||
+        !relativeWithin(grant.resolvedDirectory, action.cwd) ||
+        PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(action.executable).toLowerCase())
+      )
+        return undefined;
+      const expected = commandOperation({ callId: effect.effectId, execution, grant, action });
+      if (
+        !matchesJournalOperation(effect, operation as ControlObject) ||
+        !matchesJournalOperation(effect, expected)
+      )
+        return undefined;
+      return { operation: expected, isCurrent: () => !this.#revoked.has(grant.id) };
+    } catch {
+      return undefined;
+    }
   }
 
   createTurnExecutor(input: {
