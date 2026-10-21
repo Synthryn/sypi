@@ -673,6 +673,136 @@ it("assistant display reads preserve exact ownership and journal state across re
   }
 });
 
+// DDL from dev 936db5930 journal-worker.ts, independent of the current schema.
+// Keep baseline constraints and indexes literal so migrations cannot redefine their input.
+const JOURNAL_V1_SCHEMA = `
+  CREATE TABLE journal_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE journal_submissions (
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    payload_digest TEXT NOT NULL CHECK(length(payload_digest) = 64),
+    admission_sequence TEXT NOT NULL,
+    PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id)
+  ) STRICT;
+  CREATE TABLE journal_effects (
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    effect_id TEXT NOT NULL,
+    operation_digest TEXT NOT NULL CHECK(length(operation_digest) = 64),
+    intent_sequence TEXT NOT NULL,
+    result_sequence TEXT,
+    outcome TEXT CHECK(outcome IS NULL OR outcome IN ('completed', 'failed', 'cancelled')),
+    PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id, effect_id),
+    FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id)
+      REFERENCES journal_submissions(runtime_id, history_id, session_id, client_id, submission_id)
+  ) STRICT;
+  CREATE TABLE journal_events (
+    sequence TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('submission.admitted', 'effect.intent', 'effect.result')),
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    effect_id TEXT,
+    payload_digest TEXT CHECK(payload_digest IS NULL OR length(payload_digest) = 64),
+    outcome TEXT CHECK(outcome IS NULL OR outcome IN ('completed', 'failed', 'cancelled')),
+    FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id)
+      REFERENCES journal_submissions(runtime_id, history_id, session_id, client_id, submission_id)
+  ) STRICT;
+  CREATE TABLE conversation_meta_v1 (
+    key TEXT PRIMARY KEY CHECK(key IN ('format', 'last_sequence')),
+    value TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE conversation_submissions_v1 (
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    admission_sequence TEXT NOT NULL,
+    completed INTEGER NOT NULL CHECK(completed IN (0, 1)),
+    PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id),
+    UNIQUE(runtime_id, history_id, session_id, client_id, submission_id, profile_id),
+    FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id)
+      REFERENCES journal_submissions(runtime_id, history_id, session_id, client_id, submission_id)
+  ) STRICT;
+  CREATE INDEX conversation_submissions_session_order_v1
+    ON conversation_submissions_v1(
+      runtime_id, history_id, session_id, length(admission_sequence), admission_sequence
+    );
+  CREATE TABLE conversation_records_v1 (
+    sequence TEXT PRIMARY KEY CHECK(
+      length(sequence) BETWEEN 1 AND 128 AND
+      sequence NOT GLOB '*[^0-9]*' AND (sequence = '0' OR substr(sequence, 1, 1) <> '0')
+    ),
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('user-message', 'assistant-message', 'tool-result')),
+    effect_id TEXT,
+    content_json TEXT NOT NULL,
+    provider_id TEXT,
+    account_binding_id TEXT,
+    opaque_json TEXT,
+    UNIQUE(runtime_id, history_id, session_id, client_id, submission_id, profile_id, record_id),
+    CHECK((provider_id IS NULL) = (account_binding_id IS NULL)),
+    CHECK(opaque_json IS NULL OR provider_id IS NOT NULL),
+    CHECK((kind = 'tool-result' AND effect_id IS NOT NULL) OR
+          (kind <> 'tool-result' AND effect_id IS NULL)),
+    CHECK((kind = 'assistant-message' AND provider_id IS NOT NULL) OR
+          (kind <> 'assistant-message' AND provider_id IS NULL OR kind = 'tool-result')),
+    CHECK(kind <> 'user-message' OR provider_id IS NULL),
+    FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id)
+      REFERENCES conversation_submissions_v1(
+        runtime_id, history_id, session_id, client_id, submission_id, profile_id
+      )
+  ) STRICT;
+  CREATE INDEX conversation_records_session_profile_sequence_v1
+    ON conversation_records_v1(runtime_id, history_id, session_id, profile_id, length(sequence), sequence);
+  CREATE TABLE conversation_cuts_v1 (
+    runtime_id TEXT NOT NULL,
+    history_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    account_binding_id TEXT NOT NULL,
+    sequence TEXT NOT NULL CHECK(
+      length(sequence) BETWEEN 1 AND 128 AND
+      sequence NOT GLOB '*[^0-9]*' AND (sequence = '0' OR substr(sequence, 1, 1) <> '0')
+    ),
+    record_sequences_json TEXT NOT NULL CHECK(length(record_sequences_json) <= 16896),
+    PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id, request_id),
+    FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id)
+      REFERENCES conversation_submissions_v1(
+        runtime_id, history_id, session_id, client_id, submission_id, profile_id
+      )
+  ) STRICT;
+`;
+
+it("schema version helper refuses versions beyond the declared binary maximum", () => {
+  expect(() => assertJournalSchemaVersion("journal-candidate-v2-indexed", 1)).toThrow(
+    "unsupported SQLite journal format journal-candidate-v2-indexed; binary supports version 1; refusing downgrade",
+  );
+});
+
 it("versioned index upgrade preserves legacy rows and rolls back interruption", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-journal-upgrade-"));
   const sourcePath = join(root, "source.sqlite");
@@ -700,9 +830,9 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
     await journal.conversation.completeSubmission(scope);
     await journal.close();
     journal = undefined;
-    const source = new DatabaseSync(sourcePath, { readOnly: true });
     const legacy = new DatabaseSync(path);
-    const schema = source
+    legacy.exec(JOURNAL_V1_SCHEMA);
+    const schema = legacy
       .prepare(
         "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
       )
@@ -722,8 +852,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       }));
     let before: ReturnType<typeof snapshot>;
     try {
-      // Create the previous schema directly: same tables and original indexes, format v1.
-      for (const row of schema) if (row.name !== index) legacy.exec(row.sql);
+      // Only row data comes from the current writer; the v1 DDL above is frozen.
       legacy.prepare("ATTACH DATABASE ? AS original").run(sourcePath);
       // Seed parents first so the previous schema's real foreign keys remain enforced.
       for (const { name } of tables)
@@ -752,7 +881,6 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       expect(snapshot(legacy)).toEqual(before);
     } finally {
       legacy.close();
-      source.close();
     }
     journal = await openJournal(path);
     expect(await journal.readSubmission(scope)).toMatchObject({ recovery: "completed" });
@@ -775,22 +903,32 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
       ).toMatchObject({ value: "journal-candidate-v2-indexed" });
+      const upgradedSchema = upgraded
+        .prepare(
+          "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
+        )
+        .all() as { name: string; type: string; sql: string }[];
       expect(
-        upgraded
-          .prepare(
-            "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
-          )
-          .all(),
-      ).toEqual(expect.arrayContaining(schema));
+        upgradedSchema.map((row) => ({ ...row, sql: row.sql.replace(/\s+/gu, " ").trim() })),
+      ).toEqual(
+        expect.arrayContaining(
+          schema.map((row) => ({ ...row, sql: row.sql.replace(/\s+/gu, " ").trim() })),
+        ),
+      );
       expect(
         upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
-      ).toHaveLength(schema.length);
+      ).toHaveLength(schema.length + 1);
       expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
         expect.objectContaining({ name: index, unique: 0 }),
       );
-      expect(() => assertJournalSchemaVersion("journal-candidate-v2-indexed", 1)).toThrow(
-        "unsupported SQLite journal format journal-candidate-v2-indexed; binary supports version 1; refusing downgrade",
-      );
+      // The baseline opener's exact object-name whitelist rejects this added index.
+      // This proves its schema boundary, not execution of an older binary.
+      const upgradedNames = upgraded
+        .prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+        .all() as { name: string }[];
+      expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
+        { name: index },
+      ]);
       const plan = upgraded
         .prepare(`EXPLAIN QUERY PLAN ${LATEST_ADMISSION_QUERY}`)
         .all("runtime", "history", "client", "session");

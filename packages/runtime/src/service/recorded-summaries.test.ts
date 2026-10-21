@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 
@@ -97,5 +99,82 @@ it("private summaries page stable identities with current exact admission metada
     expect(await f.journal.lastSequence()).toBe(before);
   } finally {
     await f.close(); // The shared fixture asserts zero provider calls across the real application.
+  }
+});
+
+it("private summaries reject an existing marker with a mismatched admission sequence", async () => {
+  const f = await recordedServiceFixture(
+    "recorded-summaries-mismatch",
+    "client.session.recorded.summaries.page",
+  );
+  const database = new DatabaseSync(join(f.stateDirectory, "journal.sqlite"));
+  try {
+    const admissions = [];
+    for (const sessionId of ["control", "mismatch"]) {
+      const scope = {
+        identity: { ...f.identity, sessionId },
+        clientId: "private-user",
+        submissionId: "saved",
+        profileId: "deleted-profile",
+      };
+      const admission = await f.journal.admit({ scope, payload: { text: sessionId } });
+      await f.journal.conversation.appendRecord({
+        ...scope,
+        recordId: "user",
+        kind: "user-message",
+        content: { text: sessionId },
+      });
+      await f.journal.conversation.completeSubmission(scope);
+      admissions.push({ scope, sequence: admission.sequence });
+    }
+    const [control, mismatch] = admissions;
+    if (!control || !mismatch) throw new Error("expected both completed admissions");
+    const key = [
+      mismatch.scope.identity.runtimeId,
+      mismatch.scope.identity.historyId,
+      mismatch.scope.identity.sessionId,
+      mismatch.scope.clientId,
+      mismatch.scope.submissionId,
+    ];
+    const markerQuery = `SELECT * FROM conversation_submissions_v1
+      WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`;
+    const marker = database.prepare(markerQuery).get(...key);
+    expect(marker).toMatchObject({ admission_sequence: mismatch.sequence, completed: 1 });
+    expect(
+      database
+        .prepare(`UPDATE conversation_submissions_v1 SET admission_sequence = ?
+          WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`)
+        .run(control.sequence, ...key).changes,
+    ).toBe(1);
+    expect(database.prepare(markerQuery).get(...key)).toEqual({
+      ...marker,
+      admission_sequence: control.sequence,
+    });
+    const tables = database
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all() as { name: string }[];
+    const snapshot = () =>
+      tables.map(({ name }) => ({
+        name,
+        rows: database.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(),
+      }));
+    const before = snapshot();
+    expect(await f.peer.pageRecordedSummaries?.()).toEqual({
+      summaries: admissions.map(({ scope, sequence }, index) => ({
+        identity: scope.identity,
+        submissionId: scope.submissionId,
+        admissionSequence: sequence,
+        completion: index === 0 ? "completed" : "unavailable",
+      })),
+      nextCursor: null,
+      truncated: false,
+      metadataTiming: "current-records",
+    });
+    expect(snapshot()).toEqual(before);
+  } finally {
+    database.close();
+    await f.close();
   }
 });
