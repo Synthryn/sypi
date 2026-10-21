@@ -123,7 +123,14 @@ export function stageLocalArtifact(input: {
       const parts = path.split("/");
       for (let index = 0; index < parts.length; index += 1) {
         const component = parts.slice(0, index + 1).join("/");
-        const key = component.normalize("NFD").toUpperCase().toLowerCase().normalize("NFD");
+        // Decompose before casing; lowercase first so ẞ and ß both expand to ss.
+        // Deliberately conservative: this also merges dotless I with ASCII I.
+        const key = component
+          .normalize("NFD")
+          .toLowerCase()
+          .toUpperCase()
+          .toLowerCase()
+          .normalize("NFD");
         const directory = index < parts.length - 1 || entry.type === "Directory";
         const previous = components.get(key);
         if (previous && (previous.path !== component || previous.directory !== directory))

@@ -100,6 +100,14 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
     for (const names of [
       ["worker.js", "WORKER.JS"],
       ["é.js", "e\u0301.js"],
+      ["ß.js", "ẞ.js"],
+      ["Σ.js", "ς.js"],
+      ["K.js", "k.js"],
+      ["ſ.js", "s.js"],
+      ["ﬀ.js", "ff.js"],
+      ["ẞ/worker.js", "ß/other.js"],
+      // Conservative preflight also rejects dotless I, even on filesystems that distinguish it.
+      ["ı.js", "I.js"],
       ["a", "a/worker.js"],
       ["a/worker.js", "a"],
       ["A/worker.js", "a/other.js"],
@@ -184,6 +192,8 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
     chmodSync(directory, 0o700);
     chmodSync(join(directory, "plugin-manifest.json"), 0o600);
     writeFileSync(join(directory, "plugin-manifest.json"), "{}");
+    chmodSync(join(directory, "plugin-manifest.json"), 0o400);
+    chmodSync(directory, 0o500);
     expect(() => stageLocalArtifact(valid)).toThrow("immutable staged package differs");
   } finally {
     writable(root);
