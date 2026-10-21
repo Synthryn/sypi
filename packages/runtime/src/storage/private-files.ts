@@ -110,7 +110,11 @@ function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
   privateDirectory(dirname(path));
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    // Nonblocking open lets a substituted FIFO reach the regular-file refusal.
+    fd = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
   } catch (error) {
     if (errno(error) === "ENOENT") return undefined;
     throw error;

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   linkSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { pathToFileURL } from "node:url";
 import { openPrivateSubdirectory, readPrivateJson, readPrivateUtf8 } from "./private-files.ts";
 
 function createPrivateDirectory(): { root: string; path: string } {
@@ -84,6 +86,53 @@ it("SyPi private UTF8 refuses invalid unsafe and oversized files", () => {
       "private state file must be owner-owned regular mode 0600",
     );
     expect(readFileSync(wrongMode)).toEqual(wrongModeBytes);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("private JSON refuses FIFO state without blocking regular reads", () => {
+  const producer = process.env["SYPI_PRIVATE_FILES_COMPILED_MODULE"];
+  if (!producer) throw new Error("FIFO regression requires the prepared compiled private reader");
+  const { root, path } = createPrivateDirectory();
+  try {
+    const regular = join(path, "regular.json");
+    const fifo = join(path, "fifo.json");
+    writeFileSync(regular, '{"revision":1}\n', { mode: 0o600 });
+    const fixture = spawnSync("/usr/bin/mkfifo", ["-m", "600", fifo], {
+      timeout: 2000,
+      killSignal: "SIGKILL",
+      maxBuffer: 16 * 1024,
+      encoding: "utf8",
+    });
+    expect(fixture.error).toBeUndefined();
+    expect(fixture.signal).toBeNull();
+    expect(fixture.status, fixture.stderr).toBe(0);
+    const reader = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
+import assert from "node:assert/strict";
+import { readPrivateJson } from ${JSON.stringify(pathToFileURL(producer).href)};
+const regular = ${JSON.stringify(regular)};
+const fifo = ${JSON.stringify(fifo)};
+assert.deepEqual(readPrivateJson(regular, 1024), { revision: 1 });
+assert.throws(() => readPrivateJson(fifo, 1024), {
+  name: "TypeError",
+  message: \`private state file must be owner-owned regular mode 0600: \${fifo}\`,
+});
+assert.deepEqual(readPrivateJson(regular, 1024), { revision: 1 });
+process.stdout.write("private FIFO refused\\n");
+`,
+      ],
+      { timeout: 2000, killSignal: "SIGKILL", maxBuffer: 16 * 1024, encoding: "utf8" },
+    );
+    expect(reader.error).toBeUndefined();
+    expect(reader.signal).toBeNull();
+    expect(reader.status, reader.stderr).toBe(0);
+    expect(reader.stdout).toBe("private FIFO refused\n");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
