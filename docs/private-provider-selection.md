@@ -73,3 +73,10 @@ organization-header routing are unsupported. No new output-token controls or
 limits are inferred from the provider's conflicting token documentation.
 
 See the [GMI Cloud LLM API reference](https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference).
+
+## Private captured MCP tools
+
+`prepareModernHttpGeneration` captures explicitly selected `2026-07-28` discovery
+and tool schemas over the private loopback HTTP transport. It excludes invalid
+header annotations, bounds listing, and fences factories with live authority.
+Server-reported identity remains display data, not an authority grant.
