@@ -51,6 +51,7 @@ try {
   }
   mkdirSync(PACKAGE_DESTINATION, { recursive: true });
   run("tsc", ["-p", "tsconfig.build.json"]);
+  run("tsc", ["-p", "tsconfig.sdk.json"]);
   rewriteWorkerUrl();
   pack();
   const archive = packPath();

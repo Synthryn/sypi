@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "./dist",
+    "rootDir": ".",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "skipLibCheck": false
+  },
+  "files": [
+    "packages/plugin-sdk/src/protocol.ts",
+    "packages/plugin-sdk/src/host.ts",
+    "packages/plugin-sdk/src/hooks.ts",
+    "packages/plugin-sdk/src/contributions.ts",
+    "packages/plugin-sdk/src/client.ts"
+  ],
+  "include": [],
+  "exclude": ["**/*.test.ts", "**/*.native-test.ts", "bench/**", "test/**", "tests/**"]
+}

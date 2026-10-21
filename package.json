@@ -11,6 +11,28 @@
     "README.md"
   ],
   "type": "module",
+  "exports": {
+    "./sdk/protocol": {
+      "types": "./dist/packages/plugin-sdk/src/protocol.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/protocol.js"
+    },
+    "./sdk/host": {
+      "types": "./dist/packages/plugin-sdk/src/host.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/host.js"
+    },
+    "./sdk/hooks": {
+      "types": "./dist/packages/plugin-sdk/src/hooks.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/hooks.js"
+    },
+    "./sdk/contributions": {
+      "types": "./dist/packages/plugin-sdk/src/contributions.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/contributions.js"
+    },
+    "./sdk/client": {
+      "types": "./dist/packages/plugin-sdk/src/client.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/client.js"
+    }
+  },
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "build": "node scripts/build.mjs",

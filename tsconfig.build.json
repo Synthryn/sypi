@@ -12,6 +12,7 @@
     "packages/protocol/src/**/*.ts",
     "packages/runtime/src/**/*.ts",
     "packages/client/src/**/*.ts",
+    "packages/plugin-sdk/src/**/*.ts",
     "apps/tui/src/**/*.ts",
     "apps/tui/src/**/*.tsx"
   ],

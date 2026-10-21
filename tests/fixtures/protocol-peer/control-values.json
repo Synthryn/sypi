@@ -1,0 +1,116 @@
+[
+  {
+    "name": "detach",
+    "operation": "request",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"first\"}}\n"
+  },
+  {
+    "name": "unsubscribe",
+    "operation": "request",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.unsubscribe\",\"params\":{\"subscriptionId\":\"second\"}}\n"
+  },
+  {
+    "name": "escaped equivalent key",
+    "operation": "request",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"\\u0069d\":\"request\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"first\"}}\n"
+  },
+  {
+    "name": "duplicate decoded key",
+    "operation": "request",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"first\",\"\\u0069d\":\"second\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"first\"}}\n"
+  },
+  {
+    "name": "valid UTF8",
+    "operation": "request",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"paired-😀\"}}\n"
+  },
+  { "name": "malformed split UTF8", "operation": "request", "accepted": false, "hex": "c3280a" },
+  { "name": "truncated UTF8", "operation": "request", "accepted": false, "hex": "f09f980a" },
+  {
+    "name": "extra key",
+    "operation": "request",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"first\",\"extra\":false}}\n"
+  },
+  {
+    "name": "missing attachment",
+    "operation": "request",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.detach\",\"params\":{}}\n"
+  },
+  {
+    "name": "false is present",
+    "operation": "replay",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"result\":{\"kind\":\"events\",\"identity\":{\"runtimeId\":\"runtime\",\"historyId\":\"history\",\"sessionId\":\"session\"},\"events\":[],\"cursor\":\"0\",\"more\":false}}\n"
+  },
+  {
+    "name": "absent is not false",
+    "operation": "replay",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"result\":{\"kind\":\"events\",\"identity\":{\"runtimeId\":\"runtime\",\"historyId\":\"history\",\"sessionId\":\"session\"},\"events\":[],\"cursor\":\"0\"}}\n"
+  },
+  {
+    "name": "noncanonical cursor",
+    "operation": "replay",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"result\":{\"kind\":\"events\",\"identity\":{\"runtimeId\":\"runtime\",\"historyId\":\"history\",\"sessionId\":\"session\"},\"events\":[],\"cursor\":\"00\",\"more\":false}}\n"
+  },
+  {
+    "name": "safe integer bound",
+    "operation": "failure",
+    "accepted": true,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"error\":{\"code\":9007199254740991,\"message\":\"inert\"}}\n"
+  },
+  {
+    "name": "unsafe integer",
+    "operation": "failure",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"error\":{\"code\":9007199254740992,\"message\":\"inert\"}}\n"
+  },
+  {
+    "name": "nonfinite",
+    "operation": "failure",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"error\":{\"code\":NaN,\"message\":\"inert\"}}\n"
+  },
+  {
+    "name": "overflow number",
+    "operation": "failure",
+    "accepted": false,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"error\":{\"code\":1e400,\"message\":\"inert\"}}\n"
+  },
+  {
+    "name": "oversized frame",
+    "operation": "request",
+    "accepted": false,
+    "padding": 1100,
+    "raw": "{\"jsonrpc\":\"2.0\",\"id\":\"request\",\"method\":\"client.session.detach\",\"params\":{\"attachmentId\":\"first\"}}\n"
+  },
+  {
+    "name": "protocol 1.0",
+    "operation": "handshake",
+    "accepted": true,
+    "major": 1,
+    "requiredFeatures": ["core.session.v1"]
+  },
+  {
+    "name": "incompatible protocol",
+    "operation": "handshake",
+    "accepted": false,
+    "major": 2,
+    "requiredFeatures": ["core.session.v1"]
+  },
+  {
+    "name": "unknown required feature",
+    "operation": "handshake",
+    "accepted": false,
+    "major": 1,
+    "requiredFeatures": ["unknown-required"]
+  }
+]

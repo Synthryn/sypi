@@ -1,0 +1,90 @@
+# Provisional data SDK
+
+The private `sypi` package exposes five ESM-only, Node-only entrypoints:
+
+| Import                   | Purpose                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `sypi/sdk/protocol`      | Public session types, canonical codecs, handshake negotiation and client-node guards |
+| `sypi/sdk/host`          | Host envelope types, framing and negotiation (data only)                             |
+| `sypi/sdk/hooks`         | Hook input/output types, validation and capture                                      |
+| `sypi/sdk/contributions` | Contribution descriptors, negotiation and snapshot codecs                            |
+| `sypi/sdk/client`        | Transport-free `PublicExchange` and `PublicExchangeFailure`                          |
+
+These exports are provisional, not a permanent compatibility commitment. Package
+version `0.5.0` is not the product Alpha target `0.1.0` or the negotiated core wire
+version `1.0`. Host, hooks and contributions negotiate their own versions/features.
+Unknown required features and incompatible versions are rejected, not silently
+downgraded. Publication remains separately authorized; this package stays private.
+
+```ts
+import { PublicExchange } from "sypi/sdk/client";
+import { encodePublicResult, parsePublicRequest } from "sypi/sdk/protocol";
+
+const exchange = new PublicExchange();
+const pending = exchange.prepare("client.session.detach", { attachmentId: "first" });
+const request = parsePublicRequest(pending.frame);
+// Inert example response, not a connection to a running host.
+exchange.receive(encodePublicResult("client.session.detach", request.id, { status: "detached" }));
+const result = await pending.result;
+exchange.close();
+```
+
+Callers supply transport, authenticated identity and authority. This SDK starts no
+host, installs or activates no plugin, registers no callbacks and grants no
+permissions. `close()` rejects pending promises; it is not remote cancellation or
+descendant cleanup. The exchange bounds pending requests and uses the existing
+canonical method-specific schemas. Invalid replies do not consume pending work.
+Local transport, credentials, runtime admission/issuer, storage, installers, failure
+projection and history helpers are not exported. Root imports and undocumented deep
+imports (including `sypi/dist/...`) are now rejected by package exports. Declaration
+support modules in the archive are not supported entrypoints.
+
+## Build and external consumer qualification
+
+Use prepared Node `>=22.23.2 <23`, the repository's installed TypeScript, and matching
+`@types/node` declarations for consumer development. The codecs use Node builtins
+and `Buffer`; browser and CommonJS compatibility are not promised.
+
+`npm run build` is the canonical build/pack command. It emits application JavaScript,
+then `tsc -p tsconfig.sdk.json` emits only the five barrels' declaration closure,
+then packs `.cache/package/sypi-0.5.0.tgz`. The archive remains the existing application
+artifact with bundled SyTUI dependencies, not an isolated lightweight SDK.
+
+Copy `tests/fixtures/sdk-consumer` to an external scratch directory. Install the
+exact local archive there with `npm install --offline --ignore-scripts --no-audit
+--no-fund /absolute/path/to/sypi-0.5.0.tgz`. Prepare matching Node type declarations
+there without workspace links, source paths or ambient shims. Set `PREPARED_NODE`,
+`PREPARED_TSC` and `SDK_CONSUMER` to absolute paths, then run:
+
+```sh
+"$PREPARED_NODE" "$PREPARED_TSC" -p "$SDK_CONSUMER/tsconfig.json" --noEmit --module NodeNext --moduleResolution NodeNext --skipLibCheck false
+"$PREPARED_NODE" "$PREPARED_TSC" -p "$SDK_CONSUMER/tsconfig.json" --noEmit --module ESNext --moduleResolution Bundler --skipLibCheck false
+"$PREPARED_NODE" "$SDK_CONSUMER/consumer.mjs"
+```
+
+Both compiler modes use the same fixture and archive. Consumed `@ts-expect-error`
+controls reject invalid detach parameters and method-specific results. The real
+ESM fixture asserts out-of-order replies, preservation of pending work after a
+wrong result, all five entrypoint resolutions and deep-import refusal before
+printing `SDK_DATA_COHORT_OK`. Record archive and fixture hashes with results.
+
+The maintained language-neutral corpus is
+`tests/fixtures/protocol-peer/control-values.json`. From the repository, select:
+
+```sh
+"$PREPARED_NODE" scripts/test.mjs --process-scope group --files packages/plugin-sdk/src/protocol-peer.test.ts --case "packed SDK data consumer and Python peer preserve canonical framing" --external-inputs .cache/external-inputs.json --deadline-ms 120000
+python3 tests/fixtures/protocol-peer/peer.py tests/fixtures/protocol-peer/control-values.json
+```
+
+Build first: the selected test imports built package exports, never private source
+paths. It uses canonical TypeScript codecs as the oracle for accepted logical values
+and refusals; it does not launch Python or a compiler. Python is a separately run,
+stdlib-only fixture for this bounded corpus, not a canonical production validator.
+Both exercise legal controls, false versus absent, decoded duplicate keys, safe
+numbers, canonical cursors, strict UTF-8, negotiation rejection and frame limits.
+
+This TypeScript/Python data cohort does **not** prove Rust conformance, other-language
+support, real host register/invoke/cancel, live enable/disable/swap, authentication,
+permission enforcement, generation fencing or resource cleanup. Those proofs and
+per-platform security qualification remain separate required work. No compatibility
+freeze, activation, remote actuation, release or publication is authorized here.
