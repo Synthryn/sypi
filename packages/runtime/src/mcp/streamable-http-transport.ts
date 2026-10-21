@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createParser } from "eventsource-parser";
 import {
   parseRpcEnvelope,
@@ -8,6 +9,9 @@ import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 
 const PROTOCOL_VERSION = "2025-11-25";
+const MODERN_PROTOCOL_VERSION = "2026-07-28";
+const VERSION_META = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities";
 const MAX_RESPONSE_BYTES = MAX_CONTROL_FRAME_BYTES * 4;
 const MAX_SSE_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES * 4;
 const MAX_SSE_LINE_BYTES = MAX_CONTROL_FRAME_BYTES;
@@ -31,7 +35,7 @@ export interface StatelessHttpTransportLimits {
 }
 
 export interface StatelessHttpTransportOptions {
-  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly protocolVersion: typeof PROTOCOL_VERSION | typeof MODERN_PROTOCOL_VERSION;
   /** Captured endpoint; only canonical literal loopback HTTP addresses are accepted. */
   readonly endpoint: string;
   readonly fetch: (input: string, init: RequestInit) => Promise<Response>;
@@ -183,13 +187,33 @@ function mediaType(response: Response): string {
   return (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
+function headerValue(value: string): string {
+  if (
+    /^[\t\x20-\x7e]*$/u.test(value) &&
+    value.trim() === value &&
+    !(value.startsWith("=?base64?") && value.endsWith("?="))
+  ) {
+    return value;
+  }
+  return "=?base64?" + Buffer.from(value, "utf8").toString("base64") + "?=";
+}
+
+function objectValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** Modern wire only: callers supply per-request metadata; no lifecycle, discovery, or replay. */
 export function createStatelessHttpTransport(
   options: StatelessHttpTransportOptions,
 ): CurrentMcpTransport {
-  if (options.protocolVersion !== PROTOCOL_VERSION) {
-    throw new TypeError("MCP HTTP transport requires an explicit 2025-11-25 protocol selection");
+  const { protocolVersion, signal, isCurrentAuthority, fetch } = options;
+  const modern = protocolVersion === MODERN_PROTOCOL_VERSION;
+  if (protocolVersion !== PROTOCOL_VERSION && !modern) {
+    throw new TypeError("MCP HTTP transport requires an explicit supported protocol selection");
   }
-  if (!options.signal || typeof options.isCurrentAuthority !== "function") {
+  if (!signal || typeof isCurrentAuthority !== "function") {
     throw new TypeError("MCP HTTP transport requires live authority and abort inputs");
   }
   const endpoint = loopbackEndpoint(options.endpoint);
@@ -218,7 +242,7 @@ export function createStatelessHttpTransport(
     if (stopped) return;
     stopped = error;
     clearTimeout(lifetime);
-    options.signal.removeEventListener("abort", onAbort);
+    signal.removeEventListener("abort", onAbort);
     requestController.abort(error);
     for (const reader of readers) cancelReader(reader, error);
     readers.clear();
@@ -233,26 +257,26 @@ export function createStatelessHttpTransport(
     for (const receiver of receivers.splice(0)) receiver.reject(error);
     rejectStopped(error);
   };
-  const onAbort = () => terminate(abortError(options.signal));
+  const onAbort = () => terminate(abortError(signal));
   const lifetime = setTimeout(
     () => terminate(new Error("MCP HTTP transport exceeded its lifetime")),
     limits.maxLifetimeMs,
   );
-  options.signal.addEventListener("abort", onAbort, { once: true });
-  if (options.signal.aborted) onAbort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) onAbort();
 
   const raceStopped = <T>(promise: Promise<T>): Promise<T> =>
     Promise.race([promise, stoppedPromise]);
   const assertCurrent = () => {
     if (stopped) throw stopped;
-    if (options.signal.aborted) {
-      const error = abortError(options.signal);
+    if (signal.aborted) {
+      const error = abortError(signal);
       terminate(error);
       throw error;
     }
     let current = false;
     try {
-      current = options.isCurrentAuthority();
+      current = isCurrentAuthority();
     } catch {
       current = false;
     }
@@ -294,6 +318,9 @@ export function createStatelessHttpTransport(
 
   const acceptMessage = (message: RpcEnvelope, frame: Uint8Array, ownerRequest: string) => {
     assertCurrent();
+    if (modern && clientResponses.has(ownerRequest)) {
+      stopWith(new TypeError("MCP HTTP stream sent a message after its final response"));
+    }
     if (message.kind === "response") {
       const key = rpcIdKey(message.id);
       if (
@@ -306,6 +333,9 @@ export function createStatelessHttpTransport(
       }
       clientResponses.add(key);
     } else if (message.kind === "request") {
+      if (modern) {
+        stopWith(new TypeError("Modern MCP HTTP does not accept independent server requests"));
+      }
       const key = rpcIdKey(message.id);
       if (serverRequests.has(key) || serverRequests.size >= limits.maxActiveRequests) {
         stopWith(
@@ -449,6 +479,12 @@ export function createStatelessHttpTransport(
         }
         rawBytes += next.value.byteLength;
         feed(decoder.decode(next.value, { stream: true }));
+        if (modern && clientResponses.has(ownerRequest)) {
+          cancelReader(reader, new Error("MCP HTTP request response completed"));
+          clientRequests.delete(ownerRequest);
+          clientResponses.delete(ownerRequest);
+          return;
+        }
       }
     } catch (error) {
       stopWith(asError(error));
@@ -475,20 +511,61 @@ export function createStatelessHttpTransport(
       throw new TypeError("MCP HTTP server issued an unsupported session ID");
     }
     const peerVersion = response.headers.get("mcp-protocol-version");
-    if (peerVersion !== null && peerVersion !== PROTOCOL_VERSION) {
+    if (peerVersion !== null && peerVersion !== protocolVersion) {
       throw new TypeError("MCP HTTP server returned a different protocol version");
     }
+  };
+
+  const fenceResponse = (response: Response): Response => {
+    if (stopped) void response.body?.cancel(stopped).catch(() => undefined);
+    return response;
   };
 
   const send = async (frame: Uint8Array): Promise<void> => {
     assertCurrent();
     const message = parseRpcEnvelope(frame);
+    const body = new TextDecoder("utf-8", { fatal: true }).decode(frame);
     if (
       message.kind !== "request" &&
       message.kind !== "notification" &&
       message.kind !== "response"
     ) {
       throw new TypeError("MCP HTTP transport cannot send a JSON-RPC error envelope");
+    }
+    const headers: Record<string, string> = {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      "mcp-protocol-version": protocolVersion,
+    };
+    if (modern) {
+      // Per-request cancellation is deliberately refused; close/abort never claims remote rollback.
+      if (message.kind !== "request" || message.method === "initialize") {
+        throw new TypeError(
+          "Modern MCP HTTP requires requests, not legacy initialization or control",
+        );
+      }
+      const params = objectValue(message.params);
+      const meta = objectValue(params?.["_meta"]);
+      if (meta?.[VERSION_META] !== protocolVersion || !objectValue(meta[CAPABILITIES_META])) {
+        throw new TypeError(
+          "Modern MCP HTTP requires matching version and client capabilities metadata",
+        );
+      }
+      if (!/^[\t\x20-\x7e]+$/u.test(message.method) || message.method.trim() !== message.method) {
+        throw new TypeError("MCP HTTP method cannot be represented as a plain ASCII header");
+      }
+      headers["mcp-method"] = message.method;
+      if (
+        message.method === "tools/call" ||
+        message.method === "prompts/get" ||
+        message.method === "resources/read"
+      ) {
+        const name = params?.[message.method === "resources/read" ? "uri" : "name"];
+        if (typeof name !== "string") {
+          throw new TypeError("MCP HTTP mirrored name must be a string");
+        }
+        headers["mcp-name"] = headerValue(name);
+      }
     }
 
     let requestKey: string | undefined;
@@ -519,21 +596,18 @@ export function createStatelessHttpTransport(
       activeControlPosts++;
     }
     let responseStreamOwnsPost = false;
+    let response: Response | undefined;
     try {
       assertCurrent();
-      const response = await raceStopped(
-        options.fetch(endpoint, {
+      response = await raceStopped(
+        fetch(endpoint, {
           method: "POST",
-          headers: {
-            accept: "application/json, text/event-stream",
-            "content-type": "application/json",
-            "mcp-protocol-version": options.protocolVersion,
-          },
-          body: new TextDecoder("utf-8", { fatal: true }).decode(frame),
+          headers,
+          body,
           credentials: "omit",
           redirect: "error",
           signal: requestController.signal,
-        }),
+        }).then(fenceResponse),
       );
       assertCurrent();
       validateResponse(response);
@@ -549,7 +623,8 @@ export function createStatelessHttpTransport(
         if (serverResponseKey !== undefined) serverRequests.delete(serverResponseKey);
         return;
       }
-      if (response.status !== 200) {
+      const modernHttpError = modern && (response.status === 400 || response.status === 404);
+      if (response.status !== 200 && !modernHttpError) {
         throw new TypeError("MCP HTTP request did not receive a 200 response");
       }
       if (requestKey === undefined) {
@@ -567,6 +642,16 @@ export function createStatelessHttpTransport(
           throw new TypeError("MCP HTTP JSON response was not valid UTF-8", { cause: error });
         }
         const normalized = normalizeRpc(text);
+        if (
+          modernHttpError &&
+          (normalized.message.kind !== "response" ||
+            !("error" in normalized.message) ||
+            !(response.status === 400
+              ? [-32020, -32021, -32022].includes(normalized.message.error.code)
+              : normalized.message.error.code === -32601))
+        ) {
+          throw new TypeError("MCP HTTP error response was not a recognized modern error");
+        }
         acceptMessage(normalized.message, normalized.frame, requestKey);
         if (!clientResponses.has(requestKey)) {
           throw new TypeError("MCP HTTP JSON response omitted its correlated result");
@@ -574,6 +659,9 @@ export function createStatelessHttpTransport(
         clientRequests.delete(requestKey);
         clientResponses.delete(requestKey);
         return;
+      }
+      if (modernHttpError) {
+        throw new TypeError("MCP HTTP error response requires correlated JSON");
       }
       if (type !== "text/event-stream" || !response.body) {
         throw new TypeError("MCP HTTP server returned an unsupported response media type");
@@ -584,6 +672,9 @@ export function createStatelessHttpTransport(
       });
       void processing;
     } catch (error) {
+      if (response?.body && !response.body.locked) {
+        void response.body.cancel(asError(error)).catch(() => undefined);
+      }
       if (!stopped) terminate(asError(error));
       throw stopped ?? asError(error);
     } finally {
@@ -600,6 +691,9 @@ export function createStatelessHttpTransport(
       if (queued) {
         queuedBytes -= queued.frame.byteLength;
         return Promise.resolve(queued.frame);
+      }
+      if (modern && receivers.length >= limits.maxActiveRequests) {
+        stopWith(new RangeError("MCP HTTP transport exceeded its pending receive limit"));
       }
       const receiver = deferred<Uint8Array>();
       receivers.push(receiver);

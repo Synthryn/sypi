@@ -1,15 +1,18 @@
 import { expect, it } from "vitest";
 import {
+  encodeRpcNotification,
   encodeRpcRequest,
   encodeRpcResponse,
   parseRpcEnvelope,
   type RpcEnvelope,
   type RpcId,
+  type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
 import { initializeCurrentMcp, type CurrentMcpTransport } from "./current-lifecycle.ts";
 import {
   createStatelessHttpTransport,
   type StatelessHttpTransportLimits,
+  type StatelessHttpTransportOptions,
 } from "./streamable-http-transport.ts";
 import { CurrentMcpCatalogue, type CurrentMcpCatalogueScope } from "./tool-catalogue.ts";
 
@@ -472,3 +475,599 @@ function deferred<T>(): { readonly promise: Promise<T>; resolve(value: T): void 
   });
   return { promise, resolve };
 }
+
+const MODERN_META = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
+function modernRequest(method: string, id: RpcId, params: Record<string, string> = {}): Uint8Array {
+  return encodeRpcRequest(method, id, { ...params, _meta: MODERN_META });
+}
+
+function modernTransport(
+  fetch: StatelessHttpTransportOptions["fetch"],
+  overrides: Partial<StatelessHttpTransportOptions> = {},
+): CurrentMcpTransport {
+  return createStatelessHttpTransport({
+    protocolVersion: "2026-07-28",
+    endpoint: "http://127.0.0.1:43123/mcp",
+    fetch,
+    signal: new AbortController().signal,
+    isCurrentAuthority: () => true,
+    limits: LIMITS,
+    ...overrides,
+  });
+}
+
+it("modern HTTP mirrors request metadata and encoded names without sessions or legacy initialization", async () => {
+  const calls: string[] = [];
+  const fetch: StatelessHttpTransportOptions["fetch"] = async (endpoint, init) => {
+    expect(endpoint).toBe("http://127.0.0.1:43123/mcp");
+    expect(init).toMatchObject({ method: "POST", credentials: "omit", redirect: "error" });
+    const headers = new Headers(init.headers);
+    expect(headers.get("accept")).toBe("application/json, text/event-stream");
+    expect(headers.get("content-type")).toBe("application/json");
+    for (const forbidden of ["authorization", "cookie", "mcp-session-id", "last-event-id"]) {
+      expect(headers.has(forbidden)).toBe(false);
+    }
+    if (typeof init.body !== "string") throw new Error("missing request body");
+    const message = parseRpcEnvelope(encoder.encode(init.body));
+    if (message.kind !== "request") throw new Error("unexpected legacy control");
+    calls.push(message.method);
+    expect(headers.get("mcp-protocol-version")).toBe("2026-07-28");
+    expect(headers.get("mcp-method")).toBe(message.method);
+    expect(message.params).toMatchObject({ _meta: MODERN_META });
+    expect((message.params as Record<string, unknown>)["_meta"]).toEqual(MODERN_META);
+    const names: Record<string, string | null> = {
+      "tools/call": "=?base64?SGVsbG8sIOS4lueVjA==?=",
+      "resources/read": "file:///project/config.json",
+      "prompts/get": "=?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?=",
+      "server/discover": null,
+    };
+    expect(headers.get("mcp-name")).toBe(names[message.method]);
+    return new Response(
+      wireJson(encodeRpcResponse(message.id, { result: { resultType: "complete" } })),
+      {
+        headers: { "content-type": "application/json", "mcp-protocol-version": "2026-07-28" },
+      },
+    );
+  };
+  const real = modernTransport(fetch);
+  try {
+    for (const [method, params] of [
+      ["tools/call", { name: "Hello, 世界" }],
+      ["resources/read", { uri: "file:///project/config.json" }],
+      ["prompts/get", { name: "=?base64?literal?=" }],
+      ["server/discover", {}],
+    ] as const) {
+      await real.send(modernRequest(method, method, params));
+      expect(parseRpcEnvelope(await real.receive())).toMatchObject({
+        kind: "response",
+        id: method,
+        result: { resultType: "complete" },
+      });
+    }
+    expect(calls).toEqual(["tools/call", "resources/read", "prompts/get", "server/discover"]);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP encodes whitespace and control names without header injection", async () => {
+  const observed: string[] = [];
+  const real = modernTransport(async (_endpoint, init) => {
+    observed.push(new Headers(init.headers).get("mcp-name") ?? "");
+    return new Response(wireJson(encodeRpcResponse(observed.length, { result: {} })), {
+      headers: { "content-type": "application/json" },
+    });
+  });
+  try {
+    await real.send(modernRequest("tools/call", 1, { name: " padded " }));
+    await real.send(modernRequest("tools/call", 2, { name: "line1\nline2" }));
+    expect(observed).toEqual(["=?base64?IHBhZGRlZCA=?=", "=?base64?bGluZTEKbGluZTI=?="]);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP refuses missing or conflicting metadata and legacy control before any POST", async () => {
+  let calls = 0;
+  const real = modernTransport(async () => {
+    calls++;
+    return new Response(wireJson(encodeRpcResponse("permitted", { result: {} })), {
+      headers: { "content-type": "application/json" },
+    });
+  });
+  try {
+    for (const params of [
+      undefined,
+      {},
+      { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+      { _meta: { "io.modelcontextprotocol/clientCapabilities": {} } },
+      { _meta: { ...MODERN_META, "io.modelcontextprotocol/protocolVersion": "2025-11-25" } },
+      { _meta: { ...MODERN_META, "io.modelcontextprotocol/clientCapabilities": [] } },
+    ] satisfies (RpcParams | undefined)[]) {
+      await expect(real.send(encodeRpcRequest("tools/list", "rejected", params))).rejects.toThrow(
+        "matching version and client capabilities metadata",
+      );
+    }
+    for (const frame of [
+      modernRequest("initialize", "init"),
+      encodeRpcNotification("notifications/initialized"),
+      encodeRpcNotification("notifications/cancelled", { requestId: "permitted" }),
+      encodeRpcResponse("server-request", { result: {} }),
+    ]) {
+      await expect(real.send(frame)).rejects.toThrow("not legacy initialization or control");
+    }
+    await expect(real.send(modernRequest("tools/call", "missing-name"))).rejects.toThrow(
+      "mirrored name must be a string",
+    );
+    await expect(real.send(modernRequest("bad\nmethod", "bad-method"))).rejects.toThrow(
+      "plain ASCII",
+    );
+    expect(calls).toBe(0);
+    await real.send(modernRequest("tools/list", "permitted"));
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "permitted", result: {} });
+    expect(calls).toBe(1);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP receives request-scoped SSE and closes a final response without reconnecting", async () => {
+  let calls = 0;
+  const cancelled = deferred<void>();
+  const real = modernTransport(
+    async (_endpoint, init) => {
+      calls++;
+      expect(new Headers(init.headers).has("last-event-id")).toBe(false);
+      if (typeof init.body !== "string") throw new Error("missing request body");
+      const message = parseRpcEnvelope(encoder.encode(init.body));
+      if (message.kind !== "request") throw new Error("expected request");
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            enqueueSplit(
+              controller,
+              ": keepalive\r\n\r\n" +
+                sse(encodeRpcNotification("notifications/message", { level: "info", data: "🛰" })) +
+                sse(encodeRpcResponse(message.id, { result: { resultType: "complete" } })),
+            );
+          },
+          cancel() {
+            cancelled.resolve();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+    { limits: { ...LIMITS, maxActiveRequests: 1 } },
+  );
+  try {
+    await real.send(modernRequest("tools/list", "stream"));
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({
+      kind: "notification",
+      method: "notifications/message",
+    });
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "stream" });
+    await cancelled.promise;
+    // A new explicit request is permitted after the old response stream is closed.
+    await real.send(modernRequest("tools/list", "next"));
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({
+      kind: "notification",
+      method: "notifications/message",
+    });
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "next" });
+    expect(calls).toBe(2);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP rejects independent server requests and cross-request or duplicate SSE responses", async () => {
+  for (const text of [
+    sse(encodeRpcRequest("ping", "server-request")),
+    sse(encodeRpcResponse("other", { result: {} })),
+    sse(encodeRpcResponse("owner", { result: {} })) +
+      sse(encodeRpcResponse("owner", { result: {} })),
+  ]) {
+    let calls = 0;
+    let cancelled = 0;
+    const cancellation = deferred<void>();
+    const real = modernTransport(async () => {
+      calls++;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(text));
+          },
+          cancel() {
+            cancelled++;
+            cancellation.resolve();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    try {
+      await real.send(modernRequest("tools/list", "owner"));
+      await cancellation.promise;
+      await expect(async () => real.receive()).rejects.toThrow(
+        /independent server requests|mismatched|after its final response/,
+      );
+      expect(calls).toBe(1);
+      expect(cancelled).toBe(1);
+    } finally {
+      real.close();
+    }
+  }
+});
+
+it("modern HTTP retains correlated recognized HTTP errors and never retries tool effects", async () => {
+  for (const [status, code, data] of [
+    [400, -32020, { header: "Mcp-Name" }],
+    [400, -32021, { requiredCapabilities: { sampling: {} } }],
+    [400, -32022, { supported: ["2025-11-25"], requested: "2026-07-28" }],
+    [404, -32601, {}],
+  ] as const) {
+    let calls = 0;
+    const error = { code, message: "explicit modern failure", data };
+    const real = modernTransport(async () => {
+      calls++;
+      return new Response(wireJson(encodeRpcResponse("effect", { error })), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    try {
+      await real.send(modernRequest("tools/call", "effect", { name: "effect" }));
+      expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "effect", error });
+      await expect(
+        real.send(modernRequest("tools/call", "effect", { name: "effect" })),
+      ).rejects.toThrow(/reused/);
+      expect(calls).toBe(1);
+    } finally {
+      real.close();
+    }
+  }
+});
+
+it("modern HTTP bounds error bodies and refuses uncorrelated or unrecognized HTTP failures", async () => {
+  for (const [body, status, maximum, expected] of [
+    [
+      wireJson(encodeRpcResponse("wrong", { error: { code: -32022, message: "wrong ID" } })),
+      400,
+      1_000,
+      /mismatched/,
+    ],
+    [
+      wireJson(encodeRpcResponse(null, { error: { code: -32022, message: "no ID" } })),
+      400,
+      1_000,
+      /recognized modern error/,
+    ],
+    [
+      wireJson(encodeRpcResponse("owner", { error: { code: -32600, message: "legacy" } })),
+      400,
+      1_000,
+      /recognized modern error/,
+    ],
+    [wireJson(encodeRpcResponse("owner", { result: {} })), 400, 1_000, /recognized modern error/],
+    ["x".repeat(129), 400, 128, /raw byte limit/],
+    ["{}", 503, 1_000, /200 response/],
+  ] as const) {
+    let calls = 0;
+    const real = modernTransport(
+      async () => {
+        calls++;
+        return new Response(body, { status, headers: { "content-type": "application/json" } });
+      },
+      { limits: { ...LIMITS, maxResponseBytes: maximum } },
+    );
+    try {
+      await expect(
+        real.send(modernRequest("tools/call", "owner", { name: "effect" })),
+      ).rejects.toThrow(expected);
+      expect(calls).toBe(1);
+    } finally {
+      real.close();
+    }
+  }
+});
+
+it("modern HTTP captures endpoint version fetch signal authority and limits once", async () => {
+  const abort = new AbortController();
+  let current = true;
+  let calls = 0;
+  const limits = { ...LIMITS };
+  const options = {
+    protocolVersion: "2026-07-28" as StatelessHttpTransportOptions["protocolVersion"],
+    endpoint: "http://127.0.0.1:43123/mcp",
+    signal: abort.signal,
+    isCurrentAuthority: () => current,
+    limits,
+    fetch: async (endpoint: string, init: RequestInit) => {
+      calls++;
+      expect(endpoint).toBe("http://127.0.0.1:43123/mcp");
+      expect(new Headers(init.headers).get("mcp-protocol-version")).toBe("2026-07-28");
+      if (typeof init.body !== "string") throw new Error("missing request body");
+      const message = parseRpcEnvelope(encoder.encode(init.body));
+      if (message.kind !== "request") throw new Error("expected request");
+      return new Response(wireJson(encodeRpcResponse(message.id, { result: {} })), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  const real = createStatelessHttpTransport(options);
+  options.protocolVersion = "2025-11-25";
+  options.endpoint = "http://127.0.0.2:43123/other";
+  options.signal = new AbortController().signal;
+  options.isCurrentAuthority = () => true;
+  options.fetch = async () => {
+    throw new Error("replacement fetch");
+  };
+  limits.maxQueuedFrames = 1;
+  try {
+    await real.send(modernRequest("tools/list", "captured"));
+    await real.send(modernRequest("tools/list", "captured-again"));
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "captured" });
+    current = false;
+    expect(() => real.receive()).toThrow("authority is no longer current");
+    await expect(real.send(modernRequest("tools/list", "revoked"))).rejects.toThrow("authority");
+    expect(calls).toBe(2);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP fences abort close and revocation during fetch and stream delivery", async () => {
+  for (const fence of ["abort", "close", "revoke"] as const) {
+    const abort = new AbortController();
+    let current = true;
+    let calls = 0;
+    const response = deferred<Response>();
+    let requestSignal: AbortSignal | null | undefined;
+    const overrides = { signal: abort.signal, isCurrentAuthority: () => current };
+    const real = modernTransport(async (_endpoint, init) => {
+      calls++;
+      requestSignal = init.signal;
+      return response.promise;
+    }, overrides);
+    overrides.signal = new AbortController().signal;
+    overrides.isCurrentAuthority = () => true;
+    const pending = real.send(modernRequest("tools/call", "owner", { name: "effect" }));
+    if (fence === "abort") abort.abort(new Error("owner aborted"));
+    else if (fence === "close") real.close();
+    else current = false;
+    response.resolve(
+      new Response(wireJson(encodeRpcResponse("owner", { result: {} })), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await expect(pending).rejects.toThrow(/aborted|closed|authority/);
+    expect(requestSignal?.aborted).toBe(true);
+    await expect(real.send(modernRequest("tools/list", "late"))).rejects.toThrow(
+      /aborted|closed|authority/,
+    );
+    expect(() => real.receive()).toThrow(/aborted|closed|authority/);
+    expect(calls).toBe(1);
+    real.close();
+  }
+
+  for (const fence of ["abort", "close", "revoke"] as const) {
+    const abort = new AbortController();
+    const cancelled = deferred<void>();
+    let current = true;
+    let calls = 0;
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const real = modernTransport(
+      async () => {
+        calls++;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(value) {
+              controller = value;
+            },
+            cancel() {
+              cancelled.resolve();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+      { signal: abort.signal, isCurrentAuthority: () => current },
+    );
+    await real.send(modernRequest("tools/list", "stream"));
+    await expect(
+      real.send(
+        encodeRpcNotification("notifications/cancelled", {
+          requestId: "stream",
+        }),
+      ),
+    ).rejects.toThrow("not legacy initialization or control");
+    controller.enqueue(
+      encoder.encode(
+        sse(
+          encodeRpcNotification("notifications/message", {
+            data: "stream still usable after unsupported cancellation",
+          }),
+        ),
+      ),
+    );
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ kind: "notification" });
+    const receive = real.receive();
+    if (fence === "abort") abort.abort(new Error("stream aborted"));
+    else if (fence === "close") real.close();
+    else {
+      current = false;
+      controller.enqueue(encoder.encode(sse(encodeRpcResponse("stream", { result: {} }))));
+    }
+    await expect(receive).rejects.toThrow(/aborted|closed|authority/);
+    await cancelled.promise;
+    expect(() =>
+      controller.enqueue(encoder.encode(sse(encodeRpcResponse("stream", { result: {} })))),
+    ).toThrow(/closed/i);
+    expect(calls).toBe(1);
+    real.close();
+  }
+});
+
+it("modern HTTP preserves endpoint and response-era restrictions without fallback", async () => {
+  let calls = 0;
+  const fetch: StatelessHttpTransportOptions["fetch"] = async () => {
+    calls++;
+    throw new Error("endpoint refusal must precede fetch");
+  };
+  for (const endpoint of [
+    "http://localhost/mcp",
+    "http://2130706433/mcp",
+    "http://127.1/mcp",
+    "https://127.0.0.1/mcp",
+    "http://user@127.0.0.1/mcp",
+    "http://192.0.2.1/mcp",
+    "http://127.0.0.1/mcp?key=value",
+  ]) {
+    expect(() => modernTransport(fetch, { endpoint })).toThrow(/loopback|anonymous/);
+  }
+  expect(() =>
+    modernTransport(fetch, {
+      protocolVersion: undefined,
+    } as unknown as Partial<StatelessHttpTransportOptions>),
+  ).toThrow("explicit supported protocol selection");
+  expect(calls).toBe(0);
+  for (const headers of [
+    { "mcp-session-id": "legacy-session" },
+    { "mcp-protocol-version": "2025-11-25" },
+  ]) {
+    const real = modernTransport(async () => {
+      calls++;
+      return new Response("{}", { headers: { ...headers, "content-type": "application/json" } });
+    });
+    await expect(real.send(modernRequest("tools/list", "owner"))).rejects.toThrow(
+      /session ID|different protocol/,
+    );
+    real.close();
+  }
+  const redirect = modernTransport(async () => {
+    calls++;
+    return new Response(null, { status: 302, headers: { location: "http://192.0.2.1/mcp" } });
+  });
+  await expect(redirect.send(modernRequest("tools/list", "owner"))).rejects.toThrow(/200 response/);
+  redirect.close();
+  expect(calls).toBe(3);
+});
+
+it("modern HTTP bounds queued frames received bytes pending receives and active requests", async () => {
+  for (const [limits, expected] of [
+    [{ ...LIMITS, maxQueuedFrames: 1 }, /queued-frame budget/],
+    [{ ...LIMITS, maxQueuedBytes: 1 }, /queued-frame budget/],
+    [{ ...LIMITS, maxReceivedFrames: 1 }, /received-frame budget/],
+    [{ ...LIMITS, maxReceivedBytes: 1 }, /received-frame budget/],
+    [{ ...LIMITS, maxSseLineBytes: 8 }, /line or event/],
+    [{ ...LIMITS, maxSseEventBytes: 8 }, /line or event/],
+  ] as const) {
+    let cancelled = 0;
+    const cancellation = deferred<void>();
+    const real = modernTransport(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  sse(encodeRpcNotification("notifications/message", { data: "bounded" })) +
+                    sse(encodeRpcResponse("owner", { result: {} })),
+                ),
+              );
+            },
+            cancel() {
+              cancelled++;
+              cancellation.resolve();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      { limits },
+    );
+    try {
+      await real.send(modernRequest("tools/list", "owner"));
+      await cancellation.promise;
+      await expect(async () => real.receive()).rejects.toThrow(expected);
+      expect(cancelled).toBe(1);
+    } finally {
+      real.close();
+    }
+  }
+
+  let calls = 0;
+  let cancelled = 0;
+  const active = modernTransport(
+    async () => {
+      calls++;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled++;
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+    { limits: { ...LIMITS, maxActiveRequests: 1 } },
+  );
+  await active.send(modernRequest("tools/list", "first"));
+  await expect(active.send(modernRequest("tools/list", "second"))).rejects.toThrow(
+    /active request/,
+  );
+  expect(calls).toBe(1);
+  expect(cancelled).toBe(1);
+  active.close();
+
+  const waiting = modernTransport(
+    async () => {
+      throw new Error("no POST expected");
+    },
+    {
+      limits: { ...LIMITS, maxActiveRequests: 1 },
+    },
+  );
+  const pending = waiting.receive();
+  expect(() => waiting.receive()).toThrow("pending receive limit");
+  await expect(pending).rejects.toThrow("pending receive limit");
+  waiting.close();
+});
+
+it("legacy HTTP permits concurrent pending receives beyond the active POST limit", async () => {
+  const real = transport(
+    async (_input, init) => {
+      const message = request(init);
+      if (message.kind !== "request") throw new Error("expected request");
+      return new Response(
+        sse(encodeRpcNotification("notifications/message", { data: "permitted" })) +
+          sse(encodeRpcResponse(message.id, { result: {} })),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+    new AbortController().signal,
+    () => true,
+    { ...LIMITS, maxActiveRequests: 1 },
+  );
+  try {
+    const notification = real.receive();
+    const response = real.receive();
+    await real.send(encodeRpcRequest("tools/list", "legacy"));
+    expect(parseRpcEnvelope(await notification)).toMatchObject({
+      kind: "notification",
+      method: "notifications/message",
+      params: { data: "permitted" },
+    });
+    expect(parseRpcEnvelope(await response)).toMatchObject({
+      kind: "response",
+      id: "legacy",
+      result: {},
+    });
+  } finally {
+    real.close();
+  }
+});
