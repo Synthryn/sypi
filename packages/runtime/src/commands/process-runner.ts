@@ -18,12 +18,14 @@ const census = promisify(execFile);
 const SESSION_ANCHOR = `
 const {spawn} = require("node:child_process");
 process.on("SIGTERM", () => {});
-const child = spawn(process.argv[1], process.argv.slice(2), {
-  stdio: [0, 1, 2], env: process.env
-});
-child.on("error", error => process.send({error: error.message}));
-child.on("exit", (code, signal) => process.send({code, signal}));
 process.on("disconnect", () => process.exit(1));
+process.once("message", env => {
+  const child = spawn(process.argv[1], process.argv.slice(2), {
+    stdio: [0, 1, 2], env
+  });
+  child.on("error", error => process.send({error: error.message}));
+  child.on("exit", (code, signal) => process.send({code, signal}));
+});
 `;
 
 export interface OwnedCommandInput {
@@ -412,7 +414,8 @@ async function runOwnedProcess(
       session ? ["-e", SESSION_ANCHOR, input.executable, ...input.argv] : [...input.argv],
       {
         cwd: input.cwd,
-        env,
+        // The anchor must install its watchdog before plugin-controlled Node startup.
+        env: session ? {} : env,
         detached: true,
         shell: false,
         stdio: session ? ["pipe", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
@@ -447,6 +450,9 @@ async function runOwnedProcess(
       if (!message || typeof message !== "object") return;
       if ("error" in message) {
         spawnError = new Error(String(message.error));
+        pluginExit = { code: null, signal: null };
+        exit = pluginExit;
+        session.exited(pluginExit);
         requestStop("exited");
       } else if ("code" in message && "signal" in message) {
         pluginExit = message as ExitRecord;
@@ -501,6 +507,7 @@ async function runOwnedProcess(
   });
 
   session?.attach(child, () => requestStop("cancelled"));
+  if (session && child.pid !== undefined) child.send(env);
   const onAbort = (): void => requestStop("cancelled");
   abortSignal?.addEventListener("abort", onAbort, { once: true });
   const deadlineTimer = setTimeout(
@@ -573,7 +580,15 @@ async function runOwnedProcess(
   if (cleanup.status !== "complete")
     return result("incomplete", output(), exitAfterStop ?? exit, cleanup, {
       cause: stoppedBy,
-      ...(observerError === undefined ? {} : { error: observerError }),
+      ...(spawnError === undefined
+        ? observerError === undefined
+          ? {}
+          : { error: observerError }
+        : { error: errorMessage(spawnError) }),
+    });
+  if (spawnError)
+    return result("spawn_error", output(), exitAfterStop ?? exit, cleanup, {
+      error: errorMessage(spawnError),
     });
   if (stoppedBy === "exited") return result("exited", output(), exitAfterStop ?? exit, cleanup);
   if (stoppedBy === "cancelled")
@@ -599,8 +614,9 @@ export interface OwnedSession {
 
 /**
  * Bounded duplex transport with a PID-reserving POSIX session anchor.
- * exited describes the plugin, not the anchor; retirement also reconciles the
- * group via /bin/ps. An unavailable census is unknown, never certified cleanup.
+ * The anchor starts with an empty environment; only the plugin receives input.env.
+ * exited describes the plugin (null code/signal on spawn failure), not the anchor;
+ * retirement reconciles the group via /bin/ps. Unavailable census is unknown.
  * Detached descendants remain outside this boundary; this is not a sandbox.
  */
 export function startOwnedSession(input: OwnedSessionInput): OwnedSession {

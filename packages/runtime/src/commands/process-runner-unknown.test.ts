@@ -1,9 +1,38 @@
+import type * as ChildProcesses from "node:child_process";
+import type * as Util from "node:util";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { runOwnedCommand } from "./process-runner.ts";
+
+const censusFailure = vi.hoisted(() => ({ enabled: false, queries: 0 }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcesses>();
+  // The hoisted mock must load utilities before static imports initialize.
+  const { promisify } = await vi.importActual<typeof Util>("node:util");
+  const census = promisify(actual.execFile);
+  return {
+    ...actual,
+    execFile: Object.assign(
+      (...args: Parameters<typeof actual.execFile>) => actual.execFile(...args),
+      {
+        [promisify.custom]: (...args: Parameters<typeof census>) => {
+          if (censusFailure.enabled && args[0] === "/bin/ps") {
+            censusFailure.queries += 1;
+            return Promise.reject(
+              Object.assign(new Error("owned-group census unavailable"), {
+                code: "EACCES",
+              }),
+            );
+          }
+          return census(...args);
+        },
+      },
+    ),
+  };
+});
 
 it("unavailable owned-group census cannot certify successful cleanup", async () => {
   const input = {
@@ -29,15 +58,8 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
   const controller = new AbortController();
   let ownedPid: number | undefined;
   let observed = "";
-  let deniedQueries = 0;
+  censusFailure.queries = 0;
   let ready = false;
-  const syscall = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-    if (ownedPid !== undefined && pid === -ownedPid && signal === 0) {
-      deniedQueries += 1;
-      throw Object.assign(new Error("owned-group census unavailable"), { code: "EACCES" });
-    }
-    return originalKill(pid, signal);
-  });
   // These deadlines bound a real child and OS census; fake timers cannot advance either.
   const readinessTimer = setTimeout(() => controller.abort(), 1_000);
   const running = runOwnedCommand({
@@ -57,6 +79,7 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
       ownedPid = pid;
       originalKill(-pid, 0);
       ready = true;
+      censusFailure.enabled = true;
       clearTimeout(readinessTimer);
       controller.abort();
     },
@@ -89,7 +112,7 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
   try {
     const result = await running;
     expect(ready).toBe(true);
-    expect(deniedQueries).toBeGreaterThan(0);
+    expect(censusFailure.queries).toBeGreaterThan(0);
     expect(result.status).toBe("incomplete");
     expect(result.cause).toBe("cancelled");
     expect(result.cleanup).toMatchObject({
@@ -98,7 +121,7 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
       groupEmpty: null,
       stdioClosed: true,
       detachedDescendants: "not_certified",
-      signalSent: null,
+      signalSent: "SIGTERM",
     });
     expect(result.stdout.toString("utf8")).toBe(observed);
     expect(result.stdout.toString("utf8")).toContain("partial output\n");
@@ -107,11 +130,7 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     failures.push(error);
   } finally {
     clearTimeout(readinessTimer);
-    try {
-      syscall.mockRestore();
-    } catch (error) {
-      failures.push(error);
-    }
+    censusFailure.enabled = false;
     try {
       controller.abort();
     } catch (error) {

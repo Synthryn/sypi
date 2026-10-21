@@ -1,5 +1,7 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -467,3 +469,96 @@ it("pending stdin bytes are bounded and recover before EOF", async () => {
     await session.stop();
   }
 }, 5000);
+
+it("anchor exits after runtime death despite plugin Node startup options", async () => {
+  const runtime = spawn(
+    node,
+    [
+      fileURLToPath(
+        new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+      ),
+      "runtime-parent",
+    ],
+    { cwd, env: {}, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  runtime.stdout?.on("data", (chunk: Buffer) => {
+    output += chunk.toString();
+  });
+  let anchor: number | undefined;
+  const members = (): number[] =>
+    execFileSync("/bin/ps", ["-axo", "pid=,pgid="], {
+      encoding: "utf8",
+    })
+      .split("\n")
+      .map((row) => row.trim().split(/\s+/).map(Number))
+      .filter(([, group]) => group === anchor)
+      .map(([pid]) => Number(pid));
+  const failures: unknown[] = [];
+  try {
+    await waitForOutput(runtime, "stdout", "runtime-ready:");
+    anchor = Number(/runtime-ready:(\d+)/.exec(output)?.[1]);
+    expect(anchor).toBeGreaterThan(0);
+    expect(members()).toContain(anchor);
+    runtime.kill("SIGKILL");
+    const until = performance.now() + 800;
+    while (members().includes(anchor) && performance.now() < until) await delay(20);
+    expect(members()).not.toContain(anchor);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    if (anchor === undefined || !Number.isSafeInteger(anchor)) {
+      const children = execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
+      anchor = children
+        .split("\n")
+        .map((row) => row.trim().split(/\s+/).map(Number))
+        .find(([, parent]) => parent === runtime.pid)?.[0];
+    }
+    runtime.kill("SIGKILL");
+    if (anchor !== undefined) {
+      for (const pid of members()) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") failures.push(error);
+        }
+      }
+      const until = performance.now() + 1000;
+      while (members().length && performance.now() < until) await delay(20);
+    }
+    if (runtime.exitCode === null && runtime.signalCode === null) await waitForClose(runtime, 1000);
+    runtime.stdout?.destroy();
+    runtime.stderr?.destroy();
+  }
+  expect(members(), "independent process-group reconciliation").toEqual([]);
+  if (failures.length) throw new AggregateError(failures, "parent-death regression failed");
+}, 5000);
+
+it("anchor-mediated spawn failure preserves diagnostic without anchor signal", async () => {
+  const root = await mkdtemp(join(cwd, "sypi-spawn-"));
+  const executable = join(root, "missing-interpreter");
+  await writeFile(executable, "#!/unavailable/sypi-interpreter\n", { mode: 0o700 });
+  const session = startOwnedSession({
+    executable,
+    argv: [],
+    cwd,
+    env,
+    deadlineMs: 2000,
+    cleanupBudgetMs: 800,
+    maxStdoutBytes: 256,
+    maxStderrBytes: 256,
+    maxPendingStdinBytes: 16,
+  });
+  try {
+    const result = await session.completed;
+    expect(result.status).toBe("spawn_error");
+    expect(result.error).toContain("ENOENT");
+    expect(result.exitCode).toBeNull();
+    expect(result.signal).toBeNull();
+    expect(await session.exited).toEqual({ code: null, signal: null });
+    expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
+  } finally {
+    expect((await session.stop()).cleanup.status).toBe("complete");
+    await rm(root, { recursive: true, force: true });
+  }
+}, 4000);

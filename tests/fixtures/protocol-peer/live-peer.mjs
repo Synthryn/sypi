@@ -1,10 +1,32 @@
 import { createInterface } from "node:readline";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
 const pkg = JSON.parse(process.argv[3] ?? "null");
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (request, result) => send({ jsonrpc: "2.0", id: request.id, result });
-if (mode === "runner-echo") {
+if (mode === "runtime-parent") {
+  const { startOwnedSession } =
+    await import("../../../packages/runtime/src/commands/process-runner.ts");
+  startOwnedSession({
+    executable: process.execPath,
+    argv: ["-e", "process.exit(0)"],
+    cwd: process.cwd(),
+    env: { NODE_OPTIONS: "--inspect-brk=0" },
+    deadlineMs: 10000,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 16,
+    onStderr: (chunk) => {
+      if (!chunk.toString().includes("Debugger listening")) return;
+      const rows = execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
+      const anchor = rows
+        .split("\n")
+        .map((row) => row.trim().split(/\s+/).map(Number))
+        .find(([, parent]) => parent === process.pid);
+      process.stdout.write(`runtime-ready:${anchor?.[0]}\n`);
+    },
+  });
+} else if (mode === "runner-echo") {
   process.stdin.once("data", (bytes) => {
     process.stdout.write(bytes);
     process.exitCode = 0;
