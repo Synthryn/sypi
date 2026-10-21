@@ -1,0 +1,53 @@
+import { randomUUID } from "node:crypto";
+import type { PluginManifestIdentity } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { validatePluginManifestGraph, type PluginManifestQualificationInput } from "./manifest.ts";
+import { stageLocalArtifact } from "./installer.ts";
+import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./install-receipts.ts";
+
+export interface LocalActivationInput {
+  readonly packages: readonly {
+    readonly artifactPath: string;
+    readonly review: ReviewedArtifact;
+    readonly approvalReceipt: string;
+  }[];
+  readonly requested: readonly PluginManifestIdentity[];
+  readonly qualification: PluginManifestQualificationInput;
+  /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
+  readonly ready: (graph: GraphRevision) => Promise<void>;
+}
+/** Selection changes apply only to new admissions; admitted graph snapshots are never mutated. */
+export async function activateLocalGraph(
+  store: InstallReceiptStore,
+  input: LocalActivationInput,
+): Promise<{ transactionId: string; graph: GraphRevision }> {
+  // Snapshot before any await: caller edits cannot change the reviewed operation in flight.
+  const packages = structuredClone(input.packages);
+  const disclosure = validatePluginManifestGraph(
+    packages.map((item) => item.review.manifest),
+    input.requested,
+    input.qualification,
+  );
+  if (disclosure.status !== "disclosed") throw new Error(`invalid graph: ${disclosure.reason}`);
+  if (disclosure.qualification.status !== "matched-supplied-inputs")
+    throw new Error("graph compatibility is unqualified");
+  if (disclosure.manifests.length !== packages.length)
+    throw new Error("unselected packages in graph");
+  for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+  const base = store.currentGraphRevisionForAdmission().revision;
+  const graph: GraphRevision = {
+    revision: randomUUID(),
+    packages: packages.map((item) => ({
+      review: item.review,
+      directory: stageLocalArtifact({
+        artifactPath: item.artifactPath,
+        review: item.review,
+        stagingDirectory: store.stagingDirectory,
+      }),
+    })),
+  };
+  const transactionId = store.prepare(base, graph);
+  // Readiness may retain its own graph, but may not mutate what will be committed.
+  await input.ready(structuredClone(graph));
+  for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+  return { transactionId, graph: store.commit(transactionId) };
+}

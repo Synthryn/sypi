@@ -794,41 +794,63 @@ export async function readPluginManifestImpact(
       reject("invalid-metadata");
     }
     const manifests = await readManifests(input);
-    if (!Array.isArray(input.requested) || input.requested.length > MAX_MANIFESTS) {
-      reject("invalid-metadata");
-    }
-    const requested = input.requested.map((identity) => {
-      const parsed = parseIdentity(identity);
-      if (parsed === undefined) reject("invalid-metadata");
-      return parsed;
-    });
+    return validatePluginManifestGraph(manifests, input.requested, qualification);
+  } catch (error) {
+    return {
+      status: "rejected",
+      reason: error instanceof ManifestRejection ? error.reason : "invalid-metadata",
+    };
+  }
+}
 
+/** Validate a reviewed graph without reading or executing package code. */
+export function validatePluginManifestGraph(
+  values: readonly PluginManifest[],
+  requestedValues: readonly PluginManifestIdentity[],
+  qualification?: PluginManifestQualificationInput,
+): PluginManifestDisclosure {
+  try {
+    if (
+      !Array.isArray(values) ||
+      values.length > MAX_MANIFESTS ||
+      !Array.isArray(requestedValues) ||
+      requestedValues.length > MAX_MANIFESTS
+    )
+      reject("invalid-metadata");
+    const qualifiedInput =
+      qualification === undefined ? undefined : qualificationInput(qualification);
+    if (qualification !== undefined && qualifiedInput === undefined) reject("invalid-metadata");
+    let totalBytes = 0;
+    const manifests = values.map((value) => {
+      const bytes = Buffer.from(JSON.stringify(value));
+      totalBytes += bytes.length;
+      if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
+      return parseManifest(parseControlFrame(controlFrame(bytes)).value);
+    });
+    const requested = requestedValues.map((value) => {
+      const identity = parseIdentity(value);
+      if (!identity) reject("invalid-metadata");
+      return identity;
+    });
     const projection = projectStaticPluginImpact({
       manifests: manifests.map(impactManifest),
       requested: requested.map(pluginIdentity),
     });
     if (projection.status === "rejected") return projection;
-
-    const byIdentity = new Map(
-      manifests.map((manifest) => [
-        JSON.stringify([manifest.identity.origin, manifest.identity.id]),
-        manifest,
-      ]),
-    );
     const closure = projection.impact.plugins.map((plugin) => {
-      const manifest = byIdentity.get(
-        JSON.stringify([plugin.identity.namespace, plugin.identity.id]),
+      const manifest = manifests.find(
+        (candidate) =>
+          candidate.identity.origin === plugin.identity.namespace &&
+          candidate.identity.id === plugin.identity.id,
       );
-      if (manifest === undefined) reject("invalid-metadata");
+      if (!manifest) reject("invalid-metadata");
       return manifest;
     });
-    const matchedQualification = qualify(closure, qualification);
-
     return immutable({
-      status: "disclosed" as const,
+      status: "disclosed",
       manifests: closure,
       impact: projection.impact,
-      qualification: matchedQualification,
+      qualification: qualify(closure, qualifiedInput),
     });
   } catch (error) {
     return {

@@ -1,0 +1,206 @@
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { join } from "node:path";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import {
+  openPrivateSubdirectory,
+  readPrivateJson,
+  withPrivateFileLock,
+  writePrivateJsonAtomic,
+} from "../storage/private-files.ts";
+import { validatePluginManifestGraph } from "./manifest.ts";
+
+export interface ReviewedArtifact {
+  readonly sha256: string;
+  readonly manifest: PluginManifest;
+}
+export interface ApprovalBinding extends ReviewedArtifact {
+  readonly signature: "unsigned";
+  readonly access: "full-user-access";
+  readonly permissions:
+    | { readonly mode: "required"; readonly capabilities: readonly string[] }
+    | { readonly mode: "inherit-profile" };
+}
+export function approvalBinding(review: ReviewedArtifact): ApprovalBinding {
+  if (!/^sha256:[a-f0-9]{64}$/u.test(review.sha256)) throw new TypeError("invalid artifact digest");
+  return structuredClone({
+    ...review,
+    signature: "unsigned",
+    access: "full-user-access",
+    permissions:
+      review.manifest.permissionMode === "inherit-profile"
+        ? { mode: "inherit-profile" }
+        : { mode: "required", capabilities: review.manifest.requestedCapabilities },
+  });
+}
+export interface GraphRevision {
+  readonly revision: string;
+  readonly packages: readonly { readonly review: ReviewedArtifact; readonly directory: string }[];
+}
+interface Transaction {
+  id: string;
+  base: string;
+  graph: GraphRevision;
+  status: "prepared" | "committed" | "acknowledged" | "interrupted";
+}
+interface State {
+  version: 1;
+  active: GraphRevision;
+  approvals: Record<string, { user: string; binding: ApprovalBinding }>;
+  transactions: Transaction[];
+}
+const LIMIT = 16 * 1024 * 1024;
+const INITIAL: GraphRevision = { revision: "initial", packages: [] };
+
+/** Trusted runtime-only ownership; never expose approve to plugins or model tools. */
+export class InstallReceiptStore {
+  readonly stagingDirectory: string;
+  private readonly path: string;
+  constructor(options: { stateDirectory: string; workspaceDirectory: string }) {
+    this.path = join(
+      openPrivateSubdirectory(
+        options.stateDirectory,
+        options.workspaceDirectory,
+        "plugin-install-receipts",
+      ),
+      "state.json",
+    );
+    this.stagingDirectory = openPrivateSubdirectory(
+      options.stateDirectory,
+      options.workspaceDirectory,
+      "plugin-packages",
+    );
+  }
+  private read(): State {
+    const value = readPrivateJson(this.path, LIMIT);
+    if (value === undefined)
+      return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
+    const state = value as State;
+    const validGraph = (graph: GraphRevision): boolean =>
+      typeof graph?.revision === "string" &&
+      Array.isArray(graph.packages) &&
+      graph.packages.every(
+        (item) =>
+          /^sha256:[a-f0-9]{64}$/u.test(item.review?.sha256) &&
+          item.directory === join(this.stagingDirectory, stagedPackageKey(item.review)),
+      ) &&
+      validatePluginManifestGraph(
+        graph.packages.map((item) => item.review.manifest),
+        graph.packages.map((item) => item.review.manifest.identity),
+      ).status === "disclosed";
+    if (
+      !state ||
+      state.version !== 1 ||
+      !validGraph(state.active) ||
+      !state.approvals ||
+      typeof state.approvals !== "object" ||
+      Array.isArray(state.approvals) ||
+      !Array.isArray(state.transactions) ||
+      state.transactions.some(
+        (item) =>
+          typeof item.id !== "string" ||
+          typeof item.base !== "string" ||
+          !["prepared", "committed", "acknowledged", "interrupted"].includes(item.status) ||
+          !validGraph(item.graph),
+      ) ||
+      Object.values(state.approvals).some(
+        (item) =>
+          typeof item?.user !== "string" ||
+          !item.user ||
+          !isDeepStrictEqual(
+            item.binding,
+            approvalBinding({ sha256: item.binding.sha256, manifest: item.binding.manifest }),
+          ),
+      ) ||
+      !(
+        isDeepStrictEqual(state.active, INITIAL) ||
+        state.transactions.some(
+          (item) =>
+            (item.status === "committed" || item.status === "acknowledged") &&
+            isDeepStrictEqual(item.graph, state.active),
+        )
+      )
+    )
+      throw new Error("invalid installation receipts");
+    return state;
+  }
+  private update<T>(action: (state: State) => T): T {
+    return withPrivateFileLock(this.path, () => {
+      const state = this.read();
+      const result = action(state);
+      writePrivateJsonAtomic(this.path, state, LIMIT);
+      return result;
+    });
+  }
+  approve(review: ReviewedArtifact, authenticatedUserInstance: string): string {
+    if (!authenticatedUserInstance || authenticatedUserInstance.length > 256)
+      throw new TypeError("authenticated user instance required");
+    const binding = approvalBinding(review);
+    const id = randomUUID();
+    this.update((state) => {
+      state.approvals[id] = { user: authenticatedUserInstance, binding };
+    });
+    return id;
+  }
+  requireApproval(id: string, review: ReviewedArtifact): void {
+    const receipt = this.read().approvals[id];
+    if (!receipt || !isDeepStrictEqual(receipt.binding, approvalBinding(review)))
+      throw new Error("approval does not match reviewed artifact and permissions");
+  }
+  currentGraphRevisionForAdmission(): GraphRevision {
+    return structuredClone(this.read().active);
+  }
+  prepare(base: string, graph: GraphRevision): string {
+    const id = randomUUID();
+    this.update((state) => {
+      if (state.active.revision !== base) throw new Error("active graph changed");
+      state.transactions.push({ id, base, graph: structuredClone(graph), status: "prepared" });
+    });
+    return id;
+  }
+  commit(id: string): GraphRevision {
+    return this.update((state) => {
+      const transaction = state.transactions.find((item) => item.id === id);
+      if (
+        !transaction ||
+        transaction.status !== "prepared" ||
+        state.active.revision !== transaction.base
+      )
+        throw new Error("activation transaction is not committable");
+      transaction.status = "committed";
+      state.active = transaction.graph;
+      return structuredClone(state.active);
+    });
+  }
+  acknowledge(id: string): void {
+    this.update((state) => {
+      const transaction = state.transactions.find((item) => item.id === id);
+      if (
+        !transaction ||
+        (transaction.status !== "committed" && transaction.status !== "acknowledged")
+      )
+        throw new Error("activation is not committed");
+      transaction.status = "acknowledged";
+    });
+  }
+  recover(): {
+    graph: GraphRevision;
+    transactions: readonly { id: string; status: Transaction["status"] }[];
+  } {
+    return this.update((state) => {
+      for (const transaction of state.transactions)
+        if (transaction.status === "prepared") transaction.status = "interrupted";
+      return {
+        graph: structuredClone(state.active),
+        transactions: state.transactions.map(({ id, status }) => ({ id, status })),
+      };
+    });
+  }
+}
+export function stagedPackageKey(review: ReviewedArtifact): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id, review.sha256]),
+    )
+    .digest("hex");
+}

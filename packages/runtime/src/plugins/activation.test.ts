@@ -1,0 +1,224 @@
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  readdirSync,
+  lstatSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { c } from "tar";
+import { expect, it } from "vitest";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { activateLocalGraph, type LocalActivationInput } from "./activation.ts";
+import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
+import { ARCHIVE_LIMITS } from "./installer.ts";
+
+const writable = (path: string) => {
+  if (!lstatSync(path).isDirectory()) return;
+  chmodSync(path, 0o700);
+  for (const name of readdirSync(path)) writable(join(path, name));
+};
+function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-activation-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const options = { workspaceDirectory, stateDirectory: join(root, "private") };
+  const manifest: PluginManifest = {
+    manifestVersion: 1,
+    identity: {
+      origin: "https://plugins.example",
+      id: "sample",
+      version: "1.0.0",
+      digest: `sha256:${"a".repeat(64)}`,
+    },
+    hostProtocol: "1.x",
+    platforms: ["darwin-arm64"],
+    dependencies: [],
+    entry: { kind: "declarative" },
+    runtimes: [],
+    commands: [],
+    tools: [],
+    hooks: [],
+    ui: { portable: true, surfaces: [] },
+    state: { schema: 1, concurrentGenerationWrites: false },
+    requestedCapabilities: [],
+    impact: {
+      staticPrompt: [],
+      conditionalPrompt: [],
+      modelCalls: { beforeInvocation: "none", afterInvocation: "none" },
+      contextBytes: { status: "estimated", value: 0 },
+      tokens: { status: "estimated", value: 0 },
+    },
+  };
+  writeFileSync(join(workspaceDirectory, "plugin-manifest.json"), JSON.stringify(manifest));
+  const artifactPath = join(root, "package.tgz");
+  const pack = (files = ["plugin-manifest.json"]) => {
+    c(
+      { cwd: workspaceDirectory, gzip: true, sync: true, file: artifactPath, portable: true },
+      files,
+    );
+    return {
+      sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+      manifest,
+    };
+  };
+  const store = new InstallReceiptStore(options);
+  const input = (review = pack()) => ({
+    packages: [{ artifactPath, review, approvalReceipt: store.approve(review, "user-instance") }],
+    requested: [manifest.identity],
+    qualification: { hostProtocol: "1.0.0", platform: "darwin-arm64" },
+    ready: async (graph: GraphRevision) => {
+      // A real minimal declarative host checks the staged contribution it will admit.
+      for (const item of graph.packages)
+        expect(
+          JSON.parse(readFileSync(join(item.directory, "plugin-manifest.json"), "utf8")),
+        ).toEqual(item.review.manifest);
+    },
+  });
+  const cleanup = () => {
+    writable(root);
+    rmSync(root, { recursive: true, force: true });
+  };
+  return { root, workspaceDirectory, artifactPath, manifest, pack, store, options, input, cleanup };
+}
+it("changed artifact or unsafe archive preserves the active graph", async () => {
+  const f = fixture();
+  try {
+    const initial = await activateLocalGraph(f.store, f.input());
+    const admitted = f.store.currentGraphRevisionForAdmission();
+    const assertRefused = async (input: LocalActivationInput, reason: RegExp) => {
+      await expect(activateLocalGraph(f.store, input)).rejects.toThrow(reason);
+      expect(f.store.currentGraphRevisionForAdmission()).toEqual(initial.graph);
+      // Every denied variant has a real permitted activation control, not reject-all evidence.
+      const control = await activateLocalGraph(f.store, f.input());
+      expect(control.graph.packages).toHaveLength(1);
+      initial.graph = control.graph;
+    };
+    const changed = f.input();
+    writeFileSync(f.artifactPath, "changed after approval");
+    await assertRefused(changed, /digest/);
+    symlinkSync("plugin-manifest.json", join(f.workspaceDirectory, "link"));
+    await assertRefused(f.input(f.pack(["plugin-manifest.json", "link"])), /links/);
+    writeFileSync(join(f.workspaceDirectory, "large"), Buffer.alloc(ARCHIVE_LIMITS.entryBytes + 1));
+    await assertRefused(f.input(f.pack(["plugin-manifest.json", "large"])), /size limit/);
+    for (let i = 0; i < ARCHIVE_LIMITS.entries; i++)
+      writeFileSync(join(f.workspaceDirectory, `f${i}`), "");
+    await assertRefused(
+      f.input(
+        f.pack([
+          "plugin-manifest.json",
+          ...Array.from({ length: ARCHIVE_LIMITS.entries }, (_, i) => `f${i}`),
+        ]),
+      ),
+      /entry count/,
+    );
+    // Tar's maintained writer produces a genuine traversal header, without a custom archive engine.
+    c(
+      {
+        cwd: f.workspaceDirectory,
+        gzip: true,
+        sync: true,
+        file: f.artifactPath,
+        preservePaths: true,
+        prefix: "../escape",
+      },
+      ["plugin-manifest.json"],
+    );
+    const traversalReview = {
+      sha256: `sha256:${createHash("sha256").update(readFileSync(f.artifactPath)).digest("hex")}`,
+      manifest: f.manifest,
+    };
+    await assertRefused(f.input(traversalReview), /unsafe archive path/);
+    expect(admitted.revision).not.toBe(initial.graph.revision);
+    expect(admitted.packages).toEqual(initial.graph.packages);
+  } finally {
+    f.cleanup();
+  }
+});
+
+it("ready graph commits once and recovery preserves its selected generation", async () => {
+  const f = fixture();
+  try {
+    const first = await activateLocalGraph(f.store, f.input());
+    f.store.acknowledge(first.transactionId);
+    const next = f.input();
+    await expect(
+      activateLocalGraph(f.store, {
+        ...next,
+        ready: async (graph) => {
+          await next.ready(graph);
+          throw new Error("host interrupted before commit");
+        },
+      }),
+    ).rejects.toThrow("interrupted");
+    const reopened = new InstallReceiptStore(f.options);
+    expect(reopened.recover().graph).toEqual(first.graph);
+    expect(reopened.recover().transactions.some((item) => item.status === "interrupted")).toBe(
+      true,
+    );
+    const selected = await activateLocalGraph(reopened, f.input());
+    // Crash after commit, without acknowledge: reopening performs no host callback or install.
+    writeFileSync(f.artifactPath, "source no longer usable");
+    const recovered = new InstallReceiptStore(f.options);
+    expect(recovered.recover().graph).toEqual(selected.graph);
+    expect(
+      recovered.recover().transactions.find((item) => item.id === selected.transactionId)?.status,
+    ).toBe("committed");
+    expect(() => recovered.commit(selected.transactionId)).toThrow("not committable");
+    recovered.acknowledge(selected.transactionId);
+    recovered.acknowledge(selected.transactionId);
+    expect(recovered.currentGraphRevisionForAdmission()).toEqual(selected.graph);
+  } finally {
+    f.cleanup();
+  }
+});
+
+it("activation requires approval bound to the reviewed digest and permissions", async () => {
+  const f = fixture();
+  try {
+    const approved = f.input();
+    const item = approved.packages[0];
+    if (!item) throw new Error("Expected a selected package");
+    await expect(
+      activateLocalGraph(f.store, {
+        ...approved,
+        packages: [{ ...item, approvalReceipt: "missing" }],
+      }),
+    ).rejects.toThrow("approval");
+    const changedReview = {
+      ...item.review,
+      manifest: { ...f.manifest, permissionMode: "inherit-profile" as const },
+    };
+    await expect(
+      activateLocalGraph(f.store, { ...approved, packages: [{ ...item, review: changedReview }] }),
+    ).rejects.toThrow("approval");
+    await expect(
+      activateLocalGraph(f.store, {
+        ...approved,
+        packages: [{ ...item, review: { ...item.review, sha256: `sha256:${"b".repeat(64)}` } }],
+      }),
+    ).rejects.toThrow("approval");
+    expect(f.store.currentGraphRevisionForAdmission().packages).toEqual([]);
+    const allowed = await activateLocalGraph(f.store, approved);
+    expect(allowed.graph.packages[0]?.review).toEqual(item.review);
+    const changed = f.input();
+    writeFileSync(
+      join(f.workspaceDirectory, "plugin-manifest.json"),
+      JSON.stringify({ ...f.manifest, requestedCapabilities: ["process"] }),
+    );
+    const reboundDigest = f.pack();
+    const mismatch = f.input(reboundDigest);
+    await expect(activateLocalGraph(f.store, mismatch)).rejects.toThrow("manifest differs");
+    expect(f.store.currentGraphRevisionForAdmission()).toEqual(allowed.graph);
+    expect(changed.packages[0]?.review.manifest).toEqual(f.manifest);
+  } finally {
+    f.cleanup();
+  }
+});

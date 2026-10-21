@@ -56,6 +56,7 @@
     "@sytui/ui": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-ui-0.0.0.tgz",
     "eventsource-parser": "3.1.0",
     "sytui": "file:./.cache/sytui/1dfb7df5f6714263c79f1a909d2570b2fc2c9f17/packages/sytui-0.0.0.tgz",
+    "tar": "^7.5.22",
     "yaml": "2.9.0"
   },
   "devDependencies": {

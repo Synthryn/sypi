@@ -50,3 +50,8 @@ warnings with owners. Active-registry collision analysis and known-model whole-r
 accounting are not implemented by this inspection surface. Their missing qualification
 is displayed, not presented as zero cost or a successful registry check. Installation
 approval, live plugin activation and lifecycle readiness are not provided.
+
+The separate [private local installation API](plugin-installation.md) now supplies
+review-bound approvals, bounded archive staging and transactional graph selection.
+It does not change this preview's authority flags or wire the inspection view to an
+installation command.
