@@ -302,6 +302,12 @@ export type JournalCommand =
     }
   | { readonly type: "queue-read"; readonly scope: JournalScope }
   | {
+      readonly type: "queue-page";
+      readonly runtimeId: string;
+      readonly historyId: string;
+      readonly afterSequence: string;
+    }
+  | {
       readonly type: "queue-transition";
       readonly scope: JournalScope;
       readonly expectedVersion: string;
@@ -2217,6 +2223,25 @@ function captureConversationCut(
            AND (length(prior.admission_sequence) < length(?) OR
                 (length(prior.admission_sequence) = length(?) AND prior.admission_sequence < ?))
            AND (conversation.submission_id IS NULL OR conversation.completed != 1)
+           AND NOT EXISTS (
+             SELECT 1 FROM journal_queue_v3 AS queue
+             WHERE queue.admission_sequence = prior.admission_sequence
+               AND queue.state IN ('removed', 'suspended')
+               AND NOT EXISTS (
+                 SELECT 1 FROM journal_queue_events_v3 AS started
+                 WHERE started.admission_sequence = prior.admission_sequence
+                   AND started.state = 'running'
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM journal_events AS effect
+                 WHERE effect.runtime_id = prior.runtime_id
+                   AND effect.history_id = prior.history_id
+                   AND effect.session_id = prior.session_id
+                   AND effect.client_id = prior.client_id
+                   AND effect.submission_id = prior.submission_id
+                   AND effect.kind = 'effect.intent'
+               )
+           )
          LIMIT 1`,
       )
       .get(
@@ -2632,6 +2657,48 @@ async function startWorker(databasePath: string): Promise<void> {
           case "queue-read":
             value = readQueue(database, message.scope);
             break;
+          case "queue-page": {
+            const rows = database
+              .prepare(`
+              SELECT runtime_id, history_id, session_id, client_id, submission_id
+              FROM journal_submissions JOIN journal_queue_v3 USING(admission_sequence)
+              WHERE runtime_id = ? AND history_id = ?
+                AND (length(admission_sequence) > length(?) OR
+                  (length(admission_sequence) = length(?) AND admission_sequence > ?))
+              ORDER BY length(admission_sequence), admission_sequence LIMIT 65
+            `)
+              .all(
+                message.runtimeId,
+                message.historyId,
+                message.afterSequence,
+                message.afterSequence,
+                message.afterSequence,
+              ) as {
+              runtime_id: string;
+              history_id: string;
+              session_id: string;
+              client_id: string;
+              submission_id: string;
+            }[];
+            const receipts = rows.slice(0, 64).map((row) => {
+              const receipt = readQueue(database, {
+                identity: {
+                  runtimeId: row.runtime_id,
+                  historyId: row.history_id,
+                  sessionId: row.session_id,
+                },
+                clientId: row.client_id,
+                submissionId: row.submission_id,
+              });
+              if (!receipt) throw new Error("queue admission disappeared during enumeration");
+              return receipt;
+            });
+            value = {
+              receipts,
+              nextSequence: rows.length > 64 ? receipts.at(-1)?.admissionSequence : undefined,
+            };
+            break;
+          }
           case "queue-transition":
             value = transitionQueue(
               database,

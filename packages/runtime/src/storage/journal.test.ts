@@ -1302,3 +1302,90 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
     }
   });
 });
+
+it("reopen lists suspended rows across client instances and deleted profiles", async () => {
+  await withQueueJournal(async (journal, path) => {
+    const scopes = [];
+    for (let index = 0; index < 66; index++) {
+      const scope = {
+        identity: { ...queueScope.identity, sessionId: `deleted-profile-session-${index}` },
+        clientId: `client-${index}`,
+        submissionId: "same-sequence",
+      };
+      scopes.push(scope);
+      await journal.admit({
+        scope,
+        payload: {},
+        enqueue: { ...enqueue, profileId: `deleted-profile-${index}` },
+      });
+    }
+    const other = { ...queueScope, identity: { ...queueScope.identity, historyId: "other" } };
+    await journal.admit({ scope: other, payload: {}, enqueue });
+    await journal.close();
+    const reopened = await openJournal(path);
+    try {
+      const first = await reopened.pageQueue(queueScope.identity);
+      expect(first.receipts).toHaveLength(64);
+      expect(first.nextSequence).toBeDefined();
+      const second = await reopened.pageQueue(queueScope.identity, first.nextSequence);
+      expect(second.receipts).toHaveLength(2);
+      expect(second.nextSequence).toBeUndefined();
+      const all = [...first.receipts, ...second.receipts];
+      expect(all.map((receipt) => receipt.scope)).toEqual(scopes);
+      expect(all.every((receipt) => receipt.state === "suspended")).toBe(true);
+      expect(all.map((receipt) => receipt.enqueue.profileId)).toEqual(
+        scopes.map((_, index) => `deleted-profile-${index}`),
+      );
+      expect((await reopened.readQueue(other))?.state).toBe("suspended");
+    } finally {
+      await reopened.close();
+    }
+  });
+});
+
+it("removed never-started admission does not block later request cuts", async () => {
+  await withQueueJournal(async (journal) => {
+    for (const state of ["removed", "suspended"] as const) {
+      const scope = { ...queueScope, submissionId: state };
+      const admitted = await journal.admit({ scope, payload: {}, enqueue });
+      await journal.transitionQueue({ scope, expectedVersion: admitted.sequence, state });
+    }
+    const current = { ...queueScope, submissionId: "current", profileId: enqueue.profileId };
+    const admitted = await journal.admit({ scope: queueScope, payload: {}, enqueue });
+    const scope = { ...queueScope, profileId: enqueue.profileId };
+    await journal.transitionQueue({
+      scope: queueScope,
+      expectedVersion: admitted.sequence,
+      state: "running",
+    });
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "current" },
+    });
+    const cut = await journal.conversation.captureRequestCut({
+      ...scope,
+      requestId: "request",
+      providerId: "provider",
+      accountBindingId: "account",
+    });
+    expect(cut.records.map((record) => record.recordId)).toEqual(["user"]);
+    await journal.recordIntent(queueScope, "unknown", {});
+    await journal.admit({ scope: current, payload: {}, enqueue });
+    await journal.conversation.appendRecord({
+      ...current,
+      recordId: "later-user",
+      kind: "user-message",
+      content: { text: "later" },
+    });
+    await expect(
+      journal.conversation.captureRequestCut({
+        ...current,
+        requestId: "later-request",
+        providerId: "provider",
+        accountBindingId: "account",
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+  });
+});

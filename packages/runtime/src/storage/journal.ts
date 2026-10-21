@@ -141,6 +141,14 @@ export interface OpenJournal extends Journal {
 
 /** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */
 export interface QueueJournal extends OpenJournal {
+  /** Admission-ordered, bounded enumeration across all clients and profile definitions. */
+  pageQueue(
+    scope: Pick<EventHistoryIdentity, "runtimeId" | "historyId">,
+    afterSequence?: string,
+  ): Promise<{
+    readonly receipts: readonly JournalQueueReceipt[];
+    readonly nextSequence: string | undefined;
+  }>;
   readQueue(scope: JournalScope): Promise<JournalQueueReceipt | undefined>;
   transitionQueue(input: {
     readonly scope: JournalScope;
@@ -1291,6 +1299,20 @@ export async function openJournal(databasePath: string): Promise<
           : undefined;
       if (nextCursor === current) throw new Error("nonprogressing conversation text cursor");
       return Object.freeze({ messages, cursor: current, nextCursor });
+    },
+    pageQueue: async (scope, afterSequence = "0") => {
+      if (
+        !validIdentifier(scope.runtimeId) ||
+        !validIdentifier(scope.historyId) ||
+        !validSequenceCut(afterSequence)
+      )
+        throw new TypeError("invalid queue enumeration scope");
+      return request({
+        type: "queue-page",
+        runtimeId: scope.runtimeId,
+        historyId: scope.historyId,
+        afterSequence,
+      });
     },
     admit: async ({ scope: unverifiedScope, payload, enqueue }) => {
       const scope = checkedScope(unverifiedScope);

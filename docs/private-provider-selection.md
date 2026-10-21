@@ -50,6 +50,19 @@ or `discardDraft` to restore the saved pair. A submitted request keeps the
 binding captured at admission; a later draft change applies only to later
 submissions.
 
+The authenticated private submit wire uses `sequenceId`, `payload: { text }`, and
+the runtime-issued `selectionRevision`; clients do not choose execution identity.
+Admissions are committed before acknowledgment and run FIFO with one global
+provider turn at a time. Profile edits and deletion do not rewrite admitted work.
+Lifecycle submissions are identified by both `clientId` and `submissionId`.
+
+After restart, never-started admissions are suspended, not automatically replayed.
+Queue discovery includes every authenticated client instance and retained profile
+identity, including deleted definitions. Explicit Resume revalidates the frozen
+selection and refuses a deleted profile or unavailable bindings. Removing an
+unstarted row does not block the causal request cut of later work; running and
+unknown-effect predecessors still require reconciliation.
+
 Saved selections resolve after restart only when the same reference pair is
 provided again by trusted bootstrap configuration. This path does not add CLI
 key entry, credential storage, live account discovery, or a native selection
