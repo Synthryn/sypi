@@ -805,21 +805,23 @@ export class RuntimeCommandExecutionOwner {
       };
       const executable = text(storedAction["executable"], "command executable", 8 * 1024);
       const cwd = text(storedAction["cwd"], "command working directory", 8 * 1024);
-      if (!isAbsolute(cwd) || !relativeWithin(this.#workspaceRoot, cwd)) return undefined;
-      const action = actionForCall(
-        {
-          kind: "command",
-          callId: effect.effectId,
-          executable,
-          argv: storedAction["argv"],
-          cwd: relative(this.#workspaceRoot, cwd) || ".",
-          why: "",
-        },
-        this.#workspaceRoot,
-      );
+      if (
+        !isAbsolute(executable) ||
+        resolve(executable) !== executable ||
+        !isAbsolute(cwd) ||
+        resolve(cwd) !== cwd ||
+        !relativeWithin(this.#workspaceRoot, cwd)
+      )
+        return undefined;
+      // Stored originals describe past effects; producer paths need not still exist.
+      const action: CommandAction = {
+        executable,
+        argv: storedAction["argv"],
+        cwd,
+        environment: {},
+      };
       const grant = this.#grants.find((candidate) => candidate.id === operation["grantId"]);
       if (
-        !action ||
         !grant ||
         this.#revoked.has(grant.id) ||
         grant.executable !== action.executable ||

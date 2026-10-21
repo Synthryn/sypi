@@ -781,10 +781,13 @@ it("admitted command modes bind decisions and execution", async () => {
       0,
     );
     const responseScript = `require("node:fs").appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify("one\n")}); process.stdout.write(${JSON.stringify(`stdout-responses api-key=${syntheticSecret}\n`)}); process.stderr.write("stderr-responses\\n");`;
+    const producerDirectory = join(workspace, "producer");
+    mkdirSync(producerDirectory);
     const responseCalls = [
       argsFor({
         executable: node,
         argv: ["-e", responseScript],
+        cwd: "producer",
         why: `Record one command result; api-key=${syntheticSecret}`,
       }),
       argsFor({
@@ -906,6 +909,7 @@ it("admitted command modes bind decisions and execution", async () => {
       scope: responseAdmitted.admission.scope,
       journal: opened,
     }).read(completedEffect);
+    rmSync(producerDirectory, { recursive: true });
     const retainedInput = { value: storedOriginal, effect: completedEffect, profileId };
     const retained = responseOwner.retainedOriginal(retainedInput);
     assert.ok(retained);
@@ -1338,6 +1342,8 @@ it("admitted command modes bind decisions and execution", async () => {
     const revokeReceipt = await opened.readSubmission(revokeAdmitted.admission.scope);
     assert.equal(revokeReceipt?.effects.length, 0);
 
+    // The separate executor replay control still validates an executable action.
+    mkdirSync(producerDirectory);
     await opened.close();
     journal = await openJournal(journalPath);
     const replayOwner = commandOwner(baseDirectory);

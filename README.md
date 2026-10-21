@@ -506,7 +506,8 @@ successful results or replayed.
 Completed command originals are available through the existing user-only
 original get/range requests while the matching command grant remains current.
 Retrieval validates the stored command and journal receipt and never reruns the
-command or its reviewer; revoked, mismatched, or incomplete originals are unavailable.
+command or its reviewer. Producer executable/working-directory removal does not
+invalidate stored output; revoked, mismatched, or incomplete originals are unavailable.
 
 ### Choose the terminal presentation
 
