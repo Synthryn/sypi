@@ -1118,7 +1118,7 @@ test("one private package launches either selected SyTUI presentation", async ()
       }
 
       const readinessLabels = [
-        mode === "full" ? "SyPi" : "Menu",
+        mode === "full" ? "<> Synthryn Workspace" : "Menu",
         submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends",
         "Session",
         "Profiles",

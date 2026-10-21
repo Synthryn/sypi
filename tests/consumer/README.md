@@ -92,3 +92,10 @@ as visual styling, never by disabling the active button. Repeated Profiles →
 Session → Profiles pointer navigation and reselecting the active view remain usable.
 Closing Profiles is complete when the session input returns and the old editor
 is absent, not when the Profiles button becomes enabled.
+
+The installed-package case `one private package launches either selected SyTUI presentation`
+checks Full and Minimal with both Enter and Control+Enter submission settings.
+Its native readiness check requires Full's `<> Synthryn Workspace` brand header
+(SYPI-244), or Minimal's `Menu`, alongside the connected session and submission
+hint. The package and runtime commands retain their SyPi names; those names are
+not Full's visible brand header.
