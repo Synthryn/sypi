@@ -18,6 +18,16 @@ trust, authenticated executable approval, and host authority/activation remain
 unqualified. No imported configuration, agent request, or user inspection can turn
 this preview into permission to install. A checksum establishes identity, not trust.
 
+Each review row discloses its exact origin, version and digest, the `unsigned` label,
+and its permission declaration. Process entries are always labelled
+`user-full-access`: they run with the user's full access, not in an OS sandbox.
+The required `requestedCapabilities` array is the exact requested SyPi permission
+set (an empty array explicitly requests none). Alternatively,
+`permissionMode: "inherit-profile"` explicitly requests the profile's permissions
+and requires an empty capability array. Missing declarations, duplicate capabilities,
+and mixed inheritance plus explicit requests are rejected. These are requests, not
+grants: effects routed through SyPi remain subject to its permission enforcement.
+
 ## Inspection surface
 
 `apps/tui/src/plugins/impact.tsx` supplies a private, caller-composed SyTUI inspection

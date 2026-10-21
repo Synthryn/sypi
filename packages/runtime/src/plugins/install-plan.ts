@@ -17,6 +17,14 @@ export type InstallationInspectionPreview =
         readonly digest: string;
       };
       readonly declared: DeclaredInspection;
+      readonly review: readonly {
+        readonly identity: DeclaredInspection["manifests"][number]["identity"];
+        readonly signature: "unsigned";
+        readonly executionTrust: "user-full-access" | "declarative-only";
+        readonly permissions:
+          | { readonly mode: "required"; readonly capabilities: readonly string[] }
+          | { readonly mode: "inherit-profile" };
+      }[];
       readonly installReady: false;
       readonly authorizesInstallation: false;
       readonly dependencyScope: "declared-metadata-only";
@@ -67,6 +75,23 @@ export async function inspectPluginInstallation(
       digest: `sha256:${createHash("sha256").update(JSON.stringify(declared)).digest("hex")}`,
     }),
     declared,
+    review: Object.freeze(
+      declared.manifests.map((manifest) =>
+        Object.freeze({
+          identity: manifest.identity,
+          signature: "unsigned" as const,
+          executionTrust:
+            manifest.entry.kind === "process"
+              ? ("user-full-access" as const)
+              : ("declarative-only" as const),
+          permissions: Object.freeze(
+            manifest.permissionMode === "inherit-profile"
+              ? { mode: "inherit-profile" as const }
+              : { mode: "required" as const, capabilities: manifest.requestedCapabilities },
+          ),
+        }),
+      ),
+    ),
     installReady: false,
     authorizesInstallation: false,
     dependencyScope: "declared-metadata-only",

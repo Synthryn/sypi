@@ -46,6 +46,8 @@ export interface PluginManifest {
   readonly ui: { readonly portable: boolean; readonly surfaces: readonly string[] };
   readonly state: { readonly schema: number; readonly concurrentGenerationWrites: boolean };
   readonly requestedCapabilities: readonly string[];
+  /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
+  readonly permissionMode?: "inherit-profile";
   readonly impact: {
     readonly staticPrompt: readonly string[];
     readonly conditionalPrompt: readonly {

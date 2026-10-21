@@ -330,7 +330,9 @@ function parseManifest(value: ControlValue): PluginManifest {
     "requestedCapabilities",
     "impact",
   ] as const;
-  if (!fields || !exactKeys(fields, rootKeys)) reject("invalid-metadata");
+  const keys =
+    fields && Object.hasOwn(fields, "permissionMode") ? [...rootKeys, "permissionMode"] : rootKeys;
+  if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
   if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version");
 
   const identity = parseIdentity(fields["identity"]);
@@ -386,6 +388,14 @@ function parseManifest(value: ControlValue): PluginManifest {
   } else {
     reject("invalid-metadata");
   }
+
+  const permissionMode = fields["permissionMode"];
+  if (
+    (permissionMode !== undefined && permissionMode !== "inherit-profile") ||
+    (permissionMode === "inherit-profile" && requestedCapabilities.length !== 0) ||
+    new Set(requestedCapabilities).size !== requestedCapabilities.length
+  )
+    reject("invalid-metadata");
 
   if (
     !exactKeys(ui, ["portable", "surfaces"]) ||
@@ -445,6 +455,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       concurrentGenerationWrites: state["concurrentGenerationWrites"],
     },
     requestedCapabilities,
+    ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,
       conditionalPrompt,

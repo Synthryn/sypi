@@ -154,6 +154,47 @@ function barrier(): { readonly promise: Promise<void>; readonly release: () => v
   return { promise, release: () => resolve() };
 }
 
+it("executable manifest must declare permissions or inheritance", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-plugin-permissions-"));
+  const selected = {
+    ...manifest("executable"),
+    entry: { kind: "process" as const, command: "worker", args: [] },
+  };
+  const disclose = async (value: unknown) => {
+    await writeFile(join(root, "plugin.json"), JSON.stringify(value));
+    return read(root, ["plugin.json"], [selected.identity]);
+  };
+  try {
+    expect((await disclose(selected)).status).toBe("disclosed");
+    const { requestedCapabilities: omitted, ...missing } = selected;
+    expect(omitted).toEqual([]);
+    expect(await disclose(missing)).toEqual({ status: "rejected", reason: "invalid-metadata" });
+    expect(
+      (
+        await disclose({
+          ...selected,
+          requestedCapabilities: ["process"],
+          permissionMode: "inherit-profile",
+        })
+      ).status,
+    ).toBe("rejected");
+    expect(
+      (
+        await disclose({
+          ...selected,
+          requestedCapabilities: ["process", "process"],
+        })
+      ).status,
+    ).toBe("rejected");
+    const inherited = await disclose({ ...selected, permissionMode: "inherit-profile" });
+    expect(inherited.status).toBe("disclosed");
+    if (inherited.status !== "disclosed") throw new Error("Expected inherited permissions");
+    expect(inherited.manifests[0]?.permissionMode).toBe("inherit-profile");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("private manifest pins reject malformed version suffixes", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-private-plugin-versions-"));
   try {

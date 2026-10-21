@@ -97,6 +97,12 @@ it("pinned installation inspection previews bind declared closure without author
     expect(first.declared.manifests[0]?.entry).toEqual(left.entry);
     expect(first.declared.manifests[0]?.runtimes).toEqual(left.runtimes);
     expect(first.declared.manifests[0]?.requestedCapabilities).toEqual(["process"]);
+    expect(first.review[0]).toEqual({
+      identity: left.identity,
+      signature: "unsigned",
+      executionTrust: "user-full-access",
+      permissions: { mode: "required", capabilities: ["process"] },
+    });
     expect(Object.isFrozen(first)).toBe(true);
     expect(Object.isFrozen(first.metadataIdentity)).toBe(true);
     expect(Object.isFrozen(first.missing)).toBe(true);
@@ -157,6 +163,40 @@ it("pinned installation inspection previews bind declared closure without author
       status: "rejected",
       reason: "invalid-metadata",
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("install review discloses full access, permissions, origin, digest and unsigned label", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-install-review-")));
+  const selected = {
+    ...manifest("reviewed"),
+    requestedCapabilities: [],
+    permissionMode: "inherit-profile" as const,
+  };
+  try {
+    await writeFile(join(root, "plugin.json"), JSON.stringify(selected));
+    const result = await inspectPluginInstallation(
+      {
+        rootDirectory: root,
+        manifestPaths: ["plugin.json"],
+        requested: [selected.identity],
+      },
+      [],
+    );
+    expect(result.status).toBe("inspection-only");
+    if (result.status !== "inspection-only") throw new Error("Expected review");
+    expect(result.review).toEqual([
+      {
+        identity: selected.identity,
+        signature: "unsigned",
+        executionTrust: "user-full-access",
+        permissions: { mode: "inherit-profile" },
+      },
+    ]);
+    expect(result.authorizesInstallation).toBe(false);
+    expect(result.installReady).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
