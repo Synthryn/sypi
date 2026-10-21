@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { pathToFileURL } from "node:url";
 import { openPrivateSubdirectory, readPrivateJson, readPrivateUtf8 } from "./private-files.ts";
 
 function createPrivateDirectory(): { root: string; path: string } {
@@ -92,8 +91,6 @@ it("SyPi private UTF8 refuses invalid unsafe and oversized files", () => {
 });
 
 it("private JSON refuses FIFO state without blocking regular reads", () => {
-  const producer = process.env["SYPI_PRIVATE_FILES_COMPILED_MODULE"];
-  if (!producer) throw new Error("FIFO regression requires the prepared compiled private reader");
   const { root, path } = createPrivateDirectory();
   try {
     const regular = join(path, "regular.json");
@@ -111,11 +108,12 @@ it("private JSON refuses FIFO state without blocking regular reads", () => {
     const reader = spawnSync(
       process.execPath,
       [
+        "--experimental-strip-types",
         "--input-type=module",
         "--eval",
         `
 import assert from "node:assert/strict";
-import { readPrivateJson } from ${JSON.stringify(pathToFileURL(producer).href)};
+import { readPrivateJson } from ${JSON.stringify(new URL("./private-files.ts", import.meta.url).href)};
 const regular = ${JSON.stringify(regular)};
 const fifo = ${JSON.stringify(fifo)};
 assert.deepEqual(readPrivateJson(regular, 1024), { revision: 1 });
