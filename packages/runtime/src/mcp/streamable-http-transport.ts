@@ -42,6 +42,13 @@ export interface StatelessHttpTransportOptions {
   readonly signal: AbortSignal;
   readonly isCurrentAuthority: () => boolean;
   readonly limits: StatelessHttpTransportLimits;
+  /** Caller-supplied tool definitions, captured and validated for modern parameter headers.
+   * Invalid annotations refuse construction; legacy HTTP ignores this metadata.
+   */
+  readonly tools?: readonly {
+    readonly name: string;
+    readonly inputSchema: Readonly<Record<string, unknown>>;
+  }[];
 }
 
 interface Deferred<T> {
@@ -204,6 +211,112 @@ function objectValue(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+interface ParameterHeader {
+  readonly path: readonly string[];
+  readonly name: string;
+  readonly type: "string" | "integer" | "boolean";
+}
+
+function parameterHeaders(
+  tools: StatelessHttpTransportOptions["tools"],
+): ReadonlyMap<string, readonly ParameterHeader[]> {
+  const result = new Map<string, readonly ParameterHeader[]>();
+  for (const tool of tools ?? []) {
+    const headers: ParameterHeader[] = [];
+    const names = new Set<string>();
+    const invalid = new TypeError("Invalid x-mcp-header annotation for tool " + tool.name);
+    const visit = (value: unknown, path: readonly string[], reachable: boolean): void => {
+      const schema = objectValue(value);
+      if (!schema) return;
+      if (Object.hasOwn(schema, "x-mcp-header")) {
+        const name = schema["x-mcp-header"];
+        const type = schema["type"];
+        if (
+          !reachable ||
+          path.length === 0 ||
+          Object.hasOwn(schema, "$ref") ||
+          typeof name !== "string" ||
+          !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u.test(name) ||
+          names.has(name.toLowerCase()) ||
+          (type !== "string" && type !== "integer" && type !== "boolean")
+        ) {
+          throw invalid;
+        }
+        names.add(name.toLowerCase());
+        headers.push({ path, name: "mcp-param-" + name, type });
+      }
+      for (const [keyword, child] of Object.entries(schema)) {
+        if (keyword === "properties") {
+          for (const [key, property] of Object.entries(objectValue(child) ?? {})) {
+            visit(property, [...path, key], reachable && !Object.hasOwn(schema, "$ref"));
+          }
+        } else if (
+          keyword === "$defs" ||
+          keyword === "definitions" ||
+          keyword === "patternProperties" ||
+          keyword === "dependentSchemas"
+        ) {
+          for (const subschema of Object.values(objectValue(child) ?? {})) {
+            visit(subschema, path, false);
+          }
+        } else if (
+          [
+            "items",
+            "prefixItems",
+            "contains",
+            "additionalItems",
+            "additionalProperties",
+            "unevaluatedItems",
+            "unevaluatedProperties",
+            "propertyNames",
+            "oneOf",
+            "anyOf",
+            "allOf",
+            "not",
+            "if",
+            "then",
+            "else",
+            "contentSchema",
+          ].includes(keyword)
+        ) {
+          for (const subschema of Array.isArray(child) ? child : [child]) {
+            visit(subschema, path, false);
+          }
+        }
+      }
+    };
+    if (result.has(tool.name)) throw invalid;
+    visit(tool.inputSchema, [], true);
+    result.set(tool.name, headers);
+  }
+  return result;
+}
+
+function mirrorParameters(
+  headers: Record<string, string>,
+  annotations: readonly ParameterHeader[],
+  args: unknown,
+): void {
+  for (const annotation of annotations) {
+    let value = args;
+    for (const key of annotation.path) {
+      const object = objectValue(value);
+      value = object && Object.hasOwn(object, key) ? object[key] : undefined;
+    }
+    if (value === undefined) continue;
+    if (
+      (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") ||
+      (annotation.type === "integer" &&
+        (typeof value !== "number" || !Number.isSafeInteger(value))) ||
+      (annotation.type === "string" && typeof value !== "string") ||
+      (annotation.type === "boolean" && typeof value !== "boolean")
+    ) {
+      throw new TypeError("Invalid x-mcp-header parameter value for " + annotation.name);
+    }
+    headers[annotation.name] = headerValue(String(value));
+  }
+}
+
 /** Modern wire only: callers supply per-request metadata; no lifecycle, discovery, or replay. */
 export function createStatelessHttpTransport(
   options: StatelessHttpTransportOptions,
@@ -218,6 +331,7 @@ export function createStatelessHttpTransport(
   }
   const endpoint = loopbackEndpoint(options.endpoint);
   const limits = checkedLimits(options.limits);
+  const toolHeaders = modern ? parameterHeaders(options.tools) : undefined;
   const queue: QueuedFrame[] = [];
   const receivers: Deferred<Uint8Array>[] = [];
   const readers = new Set<ReadableStreamDefaultReader<Uint8Array>>();
@@ -565,6 +679,9 @@ export function createStatelessHttpTransport(
           throw new TypeError("MCP HTTP mirrored name must be a string");
         }
         headers["mcp-name"] = headerValue(name);
+        if (message.method === "tools/call") {
+          mirrorParameters(headers, toolHeaders?.get(name) ?? [], params?.["arguments"]);
+        }
       }
     }
 

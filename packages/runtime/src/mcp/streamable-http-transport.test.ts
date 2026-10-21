@@ -571,6 +571,212 @@ it("modern HTTP encodes whitespace and control names without header injection", 
   }
 });
 
+it("modern HTTP mirrors captured annotated parameters with exact paths and safe encoding", async () => {
+  const properties = {
+    region: { type: "string", "x-mcp-header": "Region" },
+    count: { type: "integer", "x-mcp-header": "Count" },
+    enabled: { type: "boolean", "x-mcp-header": "Enabled" },
+    nested: {
+      type: "object",
+      properties: { text: { type: "string", "x-mcp-header": "Text" } },
+    },
+    optional: { type: "string", "x-mcp-header": "Optional" },
+  };
+  const observed: Headers[] = [];
+  const tools = [{ name: "query", inputSchema: { type: "object", properties } }];
+  const real = modernTransport(
+    async (_endpoint, init) => {
+      observed.push(new Headers(init.headers));
+      return new Response(wireJson(encodeRpcResponse(observed.length, { result: {} })), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+    { tools },
+  );
+  properties.region["x-mcp-header"] = "Changed";
+  tools.length = 0;
+  try {
+    for (const [index, text, expected] of [
+      [1, "Hello, 世界", "=?base64?SGVsbG8sIOS4lueVjA==?="],
+      [2, " padded ", "=?base64?IHBhZGRlZCA=?="],
+      [3, "line1\nline2", "=?base64?bGluZTEKbGluZTI=?="],
+      [4, "=?base64?literal?=", "=?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?="],
+      [5, "plain\tASCII", "plain\tASCII"],
+    ] as const) {
+      await real.send(
+        encodeRpcRequest("tools/call", index, {
+          name: "query",
+          arguments: {
+            region: "us-west1",
+            count: -9007199254740991,
+            enabled: false,
+            nested: { text },
+            text: "not the nested value",
+          },
+          _meta: MODERN_META,
+        }),
+      );
+      const headers = observed[index - 1];
+      if (!headers) throw new Error("missing annotated request");
+      expect(headers.get("mcp-param-region")).toBe("us-west1");
+      expect(headers.has("mcp-param-changed")).toBe(false);
+      expect(headers.get("mcp-param-count")).toBe("-9007199254740991");
+      expect(headers.get("mcp-param-enabled")).toBe("false");
+      expect(headers.get("mcp-param-text")).toBe(expected);
+      expect(headers.has("mcp-param-optional")).toBe(false);
+      expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: index, result: {} });
+    }
+    await real.send(
+      encodeRpcRequest("tools/call", 6, {
+        name: "query",
+        arguments: { nested: null, text: "wrong path" },
+        _meta: MODERN_META,
+      }),
+    );
+    const omitted = observed[5];
+    if (!omitted) throw new Error("missing optional-only request");
+    expect([...omitted.keys()].filter((key) => key.startsWith("mcp-param-"))).toEqual([]);
+  } finally {
+    real.close();
+  }
+});
+
+it("modern HTTP refuses invalid annotations before send while legacy ignores them", async () => {
+  const annotated = { type: "string", "x-mcp-header": "Region" };
+  const invalidSchemas = [
+    ...["", "bad name", "bad:token", "bad\r\nInjected", "世界", 1].map((name) => ({
+      type: "object",
+      properties: { region: { type: "string", "x-mcp-header": name } },
+    })),
+    ...["number", "object", "array", ["string", "null"]].map((type) => ({
+      type: "object",
+      properties: { region: { type, "x-mcp-header": "Region" } },
+    })),
+    {
+      type: "object",
+      properties: { first: annotated, second: { ...annotated, "x-mcp-header": "region" } },
+    },
+    { type: "string", "x-mcp-header": "Root" },
+    ...["items", "oneOf", "anyOf", "allOf", "not", "if", "then", "else"].map((keyword) => ({
+      type: "object",
+      [keyword]: keyword.endsWith("Of") ? [annotated] : annotated,
+    })),
+    { type: "object", $defs: { region: annotated } },
+    {
+      type: "object",
+      properties: { nested: { $ref: "#/$defs/nested", properties: { region: annotated } } },
+    },
+  ];
+  let calls = 0;
+  const fetch: StatelessHttpTransportOptions["fetch"] = async (_endpoint, init) => {
+    calls++;
+    const headers = new Headers(init.headers);
+    expect(headers.has("mcp-method")).toBe(false);
+    expect(headers.has("mcp-param-region")).toBe(false);
+    return new Response(wireJson(encodeRpcResponse("legacy", { result: {} })), {
+      headers: { "content-type": "application/json" },
+    });
+  };
+  for (const inputSchema of invalidSchemas) {
+    expect(() => modernTransport(fetch, { tools: [{ name: "query", inputSchema }] })).toThrow(
+      /Invalid x-mcp-header annotation.*query/,
+    );
+  }
+  expect(calls).toBe(0);
+  const legacy = modernTransport(fetch, {
+    protocolVersion: "2025-11-25",
+    tools: [{ name: "query", inputSchema: { properties: { region: { "x-mcp-header": "" } } } }],
+  });
+  try {
+    await legacy.send(
+      encodeRpcRequest("tools/call", "legacy", {
+        name: "query",
+        arguments: { region: "us-west1" },
+      }),
+    );
+    expect(parseRpcEnvelope(await legacy.receive())).toMatchObject({ id: "legacy", result: {} });
+    expect(calls).toBe(1);
+  } finally {
+    legacy.close();
+  }
+});
+
+it("modern HTTP refuses annotated values of the wrong type or unsafe integers before send", async () => {
+  let calls = 0;
+  const real = modernTransport(
+    async () => {
+      calls++;
+      return new Response(wireJson(encodeRpcResponse("permitted", { result: {} })), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+    {
+      tools: [
+        {
+          name: "query",
+          inputSchema: {
+            type: "object",
+            properties: {
+              region: { type: "string", "x-mcp-header": "Region" },
+              count: { type: "integer", "x-mcp-header": "Count" },
+              enabled: { type: "boolean", "x-mcp-header": "Enabled" },
+            },
+          },
+        },
+      ],
+    },
+  );
+  try {
+    for (const args of [
+      { region: null },
+      { region: [] },
+      { region: {} },
+      { region: 1 },
+      { count: "1" },
+      { count: 1.5 },
+      { enabled: "false" },
+      { enabled: 0 },
+    ]) {
+      await expect(
+        real.send(
+          encodeRpcRequest("tools/call", "refused", {
+            name: "query",
+            arguments: args,
+            _meta: MODERN_META,
+          }),
+        ),
+      ).rejects.toThrow("Invalid x-mcp-header parameter value");
+    }
+    // The shared wire codec rejects unsafe integers before header extraction.
+    for (const count of [9007199254740992, -9007199254740992]) {
+      await expect(
+        real.send(
+          encoder.encode(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: "unsafe",
+              method: "tools/call",
+              params: { name: "query", arguments: { count }, _meta: MODERN_META },
+            }) + "\n",
+          ),
+        ),
+      ).rejects.toThrow("invalid control frame");
+    }
+    expect(calls).toBe(0);
+    await real.send(
+      encodeRpcRequest("tools/call", "permitted", {
+        name: "query",
+        arguments: { region: "", count: 9007199254740991, enabled: true },
+        _meta: MODERN_META,
+      }),
+    );
+    expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "permitted", result: {} });
+    expect(calls).toBe(1);
+  } finally {
+    real.close();
+  }
+});
+
 it("modern HTTP refuses missing or conflicting metadata and legacy control before any POST", async () => {
   let calls = 0;
   const real = modernTransport(async () => {
