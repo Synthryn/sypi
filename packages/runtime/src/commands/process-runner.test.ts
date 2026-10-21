@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { runOwnedCommand } from "./process-runner.ts";
+import { runOwnedCommand, startOwnedSession } from "./process-runner.ts";
 
 const node = realpathSync(process.execPath);
 const cwd = realpathSync(tmpdir());
@@ -298,3 +298,61 @@ it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () =
     expect(postFinishGroupError?.code).toBe("ESRCH");
   }
 }, 8_000);
+
+it("owned session pipes stdin and reports exit promptly", async () => {
+  const liveFixture = fileURLToPath(
+    new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+  );
+  const session = startOwnedSession({
+    executable: node,
+    argv: [liveFixture, "runner-echo"],
+    cwd,
+    env,
+    deadlineMs: 4000,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 16,
+  });
+  try {
+    await expect(session.write(Buffer.alloc(17))).rejects.toThrow("capacity");
+    await session.write(Buffer.from("hello"));
+    expect((await session.exited).code).toBe(0);
+    const result = await session.completed;
+    expect(result.status).toBe("exited");
+    expect(result.stdout.toString()).toBe("hello");
+    expect(result.cleanup.status).toBe("complete");
+  } finally {
+    await session.stop();
+  }
+}, 5000);
+
+it("descendant surviving leader exit is retired or reported incomplete", async () => {
+  const liveFixture = fileURLToPath(
+    new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+  );
+  const session = startOwnedSession({
+    executable: node,
+    argv: [liveFixture, "orphan"],
+    cwd,
+    env,
+    deadlineMs: 4000,
+    cleanupBudgetMs: 1000,
+    maxStdoutBytes: 0,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 16,
+  });
+  try {
+    expect((await session.exited).code).toBe(0);
+    const result = await session.completed;
+    expect(result.cleanup.scope).toBe("posix-process-group-only");
+    expect(["complete", "incomplete", "unknown"]).toContain(result.cleanup.status);
+    expect(
+      result.cleanup.status === "complete"
+        ? result.cleanup.groupEmpty
+        : result.status === "incomplete",
+    ).toBe(true);
+    expect(result.cleanup.signalSent).not.toBeNull();
+  } finally {
+    await session.stop();
+  }
+}, 5000);

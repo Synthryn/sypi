@@ -138,5 +138,55 @@ def main():
     print(f"SDK_DATA_COHORT_OK ({len(controls)} cases: {accepted} accepted, {rejected} rejected)")
 
 
+def live():
+    package = json.loads(sys.argv[2])
+
+    def send(value):
+        print(json.dumps(value), flush=True)
+
+    def reply(request, result):
+        send({"jsonrpc": "2.0", "id": request["id"], "result": result})
+
+    send({"jsonrpc": "2.0", "id": "p:handshake", "method": "host.handshake", "params": {
+        "protocols": [{"major": 1, "minor": 0}],
+        "applicationVersion": {"major": 0, "minor": 1, "patch": 0},
+        "package": package, "requiredFeatures": ["host.supervision.v1"],
+        "optionalFeatures": [], "limits": {
+            "frameBytes": 65536, "nesting": 16, "identifierBytes": 256, "collectionEntries": 128,
+        },
+    }})
+    waiting = {}
+    for line in sys.stdin:
+        request = json.loads(line)
+        if request["id"] == "p:handshake":
+            instance = request["result"]["instance"]["instanceId"]
+            send({"jsonrpc": "2.0", "id": "p:ready", "method": "host.ready",
+                  "params": {"instanceId": instance, "status": "ready"}})
+            continue
+        method = request.get("method")
+        params = request.get("params", {})
+        if method == "plugin.invoke":
+            if params["input"] == "wait":
+                waiting[params["invocationId"]] = request
+            else:
+                reply(request, {"instanceId": instance, "invocationId": params["invocationId"],
+                                "status": "completed", "output": params["input"]})
+        elif method == "plugin.cancel":
+            reply(request, {"instanceId": instance, "invocationId": params["invocationId"],
+                            "status": "accepted"})
+            reply(waiting.pop(params["invocationId"]), {
+                "instanceId": instance, "invocationId": params["invocationId"],
+                "status": "cancelled", "effects": "none",
+            })
+        elif method == "plugin.ping":
+            reply(request, {"instanceId": instance, "nonce": params["nonce"], "status": "alive"})
+        elif method == "plugin.shutdown":
+            reply(request, {"instanceId": instance, "status": "accepted"})
+            return
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--live":
+        live()
+    else:
+        main()

@@ -92,7 +92,7 @@ export interface OwnedCommandResult extends OwnedCommandOutput {
 
 type GroupState = "empty" | "present" | "unknown";
 type GroupSignal = "sent" | "not_sent" | "unknown";
-type StopCause = "cancelled" | "timed_out" | "observer_error";
+type StopCause = "exited" | "cancelled" | "timed_out" | "observer_error";
 type ExitRecord = { readonly code: number | null; readonly signal: NodeJS.Signals | null };
 type ValidatedInput = {
   readonly env: Record<string, string>;
@@ -264,14 +264,18 @@ function leaderIsLive(child: ChildProcess): boolean {
   return child.pid !== undefined && child.exitCode === null && child.signalCode === null;
 }
 
-function signalOwnedGroup(child: ChildProcess, signal: NodeJS.Signals): GroupSignal {
+function signalOwnedGroup(
+  child: ChildProcess,
+  signal: NodeJS.Signals,
+  afterLeaderExit = false,
+): GroupSignal {
   const pid = child.pid;
-  if (pid === undefined || !leaderIsLive(child)) return "not_sent";
+  if (pid === undefined || (!afterLeaderExit && !leaderIsLive(child))) return "not_sent";
   const state = groupState(pid);
   if (state === "empty") return "not_sent";
   if (state === "unknown") return "unknown";
-  // The unreaped direct child reserves its PID/group identity; never signal after its exit.
-  if (!leaderIsLive(child)) return "not_sent";
+  // Sessions retain their group through leader exit; command callers retain the old live-leader guard.
+  if (!afterLeaderExit && !leaderIsLive(child)) return "not_sent";
   try {
     process.kill(-pid, signal);
     return "sent";
@@ -364,6 +368,18 @@ function result(
 
 /** Runs a direct POSIX process; reported cleanup covers only its owned process group. */
 export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCommandResult> {
+  return runOwnedProcess(input);
+}
+
+interface SessionControl {
+  attach(child: ChildProcess, stop: () => void): void;
+  exited(exit: ExitRecord): void;
+}
+
+async function runOwnedProcess(
+  input: OwnedCommandInput,
+  session?: SessionControl,
+): Promise<OwnedCommandResult> {
   const startedAt = performance.now();
   if (process.platform === "win32")
     return notStartedResult("unsupported", { platform: process.platform });
@@ -388,7 +404,7 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
       env,
       detached: true,
       shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [session ? "pipe" : "ignore", "pipe", "pipe"],
       windowsHide: true,
     });
   } catch (error) {
@@ -416,6 +432,8 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
   const closed = new Promise<ExitRecord>((resolveClosed) => {
     child.once("exit", (code, signal) => {
       exit = { code, signal };
+      session?.exited(exit);
+      if (session) requestStop("exited");
     });
     child.once("close", (code, signal) => {
       exit = { code, signal };
@@ -456,6 +474,7 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
     spawnError = error;
   });
 
+  session?.attach(child, () => requestStop("cancelled"));
   const onAbort = (): void => requestStop("cancelled");
   abortSignal?.addEventListener("abort", onAbort, { once: true });
   const deadlineTimer = setTimeout(
@@ -498,14 +517,17 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
   }
 
   const stoppedBy = stopCause ?? "timed_out";
-  if (closeAt === undefined && signalOwnedGroup(child, "SIGTERM") === "sent")
+  if (
+    (session || closeAt === undefined) &&
+    signalOwnedGroup(child, "SIGTERM", !!session) === "sent"
+  )
     signalSent = "SIGTERM";
   const cleanupUntil = Math.min(deadlineAt, performance.now() + cleanupBudgetMs);
   const termUntil = Math.min(cleanupUntil, performance.now() + terminationGraceMs);
   let exitAfterStop = await waitForClose(closed, Math.max(0, termUntil - performance.now()));
   let group = child.pid === undefined ? "unknown" : groupState(child.pid);
-  if (exitAfterStop === undefined && group === "present" && leaderIsLive(child)) {
-    if (signalOwnedGroup(child, "SIGKILL") === "sent") signalSent = "SIGKILL";
+  if (group === "present" && (session || (exitAfterStop === undefined && leaderIsLive(child)))) {
+    if (signalOwnedGroup(child, "SIGKILL", !!session) === "sent") signalSent = "SIGKILL";
   }
   const groupCompletion =
     child.pid === undefined
@@ -530,6 +552,7 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
       cause: stoppedBy,
       ...(observerError === undefined ? {} : { error: observerError }),
     });
+  if (stoppedBy === "exited") return result("exited", output(), exitAfterStop ?? exit, cleanup);
   if (stoppedBy === "cancelled")
     return result("cancelled", output(), exitAfterStop ?? exit, cleanup);
   if (stoppedBy === "timed_out")
@@ -537,4 +560,73 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
   return result("observer_error", output(), exitAfterStop ?? exit, cleanup, {
     error: observerError ?? "output observer failed",
   });
+}
+
+export interface OwnedSessionInput extends OwnedCommandInput {
+  readonly maxPendingStdinBytes: number;
+}
+
+export interface OwnedSession {
+  readonly exited: Promise<ExitRecord>;
+  readonly completed: Promise<OwnedCommandResult>;
+  write(bytes: Uint8Array): Promise<void>;
+  closeInput(): void;
+  stop(): Promise<OwnedCommandResult>;
+}
+
+/** Bounded duplex transport; exit is independent of inherited stdout/stderr handles. */
+export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
+  if (!Number.isSafeInteger(input.maxPendingStdinBytes) || input.maxPendingStdinBytes < 1)
+    throw new TypeError("invalid stdin capacity");
+  let child: ChildProcess | undefined;
+  let requestStop: (() => void) | undefined;
+  let pendingBytes = 0;
+  let inputClosed = false;
+  let resolveExit!: (exit: ExitRecord) => void;
+  const exited = new Promise<ExitRecord>((accept) => {
+    resolveExit = accept;
+  });
+  const completed = runOwnedProcess(input, {
+    attach(process, stop) {
+      child = process;
+      requestStop = stop;
+      process.stdin?.on("error", () => {
+        stop();
+      });
+    },
+    exited: resolveExit,
+  });
+  void completed.then((value) => resolveExit({ code: value.exitCode, signal: value.signal }));
+  return {
+    exited,
+    completed,
+    write(bytes) {
+      const stdin = child?.stdin;
+      if (
+        inputClosed ||
+        !stdin ||
+        stdin.destroyed ||
+        bytes.length + pendingBytes > input.maxPendingStdinBytes
+      )
+        return Promise.reject(new Error("stdin closed or capacity exceeded"));
+      pendingBytes += bytes.length;
+      return new Promise<void>((accept, reject) => {
+        stdin.write(bytes, (error) => {
+          pendingBytes -= bytes.length;
+          if (error) reject(error);
+          else accept();
+        });
+      });
+    },
+    closeInput() {
+      inputClosed = true;
+      child?.stdin?.end();
+    },
+    stop() {
+      inputClosed = true;
+      child?.stdin?.destroy();
+      requestStop?.();
+      return completed;
+    },
+  };
 }
