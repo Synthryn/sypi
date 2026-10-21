@@ -2231,6 +2231,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       runtimeSnapshot.projection.identity,
     ]);
     instance.setSkillsVisible(skillsEditorVisible(), identity);
+    const previewGeneration = instance.previewGeneration();
     for (const [commandId, childAction] of Object.entries(instance.actions)) {
       const action = (context?: UIActionContext) => {
         if (
@@ -2240,6 +2241,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           actions[commandId] !== action ||
           instance !== editor ||
           mainGeneration !== mainActionGeneration ||
+          (commandId.startsWith("profile.instructions.preview") &&
+            previewGeneration !== instance.previewGeneration()) ||
           !profileHostVisible() ||
           !retainedWorkspaceNodeIds.has(context.nodeId) ||
           (commandId.startsWith("profile.") &&

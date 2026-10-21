@@ -397,6 +397,16 @@ replayed, and revocation does not persist across a runtime restart. It is a
 private operator RPC, not a CLI command or a public SDK promise, and does not
 protect against other software running as the same account.
 
+In the native client, open **Profiles**, then **Preview composed instructions**.
+The read-only view shows the current
+draft/configuration snapshot and returned source/revision metadata, not an
+admitted task, whole prompt, or guaranteed next request. Preview does not save
+the draft, submit work, or contact a provider. Use **Back to instructions** to
+return; focus the preview viewport and use Up/Down or the mouse wheel to scroll.
+Unavailable, refused, or disconnected reads reveal no preview values. Older
+peers without preview support show an unavailable state. The server checks each
+read; displayed text does not grant continuing access.
+
 The headless runtime can include explicitly selected Skill instructions with
 repeated `--skill <id>` flags. The explicit list replaces saved selections;
 `--no-skills` explicitly selects none. With neither flag, selections inherit

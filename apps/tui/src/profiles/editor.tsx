@@ -18,6 +18,7 @@ import {
   ListController,
   Panel,
   RichText,
+  ScrollArea,
   Select,
   Stack,
   StatusBar,
@@ -99,6 +100,7 @@ export interface ProfileEditorPeer {
   getProfileEditorState?: RemoteProfilePeerWithTransfer["getProfileEditorState"];
   exportProfile?: RemoteProfilePeerWithTransfer["exportProfile"];
   openWorkspace?: RemoteProfilePeer["openWorkspace"];
+  previewInstructions?: RemoteProfilePeer["previewInstructions"];
   listReportedModels?: RemoteProfilePeerWithProviderBindings["listReportedModels"];
   getMcpSettings?: RemoteProfilePeer["getMcpSettings"];
   setMcpSettings?: RemoteProfilePeer["setMcpSettings"];
@@ -559,6 +561,36 @@ export function createProfileEditor(
   });
   let pluginConfigurationSourceError: string | undefined;
   let instructionsSourceError: string | undefined;
+  const instructionPreviewScrollBinding = createActionBinding({
+    commandId: "profile.instructions.preview.scroll",
+    title: "Scroll composed instructions",
+    keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }],
+    pointerRoutes: [{ gesture: "scroll", button: null }],
+  });
+  let instructionPreviewOpen = false;
+  let instructionPreviewGeneration = 0;
+  let instructionPreviewText: string | undefined;
+  let instructionPreviewSources = "";
+  let instructionPreviewMetadata = "";
+  let instructionPreviewStatus = "Instruction preview unavailable";
+  let instructionPreviewProfile: ResolvedProfile | null = null;
+  let instructionPreviewOwner: string | undefined;
+  let instructionPreviewScrollRow = 0;
+  let instructionPreviewScrollNodeId: string | undefined;
+  let instructionPreviewScroll: { readonly nodeId: string; readonly delta: number } | undefined;
+
+  function clearInstructionPreview(): void {
+    instructionPreviewGeneration++;
+    instructionPreviewOpen = false;
+    instructionPreviewText = undefined;
+    instructionPreviewSources = "";
+    instructionPreviewMetadata = "";
+    instructionPreviewStatus = "Instruction preview unavailable";
+    instructionPreviewProfile = null;
+    instructionPreviewScrollRow = 0;
+    instructionPreviewScrollNodeId = undefined;
+    instructionPreviewScroll = undefined;
+  }
   let compactSection:
     | "appearance"
     | "authReferences"
@@ -745,6 +777,7 @@ export function createProfileEditor(
     if (editorMutationBlocked() || saving || closed || disposed) return;
     const text = instructionsText.snapshot.value;
     if (suppressInstructionsUpdate || text === lastInstructionsText) return;
+    clearInstructionPreview();
     lastInstructionsText = text;
     instructionsUpdateFailed = false;
     const profileId = identity.id;
@@ -904,6 +937,32 @@ export function createProfileEditor(
   const appSource = createAppSource({
     initialState: null,
     render: (_state, context) => {
+      reconcileInstructionPreview();
+      const scroll = instructionPreviewScroll;
+      instructionPreviewScroll = undefined;
+      const scrollNodeId = instructionPreviewScrollNodeId;
+      const measured = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
+      const target = measured?.target;
+      const placement = target
+        ? measured?.commit.geometry?.placements.find(
+            (candidate) =>
+              candidate.node === scrollNodeId &&
+              candidate.node === target.node &&
+              candidate.generation === target.generation &&
+              candidate.nativeNode === target.nativeNode,
+          )
+        : undefined;
+      if (placement) {
+        instructionPreviewScrollRow = Math.max(
+          0,
+          Math.min(
+            Math.max(0, placement.scrollExtent.height - placement.contentRect.height),
+            scroll && scroll.nodeId === scrollNodeId
+              ? placement.scrollOffset.rows + scroll.delta
+              : instructionPreviewScrollRow,
+          ),
+        );
+      }
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
@@ -1469,6 +1528,87 @@ export function createProfileEditor(
           refresh();
         };
 
+      if (instructionPreviewOpen) {
+        return (
+          <AppShell
+            columns={columns}
+            rows={rows}
+            label="SyPi profile editor"
+            className="col bg-canvas"
+            style={{
+              layout: { padding: compact ? 0 : 1 },
+              ...(palette
+                ? {
+                    paint: {
+                      background: palette.canvas,
+                      foreground: appearanceTextColor(
+                        palette.mist,
+                        palette.canvas,
+                        palette.contrast,
+                      ),
+                    },
+                  }
+                : {}),
+            }}
+          >
+            {renderTaskControls?.(columns) ?? null}
+            <Text text="Current draft/configuration snapshot" />
+            <Text text="Not an admitted task or a future request" />
+            <Stack direction="row" gap={1}>
+              <Button
+                id={profileActionId("profile.instructions.preview")}
+                label="Preview composed instructions"
+                commandId="profile.instructions.preview"
+                {...compactButtonProps("Preview")}
+              >
+                Preview
+              </Button>
+              <Button
+                id={profileActionId("profile.instructions.preview.close")}
+                label="Back to instructions"
+                commandId="profile.instructions.preview.close"
+                {...compactButtonProps("Back")}
+              >
+                Back
+              </Button>
+            </Stack>
+            <Text text={instructionPreviewStatus} />
+            <Text text={instructionPreviewMetadata} />
+            {instructionPreviewText !== undefined ? (
+              <ScrollArea
+                id={profileActionId("profile.instructions.preview.scroll")}
+                label="Composed instructions viewport"
+                offsetRow={instructionPreviewScrollRow}
+                scrollCommandId="profile.instructions.preview.scroll"
+                bindings={[instructionPreviewScrollBinding]}
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: Math.max(1, columns - 4) },
+                    height: { kind: "cells", value: Math.max(1, rows - 13) },
+                  },
+                }}
+              >
+                <RichText
+                  label="Composed instructions"
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={0}
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: displayAppearanceText(instructionPreviewText, palette?.textDisplay),
+                    },
+                    {
+                      kind: "paragraph",
+                      text: displayAppearanceText(instructionPreviewSources, palette?.textDisplay),
+                    },
+                  ]}
+                />
+              </ScrollArea>
+            ) : null}
+          </AppShell>
+        );
+      }
       return (
         <AppShell
           style={{
@@ -1510,6 +1650,28 @@ export function createProfileEditor(
                   : {}),
               }}
             >
+              <Button
+                id={profileActionId("profile.instructions.preview")}
+                label="Preview composed instructions"
+                commandId="profile.instructions.preview"
+                disabled={
+                  !canWrite ||
+                  saving ||
+                  !profileEditable ||
+                  settingsSearchOpen ||
+                  closePromptOpen ||
+                  deletePromptOpen
+                }
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: 11 },
+                    height: { kind: "cells", value: 1 },
+                    padding: 0,
+                  },
+                }}
+              >
+                Preview
+              </Button>
               <Button
                 id={profileActionId("profile.search.open")}
                 label="Search profile settings"
@@ -3065,6 +3227,7 @@ export function createProfileEditor(
   });
 
   async function loadProfile(statusAfterLoad?: string): Promise<void> {
+    clearInstructionPreview();
     if (profileState !== "available") {
       resolved = null;
       setAppearanceColorInput(null);
@@ -3291,7 +3454,171 @@ export function createProfileEditor(
     );
   }
 
+  function reconcileInstructionPreview(): void {
+    if (
+      instructionPreviewOpen &&
+      (disposed ||
+        closed ||
+        !isConnected() ||
+        saving ||
+        settingsOpening ||
+        settingsDialog !== undefined ||
+        settingsSearchOpen ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        compactSection !== "instructions" ||
+        instructionPreviewOwner !== getSettingsOwner?.() ||
+        (instructionPreviewProfile !== null && instructionPreviewProfile !== resolved))
+    )
+      clearInstructionPreview();
+  }
+
+  const previewActions = {
+    invalidateInstructionPreview(): void {
+      clearInstructionPreview();
+      refresh();
+    },
+    closeInstructionPreview(): void {
+      clearInstructionPreview();
+      refresh();
+    },
+    scrollInstructionPreview(input?: UIActionContext): void {
+      if (
+        !input ||
+        !instructionPreviewOpen ||
+        instructionPreviewText === undefined ||
+        !isConnected()
+      )
+        return;
+      const delta =
+        input.inputRoute === "keyboard"
+          ? input.key === "up"
+            ? -1
+            : input.key === "down"
+              ? 1
+              : 0
+          : (input.pointer?.wheel?.deltaRow ?? input.pointer?.dy ?? 0);
+      if (!Number.isFinite(delta) || delta === 0) return;
+      instructionPreviewScrollNodeId = input.nodeId;
+      instructionPreviewScroll = { nodeId: input.nodeId, delta };
+      refresh();
+    },
+    async previewInstructions(): Promise<void> {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        editorMutationBlocked() ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        sidebarOpen ||
+        exportPreviewOpen
+      )
+        return;
+      clearInstructionPreview();
+      instructionPreviewOpen = true;
+      instructionPreviewOwner = getSettingsOwner?.();
+      compactSection = "instructions";
+      if (!isConnected() || !peer.previewInstructions || profileState !== "available") {
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const generation = instructionPreviewGeneration;
+      const writeRevision = instructionWriteRevision;
+      const current = (): boolean => {
+        reconcileInstructionPreview();
+        return (
+          instructionPreviewOpen &&
+          generation === instructionPreviewGeneration &&
+          revision === selectionRevision &&
+          writeRevision === instructionWriteRevision &&
+          profileId === identity.id
+        );
+      };
+      instructionPreviewStatus = "Loading instruction preview";
+      refresh();
+      try {
+        if (!(await flushInstructions(profileId))) {
+          if (current()) {
+            instructionPreviewStatus = "Instruction preview unavailable";
+            refresh();
+          }
+          return;
+        }
+        if (!current()) return;
+        instructionPreviewProfile = resolved;
+        const result = await peer.previewInstructions(profileId);
+        if (!current()) return;
+        if (
+          result["status"] === "ready" &&
+          result["profileId"] === profileId &&
+          result["scope"] === "current-draft-configuration-snapshot" &&
+          typeof result["instructions"] === "string" &&
+          typeof result["settingsRevision"] === "number" &&
+          Number.isSafeInteger(result["settingsRevision"]) &&
+          result["settingsRevision"] >= 0
+        ) {
+          instructionPreviewText = result["instructions"];
+          const sources = result["sources"];
+          const sourceLines = Array.isArray(sources)
+            ? sources.map((value: unknown, index) =>
+                value !== null &&
+                typeof value === "object" &&
+                "kind" in value &&
+                (value.kind === "profile-instructions" || value.kind === "skill-instructions") &&
+                "id" in value &&
+                typeof value.id === "string"
+                  ? `${index + 1}. ${value.kind}: ${value.id}`
+                  : null,
+              )
+            : null;
+          instructionPreviewSources =
+            sourceLines && sourceLines.every((line) => line !== null)
+              ? `Composition sources (in returned order):\n${sourceLines.join("\n")}`
+              : "Composition sources unavailable";
+          const revisions = result["revisions"];
+          const revisionLines = Array.isArray(revisions)
+            ? revisions.map((value: unknown) => {
+                if (
+                  !value ||
+                  typeof value !== "object" ||
+                  !("profileId" in value) ||
+                  typeof value.profileId !== "string" ||
+                  !("status" in value)
+                )
+                  return null;
+                if (
+                  value.status === "available" &&
+                  "revision" in value &&
+                  typeof value.revision === "string"
+                )
+                  return `${value.profileId} @ ${value.revision}`;
+                return ["missing", "deleted", "corrupt", "unreadable"].includes(
+                  String(value.status),
+                )
+                  ? `${value.profileId}: ${String(value.status)}`
+                  : null;
+              })
+            : null;
+          instructionPreviewSources +=
+            revisionLines && revisionLines.every((line) => line !== null)
+              ? `\nProfile revisions (in returned order):\n${revisionLines.join("\n")}`
+              : "\nProfile revisions unavailable";
+          instructionPreviewMetadata = `Settings revision ${result["settingsRevision"]}`;
+          instructionPreviewStatus = "Snapshot only · server checks each read";
+        } else instructionPreviewStatus = "Instruction preview unavailable";
+      } catch {
+        if (!current()) return;
+        instructionPreviewStatus = "Instruction preview refused or unavailable";
+      }
+      if (current()) refresh();
+    },
+  };
+
   function refresh(): void {
+    reconcileInstructionPreview();
     appSource.invalidate();
   }
 
@@ -3570,6 +3897,7 @@ export function createProfileEditor(
       settingsDialog,
       settingsSearchOpen,
       settingsSearchGeneration,
+      instructionPreviewGeneration,
       closePromptOpen,
       deletePromptOpen,
       profilesOpen,
@@ -3815,6 +4143,7 @@ export function createProfileEditor(
   }
 
   function reconcileSettings(): void {
+    reconcileInstructionPreview();
     // The host key tracks runtime/history/session/execution and connection, not the editable profile.
     const owner = getSettingsOwner?.() ?? JSON.stringify([selectionRevision, isConnected()]);
     if (
@@ -4170,6 +4499,10 @@ export function createProfileEditor(
   }
 
   const settingsActions: Record<string, SettingsAction> = {
+    "profile.instructions.preview": () => previewActions.previewInstructions(),
+    "profile.instructions.preview.close": () => previewActions.closeInstructionPreview(),
+    "profile.instructions.preview.scroll": (input) =>
+      previewActions.scrollInstructionPreview(input),
     "profile.skills.section": () => {
       if (
         editorMutationBlocked() ||
@@ -4392,11 +4725,16 @@ export function createProfileEditor(
           return handler(input);
         };
       }
-      if (typeof key === "string" && key.startsWith("profile.search.")) {
+      if (
+        typeof key === "string" &&
+        (key.startsWith("profile.search.") || key.startsWith("profile.instructions.preview"))
+      ) {
         const handler = target[key];
         if (!handler) return undefined;
         const scope = profileOriginScope;
-        const generation = settingsSearchGeneration;
+        const generation = key.startsWith("profile.instructions.preview")
+          ? instructionPreviewGeneration
+          : settingsSearchGeneration;
         const queryRevision = settingsSearchQueryRevision;
         const origins = profileOrigins;
         return (input?: UIActionContext) => {
@@ -4407,7 +4745,10 @@ export function createProfileEditor(
             input.commandId !== key ||
             (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
             scope !== profileOriginScope ||
-            generation !== settingsSearchGeneration ||
+            generation !==
+              (key.startsWith("profile.instructions.preview")
+                ? instructionPreviewGeneration
+                : settingsSearchGeneration) ||
             queryRevision !== settingsSearchQueryRevision ||
             disposed ||
             closed ||
@@ -4898,6 +5239,8 @@ export function createProfileEditor(
   }
 
   return {
+    ...previewActions,
+    previewGeneration: () => instructionPreviewGeneration,
     source: editorSource,
     actions,
     // Native hosts validate each supplied command/node/route against this live projection.
@@ -5260,6 +5603,7 @@ export function createProfileEditor(
       }
     },
     requestClose(): void {
+      clearInstructionPreview();
       if (sidebarMenuOpen) {
         sidebarMenuOpen = false;
         refresh();
@@ -6408,6 +6752,7 @@ export function createProfileEditor(
       refresh();
     },
     dispose(): void {
+      clearInstructionPreview();
       disposed = true;
       deletionPreparation = undefined;
       selectionRevision++;
