@@ -13,7 +13,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { openPrivateSubdirectory, readPrivateJson, readPrivateUtf8 } from "./private-files.ts";
+import {
+  openPrivateSubdirectory,
+  readPrivateJson,
+  readPrivateUtf8,
+  withPrivateFileLock,
+  writePrivateJsonAtomic,
+  PrivateFileBusyError,
+} from "./private-files.ts";
 
 function createPrivateDirectory(): { root: string; path: string } {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-files-"));
@@ -131,6 +138,35 @@ process.stdout.write("private FIFO refused\\n");
     expect(reader.signal).toBeNull();
     expect(reader.status, reader.stderr).toBe(0);
     expect(reader.stdout).toBe("private FIFO refused\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("reconciles a dead publisher lock without replaying publication and refuses live owners", () => {
+  const { root, path } = createPrivateDirectory();
+  const file = join(path, "published.json");
+  const lock = `${file}.lock`;
+  try {
+    const child = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
+    expect(child.status).toBe(0);
+    expect(() => process.kill(child.pid, 0)).toThrow(/ESRCH/u);
+    writePrivateJsonAtomic(file, { committed: true }, 1024);
+    const original = readFileSync(file);
+    writeFileSync(lock, JSON.stringify({ pid: child.pid, token: "a".repeat(32) }), { mode: 0o600 });
+    expect(withPrivateFileLock(file, () => readPrivateJson(file, 1024))).toEqual({
+      committed: true,
+    });
+    expect(readFileSync(file)).toEqual(original);
+    withPrivateFileLock(file, () => {
+      expect(() =>
+        withPrivateFileLock(file, () => {
+          throw new Error("must not run");
+        }),
+      ).toThrow(PrivateFileBusyError);
+    });
+    writeFileSync(lock, "legacy-or-incomplete-owner", { mode: 0o600 });
+    expect(() => withPrivateFileLock(file, () => undefined)).toThrow(PrivateFileBusyError);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

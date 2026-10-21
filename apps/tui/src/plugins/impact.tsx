@@ -63,6 +63,13 @@ function disclosure(preview: InstallationInspectionPreview | null): string[] {
         plugin.identity.version === manifest.identity.version &&
         plugin.identity.digest === manifest.identity.digest,
     );
+    const review = preview.review.find(
+      (item) =>
+        item.identity.origin === manifest.identity.origin &&
+        item.identity.id === manifest.identity.id &&
+        item.identity.version === manifest.identity.version &&
+        item.identity.digest === manifest.identity.digest,
+    );
     lines.push(
       `Owner: ${owner}; declared identity digest: ${manifest.identity.digest}`,
       `Dependencies: ${manifest.dependencies.map((dependency) => `${dependency.origin}/${dependency.id}@${dependency.version} (${dependency.digest})`).join(", ") || "none"}`,
@@ -72,7 +79,8 @@ function disclosure(preview: InstallationInspectionPreview | null): string[] {
       `Hooks: ${manifest.hooks.map((hook) => `${hook.event} when ${hook.activation}`).join("; ") || "none"}`,
       `Execution: ${manifest.entry.kind === "process" ? JSON.stringify([manifest.entry.command, ...manifest.entry.args]) : "declarative only"}`,
       `Runtimes: ${manifest.runtimes.map((runtime) => `${runtime.kind} ${runtime.range}, managed ${runtime.managed}`).join("; ") || "none"}`,
-      `Requested permissions (not grants): ${manifest.requestedCapabilities.join(", ") || "none"}`,
+      `Requested permissions (not grants): ${review?.permissions.mode === "inherit-profile" ? "inherits profile permissions" : manifest.requestedCapabilities.join(", ") || "none"}`,
+      `Trust: ${review?.signature ?? "unsigned"}; execution: ${review?.executionTrust ?? "unknown"}`,
       `Host protocol: ${manifest.hostProtocol}; platforms: ${manifest.platforms.join(", ")}`,
       `UI: ${manifest.ui.surfaces.join(", ") || "none"}; portable ${manifest.ui.portable}`,
       `Static prompt contributions: ${manifest.impact.staticPrompt.join("; ") || "none"}`,

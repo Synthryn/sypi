@@ -39,7 +39,10 @@ Arrow and page keys, plus wheel scrolling, expose the complete dependency disclo
 
 The view distinguishes user commands from model tools and shows owners, dependencies,
 hooks, process entry declarations, runtimes, requested permissions, prompts and model-call
-triggers. It labels declared byte/token subtotals separately from unknown overhead.
+triggers. Profile inheritance is explicitly labelled "inherits profile permissions",
+not "none"; unsigned source and user-full-access execution labels remain visible.
+The surface remains inspection-only, never installation-ready or authorizing.
+It labels declared byte/token subtotals separately from unknown overhead.
 Self-reported measurements are downgraded to estimates by the manifest reader; these
 are not known-model whole-request marginal measurements. A UI-only declaration can
 contribute zero declared always-on bytes/tokens without authorizing a request or

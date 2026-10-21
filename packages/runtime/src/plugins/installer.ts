@@ -9,6 +9,7 @@ import {
   closeSync,
   fstatSync,
   readFileSync,
+  readSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -41,16 +42,22 @@ function safePath(path: string): string {
   return normalized;
 }
 function tree(directory: string, seal = false): string[] {
+  if (seal) chmodSync(directory, 0o500);
+  else if ((lstatSync(directory).mode & 0o7777) !== 0o500)
+    throw new Error("immutable staged package differs");
   const result: string[] = [];
   for (const name of readdirSync(directory).toSorted()) {
     const path = join(directory, name);
     const stat = lstatSync(path);
     if (stat.isDirectory()) {
       result.push(`${name}/`, ...tree(path, seal).map((entry) => `${name}/${entry}`));
-      if (seal) chmodSync(path, 0o500);
     } else if (stat.isFile() && stat.nlink === 1) {
-      result.push(`${name}:${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
-      if (seal) chmodSync(path, 0o400);
+      const mode = 0o400 | (stat.mode & 0o100);
+      if (seal) chmodSync(path, mode);
+      else if ((stat.mode & 0o7777) !== mode) throw new Error("immutable staged package differs");
+      result.push(
+        `${name}:${mode}:${createHash("sha256").update(readFileSync(path)).digest("hex")}`,
+      );
     } else throw new Error("unsupported staged entry");
   }
   return result;
@@ -78,8 +85,19 @@ export function stageLocalArtifact(input: {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > ARCHIVE_LIMITS.archiveBytes)
       throw new Error("archive size limit");
-    archive = readFileSync(fd);
-    if (archive.length > ARCHIVE_LIMITS.archiveBytes) throw new Error("archive size limit");
+    const chunks: Buffer[] = [];
+    let captured = 0;
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(
+        Math.min(64 * 1024, ARCHIVE_LIMITS.archiveBytes + 1 - captured),
+      );
+      const count = readSync(fd, chunk, 0, chunk.length, null);
+      if (count === 0) break;
+      captured += count;
+      if (captured > ARCHIVE_LIMITS.archiveBytes) throw new Error("archive size limit");
+      chunks.push(chunk.subarray(0, count));
+    }
+    archive = Buffer.concat(chunks, captured);
   } finally {
     closeSync(fd);
   }
@@ -89,6 +107,7 @@ export function stageLocalArtifact(input: {
     maxOutputLength: ARCHIVE_LIMITS.totalBytes + ARCHIVE_LIMITS.entries * 1024 + 1024,
   });
   const paths = new Set<string>();
+  const components = new Map<string, { path: string; directory: boolean }>();
   let total = 0;
   t({
     sync: true,
@@ -101,6 +120,16 @@ export function stageLocalArtifact(input: {
       if (paths.size > ARCHIVE_LIMITS.entries) throw new Error("archive entry count limit");
       if (entry.type !== "File" && entry.type !== "Directory")
         throw new Error("archive links and special entries are forbidden");
+      const parts = path.split("/");
+      for (let index = 0; index < parts.length; index += 1) {
+        const component = parts.slice(0, index + 1).join("/");
+        const key = component.normalize("NFD").toUpperCase().toLowerCase().normalize("NFD");
+        const directory = index < parts.length - 1 || entry.type === "Directory";
+        const previous = components.get(key);
+        if (previous && (previous.path !== component || previous.directory !== directory))
+          throw new Error("filesystem-equivalent archive paths");
+        components.set(key, { path: component, directory });
+      }
       if (
         !Number.isSafeInteger(entry.size) ||
         entry.size < 0 ||
@@ -113,31 +142,41 @@ export function stageLocalArtifact(input: {
   }).end(bytes);
   mkdirSync(input.stagingDirectory, { recursive: true, mode: 0o700 });
   const temporary = mkdtempSync(join(input.stagingDirectory, ".stage-"));
+  // macOS cannot rename a non-writable directory; publish its writable envelope instead.
+  const packageDirectory = join(temporary, "package");
   try {
+    mkdirSync(packageDirectory, { mode: 0o700 });
     x({
-      cwd: temporary,
+      cwd: packageDirectory,
       sync: true,
       strict: true,
-      noChmod: true,
+      chmod: false,
       noMtime: true,
+      preserveOwner: false,
+      filter(_path, entry) {
+        entry.mode =
+          "type" in entry && entry.type === "Directory"
+            ? 0o700
+            : 0o600 | ((entry.mode ?? 0) & 0o100);
+        return true;
+      },
       maxMetaEntrySize: 64 * 1024,
     }).end(bytes);
     const manifest: unknown = JSON.parse(
-      readFileSync(join(temporary, "plugin-manifest.json"), "utf8"),
+      readFileSync(join(packageDirectory, "plugin-manifest.json"), "utf8"),
     );
     if (!isDeepStrictEqual(manifest, input.review.manifest))
       throw new Error("extracted manifest differs from review");
     const destination = join(input.stagingDirectory, stagedPackageKey(input.review));
-    const contents = tree(temporary);
+    const publishedPackage = join(destination, "package");
+    const contents = tree(packageDirectory, true);
     if (existsSync(destination)) {
-      if (!isDeepStrictEqual(tree(destination), contents))
+      if (!isDeepStrictEqual(tree(publishedPackage), contents))
         throw new Error("immutable staged package differs");
-      return destination;
+      return publishedPackage;
     }
-    tree(temporary, true);
     renameSync(temporary, destination);
-    chmodSync(destination, 0o500);
-    return destination;
+    return publishedPackage;
   } finally {
     if (existsSync(temporary)) {
       unseal(temporary);

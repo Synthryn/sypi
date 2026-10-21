@@ -65,7 +65,11 @@ function assertMetadataDigest(details: { exact: string }, digest: string): void 
 
 void test("user inspects declared installation impact without authorizing effects", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-impact-view-")));
-  const shared = manifest("shared");
+  const shared = {
+    ...manifest("shared"),
+    permissionMode: "inherit-profile" as const,
+    requestedCapabilities: [],
+  };
   const left = manifest("left", [shared.identity]);
   const right = manifest("right", [shared.identity]);
   const selected = manifest("selected", [left.identity, right.identity]);
@@ -274,6 +278,8 @@ void test("user inspects declared installation impact without authorizing effect
     const first = await inspectPluginInstallation(input, []);
     assert.equal(first.status, "inspection-only");
     if (first.status !== "inspection-only") throw new Error("Missing permitted reader control");
+    assert.equal(first.installReady, false);
+    assert.equal(first.authorizesInstallation, false);
     const firstText = await allDetails();
     for (const text of [
       "Declared packages: 4; user commands: 4",
@@ -282,6 +288,8 @@ void test("user inspects declared installation impact without authorizing effect
       "variable",
       "workflow-dependent",
       "Requested permissions (not grants): process",
+      "inherits profile permissions",
+      "Trust: unsigned; execution: user-full-access",
       "artifact-bytes-and-digest-verification",
       "distribution-and-external-host-graph",
       "authenticated-user-executable-approval",

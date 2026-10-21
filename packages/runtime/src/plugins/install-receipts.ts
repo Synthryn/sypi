@@ -82,7 +82,7 @@ export class InstallReceiptStore {
       graph.packages.every(
         (item) =>
           /^sha256:[a-f0-9]{64}$/u.test(item.review?.sha256) &&
-          item.directory === join(this.stagingDirectory, stagedPackageKey(item.review)),
+          item.directory === join(this.stagingDirectory, stagedPackageKey(item.review), "package"),
       ) &&
       validatePluginManifestGraph(
         graph.packages.map((item) => item.review.manifest),

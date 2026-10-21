@@ -38,14 +38,20 @@ reviewed manifest. Hash verification precedes decompression/extraction. The runt
 uses maintained `tar`, never lifecycle scripts, downloads or package-manager hooks.
 Limits: 32 MiB compressed archive, 32 MiB total file payload, 8 MiB per entry,
 2,048 entries, and bounded decompressed headers/metadata. Absolute, traversal,
-non-normalized, duplicate, backslash and drive-style paths are refused. Only regular
+non-normalized, duplicate, case-insensitive/Unicode-normalization-equivalent,
+file/directory-conflicting, backslash and drive-style paths are refused. Only regular
 files and directories are allowed: **symlinks and hardlinks are rejected**, including
 links that would remain inside the package. Special files are rejected as well.
 
-Staging is keyed by package origin/id plus archive digest. Completed trees are
-read-only and never overwritten; reuse compares actual contents with freshly
-verified extraction. Failed extraction is removed. Old generations remain available;
-no automatic deletion, install replay or effect replay occurs.
+Staging is keyed by package origin/id plus archive digest. Complete temporary trees
+are sealed before publication: directories and owner-executable files use 0500,
+other files use 0400. Archive ownership and special/group/other mode bits are not
+preserved. Reuse compares contents and sanitized modes and refuses writable trees.
+Compressed input is captured incrementally under a hard byte ceiling; exactly those
+captured bytes are verified and extracted. Failed extraction is removed. Old
+generations remain available; no automatic deletion, install replay or effect replay occurs.
+On macOS a writable publication envelope is renamed atomically around the already
+sealed `package` root; no package-root permission change occurs after publication.
 
 ## Receipts and recovery
 
@@ -59,5 +65,8 @@ runs scripts, or retries effects. Unused staged bytes can remain after interrupt
 
 This uses the existing private-files durability contract: complete atomic replacement
 on process interruption, **not a power-loss/fsync guarantee**. Corrupt or unreadable
-receipts fail closed rather than interpreting them as an empty graph. An orphaned
-private-file lock requires owner reconciliation; it is not automatically broken.
+receipts fail closed rather than interpreting them as an empty graph. Locks record
+an owner PID and unique token. Only an owner proven absent by the OS is reclaimed;
+live/reused PIDs, legacy locks and unknown ownership fail closed. Concurrent reclaimers
+serialize against that exact token. A crash during reconciliation itself leaves a
+reclamation guard requiring manual owner reconciliation; no live lock is broken.
