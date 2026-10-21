@@ -3,8 +3,10 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync as SqliteDatabase } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect, it } from "vitest";
+import { Worker } from "node:worker_threads";
+import { expect, it, vi } from "vitest";
 import { JournalConflictError, openJournal, type JournalScope } from "./journal.ts";
 import {
   assertJournalSchemaVersion,
@@ -179,35 +181,6 @@ try {
     expect(producerRuns).toBe(1);
     expect(await journal.lastSequence()).toBe("5");
     expect(readFileSync(markerPath, "utf8")).toBe("effect\n");
-
-    const { DatabaseSync } = await import("node:sqlite");
-    const blocker = new DatabaseSync(databasePath);
-    let lockHeld = false;
-    try {
-      blocker.exec("BEGIN IMMEDIATE");
-      lockHeld = true;
-      let blockedFailure: unknown;
-      const blockedIntent = journal
-        .recordIntent(completedScope, "blocked-by-writer", { kind: "lock-control" })
-        .catch((error: unknown) => {
-          blockedFailure = error;
-        });
-      await expect(journal.close()).rejects.toMatchObject({
-        message:
-          "journal worker close acknowledgement timed out; journal worker termination timed out",
-      });
-      journal = undefined;
-      await blockedIntent;
-      expect(blockedFailure).toMatchObject({
-        message: "journal worker close acknowledgement timed out",
-      });
-    } finally {
-      try {
-        if (lockHeld) blocker.exec("ROLLBACK");
-      } finally {
-        blocker.close();
-      }
-    }
   } finally {
     try {
       await journal?.close();
@@ -216,6 +189,83 @@ try {
     }
   }
 });
+
+it.each(["completed", "timed out"] as const)(
+  "close preserves the ACK failure when worker termination %s",
+  async (terminationOutcome) => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-journal-close-"));
+    const databasePath = join(root, "journal.sqlite");
+    const journal = await openJournal(databasePath);
+    const scope: JournalScope = {
+      identity: { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" },
+      clientId: "client-1",
+      submissionId: "submission-1",
+    };
+    const blocker = new SqliteDatabase(databasePath);
+    let started!: (terminated: Promise<number>) => void;
+    const terminationStarted = new Promise<number>((resolve) => {
+      started = resolve;
+    });
+    let releaseReceipt!: (code: number) => void;
+    const terminationReceipt = new Promise<number>((resolve) => {
+      releaseReceipt = resolve;
+    });
+    const termination = vi.spyOn(Worker.prototype, "terminate");
+    termination.mockImplementation(function (this: Worker) {
+      termination.mockRestore();
+      const terminated = this.terminate();
+      started(terminated);
+      return terminationOutcome === "completed" ? terminated : terminationReceipt;
+    });
+    let closing: Promise<void> | undefined;
+    let lockHeld = false;
+    try {
+      await journal.admit({ scope, payload: { message: "lock control" } });
+      blocker.exec("BEGIN IMMEDIATE");
+      lockHeld = true;
+      const blockedIntent = journal
+        .recordIntent(scope, "blocked-by-writer", { kind: "lock-control" })
+        .catch((error: unknown) => error);
+      vi.useFakeTimers();
+      closing = journal.close();
+      const closeFailure = closing.catch((error: unknown) => error);
+      expect(journal.close()).toBe(closing);
+      // Expire the ACK before yielding to native worker messages, independent of host load.
+      vi.advanceTimersByTime(250);
+      expect(await blockedIntent).toMatchObject({
+        message: "journal worker close acknowledgement timed out",
+      });
+      await terminationStarted;
+      let settled = false;
+      void closeFailure.then(() => {
+        settled = true;
+        return settled;
+      });
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(settled).toBe(terminationOutcome === "completed");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await closeFailure).toMatchObject({
+        message:
+          terminationOutcome === "completed"
+            ? "journal worker close acknowledgement timed out"
+            : "journal worker close acknowledgement timed out; journal worker termination timed out",
+      });
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      termination.mockRestore();
+      try {
+        if (lockHeld) blocker.exec("ROLLBACK");
+      } finally {
+        blocker.close();
+        releaseReceipt(0);
+        // An expected cached close rejection must not replace the assertion that failed.
+        await (closing ?? journal.close()).catch(() => {});
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  },
+);
 
 it("bounded journal discovery isolates interrupted session submissions", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-journal-discovery-"));

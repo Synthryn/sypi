@@ -112,6 +112,11 @@ export interface Journal {
     clientId: string,
   ): Promise<JournalDiscoveryBatch>;
   lastSequence(): Promise<string>;
+  /**
+   * Rejects on a missing close ACK even if forced termination succeeds.
+   * Appends a termination failure only when that bounded cleanup also fails.
+   * Repeated calls return the same settled outcome.
+   */
   close(): Promise<void>;
 }
 
