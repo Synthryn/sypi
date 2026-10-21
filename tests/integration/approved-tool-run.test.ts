@@ -195,6 +195,8 @@ it("public client command approval stores original and reconnects without replay
     };
     const connection = await connect();
     const peer = createRemoteProfilePeer(connection);
+    // Submit occupies its connection until the turn settles; controls use another.
+    const controlPeer = createRemoteProfilePeer(await connect());
     const observer = notifications(connection);
     observers.push(observer);
     const opened = await peer.openWorkspace();
@@ -228,15 +230,17 @@ it("public client command approval stores original and reconnects without replay
       const terminalNotice = observer.next("runtime.session.terminal");
       const admission = submit(sequenceId);
       void admission.catch(() => undefined);
-      const approval = privateRuntimeCommandApproval(await approvalNotice);
+      const approval = privateRuntimeCommandApproval(
+        await Promise.race([approvalNotice, admission.then(() => approvalNotice)]),
+      );
       assert.ok(approval);
       assert.equal(approval.callId, `${decision === "approve" ? "approved" : "denied"}-command`);
       assert.equal(approval.execution.profileId, opened.runtime.profile.id);
       assert.deepEqual(approval.action["argv"], ["-e", expectedScript]);
       assert.equal(approval.mode, "always-ask");
       assert.equal(existsSync(decision === "approve" ? marker : deniedMarker), false);
-      assert.deepEqual((await peer.getCommandState()).pendingApproval, approval);
-      await peer.decideCommandApproval(
+      assert.deepEqual((await controlPeer.getCommandState()).pendingApproval, approval);
+      await controlPeer.decideCommandApproval(
         {
           approvalId: approval.approvalId,
           callId: approval.callId,
@@ -250,9 +254,8 @@ it("public client command approval stores original and reconnects without replay
       const terminal = object(await terminalNotice);
       assert.equal(terminal["submissionId"], result.submissionId);
       assert.equal(terminal["status"], "completed");
-      assert.deepEqual(result.execution, approval.execution);
-      assert.deepEqual(result.identity, opened.runtime.projection.identity);
-      await application?.waitForActiveDispatches();
+      assert.deepEqual(result.execution, { ...approval.execution });
+      assert.deepEqual(result.identity, { ...opened.runtime.projection.identity });
       return result;
     };
     const approved = await run("approved-sequence", "approve", script);
@@ -273,10 +276,13 @@ it("public client command approval stores original and reconnects without replay
     const original = await peer.getSessionOriginal(approved.submissionId, approved.callId);
     assert.equal(original["status"], "available");
     assert.equal(original["truncated"], false);
-    assert.deepEqual(original["reference"], {
-      submissionId: approved.submissionId,
-      effectId: approved.callId,
-    });
+    assert.deepEqual(
+      { ...object(original["reference"]) },
+      {
+        submissionId: approved.submissionId,
+        effectId: approved.callId,
+      },
+    );
     const originalText = original["text"];
     assert.ok(typeof originalText === "string");
     const stored = object(JSON.parse(originalText));
@@ -290,7 +296,7 @@ it("public client command approval stores original and reconnects without replay
     assert.equal(object(stored["result"])["stdoutTransformed"], true);
     assert.equal(object(stored["result"])["status"], "completed");
     assert.equal(object(stored["result"])["exitCode"], 0);
-    assert.deepEqual(object(stored["result"])["decision"], approved.decision);
+    assert.deepEqual(object(stored["result"])["decision"], { ...approved.decision });
     const range = await peer.getSessionOriginalRange(approved.submissionId, approved.callId, 0, 64);
     assert.equal(range["status"], "available");
     const base64 = range["base64"];
@@ -303,12 +309,12 @@ it("public client command approval stores original and reconnects without replay
     const reconnected = await connect();
     const recoveredPeer = createRemoteProfilePeer(reconnected);
     const recovered = await recoveredPeer.openWorkspace();
-    assert.deepEqual(recovered.runtime.projection.identity, approved.identity);
+    assert.deepEqual({ ...recovered.runtime.projection.identity }, approved.identity);
     const completed = recovered.runtime.projection.submissions.find(
       (entry) => entry.submissionId === approved.submissionId,
     );
     assert.ok(completed?.terminal);
-    assert.deepEqual(completed.execution, approved.execution);
+    assert.deepEqual({ ...completed.execution }, approved.execution);
     assert.deepEqual(
       await recoveredPeer.getSessionOriginal(approved.submissionId, approved.callId),
       original,
@@ -316,14 +322,20 @@ it("public client command approval stores original and reconnects without replay
     assert.equal((await recoveredPeer.getCommandState()).pendingApproval, undefined);
     await recoveredPeer.revokeCommandGrant("fixture-node");
     assert.deepEqual(
-      await recoveredPeer.getSessionOriginal(approved.submissionId, approved.callId),
+      { ...(await recoveredPeer.getSessionOriginal(approved.submissionId, approved.callId)) },
       { status: "unavailable" },
     );
     assert.deepEqual(
-      await recoveredPeer.getSessionOriginalRange(approved.submissionId, approved.callId, 0, 64),
+      {
+        ...(await recoveredPeer.getSessionOriginalRange(
+          approved.submissionId,
+          approved.callId,
+          0,
+          64,
+        )),
+      },
       { status: "unavailable" },
     );
-    await application.waitForActiveDispatches();
     assert.equal(requests, 4);
     assert.equal(readFileSync(marker, "utf8"), "once\n");
     assert.equal(existsSync(deniedMarker), false);
