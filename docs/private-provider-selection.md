@@ -60,6 +60,11 @@ sequence IDs from different instances are independent submissions. Snapshot/foll
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
 
+Revoking a file or command grant durably denies its pending approval before
+settling the waiting work. A later approval attempt cannot replace that decision.
+Workspace reads remain available when a corrupt profile catalog prevents a new
+selection token from being issued; the saved sidebar reports its unavailable state.
+
 After restart, never-started admissions are suspended, not automatically replayed.
 Queue discovery includes every authenticated client instance and retained profile
 identity, including deleted definitions. Explicit Resume revalidates the frozen

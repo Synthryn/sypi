@@ -1580,7 +1580,7 @@ async function waitForAdmittedTarget(
       continue;
     const execution = lifecycle["execution"];
     if (
-      lifecycle["disposition"] !== "started" ||
+      (lifecycle["disposition"] !== "started" && lifecycle["disposition"] !== "queued") ||
       execution === null ||
       typeof execution !== "object" ||
       Array.isArray(execution)
@@ -1796,7 +1796,6 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
   let observedSubmission:
     | Promise<{ frame: Awaited<ReturnType<typeof rpc>> } | { error: unknown }>
     | undefined;
-  let submissionSettled = false;
   let notifications: ReturnType<typeof notificationReader> | undefined;
   try {
     application = await startPrivateRuntimeApplication({
@@ -1863,16 +1862,16 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
       selectionRevision: reopened["selectionRevision"],
     }).then(
       (frame) => {
-        submissionSettled = true;
         return { frame };
       },
       (error: unknown) => {
-        submissionSettled = true;
         return { error };
       },
     );
     await revocationRequestStarted;
-    expect(submissionSettled).toBe(false);
+    const admittedRevocation = await observedSubmission;
+    if ("error" in admittedRevocation) throw admittedRevocation.error;
+    expect(result(admittedRevocation.frame)).toMatchObject({ status: "admitted" });
     expect(requests).toHaveLength(3);
     expect(requests[2]?.body["system"]).toContain(changedInstructions);
     expect(
@@ -2730,7 +2729,7 @@ it("private runtime binds selected native provider and approved file continuatio
       expect(progressText).toContain(progress);
       expect(progressText).not.toContain(`synthetic-key-${format}`);
       expect(held.released).toBe(false);
-      expect(settled).toBe(false);
+      expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
 
       mutate(provider, format === "messages" ? "responses" : "messages");
       held.release();
@@ -3087,6 +3086,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     client = await connectPrivateLocalService({
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
+      clientInstanceId: "private-user",
     });
     approvalClient = await connectPrivateLocalService({
       socketPath: application.socketPath,
@@ -3245,7 +3245,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
         approval: pendingApproval,
         decision: "approve",
       }),
-    ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    ).toMatchObject({ kind: "response", error: { code: -32007 } });
     const revokedSnapshot = object(result(await rpc(approvalClient, "client.runtime.open", {})));
     expect(revokedSnapshot).not.toHaveProperty("pendingApproval");
     expect(revokedSnapshot["activeStop"]).toEqual({ ...pendingTarget, status: "active" });
@@ -3624,6 +3624,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
     expect(transcript(object(bNotice["snapshot"]))).toContainEqual(
       expect.objectContaining({ content: fallbackText }),
     );
+    result(await rpc(controlClient, "client.queue.continue", {}));
 
     const selectedA = object(
       result(await rpc(client, "client.profile.select", { profileId: profileA })),
@@ -3774,11 +3775,22 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
 
     const journalSubmission = async (target: ControlObject, submissionId: string) => {
       const identity = target["identity"] as unknown as EventHistoryIdentity;
+      if (!controlClient) throw new Error("control client missing");
+      const snapshot = object(result(await rpc(controlClient, "client.runtime.open", {})));
+      const rows = object(snapshot["queue"])["rows"];
+      if (!Array.isArray(rows)) throw new Error("queue rows missing");
+      const scope = object(
+        object(rows.find((row) => object(object(row)["scope"])["submissionId"] === submissionId))[
+          "scope"
+        ],
+      );
+      const clientId = scope["clientId"];
+      if (typeof clientId !== "string") throw new Error("queue client identity missing");
       const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
       try {
         return await journal.readSubmission({
           identity,
-          clientId: "private-user",
+          clientId,
           submissionId,
         });
       } finally {
@@ -3839,7 +3851,6 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       const firstTerminal = notifications.wait("runtime.session.terminal");
       const firstActiveState = notifications.wait("runtime.session.stop.state");
       const firstAccepted = waitForAdmittedTarget(notifications, firstId);
-      let firstSettled = false;
       const firstSubmit = client.sendFrame(
         encodeRpcRequest("client.session.submit", `${firstId}-rpc`, {
           sequenceId: firstId,
@@ -3850,7 +3861,6 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       submissions.push(firstSubmit);
       const firstTarget = await firstAccepted;
       stopTargets.push(firstTarget);
-      void firstSubmit.then(() => (firstSettled = true));
       let firstTerminalSeen = false;
       void firstTerminal.then(
         () => (firstTerminalSeen = true),
@@ -3860,6 +3870,13 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(firstLiveSnapshot["activeStop"]).toEqual({ ...firstTarget, status: "active" });
       expect(
         object(result(await rpc(controlClient, "client.runtime.open", {})))["activeStop"],
+      ).toEqual({ ...firstTarget, status: "active" });
+      expect(
+        object(
+          object((await controlNotifications.wait("runtime.session.stop.state")).params)[
+            "snapshot"
+          ],
+        )["activeStop"],
       ).toEqual({ ...firstTarget, status: "active" });
       activeApproval = object((await notifications.wait("runtime.approval.pending")).params);
       expect(activeApproval).toMatchObject({
@@ -3931,7 +3948,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(stoppingSnapshot["activeStop"]).toEqual({ ...firstTarget, status: "stopping" });
       await stopStream.aborted;
       expect(stopStream.signalAborted).toBe(true);
-      expect(firstSettled).toBe(false);
+      expect(result(parseRpcEnvelope(await firstSubmit))).toMatchObject({ status: "admitted" });
       expect(firstTerminalSeen).toBe(false);
       stopStream.finishAbort();
       const [firstResponse, firstTerminalNotice] = await Promise.all([firstSubmit, firstTerminal]);
@@ -3961,6 +3978,11 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(
         transcript(object(firstTerminalNotice.params)["snapshot"] as ControlObject),
       ).toContainEqual(expect.objectContaining({ status: "cancelled", content: progress }));
+      notifications.close();
+      controlNotifications.close();
+      notifications = notificationReader(client);
+      controlNotifications = notificationReader(controlClient);
+      result(await rpc(controlClient, "client.queue.continue", {}));
 
       const pendingSelection = object(
         result(await rpc(controlClient, "client.profile.select", { profileId: pendingProfileId })),
@@ -3983,6 +4005,11 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         ...secondTarget,
         status: "active",
       });
+      expect(
+        object(object((await notifications.wait("runtime.session.stop.state")).params)["snapshot"])[
+          "activeStop"
+        ],
+      ).toEqual({ ...secondTarget, status: "active" });
       activeApproval = object((await controlNotifications.wait("runtime.approval.pending")).params);
       expect(activeApproval).toMatchObject({ path: pendingPath, replacement: after });
       const secondStoppingState = controlNotifications.wait("runtime.session.stop.state");
@@ -4018,10 +4045,15 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           approval: activeApproval,
           decision: "approve",
         }),
-      ).toMatchObject({ kind: "response", error: { code: -32004 } });
+      ).toMatchObject({ kind: "response", error: { code: -32007 } });
       expect(requests).toHaveLength(3);
       const secondJournal = await journalSubmission(secondTarget, secondId);
       expect(secondJournal?.effects.some((effect) => effect.outcome === "cancelled")).toBe(true);
+      notifications.close();
+      controlNotifications.close();
+      notifications = notificationReader(client);
+      controlNotifications = notificationReader(controlClient);
+      result(await rpc(controlClient, "client.queue.continue", {}));
 
       const independentSelection = object(
         result(
@@ -4067,6 +4099,10 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         text: finalText,
       });
       expect(requests).toHaveLength(4);
+      notifications.close();
+      controlNotifications.close();
+      notifications = notificationReader(client);
+      controlNotifications = notificationReader(controlClient);
 
       const nextReady = object(result(await rpc(client, "client.runtime.open", {})));
       const nextExecution = executionOf(nextReady);
@@ -4105,6 +4141,11 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           ...drainTarget,
           status: "active",
         });
+        expect(
+          object(
+            object((await stopNotifications.wait("runtime.session.stop.state")).params)["snapshot"],
+          )["activeStop"],
+        ).toEqual({ ...drainTarget, status: "active" });
         await drainStreamCreated;
         await drainStream?.ready;
         if (!drainStream) throw new Error("drain provider stream was not created");
@@ -4531,13 +4572,18 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
           return revision;
         }
       })();
-      const terminal = clientNotifications.wait("runtime.session.terminal");
+      const terminal = (async () => {
+        for (;;) {
+          const notice = await clientNotifications.wait("runtime.session.terminal");
+          if (object(notice.params)["submissionId"] === sequenceId) return notice;
+        }
+      })();
       expect(
         result(
           await rpc(submitClient, "client.session.submit", {
             sequenceId,
             payload: { text: "record completed work" },
-            execution: executionOf(session),
+            selectionRevision: session["selectionRevision"],
           }),
         ),
       ).toMatchObject({ status: "admitted" });

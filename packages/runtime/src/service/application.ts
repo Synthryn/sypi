@@ -1760,21 +1760,23 @@ export async function startPrivateRuntimeApplication(
     pendingApproval?: PrivateRuntimeApproval,
     activeStop?: PrivateRuntimeSnapshot["activeStop"],
   ): PrivateRuntimeSnapshot {
+    const snapshot = makeSnapshotFor(
+      session,
+      catalog,
+      viewStore,
+      configuredProviders,
+      profileDraftClientId,
+      { epoch: savedEpoch, sequence: savedSequence },
+      pendingApproval,
+      activeStop,
+      startupRecovery.get(session.profile.id),
+      assistantText,
+      userText,
+    );
     return {
-      ...makeSnapshotFor(
-        session,
-        catalog,
-        viewStore,
-        configuredProviders,
-        profileDraftClientId,
-        { epoch: savedEpoch, sequence: savedSequence },
-        pendingApproval,
-        activeStop,
-        startupRecovery.get(session.profile.id),
-        assistantText,
-        userText,
-      ),
-      ...(catalog.loadProfile(session.profile.id)?.status === "available"
+      ...snapshot,
+      ...(snapshot.savedSidebar.state.status !== "unavailable" &&
+      catalog.loadProfile(session.profile.id)?.status === "available"
         ? {
             selectionRevision: issueClientSelectionToken(
               trustedSelection(session, profileDraftClientId),
@@ -4347,14 +4349,13 @@ export async function startPrivateRuntimeApplication(
           const grant = before.grants.find((candidate) => candidate.id === grantId);
           if (!grant) return rpcError(call, -32004, "command grant is unavailable");
           if (!grant.revoked) commandExecution.revokeGrant(grantId);
-          for (const [approvalId, pending] of pendingCommandApprovals) {
-            if (pending.request.grantId !== grantId) continue;
-            pendingCommandApprovals.delete(approvalId);
-            pending.resolve({
-              status: "denied",
-              binding: pending.request.bindings.decision,
-            });
-          }
+          await serializeQueue(async () => {
+            for (const [approvalId, pending] of pendingCommandApprovals) {
+              if (pending.request.grantId !== grantId) continue;
+              const entry = approvalRecords.get(approvalId);
+              if (entry) await commitApproval(approvalId, entry.target, "denied");
+            }
+          });
           const settings = commandApprovalSettingsSnapshot();
           notify(sendFrame, "runtime.command.settings.changed", { settings });
           return response(call, { revoked: true, settings });
@@ -4367,11 +4368,13 @@ export async function startPrivateRuntimeApplication(
           if (!fileGrantIds.has(grantId))
             return rpcError(call, -32004, "file grant is unavailable");
           revokedFileGrantIds.add(grantId);
-          for (const [approvalId, pending] of pendingApprovals) {
-            if (pending.request.target.grantId !== grantId) continue;
-            pendingApprovals.delete(approvalId);
-            pending.resolve(undefined);
-          }
+          await serializeQueue(async () => {
+            for (const [approvalId, pending] of pendingApprovals) {
+              if (pending.request.target.grantId !== grantId) continue;
+              const entry = approvalRecords.get(approvalId);
+              if (entry) await commitApproval(approvalId, entry.target, "denied");
+            }
+          });
           return response(call, { revoked: true });
         }
         case "client.approval.decide": {
