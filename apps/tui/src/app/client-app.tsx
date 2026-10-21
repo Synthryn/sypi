@@ -3084,8 +3084,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             toolbarControls = { button: allocateNodeId(), keys: allocateNodeId() };
             toolbarStopControls.set(key, toolbarControls);
           }
+          if (view !== "profiles") renderedToolbarStopControls.add(toolbarControls.keys);
           if (region !== "menu" && region !== "navigation") {
-            renderedToolbarStopControls.add(toolbarControls.keys);
             const button = Button({ id: toolbarControls.button, label: "Stop" });
             for (const id of collectSceneNodeIds(button)) renderedToolbarStopControls.add(id);
           }
@@ -3187,7 +3187,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Button
                 label="Profiles"
                 commandId="workspace.profiles"
-                disabled={view === "profiles"}
                 {...buttonProps(view === "profiles")}
               >
                 {showSelectionMarker && view === "profiles" ? selection : null}
@@ -3314,11 +3313,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               className={cx("col", "w-full", applyPalette ? "bg-surface" : undefined)}
               direction="column"
               gap={0}
-              bindings={
-                view === "profiles" || region === "menu" || region === "navigation"
-                  ? []
-                  : [stopBinding]
-              }
+              bindings={view === "profiles" ? [] : [stopBinding]}
             >
               {toolbarLayout(mode, region).map((row) => (
                 <Stack

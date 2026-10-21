@@ -287,18 +287,13 @@ void test(
     await click("Discard ALL profile changes and close");
     await renderer.screen.waitFor(
       () => {
-        const profilesButton = renderer.screen.getByRole("button", { name: "Profiles" });
-        assert.equal(
-          profilesButton.node?.state.disabled,
-          false,
-          "Close must finish before reopening Profiles",
-        );
+        const sessionInput = renderer.screen.getByRole("textbox", { name: "Message input" });
         assert.equal(
           renderer.screen.queryByRole("textbox", { name: "Skills follow source ID" }),
           null,
           "completed Close must remove the prior editor",
         );
-        return profilesButton;
+        return sessionInput;
       },
       { attempts: 20 },
     );

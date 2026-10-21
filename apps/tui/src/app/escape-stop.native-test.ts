@@ -12,6 +12,7 @@ import type {
   PrivateRuntimeCommandApproval,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import type { PresentationMode } from "../presentation/select.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
 const identity = {
@@ -62,7 +63,7 @@ const fileApproval: PrivateRuntimeApproval = {
   replacement: "Retained proposed file change",
 };
 
-function fixture(withDecision: boolean | "file" = false) {
+function fixture(withDecision: boolean | "file" = false, mode: PresentationMode = "full") {
   const frame = new TextEncoder().encode(
     `${JSON.stringify({
       kind: "snapshot",
@@ -127,6 +128,7 @@ function fixture(withDecision: boolean | "file" = false) {
   const decisions: unknown[][] = [];
   const sent: Uint8Array[] = [];
   const workspace = createClientWorkspace({
+    presentationMode: mode,
     initialSnapshot: snapshot,
     initialSnapshotFrame: frame,
     initialStopTarget: target,
@@ -179,7 +181,7 @@ function fixture(withDecision: boolean | "file" = false) {
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(workspace.source, {
-      viewport: { columns: 110, rows: 44 },
+      viewport: mode === "minimal" ? { columns: 120, rows: 40 } : { columns: 110, rows: 44 },
       actions: workspace.actions,
     });
   } catch (cause) {
@@ -578,64 +580,121 @@ void test(
 
 void test(
   "a notified file approval returns to the session once Stop settles it",
+  { timeout: 30_000 },
+  async () => {
+    for (const mode of ["full", "minimal"] as const) {
+      const current = fixture(false, mode);
+      const { renderer, workspace } = current;
+      const pending = encodeRpcNotification("runtime.approval.pending", {
+        approvalId: fileApproval.approvalId,
+        approvalBinding: fileApproval.approvalBinding,
+        operation: "edit",
+        principal: { kind: "model", provider: "responses", model: "model-a" },
+        grantId: fileApproval.grantId,
+        execution,
+        path: fileApproval.path,
+        resourcePath: fileApproval.resourcePath,
+        expectedRevision: fileApproval.expectedRevision,
+        replacementDigest: fileApproval.replacementDigest,
+        replacement: fileApproval.replacement,
+      });
+      const showsSession = () =>
+        renderer.screen.queryByRole("region", { name: "approval details" }) === null &&
+        /Retained completed result/u.test(renderer.screen.captureText());
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        if (mode === "minimal") {
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+            false,
+          );
+          await current.click("Profiles");
+          await current.click("Delete profile");
+          assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
+          assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+          await renderer.user.idle();
+          assert.equal(renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
+          assert.deepEqual(current.stops, [], "Escape dismisses an overlay before stopping work");
+          assert.equal(workspace.getPendingApproval(), null);
+          await current.click("Session");
+        }
+        workspace.receiveNotification(pending);
+        await renderer.user.idle();
+        assert.ok(workspace.getPendingApproval());
+        assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
+        if (mode === "minimal") {
+          const sessionId = renderer.screen.getByRole("button", { name: "Session" }).nodeId;
+          assert.ok(sessionId);
+          renderer.screen.assertFocus(sessionId);
+        }
+        assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+        await renderer.user.idle();
+        assert.equal(current.stops.length, 1);
+        assert.ok(workspace.getPendingApproval(), "Stop alone must not settle the approval");
+        current.terminal("unrelated-work");
+        await renderer.user.idle();
+        assert.ok(workspace.getPendingApproval());
+        assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
+        current.terminal(target.submissionId);
+        await renderer.user.idle();
+        assert.equal(workspace.getPendingApproval(), null);
+        assert.ok(showsSession(), "settling the approval must return to the session");
+
+        // A later visit to Approvals is the user's choice and stays until they leave it.
+        await current.click("Approvals");
+        assert.equal(showsSession(), false);
+        await current.click("Session");
+        assert.ok(showsSession(), "Session pointer activation");
+        await current.click("Approvals");
+        const session = renderer.screen.getByRole("button", { name: "Session" });
+        assert.ok(session.nodeId);
+        for (let tabs = 0; tabs < 24 && renderer.screen.queryFocused() !== session.nodeId; tabs++) {
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          await renderer.user.idle();
+        }
+        assert.equal(renderer.screen.queryFocused(), session.nodeId);
+        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+        await renderer.user.idle();
+        assert.ok(showsSession(), "Session keyboard activation");
+        assert.deepEqual(current.decisions, []);
+      } finally {
+        current.dispose();
+      }
+    }
+  },
+);
+
+void test(
+  "Profiles remains pointer accessible across repeated Session navigation",
   { timeout: 20_000 },
   async () => {
-    const current = fixture();
-    const { renderer, workspace } = current;
-    const pending = encodeRpcNotification("runtime.approval.pending", {
-      approvalId: fileApproval.approvalId,
-      approvalBinding: fileApproval.approvalBinding,
-      operation: "edit",
-      principal: { kind: "model", provider: "responses", model: "model-a" },
-      grantId: fileApproval.grantId,
-      execution,
-      path: fileApproval.path,
-      resourcePath: fileApproval.resourcePath,
-      expectedRevision: fileApproval.expectedRevision,
-      replacementDigest: fileApproval.replacementDigest,
-      replacement: fileApproval.replacement,
-    });
-    const showsSession = () =>
-      renderer.screen.queryByRole("region", { name: "approval details" }) === null &&
-      /Retained completed result/u.test(renderer.screen.captureText());
-    try {
-      assert.equal(renderer.native.acknowledgement.accepted, true);
-      workspace.receiveNotification(pending);
-      await renderer.user.idle();
-      assert.ok(workspace.getPendingApproval());
-      assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
-      assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
-      await renderer.user.idle();
-      assert.equal(current.stops.length, 1);
-      assert.ok(workspace.getPendingApproval(), "Stop alone must not settle the approval");
-      current.terminal("unrelated-work");
-      await renderer.user.idle();
-      assert.ok(workspace.getPendingApproval());
-      assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
-      current.terminal(target.submissionId);
-      await renderer.user.idle();
-      assert.equal(workspace.getPendingApproval(), null);
-      assert.ok(showsSession(), "settling the approval must return to the session");
-
-      // A later visit to Approvals is the user's choice and stays until they leave it.
-      await current.click("Approvals");
-      assert.equal(showsSession(), false);
-      await current.click("Session");
-      assert.ok(showsSession(), "Session pointer activation");
-      await current.click("Approvals");
-      const session = renderer.screen.getByRole("button", { name: "Session" });
-      assert.ok(session.nodeId);
-      for (let tabs = 0; tabs < 24 && renderer.screen.queryFocused() !== session.nodeId; tabs++) {
-        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
-        await renderer.user.idle();
+    for (const mode of ["full", "minimal"] as const) {
+      const current = fixture(false, mode);
+      const { renderer } = current;
+      try {
+        for (let visit = 0; visit < 3; visit++) {
+          const profiles = renderer.screen.getByRole("button", { name: "Profiles" });
+          assert.equal(profiles.node?.state.disabled, false);
+          const opened = await renderer.user.clickTarget(profiles);
+          assert.ok(opened.ok);
+          assert.equal(opened.value.command?.commandId, "workspace.profiles");
+          await renderer.screen.waitFor(() =>
+            renderer.screen.getByRole("textbox", { name: "New profile name" }),
+          );
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "Profiles" }).node?.state.disabled,
+            false,
+          );
+          await current.click("Session");
+          renderer.screen.getByRole("textbox", { name: "Message input" });
+          assert.equal(renderer.screen.queryByRole("textbox", { name: "New profile name" }), null);
+        }
+        assert.deepEqual(current.stops, []);
+        assert.deepEqual(current.decisions, []);
+        assert.deepEqual(current.sent, []);
+      } finally {
+        current.dispose();
       }
-      assert.equal(renderer.screen.queryFocused(), session.nodeId);
-      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
-      await renderer.user.idle();
-      assert.ok(showsSession(), "Session keyboard activation");
-      assert.deepEqual(current.decisions, []);
-    } finally {
-      current.dispose();
     }
   },
 );
