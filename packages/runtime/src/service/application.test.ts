@@ -7033,13 +7033,14 @@ it("profile switches preserve admitted work and approval targets", async () => {
       releaseStopStream();
       return stopStream.response;
     }
-    if (requests.length === 3) return response(providerEvents("responses", "final").join(""));
+    if (requests.length === 3) return response(providerEvents("messages", "final").join(""));
     throw new Error("provider request limit was exceeded after profile switching");
   };
   const provider = createProvider("responses", selectedFetcher, {
     read: "Read only the permitted project file.",
     edit: "Replace an authorized text file after user approval and revision checking.",
   });
+  const providerB = createProvider("messages", selectedFetcher, {});
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
   let controlClient: PrivateLocalConnection | undefined;
@@ -7076,6 +7077,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       stateDirectory,
       workspaceDirectory,
       provider,
+      additionalProviders: [providerB],
       grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
     });
     client = await connectPrivateLocalService({
@@ -7102,6 +7104,26 @@ it("profile switches preserve admitted work and approval targets", async () => {
     const profileBId = profileB["id"];
     if (createdResult["status"] !== "created" || typeof profileBId !== "string")
       throw new Error("runtime did not create profile B");
+    expect(
+      await rpc(controlClient, "client.profile.authReferences.select", {
+        profileId: profileBId,
+        credentialReference: providerB.credentialReference,
+        modelReference: providerB.modelReference,
+      }),
+    ).toMatchObject({
+      kind: "response",
+      result: {
+        nextDestination: {
+          profileId: profileBId,
+          status: "configured",
+          family: "messages",
+          model: "model-messages",
+        },
+      },
+    });
+    expect(
+      result(await rpc(controlClient, "client.profile.save", { profileId: profileBId })),
+    ).toMatchObject({ result: { status: "saved" } });
 
     const terminalPromise = notifications.wait("runtime.session.terminal");
     const acceptedPromise = waitForAdmittedTarget(notifications, submissionId);
@@ -7170,6 +7192,13 @@ it("profile switches preserve admitted work and approval targets", async () => {
     await stopStream?.ready;
     if (!stopStream) throw new Error("profile-switch provider stream was not created");
     expect(readFileSync(file, "utf8")).toBe(after);
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.url).toBe("https://api.openai.com/v1/responses");
+      expect(request.headers.get("authorization")).toBe("Bearer synthetic-key-responses");
+      expect(request.headers.get("x-api-key")).toBe(null);
+      expect(request.body["model"]).toBe("model-responses");
+    }
     const activeSnapshotB = object(result(await rpc(controlClient, "client.runtime.open", {})));
     expect(object(activeSnapshotB["profile"])["id"]).toBe(profileBId);
     expect(activeSnapshotB["activeStop"]).toEqual({ ...target, status: "active" });
@@ -7269,11 +7298,10 @@ it("profile switches preserve admitted work and approval targets", async () => {
       status: "completed",
     });
     expect(requests).toHaveLength(3);
-    expect(requests[0]?.url).toBe(requests[1]?.url);
-    expect(requests[0]?.headers.get("authorization")).toBe(
-      requests[1]?.headers.get("authorization"),
-    );
-    expect(requests[0]?.body["model"]).toBe(requests[1]?.body["model"]);
+    expect(requests[2]?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(requests[2]?.headers.get("x-api-key")).toBe("synthetic-key-messages");
+    expect(requests[2]?.headers.get("authorization")).toBe(null);
+    expect(requests[2]?.body["model"]).toBe("model-messages");
     const afterB = object(result(await rpc(controlClient, "client.runtime.open", {})));
     expect(object(afterB["profile"])["id"]).toBe(profileBId);
     expect(transcript(afterB)).toContainEqual(
