@@ -79,6 +79,8 @@ See the [GMI Cloud LLM API reference](https://docs.gmicloud.ai/inference-engine/
 `prepareModernHttpGeneration` captures explicitly selected `2026-07-28` discovery
 and tool schemas over the private loopback HTTP transport. It excludes invalid
 header annotations, bounds listing, and fences factories with live authority.
+Only schema-valued keywords are inspected for header annotations; literal data
+under `default`, `examples`, `enum`, and `const` retains ordinary JSON semantics.
 Server-reported identity remains display data, not an authority grant.
 
 `ModernToolCatalogue` adapts that generation to selected-tool dispatch. Tool

@@ -173,6 +173,105 @@ it("captures discovery and paginated schemas, excludes only invalid headers, and
   }
 });
 
+it("keeps literal annotation keys in schema data without projecting them as headers", async () => {
+  const literal = { "x-mcp-header": "business-value" };
+  const schema: ControlObject = {
+    type: "object",
+    properties: {
+      payload: {
+        type: "object",
+        default: literal,
+        examples: [literal],
+        enum: [literal],
+        const: literal,
+      },
+      "x-mcp-header": { type: "string" },
+    },
+    $defs: { "x-mcp-header": { type: "string" } },
+  };
+  const generation = await prepareModernHttpGeneration(
+    options(async (_endpoint, init) => {
+      const request = message(init);
+      if (request.method === "server/discover") return response(request.id, discovery);
+      if (request.method === "tools/list")
+        return response(request.id, listed([{ name: "literal", inputSchema: schema }]));
+      expect(new Headers(init.headers).has("mcp-param-business-value")).toBe(false);
+      return response(request.id, { resultType: "complete", content: [] });
+    }),
+  );
+  expect(generation.excludedTools).toEqual([]);
+  expect(generation.tools.map((tool) => tool["name"])).toEqual(["literal"]);
+  expect(generation.modernToolSchemas["literal"]).toEqual(schema);
+  const transport = generation.createTransport();
+  try {
+    await transport.send(
+      encodeRpcRequest("tools/call", "literal-call", {
+        name: "literal",
+        arguments: { payload: literal },
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      }),
+    );
+    expect(parseRpcEnvelope(await transport.receive())).toMatchObject({
+      id: "literal-call",
+      result: { resultType: "complete" },
+    });
+  } finally {
+    transport.close();
+  }
+});
+
+it("still excludes header annotations in unreachable schema-valued keywords", async () => {
+  const annotation = { type: "string", "x-mcp-header": "Value" };
+  const schemas: ControlObject = {
+    $defs: { value: annotation },
+    definitions: { value: annotation },
+    patternProperties: { value: annotation },
+    dependentSchemas: { value: annotation },
+    dependencies: { value: annotation },
+    items: annotation,
+    prefixItems: [annotation],
+    contains: annotation,
+    additionalItems: annotation,
+    additionalProperties: annotation,
+    unevaluatedItems: annotation,
+    unevaluatedProperties: annotation,
+    propertyNames: annotation,
+    oneOf: [annotation],
+    anyOf: [annotation],
+    allOf: [annotation],
+    not: annotation,
+    if: annotation,
+    // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema keyword, not a promise.
+    then: annotation,
+    else: annotation,
+    contentSchema: annotation,
+  };
+  const generation = await prepareModernHttpGeneration(
+    options(async (_endpoint, init) => {
+      const request = message(init);
+      return response(
+        request.id,
+        request.method === "server/discover"
+          ? discovery
+          : listed([
+              ...Object.entries(schemas).map(([name, child], index) => ({
+                name: "invalid-" + String(index),
+                inputSchema: { type: "object", [name]: child },
+              })),
+              good,
+            ]),
+      );
+    }),
+  );
+  expect(generation.excludedTools).toEqual(
+    Object.keys(schemas).map((_name, index) => "invalid-" + String(index)),
+  );
+  expect(generation.tools.map((tool) => tool["name"])).toEqual(["lookup"]);
+});
+
 it("returns honest unsupported empty tools without probing when discovery lacks tools", async () => {
   const calls: string[] = [];
   const generation = await prepareModernHttpGeneration(

@@ -81,7 +81,38 @@ export function captureModernToolHeaders(schemas: ControlObject | undefined): Mo
               depth + 1,
             );
           }
-        } else visit(child, undefined, depth + 1);
+        } else if (
+          key === "$defs" ||
+          key === "definitions" ||
+          key === "patternProperties" ||
+          key === "dependentSchemas" ||
+          key === "dependencies"
+        ) {
+          if (object(child)) {
+            for (const definition of Object.values(child)) visit(definition, undefined, depth + 1);
+          }
+        } else if (
+          [
+            "items",
+            "prefixItems",
+            "contains",
+            "additionalItems",
+            "additionalProperties",
+            "unevaluatedItems",
+            "unevaluatedProperties",
+            "propertyNames",
+            "oneOf",
+            "anyOf",
+            "allOf",
+            "not",
+            "if",
+            "then",
+            "else",
+            "contentSchema",
+          ].includes(key)
+        ) {
+          visit(child, undefined, depth + 1);
+        }
       }
     };
     visit(schema, [], 0);
