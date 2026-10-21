@@ -7227,8 +7227,8 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(object(terminalSnapshot["profile"])["id"]).toBe(profileAId);
     expect(transcript(terminalSnapshot)).toContainEqual(
       expect.objectContaining({
-        status: "failed",
-        content: "Operation outcome unknown. No automatic replay was attempted.",
+        status: "cancelled",
+        content: progress,
       }),
     );
     expect((await stopState).params).toMatchObject({
@@ -7244,7 +7244,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       .loadSessionView(targetIdentity)
       .find((view) => view.submissionId === submissionId);
     expect(persistedA?.profileId).toBe(profileAId);
-    expect(persistedA?.status).toBe("reconciliation-required");
+    expect(persistedA?.status).toBe("stopped");
     expect(persistedA?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
 
     const bId = "profile-switch-admitted-B";

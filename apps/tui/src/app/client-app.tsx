@@ -3871,7 +3871,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         else if (approval && !approvalTarget) requestApprovalOwnerResync();
         if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
           if (settlesObservedWork)
-            continuationNotice = `Finished under ${settledTarget.execution.profileId}; its result remains in that session's history`;
+            continuationNotice = `Finished under ${continuedProfileLabel(settledTarget.execution.profileId)}; its result remains in that session's history`;
           invalidate();
           return;
         }
