@@ -42,6 +42,8 @@ Vitest process, and does not invoke npm lifecycle commands. Group process scope
 is unavailable on Windows. External closures verify reviewed input identities,
 not closure completeness. Do not substitute `npm test` or broad Vitest for a
 literal selection or broaden a failed/unavailable selection into a suite run.
+Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
+unselected neighbouring files are not discovered.
 
 Runtime child-process tests import checkout `.ts` sources using
 `new URL(relativePath, import.meta.url)` and Node's `--experimental-strip-types`,

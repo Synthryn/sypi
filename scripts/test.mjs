@@ -111,6 +111,7 @@ function configFor(pathFromRoot) {
       "apps/tui/src/",
       "tests/consumer/",
       "tests/platform/",
+      "tests/integration/",
       "bench/",
       "plugins/memory/test/",
       "plugins/notifications/test/",

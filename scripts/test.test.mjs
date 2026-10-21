@@ -699,6 +699,7 @@ async function s00Fixture() {
       "packages/client/src",
       "tests/consumer",
       "tests/platform",
+      "tests/integration",
       "bench",
       "plugins/memory/test",
       "plugins/notifications/test",
@@ -839,6 +840,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     "packages/client/src",
     "tests/consumer",
     "tests/platform",
+    "tests/integration",
     "bench",
     "plugins/memory/test",
     "plugins/notifications/test",
@@ -877,7 +879,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     assert.ok(result.stdout.includes("runner=Vitest@4.1.10"), result.stdout);
     assert.match(
       result.stdout,
-      /selected-test: passed files=.* cases=7 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
+      /selected-test: passed files=.* cases=8 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
     );
     const summary = result.stdout.match(/^selected-test: files=.* input=([a-f0-9]{64})$/mu);
     const passed = result.stdout.match(/selected-test: passed .* input=([a-f0-9]{64})/u);
@@ -905,6 +907,15 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     });
     assert.notEqual(unapproved.code, 0);
     assert.match(unapproved.stderr, /test root is not approved/u);
+
+    for (const lane of ["tests/integration-neighbour", "tests/unrelated"]) {
+      await mkdir(join(root, lane), { recursive: true });
+      const file = `${lane}/unapproved.test.ts`;
+      writeFileSync(join(root, file), testSource('it("unapproved neighbouring root", () => {});'));
+      const refused = await runHelper(["--files", file], { helper, cwd: root });
+      assert.notEqual(refused.code, 0);
+      assert.match(refused.stderr, /test root is not approved/u);
+    }
 
     await mkdir(join(root, "plugins/other/test"), { recursive: true });
     writeFileSync(
