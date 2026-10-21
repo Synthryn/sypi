@@ -122,6 +122,7 @@ export type ContributionDescriptor = NamedContribution &
         readonly requiredInteractions: readonly ContributionInteraction[];
         readonly fallback: ContributionFallback;
         readonly root: PublicClientNode;
+        readonly actionHandler?: PluginHostHandler | null;
       }
     | {
         readonly kind: "component";
@@ -197,6 +198,49 @@ export type ContributionDescriptor = NamedContribution &
         readonly fallback: ContributionFallback;
       }
   );
+export type ContributionMutation =
+  | { readonly kind: "add"; readonly descriptor: ContributionDescriptor }
+  | {
+      readonly kind: "replace";
+      readonly registrationId: string;
+      readonly expectedRevision: string;
+      readonly descriptor: ContributionDescriptor;
+    }
+  | {
+      readonly kind: "move";
+      readonly registrationId: string;
+      readonly expectedRevision: string;
+      readonly placement: ContributionPlacement | ContributionUIPlacement;
+    }
+  | {
+      readonly kind: "remove" | "dispose";
+      readonly registrationId: string;
+      readonly expectedRevision: string;
+    };
+export interface ContributionMutationResult {
+  readonly kind: "added" | "replaced" | "moved" | "removed" | "disposed" | "unchanged";
+  readonly registrationId: string;
+  readonly revision: string;
+  readonly state: "described" | "eligible" | "draining" | "detached" | "disposed";
+}
+export type ContributionRegistryError =
+  | "revision-conflict"
+  | "identity-conflict"
+  | "unknown-registration"
+  | "stale-generation"
+  | "not-authorized"
+  | "undeclared-contribution"
+  | "unsupported-family"
+  | "limit-exceeded"
+  | "already-disposed"
+  | "invalid-descriptor";
+export type ContributionRegistryResult =
+  | {
+      readonly status: "described";
+      readonly registryRevision: string;
+      readonly results: readonly ContributionMutationResult[];
+    }
+  | { readonly status: "rejected"; readonly reason: ContributionRegistryError };
 
 const features: readonly ContributionFeature[] = [
   "contribution.registry.v1",
@@ -599,6 +643,7 @@ function portableTree(value: Record<string, unknown>): boolean {
 export function isContributionDescriptor(
   value: unknown,
   mode: ContributionMode,
+  requireActionHandler = false,
 ): value is ContributionDescriptor {
   value = captureContributionData(value);
   const modeData = captureContributionData(mode);
@@ -647,7 +692,27 @@ export function isContributionDescriptor(
       );
     case "view":
       return (
-        exact("viewId", "placement", "requiredInteractions", "fallback", "root") &&
+        (!(requireActionHandler || Object.hasOwn(value, "actionHandler")) ||
+          (mode.protocol.major === 1 &&
+            mode.protocol.minor === 1 &&
+            mode.features.includes("contribution.portable.v1"))) &&
+        (Object.hasOwn(value, "actionHandler")
+          ? exact(
+              "viewId",
+              "placement",
+              "requiredInteractions",
+              "fallback",
+              "root",
+              "actionHandler",
+            ) &&
+            (value["actionHandler"] === null || isPluginHostHandler(value["actionHandler"])) &&
+            (!Array.isArray(value["requiredInteractions"]) ||
+              !value["requiredInteractions"].some((kind) =>
+                ["button", "choice", "input"].includes(kind),
+              ) ||
+              isPluginHostHandler(value["actionHandler"]))
+          : !requireActionHandler &&
+            exact("viewId", "placement", "requiredInteractions", "fallback", "root")) &&
         isPluginHostId(value["viewId"]) &&
         placement(value["placement"], false) &&
         object(value["placement"]) &&

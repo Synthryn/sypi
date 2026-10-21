@@ -1,6 +1,24 @@
 import { strict as assert } from "node:assert";
 import { PublicExchange } from "sypi/sdk/client";
-import { encodePublicResult, parsePublicRequest, type PublicResult } from "sypi/sdk/protocol";
+import {
+  encodePublicResult,
+  encodePublicRequest,
+  parsePublicRequest,
+  type PublicResult,
+  type PublicActionValue,
+} from "sypi/sdk/protocol";
+import {
+  encodePluginHostFrame,
+  type PluginHostEffectSpec,
+  type PluginHostMethodMap,
+} from "sypi/sdk/host";
+import {
+  captureContributionData,
+  isContributionConfigType,
+  isContributionConfigValue,
+  type ContributionMutation,
+} from "sypi/sdk/contributions";
+import { type PluginObservationOrigin } from "sypi/sdk/hooks";
 
 export async function consume(): Promise<void> {
   const exchange = new PublicExchange();
@@ -28,6 +46,58 @@ export async function consume(): Promise<void> {
   );
   const firstResult: PublicResult<"client.session.detach"> = await first.result;
   assert.equal(firstResult.status, "detached");
+  const effect: PluginHostEffectSpec = {
+    kind: "state.compare-exchange",
+    key: "preferences",
+    expectedRevision: null,
+    value: false,
+  };
+  const origin: PluginObservationOrigin = {
+    profileId: "profile",
+    configRevision: "config",
+    submissionId: null,
+  };
+  const mutation: ContributionMutation = {
+    kind: "remove",
+    registrationId: "registration",
+    expectedRevision: "revision",
+  };
+  assert.deepEqual(captureContributionData(mutation), mutation);
+  assert.equal(isContributionConfigType({ kind: "boolean" }), true);
+  assert.equal(isContributionConfigValue(false, { kind: "boolean" }), true);
+  const action: PublicActionValue = { kind: "press" };
+  assert.equal(action.kind, "press");
+  assert.ok(
+    encodePluginHostFrame(
+      {
+        jsonrpc: "2.0",
+        id: "p:effect",
+        method: "host.effect.admit",
+        params: { instanceId: "instance", occurrenceId: "occurrence", remainingMs: 100, effect },
+      },
+      {
+        direction: "plugin-to-host",
+        protocol: { major: 1, minor: 1 },
+        features: ["host.supervision.v1", "host.effects.v1"],
+      },
+    ).length,
+  );
+  assert.ok(
+    encodePublicRequest(
+      "client.command.invoke",
+      "command",
+      {
+        attachmentId: "attachment",
+        command: { registrationId: "command", expectedRevision: "revision" },
+        submissionId: "submission",
+        profileId: origin.profileId,
+        expectedConfigRevision: origin.configRevision,
+        arguments: false,
+      },
+      undefined,
+      { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] },
+    ).length,
+  );
   exchange.close();
 }
 
@@ -40,4 +110,17 @@ export function rejectInvalidTypes(exchange: PublicExchange): void {
   // @ts-expect-error The method-specific result excludes unsubscribe status.
   const wrong: PublicResult<"client.session.detach"> = { status: "unsubscribed" };
   void wrong;
+  // @ts-expect-error Action values are portable controls, never arbitrary JSON.
+  const invalidAction: PublicActionValue = { kind: "press", permission: true };
+  const invalidExecute: PluginHostMethodMap["host.effect.execute"]["params"] = {
+    instanceId: "i",
+    occurrenceId: "o",
+    actionId: "a",
+    actionRevision: "r",
+    remainingMs: 1,
+    // @ts-expect-error Execute cannot replace an admitted effect's arguments.
+    effect: { kind: "state.read", key: "key" },
+  };
+  void invalidExecute;
+  void invalidAction;
 }

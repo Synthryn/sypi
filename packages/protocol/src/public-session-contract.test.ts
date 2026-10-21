@@ -18,7 +18,9 @@ import {
   type PublicSnapshot,
   type PublicView,
   type PublicViewBinding,
+  type PublicDecodeContext,
 } from "./public-session-contract.ts";
+import { type ContributionMode } from "./plugin-contribution-contract.ts";
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
 const execution = {
@@ -580,4 +582,150 @@ it("canonical view and approval targets must match enclosing history before curs
       }),
     ).not.toThrow();
   }
+});
+
+it("public generic command and contribution methods require explicit selected features", () => {
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1", "contribution.portable.v1"],
+    interactions: ["button"],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+  };
+  const context: PublicDecodeContext = {
+    protocol: { major: 1, minor: 1 },
+    features: ["plugin.commands.v1", "plugin.contributions.v1"],
+    contributionMode: mode,
+  };
+  const selected = negotiatePublicHandshake({
+    ...handshake,
+    protocols: [{ major: 1, minor: 1 }],
+    requiredFeatures: context.features,
+    optionalFeatures: [],
+  });
+  expect(selected.protocol).toEqual(context.protocol);
+  expect(selected.features).toEqual(context.features);
+  expect(() =>
+    negotiatePublicHandshake({ ...handshake, requiredFeatures: context.features }),
+  ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+  const command = {
+    attachmentId: "attachment",
+    command: { registrationId: "command", expectedRevision: "revision" },
+    submissionId: "submission",
+    profileId: "profile",
+    expectedConfigRevision: "config",
+    arguments: { enabled: false },
+  };
+  const contributionSnapshot = {
+    identity,
+    cursor: { streamId: "stream", sequence: "0" },
+    registryRevision: "registry",
+    records: [],
+    deliveries: [{ deliveryId: "delivery", delivery: { kind: "panel" as const, view } }],
+  };
+  const replacement = { snapshot: contributionSnapshot, viewBindings: [binding] };
+  const requests = [
+    { jsonrpc: "2.0", id: "command", method: "client.command.invoke", params: command },
+    {
+      jsonrpc: "2.0",
+      id: "snapshot",
+      method: "client.contributions.snapshot",
+      params: { attachmentId: "attachment" },
+    },
+  ];
+  for (const request of requests) {
+    expect(parsePublicRequest(line(request), undefined, context)).toEqual(request);
+    expect(() => parsePublicRequest(line(request))).toThrow(
+      /invalid public|unsupported-required-feature|stale-target|limit-exceeded/,
+    );
+    expect(() =>
+      parsePublicRequest(line(request), undefined, { ...context, features: [] }),
+    ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+    for (const params of [
+      null,
+      { ...request.params, unknown: true },
+      { ...request.params, attachmentId: "x".repeat(65536) },
+    ])
+      expect(() => parsePublicRequest(line({ ...request, params }), undefined, context)).toThrow(
+        /invalid public|unsupported-required-feature|stale-target|limit-exceeded/,
+      );
+  }
+  const admitted = {
+    operationId: "operation",
+    invocationId: "invocation",
+    status: "admitted" as const,
+  };
+  const commandFrame = encodePublicResult(
+    "client.command.invoke",
+    "command",
+    admitted,
+    undefined,
+    context,
+  );
+  expect(
+    parsePublicResult("client.command.invoke", commandFrame, "command", undefined, context),
+  ).toEqual(admitted);
+  const snapshotFrame = encodePublicResult(
+    "client.contributions.snapshot",
+    "snapshot",
+    replacement,
+    undefined,
+    context,
+  );
+  expect(
+    parsePublicResult(
+      "client.contributions.snapshot",
+      snapshotFrame,
+      "snapshot",
+      undefined,
+      context,
+    ),
+  ).toEqual(replacement);
+  for (const [method, result] of [
+    ["client.command.invoke", admitted],
+    ["client.contributions.snapshot", replacement],
+  ] as const) {
+    const reply = { jsonrpc: "2.0", id: "reply", result };
+    expect(parsePublicResult(method, line(reply), "reply", undefined, context)).toEqual(result);
+    expect(() => parsePublicResult(method, line(reply), "other", undefined, context)).toThrow(
+      /invalid public|unsupported-required-feature|stale-target|limit-exceeded/,
+    );
+    expect(() => parsePublicResult(method, line(reply), "reply")).toThrow(
+      /invalid public|unsupported-required-feature|stale-target|limit-exceeded/,
+    );
+    for (const invalid of [
+      null,
+      { ...result, extra: true },
+      { ...result, padding: "x".repeat(65536) },
+    ])
+      expect(() =>
+        parsePublicResult(method, line({ ...reply, result: invalid }), "reply", undefined, context),
+      ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+  }
+  const notification = {
+    jsonrpc: "2.0" as const,
+    method: "runtime.contributions.changed" as const,
+    params: { subscriptionId: "subscription", ...replacement },
+  };
+  expect(
+    parsePublicNotification(
+      encodePublicNotification(notification, undefined, context),
+      undefined,
+      context,
+    ),
+  ).toEqual(notification);
+  expect(() => parsePublicNotification(line(notification))).toThrow(
+    /invalid public|unsupported-required-feature|stale-target|limit-exceeded/,
+  );
+  for (const params of [
+    { ...notification.params, extra: true },
+    { ...notification.params, snapshot: { ...contributionSnapshot, extra: true } },
+    { ...notification.params, viewBindings: [] },
+    { ...notification.params, subscriptionId: "x".repeat(65536) },
+  ])
+    expect(() =>
+      parsePublicNotification(line({ ...notification, params }), undefined, context),
+    ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+  expect(() =>
+    parsePublicNotification(line(notification), undefined, { ...context, features: [] }),
+  ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
 });

@@ -10,7 +10,10 @@ import {
   PluginHostFramer,
   type PluginHostInstance,
   type PluginHostRequest,
+  type PluginHostDecodeContext,
+  type PluginHostMethod,
 } from "./plugin-host-contract.ts";
+import { type ContributionMode } from "./plugin-contribution-contract.ts";
 
 const instance: PluginHostInstance = {
   runtimeId: "runtime",
@@ -278,4 +281,431 @@ it("host framing accepts coalesced frames while bounding each partial line", () 
   expect(oversized.push(incomplete, context)).toEqual([]);
   expect(() => oversized.push(Uint8Array.from([97]), context)).toThrow("invalid plugin host frame");
   expect(() => oversized.push(first, context)).toThrow("invalid plugin host frame");
+});
+
+const routeMode: ContributionMode = {
+  protocol: { major: 1, minor: 1 },
+  features: ["contribution.registry.v1", "contribution.portable.v1", "contribution.observers.v1"],
+  interactions: [],
+  limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+};
+const routeContext: PluginHostDecodeContext = {
+  direction: "plugin-to-host",
+  protocol: { major: 1, minor: 1 },
+  features: [
+    "host.supervision.v1",
+    "host.effects.v1",
+    "host.observation.v1",
+    "host.contributions.v1",
+  ],
+  contributionMode: routeMode,
+};
+const routeScope = {
+  runtimeId: "r",
+  historyId: "h",
+  sessionId: "s",
+  operationId: "o",
+  runId: "run",
+  profileId: "p",
+  generation: "g",
+  configRevision: "c",
+};
+const routeHandler = { id: "handler", inputContract: "input", outputContract: "output" };
+const occurrence = { instanceId: "instance", occurrenceId: "occurrence" };
+const action = { ...occurrence, actionId: "action" };
+const routeHandshake = {
+  protocols: [{ major: 1, minor: 1 }],
+  requiredFeatures: routeMode.features,
+  optionalFeatures: [],
+  requiredInteractions: [],
+  optionalInteractions: [],
+  limits: routeMode.limits,
+};
+const routeCases: readonly [PluginHostMethod, unknown, unknown][] = [
+  [
+    "host.effect.admit",
+    { ...occurrence, remainingMs: 1000, effect: { kind: "state.read", key: "key" } },
+    { ...action, actionRevision: "revision", remainingMs: 999 },
+  ],
+  [
+    "host.effect.execute",
+    { ...action, actionRevision: "revision", remainingMs: 999 },
+    { ...action, status: "completed", effects: "none", value: null, reason: null },
+  ],
+  [
+    "host.effect.cancel",
+    { ...action, reason: "user" },
+    { instanceId: "instance", actionId: "action", status: "accepted" },
+  ],
+  [
+    "host.events.subscribe",
+    {
+      instanceId: "instance",
+      registrationId: "registration",
+      expectedRevision: "revision",
+      remainingMs: 1000,
+    },
+    { instanceId: "instance", subscriptionId: "subscription", streamId: "stream", sequence: "0" },
+  ],
+  [
+    "host.events.unsubscribe",
+    { instanceId: "instance", subscriptionId: "subscription" },
+    { instanceId: "instance", subscriptionId: "subscription", status: "unsubscribed" },
+  ],
+  [
+    "plugin.observe",
+    {
+      ...occurrence,
+      observationId: "observation",
+      subscriptionId: "subscription",
+      streamId: "stream",
+      sequence: "1",
+      handler: routeHandler,
+      remainingMs: 1000,
+      origin: { profileId: "profile", configRevision: "config", submissionId: null },
+      event: {
+        phase: "approval.waiting",
+        context: { kind: "operation", scope: routeScope },
+        eventId: "event",
+        revision: "revision",
+        outcome: "pending",
+        relatedId: "approval",
+        subject: { kind: "none" },
+      },
+    },
+    { instanceId: "instance", observationId: "observation", status: "observed" },
+  ],
+  [
+    "plugin.observe.cancel",
+    { instanceId: "instance", observationId: "observation", reason: "deadline" },
+    { instanceId: "instance", observationId: "observation", status: "accepted" },
+  ],
+  [
+    "host.contributions.negotiate",
+    { instanceId: "instance", handshake: routeHandshake },
+    { instanceId: "instance", negotiation: { status: "selected", mode: routeMode } },
+  ],
+  [
+    "host.contributions.describe",
+    {
+      instanceId: "instance",
+      expectedRegistryRevision: "revision",
+      mutations: [
+        {
+          kind: "add",
+          descriptor: {
+            kind: "command",
+            contributionId: "command",
+            name: "command",
+            description: "Command",
+            handler: routeHandler,
+            placement: { surface: "command-palette", position: 0 },
+          },
+        },
+      ],
+    },
+    {
+      status: "described",
+      registryRevision: "next",
+      results: [
+        { kind: "added", registrationId: "registration", revision: "revision", state: "described" },
+      ],
+    },
+  ],
+  [
+    "plugin.view.action",
+    {
+      ...occurrence,
+      invocationId: "invocation",
+      scope: routeScope,
+      registrationId: "registration",
+      expectedRevision: "revision",
+      handler: routeHandler,
+      remainingMs: 1000,
+      viewId: "view",
+      viewRevision: "revision",
+      nodeId: "button",
+      value: { kind: "press" },
+    },
+    { instanceId: "instance", invocationId: "invocation", status: "completed", output: null },
+  ],
+];
+
+it("generic route negotiates explicitly and refuses unselected methods", () => {
+  const original = handshake();
+  const offer = {
+    ...original,
+    params: {
+      ...original.params,
+      protocols: [{ major: 1, minor: 1 }],
+      requiredFeatures: routeContext.features ?? [],
+      optionalFeatures: [],
+    },
+  };
+  expect(negotiatePluginHost(offer, instance, version, grants)).toMatchObject({
+    result: { protocol: { major: 1, minor: 1 }, features: routeContext.features },
+  });
+  expect(
+    negotiatePluginHost(
+      { ...offer, params: { ...offer.params, optionalFeatures: ["unknown.optional"] } },
+      instance,
+      version,
+      grants,
+    ),
+  ).toMatchObject({ result: { features: routeContext.features } });
+  expect(
+    negotiatePluginHost(
+      { ...offer, params: { ...offer.params, requiredFeatures: ["unknown.required"] } },
+      instance,
+      version,
+      grants,
+    ),
+  ).toMatchObject({ error: { data: { kind: "unsupported-required-feature" } } });
+  expect(
+    negotiatePluginHost(
+      { ...offer, params: { ...offer.params, protocols: [{ major: 1, minor: 0 }] } },
+      instance,
+      version,
+      grants,
+    ),
+  ).toMatchObject({ error: { data: { kind: "unsupported-required-feature" } } });
+  expect(negotiatePluginHost(original, instance, version, grants)).toMatchObject({
+    result: { protocol: { major: 1, minor: 0 }, features: ["host.supervision.v1"] },
+  });
+  const { contributionMode: _mode, ...withoutMode } = routeContext;
+  const negotiate = {
+    jsonrpc: "2.0",
+    id: "p:negotiate",
+    method: "host.contributions.negotiate",
+    params: { instanceId: "instance", handshake: routeHandshake },
+  };
+  expect(decodePluginHostFrame(frame(negotiate), withoutMode)).toEqual(negotiate);
+  for (const [method, params, result] of routeCases) {
+    const direction = method.startsWith("host.") ? "plugin-to-host" : "host-to-plugin";
+    const context = { ...routeContext, direction } as const;
+    const request = {
+      jsonrpc: "2.0",
+      id: direction === "plugin-to-host" ? "p:1" : "h:1",
+      method,
+      params,
+    };
+    expect(decodePluginHostFrame(frame(request), context)).toEqual(request);
+    for (const invalid of [
+      { ...request, params: null },
+      { ...request, params: { ...(params as object), unexpected: true } },
+      { ...request, id: direction === "plugin-to-host" ? "h:1" : "p:1" },
+    ])
+      expect(() => decodePluginHostFrame(frame(invalid), context)).toThrow(
+        "invalid plugin host frame",
+      );
+    expect(() =>
+      decodePluginHostFrame(frame(request), { ...context, features: ["host.supervision.v1"] }),
+    ).toThrow("invalid plugin host frame");
+    expect(() =>
+      decodePluginHostFrame(frame(request), { ...context, protocol: { major: 1, minor: 0 } }),
+    ).toThrow("invalid plugin host frame");
+    expect(
+      decodePluginHostFrame(frame(request), {
+        ...context,
+        limits: { ...PLUGIN_HOST_BOOTSTRAP_LIMITS, frameBytes: 1024 },
+      }),
+    ).toEqual(request);
+    expect(() =>
+      decodePluginHostFrame(
+        frame({ ...request, params: { ...(params as object), instanceId: "x".repeat(65536) } }),
+        context,
+      ),
+    ).toThrow("invalid plugin host frame");
+    const replyContext = {
+      ...routeContext,
+      direction: direction === "plugin-to-host" ? "host-to-plugin" : "plugin-to-host",
+      responseMethod: method,
+      responseId: request.id,
+      responseParams: params,
+    } as PluginHostDecodeContext;
+    const reply = { jsonrpc: "2.0", id: request.id, result };
+    expect(decodePluginHostFrame(frame(reply), replyContext)).toEqual(reply);
+    expect(() =>
+      decodePluginHostFrame(
+        frame({ ...reply, result: { ...(result as object), unexpected: true } }),
+        replyContext,
+      ),
+    ).toThrow("invalid plugin host frame");
+    expect(() => decodePluginHostFrame(frame({ ...reply, result: null }), replyContext)).toThrow(
+      "invalid plugin host frame",
+    );
+    expect(() => decodePluginHostFrame(frame(reply), { ...replyContext, features: [] })).toThrow(
+      "invalid plugin host frame",
+    );
+    expect(() => decodePluginHostFrame(frame(reply), { ...replyContext, direction })).toThrow(
+      "invalid plugin host frame",
+    );
+    expect(() =>
+      decodePluginHostFrame(
+        frame({ ...reply, result: { ...(result as object), padding: "x".repeat(65536) } }),
+        replyContext,
+      ),
+    ).toThrow("invalid plugin host frame");
+  }
+  const invoke = {
+    jsonrpc: "2.0",
+    id: "h:1",
+    method: "plugin.invoke",
+    params: {
+      ...occurrence,
+      invocationId: "invocation",
+      scope: routeScope,
+      handler: routeHandler,
+      remainingMs: 10,
+      input: null,
+    },
+  };
+  const context = { ...routeContext, direction: "host-to-plugin" } as const;
+  expect(decodePluginHostFrame(frame(invoke), context)).toEqual(invoke);
+  const { occurrenceId: _occurrenceId, ...legacyParams } = invoke.params;
+  expect(() => decodePluginHostFrame(frame({ ...invoke, params: legacyParams }), context)).toThrow(
+    "invalid plugin host frame",
+  );
+  expect(
+    decodePluginHostFrame(frame({ ...invoke, params: legacyParams }), {
+      direction: "host-to-plugin",
+    }),
+  ).toHaveProperty("method", "plugin.invoke");
+});
+
+it("effect replies correlate direction instance and action within complete frame bounds", () => {
+  const params = { ...action, actionRevision: "revision", remainingMs: 10 };
+  const result = {
+    ...action,
+    status: "completed",
+    effects: "known",
+    value: { status: "submitted" },
+    reason: null,
+  };
+  const reply = { jsonrpc: "2.0", id: "p:effect", result };
+  const context: PluginHostDecodeContext = {
+    ...routeContext,
+    direction: "host-to-plugin",
+    responseMethod: "host.effect.execute",
+    responseId: "p:effect",
+    responseParams: params,
+  };
+  const encoded = frame(reply);
+  expect(decodePluginHostFrame(encoded, context)).toEqual(reply);
+  for (const key of ["instanceId", "occurrenceId", "actionId"])
+    expect(() =>
+      decodePluginHostFrame(frame({ ...reply, result: { ...result, [key]: "other" } }), context),
+    ).toThrow("invalid plugin host frame");
+  expect(() => decodePluginHostFrame(frame({ ...reply, id: "p:other" }), context)).toThrow(
+    "invalid plugin host frame",
+  );
+  expect(() => decodePluginHostFrame(frame({ ...reply, id: "h:effect" }), context)).toThrow(
+    "invalid plugin host frame",
+  );
+  const padded = { ...reply, result: { ...result, value: "x".repeat(1100) } };
+  const bounded = { ...context, limits: { ...PLUGIN_HOST_BOOTSTRAP_LIMITS, frameBytes: 1024 } };
+  expect(() => decodePluginHostFrame(frame(padded), bounded)).toThrow("invalid plugin host frame");
+  expect(decodePluginHostFrame(encoded, bounded)).toEqual(reply);
+  const contributionBound = {
+    ...context,
+    contributionMode: {
+      ...routeMode,
+      limits: { ...routeMode.limits, frameBytes: 1024 },
+    },
+  };
+  const empty = { ...reply, result: { ...result, value: "" } };
+  const exact = { ...reply, result: { ...result, value: "x".repeat(1024 - frame(empty).length) } };
+  expect(frame(exact).length).toBe(1024);
+  expect(decodePluginHostFrame(frame(exact), contributionBound)).toEqual(exact);
+  expect(() =>
+    decodePluginHostFrame(
+      frame({ ...exact, result: { ...exact.result, value: `${exact.result.value}x` } }),
+      contributionBound,
+    ),
+  ).toThrow("invalid plugin host frame");
+});
+
+it("generic effects and event closure reject nested shape and identity substitutions", () => {
+  const context = routeContext;
+  for (const effect of [
+    { kind: "state.read", key: "key" },
+    { kind: "state.compare-exchange", key: "key", expectedRevision: null, value: false },
+    { kind: "desktop.submit", title: "Title", body: "Body" },
+    {
+      kind: "network.request",
+      destinationId: "destination",
+      destinationRevision: "revision",
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: "body",
+    },
+    {
+      kind: "presentation.publish",
+      registrationId: "registration",
+      expectedRevision: "revision",
+      delivery: {
+        kind: "panel",
+        view: {
+          target: {
+            identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
+            operationId: "o",
+          },
+          execution: { profileId: "p", runId: "run", generation: "g", configRevision: "c" },
+          scope: {
+            pluginId: "package",
+            pluginGeneration: "g",
+            viewId: "view",
+            viewRevision: "revision",
+          },
+          requiredInteractions: ["text"],
+          fallback: { kind: "text", text: "Status" },
+          root: { kind: "text", nodeId: "text", text: "Status" },
+        },
+      },
+    },
+  ]) {
+    const request = {
+      jsonrpc: "2.0",
+      id: "p:effect",
+      method: "host.effect.admit",
+      params: { ...occurrence, remainingMs: 10, effect },
+    };
+    expect(decodePluginHostFrame(frame(request), context)).toEqual(request);
+    expect(() =>
+      decodePluginHostFrame(
+        frame({
+          ...request,
+          params: { ...request.params, effect: { ...effect, permission: true } },
+        }),
+        context,
+      ),
+    ).toThrow("invalid plugin host frame");
+  }
+  const closed = {
+    jsonrpc: "2.0",
+    method: "host.events.closed",
+    params: {
+      instanceId: "instance",
+      subscriptionId: "subscription",
+      streamId: "stream",
+      lastSequence: "12",
+      reason: "overflow",
+    },
+  };
+  const outbound = { ...context, direction: "host-to-plugin" } as const;
+  expect(decodePluginHostFrame(frame(closed), outbound)).toEqual(closed);
+  expect(() => decodePluginHostFrame(frame(closed), context)).toThrow("invalid plugin host frame");
+  expect(() => decodePluginHostFrame(frame(closed), { ...outbound, features: [] })).toThrow(
+    "invalid plugin host frame",
+  );
+  for (const params of [
+    null,
+    { ...closed.params, extra: 1 },
+    { ...closed.params, lastSequence: "01" },
+    { ...closed.params, lastSequence: "1".repeat(129) },
+    { ...closed.params, streamId: "x".repeat(65536) },
+  ])
+    expect(() => decodePluginHostFrame(frame({ ...closed, params }), outbound)).toThrow(
+      "invalid plugin host frame",
+    );
 });

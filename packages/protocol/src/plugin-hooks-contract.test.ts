@@ -312,3 +312,30 @@ it("closed hook payloads reject accessors, sparse projections and oversized UTF-
   expect(isPluginHookInput({ ...input, [Symbol("hidden")]: "value" })).toBe(false);
   expect(isPluginHookInput({ ...input, phase: "model.token" })).toBe(false);
 });
+
+it("approval and blockage observations require operation identity and exact outcomes", () => {
+  for (const [phase, outcome] of [
+    ["approval.waiting", "pending"],
+    ["approval.resolved", "completed"],
+    ["approval.resolved", "cancelled"],
+    ["run.blocked", "pending"],
+  ]) {
+    const event = {
+      phase,
+      context: { kind: "operation", scope },
+      eventId: "event",
+      revision: "revision",
+      outcome,
+      relatedId: "transition",
+      subject: { kind: "none" },
+    };
+    expect(isPluginObserverInput(event)).toBe(true);
+    for (const invalid of [
+      { ...event, relatedId: null },
+      { ...event, context: session },
+      { ...event, outcome: "failed" },
+      { ...event, approval: "private payload" },
+    ])
+      expect(isPluginObserverInput(invalid)).toBe(false);
+  }
+});

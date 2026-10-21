@@ -6,9 +6,11 @@ import {
   isContributionPlacement,
   type ContributionDescriptor,
   type ContributionMode,
-  type ContributionPlacement,
   type ContributionReference,
-  type ContributionUIPlacement,
+  type ContributionMutation,
+  type ContributionMutationResult,
+  type ContributionRegistryError,
+  type ContributionRegistryResult,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import {
   isPluginHostId,
@@ -39,49 +41,12 @@ export interface ContributionRecord {
   readonly state: "described" | "eligible" | "draining" | "detached" | "disposed";
   readonly descriptor: ContributionDescriptor;
 }
-export type ContributionMutation =
-  | { readonly kind: "add"; readonly descriptor: ContributionDescriptor }
-  | {
-      readonly kind: "replace";
-      readonly registrationId: string;
-      readonly expectedRevision: string;
-      readonly descriptor: ContributionDescriptor;
-    }
-  | {
-      readonly kind: "move";
-      readonly registrationId: string;
-      readonly expectedRevision: string;
-      readonly placement: ContributionPlacement | ContributionUIPlacement;
-    }
-  | {
-      readonly kind: "remove" | "dispose";
-      readonly registrationId: string;
-      readonly expectedRevision: string;
-    };
-export interface ContributionMutationResult {
-  readonly kind: "added" | "replaced" | "moved" | "removed" | "disposed" | "unchanged";
-  readonly registrationId: string;
-  readonly revision: string;
-  readonly state: ContributionRecord["state"];
-}
-export type ContributionRegistryError =
-  | "revision-conflict"
-  | "identity-conflict"
-  | "unknown-registration"
-  | "stale-generation"
-  | "not-authorized"
-  | "undeclared-contribution"
-  | "unsupported-family"
-  | "limit-exceeded"
-  | "already-disposed"
-  | "invalid-descriptor";
-export type ContributionRegistryResult =
-  | {
-      readonly status: "described";
-      readonly registryRevision: string;
-      readonly results: readonly ContributionMutationResult[];
-    }
-  | { readonly status: "rejected"; readonly reason: ContributionRegistryError };
+export type {
+  ContributionMutation,
+  ContributionMutationResult,
+  ContributionRegistryError,
+  ContributionRegistryResult,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
 
 function rejected(reason: ContributionRegistryError): ContributionRegistryResult {
   return { status: "rejected", reason };

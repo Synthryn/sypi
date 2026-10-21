@@ -12,7 +12,7 @@ The private `sypi` package exposes five ESM-only, Node-only entrypoints:
 
 These exports are provisional, not a permanent compatibility commitment. Package
 version `0.5.0` is not the product Alpha target `0.1.0` or the negotiated core wire
-version `1.0`. Host, hooks and contributions negotiate their own versions/features.
+version `1.0`/`1.1`. Host, hooks and contributions negotiate their own versions/features.
 Unknown required features and incompatible versions are rejected, not silently
 downgraded. Publication remains separately authorized; this package stays private.
 
@@ -38,6 +38,49 @@ Local transport, credentials, runtime admission/issuer, storage, installers, fai
 projection and history helpers are not exported. Root imports and undocumented deep
 imports (including `sypi/dist/...`) are now rejected by package exports. Declaration
 support modules in the archive are not supported entrypoints.
+
+## Generic route contracts (host/public 1.1)
+
+Host 1.1 explicitly offers `host.supervision.v1` and selects any required/optional
+`host.effects.v1`, `host.observation.v1`, `host.contributions.v1` features.
+Unselected methods are refused by the codecs. Host 1.0 framing and methods remain
+unchanged. Pass `protocol`, `features`, selected `limits` and (for contribution
+messages or presentation effects) `contributionMode` in `PluginHostDecodeContext`.
+Contribution registration requires registry protocol 1.1; portable views also
+require `contribution.portable.v1`. Full envelopes obey both selected bounds.
+For replies, also pass `responseMethod`, `responseId` and `responseParams` to check
+request direction and instance/occurrence/action correlation.
+
+`PluginHostOccurrenceReference` contains only wire identity, not an issuer or
+authorization API. Routed invocations require `occurrenceId`. Generic effect
+admit/execute/cancel contracts bind exact `PluginHostEffectSpec` arguments to an
+action identity; results never establish that cancellation undid an effect.
+Facilities are state read/CAS, portable presentation, desktop submit and bounded
+POST network requests. `PluginHostMutation` describes host-stamped provenance.
+These codecs do not implement a backend or approve execution.
+
+Scoped observation uses subscribe/unsubscribe, observe/cancel and events.closed.
+The host observation envelope includes occurrence, stream, canonical decimal
+sequence and `PluginObservationOrigin`; legacy standalone observation payload
+guards remain unchanged. Approval waiting/resolved and run blocked phases require
+an operation context, related transition identity and their prescribed outcomes.
+
+Contribution mutation/result types are shared with the registry and exported from
+`sypi/sdk/contributions`, together with data capture and envelope/config guards.
+Use `isContributionDescriptor(value, mode, true)` for the routed view contract:
+`actionHandler` is required (null for display-only); interactive trees require a
+validated handler. Omitting the third argument retains legacy descriptor checks.
+
+Public 1.1 explicitly negotiates `plugin.commands.v1` for `client.command.invoke`
+and `plugin.contributions.v1` for `client.contributions.snapshot` and
+`runtime.contributions.changed`. Pass `PublicDecodeContext` after the selected
+limits to request/result/notification codecs. Contribution replacements require
+the selected contribution mode and matching attachment-local view bindings.
+`PublicActionValue` is only press/choice/input, never arbitrary JSON.
+The existing `PublicExchange` is a legacy public-session exchange; use the codecs
+directly for these new selected methods. No sixth entrypoint or runtime internals
+are exposed. This slice supplies contracts only: live dispatch, effects,
+subscriptions and portable presentation are not implemented by the SDK.
 
 ## Build and external consumer qualification
 

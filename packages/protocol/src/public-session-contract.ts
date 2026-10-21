@@ -1,6 +1,12 @@
 import { encodeRpcNotification, encodeRpcRequest, encodeRpcResponse } from "./rpc-envelope.ts";
 import { toUSVString, types as runtimeTypes } from "node:util";
 import { parseControlFrame, type ControlObject, type ControlValue } from "./session-contract.ts";
+import {
+  captureContributionSnapshotBase,
+  type ContributionSnapshot,
+} from "./plugin-contribution-snapshot.ts";
+import { fitsContributionEnvelope, type ContributionMode } from "./plugin-contribution-contract.ts";
+import { type PluginHostJson } from "./plugin-host-contract.ts";
 
 // These codecs establish shape and inert compatibility, never a principal or permission.
 type Schema<T> = (value: ControlValue | undefined) => T;
@@ -389,7 +395,7 @@ const event = union(
     state: union(literal("active"), literal("quiescent")),
   }),
 );
-const selectedProtocol = object({ major: literal(1), minor: literal(0) });
+const selectedProtocol = object({ major: literal(1), minor: union(literal(0), literal(1)) });
 const eventEnvelopeShape = object({
   kind: literal("event"),
   version: selectedProtocol,
@@ -423,6 +429,7 @@ const actionValue = union(
   object({ kind: literal("choice"), optionId: id }),
   object({ kind: literal("input"), text: content }),
 );
+export type PublicActionValue = Infer<typeof actionValue>;
 const action = object({
   attachmentId: id,
   target,
@@ -462,7 +469,31 @@ const handshakeResult = object({
   limits,
   registryRevision: revision,
 });
+const commandArguments: Schema<PluginHostJson> = (value) => {
+  if (value === undefined) return invalid();
+  return value as PluginHostJson;
+};
+// The enclosing codec applies the selected contribution mode and complete frame bounds.
+const contributionSnapshot: Schema<ContributionSnapshot> = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as unknown as ContributionSnapshot)
+    : invalid();
 const methods = {
+  "client.command.invoke": {
+    params: object({
+      attachmentId: id,
+      command: object({ registrationId: id, expectedRevision: revision }),
+      submissionId: id,
+      profileId: id,
+      expectedConfigRevision: revision,
+      arguments: commandArguments,
+    }),
+    result: object({ operationId: id, invocationId: id, status: literal("admitted") }),
+  },
+  "client.contributions.snapshot": {
+    params: object({ attachmentId: id }),
+    result: object({ snapshot: contributionSnapshot, viewBindings: array(binding) }),
+  },
   "client.handshake": { params: handshake, result: handshakeResult },
   "plugin.handshake": { params: handshake, result: handshakeResult },
   "client.session.open": {
@@ -568,6 +599,68 @@ export type PublicSnapshot = Infer<typeof snapshot>;
 export type PublicEventEnvelope = Infer<typeof eventEnvelope>;
 export type PublicView = Infer<typeof view>;
 export type PublicViewBinding = Infer<typeof binding>;
+export interface PublicDecodeContext {
+  readonly protocol: { readonly major: number; readonly minor: number };
+  readonly features: readonly string[];
+  readonly contributionMode?: ContributionMode;
+}
+function requireRoute(method: string, context?: PublicDecodeContext): void {
+  const feature =
+    method === "client.command.invoke"
+      ? "plugin.commands.v1"
+      : method === "client.contributions.snapshot" || method === "runtime.contributions.changed"
+        ? "plugin.contributions.v1"
+        : undefined;
+  if (
+    feature &&
+    (context?.protocol.major !== 1 ||
+      context.protocol.minor !== 1 ||
+      !context.features.includes(feature))
+  )
+    return refuse("unsupported-required-feature");
+}
+function validateContributionReplacement(
+  value: {
+    readonly snapshot: ContributionSnapshot;
+    readonly viewBindings: readonly PublicViewBinding[];
+  },
+  context?: PublicDecodeContext,
+): void {
+  const mode = context?.contributionMode;
+  if (
+    !mode ||
+    mode.protocol.major !== 1 ||
+    mode.protocol.minor !== 1 ||
+    !mode.features.includes("contribution.registry.v1") ||
+    !captureContributionSnapshotBase(value.snapshot, mode)
+  )
+    return invalid();
+  const views = value.snapshot.deliveries.flatMap(({ delivery }) =>
+    "view" in delivery ? [delivery.view] : [],
+  );
+  if (views.length !== value.viewBindings.length) return invalid();
+  const seen = new Set<string>();
+  for (const local of value.viewBindings) {
+    const current = views.find(
+      (item) =>
+        same(item.scope, local.scope) &&
+        same(item.target, local.target) &&
+        same(item.execution, local.execution),
+    );
+    const key = JSON.stringify([local.scope, local.target, local.execution]);
+    if (seen.has(key)) return invalid();
+    seen.add(key);
+    if (!current) return refuse("stale-target");
+    const interactive = nodes(current.root).filter((item) =>
+      ["button", "choice", "input"].includes(item.kind),
+    );
+    if (
+      local.actions.length !== interactive.length ||
+      interactive.some((item) => !local.actions.some((entry) => entry.nodeId === item.nodeId))
+    )
+      return invalid();
+  }
+}
 export const PUBLIC_BOOTSTRAP_LIMITS: PublicLimits = {
   frameBytes: 65_536,
   nesting: 16,
@@ -692,6 +785,7 @@ function asWire(value: unknown): ControlObject {
 export function parsePublicInbound(
   frame: Uint8Array,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): PublicRequest | null {
   let value: ControlValue;
   try {
@@ -709,11 +803,12 @@ export function parsePublicInbound(
     )
       return null;
   }
-  return parsePublicRequest(frame, selected);
+  return parsePublicRequest(frame, selected, context);
 }
 export function parsePublicRequest(
   frame: Uint8Array,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): PublicRequest {
   let value: ControlValue;
   try {
@@ -736,6 +831,7 @@ export function parsePublicRequest(
   }
   if (!Object.hasOwn(methods, envelope.method)) throw new PublicWireError(-32601, envelope.id);
   const method = methodName(envelope.method);
+  requireRoute(method, context);
   try {
     const params = methods[method].params(envelope.params);
     if (
@@ -755,13 +851,14 @@ export function encodePublicRequest<M extends PublicMethod>(
   requestId: string,
   params: PublicParams<M>,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): Uint8Array {
   const frame = encodeRpcRequest(
     method,
     id(requestId),
     asWire(methods[method].params(asWire(params))),
   );
-  parsePublicRequest(frame, selected);
+  parsePublicRequest(frame, selected, context);
   return frame;
 }
 export function parsePublicResult<M extends PublicMethod>(
@@ -769,6 +866,7 @@ export function parsePublicResult<M extends PublicMethod>(
   frame: Uint8Array,
   expectedId: string,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): PublicResult<M> {
   const envelope = object({
     jsonrpc: literal("2.0"),
@@ -776,7 +874,18 @@ export function parsePublicResult<M extends PublicMethod>(
     result: (input: ControlValue | undefined) => input ?? invalid(),
   })(bounded(frame, selected));
   if (envelope.id !== id(expectedId)) return invalid();
+  requireRoute(method, context);
   const result = methods[method].result(envelope.result) as PublicResult<M>;
+  if (method === "client.contributions.snapshot") {
+    const replacement = result as PublicResult<"client.contributions.snapshot">;
+    if (
+      !context?.contributionMode ||
+      frame.length > context.contributionMode.limits.frameBytes ||
+      !fitsContributionEnvelope(envelope, context.contributionMode)
+    )
+      return invalid();
+    validateContributionReplacement(replacement, context);
+  }
   if (method === "client.session.replay") {
     const replay = result as PublicResult<"client.session.replay">;
     if (
@@ -787,7 +896,13 @@ export function parsePublicResult<M extends PublicMethod>(
   }
   if (method === "client.handshake" || method === "plugin.handshake") {
     const negotiated = result as PublicResult<"client.handshake">;
-    if (negotiated.features.some((feature) => !supportedFeatures.includes(feature)))
+    if (
+      negotiated.features.some(
+        (feature) =>
+          !supportedFeatures.includes(feature) ||
+          (negotiated.protocol.minor === 0 && feature.startsWith("plugin.")),
+      )
+    )
       return refuse("unsupported-required-feature");
   }
   if (method === "client.session.open" || method === "client.session.snapshot") {
@@ -806,14 +921,24 @@ export function encodePublicResult<M extends PublicMethod>(
   requestId: string,
   result: PublicResult<M>,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): Uint8Array {
   const frame = encodeRpcResponse(id(requestId), {
     result: asWire(methods[method].result(asWire(result))),
   });
-  parsePublicResult(method, frame, requestId, selected);
+  parsePublicResult(method, frame, requestId, selected, context);
   return frame;
 }
 const notification = union(
+  object({
+    jsonrpc: literal("2.0"),
+    method: literal("runtime.contributions.changed"),
+    params: object({
+      subscriptionId: id,
+      snapshot: contributionSnapshot,
+      viewBindings: array(binding),
+    }),
+  }),
   object({
     jsonrpc: literal("2.0"),
     method: literal("runtime.session.event"),
@@ -832,17 +957,39 @@ const notification = union(
 export type PublicNotification = Infer<typeof notification>;
 export function parsePublicNotification(
   frame: Uint8Array,
+  selected?: PublicLimits,
+): Exclude<PublicNotification, { readonly method: "runtime.contributions.changed" }>;
+export function parsePublicNotification(
+  frame: Uint8Array,
+  selected: PublicLimits | undefined,
+  context: PublicDecodeContext | undefined,
+): PublicNotification;
+export function parsePublicNotification(
+  frame: Uint8Array,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): PublicNotification {
-  return notification(bounded(frame, selected));
+  const value = notification(bounded(frame, selected));
+  requireRoute(value.method, context);
+  if (value.method === "runtime.contributions.changed") {
+    if (
+      !context?.contributionMode ||
+      frame.length > context.contributionMode.limits.frameBytes ||
+      !fitsContributionEnvelope(value, context.contributionMode)
+    )
+      return invalid();
+    validateContributionReplacement(value.params, context);
+  }
+  return value;
 }
 export function encodePublicNotification(
   value: PublicNotification,
   selected = PUBLIC_BOOTSTRAP_LIMITS,
+  context?: PublicDecodeContext,
 ): Uint8Array {
   const parsed = notification(asWire(value));
   const frame = encodeRpcNotification(parsed.method, asWire(parsed.params));
-  parsePublicNotification(frame, selected);
+  parsePublicNotification(frame, selected, context);
   return frame;
 }
 const errorKind: Schema<PublicErrorKind> = (value) =>
@@ -882,21 +1029,24 @@ const supportedFeatures: readonly string[] = [
   "core.events.v1",
   "core.file-approval.v1",
   "view.declarative.v1",
+  "plugin.commands.v1",
+  "plugin.contributions.v1",
 ];
 export function negotiatePublicHandshake(
   input: PublicParams<"client.handshake">,
 ): Pick<PublicResult<"client.handshake">, "protocol" | "features" | "interactions" | "limits"> {
   const peer = handshake(asWire(input));
-  if (!peer.protocols.some((item) => item.major === 1 && item.minor === 0))
-    return refuse("unsupported-version");
-  if (peer.requiredFeatures.some((item) => !supportedFeatures.includes(item)))
+  const chosen =
+    peer.protocols.find((item) => item.major === 1 && item.minor === 1) ??
+    peer.protocols.find((item) => item.major === 1 && item.minor === 0);
+  if (!chosen) return refuse("unsupported-version");
+  const supports = (feature: string) =>
+    supportedFeatures.includes(feature) && (chosen.minor === 1 || !feature.startsWith("plugin."));
+  if (peer.requiredFeatures.some((item) => !supports(item)))
     return refuse("unsupported-required-feature");
-  const features = [
-    ...peer.requiredFeatures,
-    ...peer.optionalFeatures.filter((item) => supportedFeatures.includes(item)),
-  ];
+  const features = [...peer.requiredFeatures, ...peer.optionalFeatures.filter(supports)];
   return {
-    protocol: { major: 1, minor: 0 },
+    protocol: { major: 1, minor: chosen.minor as 0 | 1 },
     features,
     interactions: [...peer.requiredInteractions, ...peer.optionalInteractions],
     limits: peer.limits,

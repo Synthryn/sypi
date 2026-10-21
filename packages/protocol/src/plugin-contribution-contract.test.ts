@@ -426,3 +426,40 @@ it("contribution metadata refuses executable object shapes without reading acces
     true,
   );
 });
+
+it("interactive view requires declared action handler and portable bounds", () => {
+  const view = {
+    kind: "view",
+    contributionId: "preferences",
+    viewId: "preferences",
+    placement: { surface: "session-panel", position: 0 },
+    requiredInteractions: ["button"],
+    fallback: { kind: "text", text: "Preferences" },
+    root: { kind: "button", nodeId: "save", label: "Save" },
+    actionHandler: handler,
+  };
+  expect(isContributionDescriptor(view, mode, true)).toBe(true);
+  const { actionHandler: _handler, ...legacy } = view;
+  expect(isContributionDescriptor(legacy, mode)).toBe(true);
+  expect(isContributionDescriptor(legacy, mode, true)).toBe(false);
+  for (const invalid of [
+    { ...view, actionHandler: null },
+    { ...view, actionHandler: { ...handler, authority: true } },
+    { ...view, unexpected: true },
+    { ...view, root: { ...view.root, label: "x".repeat(65536) } },
+  ])
+    expect(isContributionDescriptor(invalid, mode, true)).toBe(false);
+  expect(
+    isContributionDescriptor(view, { ...mode, features: ["contribution.registry.v1"] }, true),
+  ).toBe(false);
+  expect(
+    isContributionDescriptor(view, { ...mode, limits: { ...mode.limits, frameBytes: 128 } }, true),
+  ).toBe(false);
+  const display = {
+    ...view,
+    requiredInteractions: ["text"],
+    root: { kind: "text", nodeId: "text", text: "Status" },
+    actionHandler: null,
+  };
+  expect(isContributionDescriptor(display, mode, true)).toBe(true);
+});

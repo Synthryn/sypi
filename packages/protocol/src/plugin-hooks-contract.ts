@@ -20,6 +20,9 @@ export type PluginObserverPhase =
   | "run.started"
   | "run.stopped"
   | "run.settled"
+  | "approval.waiting"
+  | "approval.resolved"
+  | "run.blocked"
   | "message.admitted"
   | "message.committed"
   | "model.requested"
@@ -41,6 +44,9 @@ export type PluginHookPhase = PluginTransformPhase | "run.before_settle" | Plugi
 
 const observerPhases: ReadonlySet<string> = new Set([
   "session.opened",
+  "approval.waiting",
+  "approval.resolved",
+  "run.blocked",
   "session.attached",
   "session.detached",
   "session.closed",
@@ -440,6 +446,14 @@ function observer(value: unknown): value is PluginObserverInput {
     );
   }
   if (value["subject"].kind !== "none") return false;
+  if (["approval.waiting", "approval.resolved", "run.blocked"].includes(value["phase"]))
+    return (
+      value["context"].kind === "operation" &&
+      isPluginHostId(value["relatedId"]) &&
+      (value["phase"] === "approval.resolved"
+        ? value["outcome"] === "completed" || value["outcome"] === "cancelled"
+        : value["outcome"] === "pending")
+    );
   if (value["phase"].startsWith("session.")) return value["context"].kind === "session";
   if (value["phase"] === "config.changed") return value["context"].kind === "configuration";
   if (value["phase"] === "project.changed") return value["context"].kind === "project";
@@ -637,6 +651,11 @@ export function isPluginContinuation(value: unknown): value is PluginContinuatio
   }
 }
 
+export interface PluginObservationOrigin {
+  readonly profileId: PluginHostId;
+  readonly configRevision: PluginHostRevision;
+  readonly submissionId: PluginHostId | null;
+}
 export interface PluginObserveParams {
   readonly instanceId: PluginHostId;
   readonly observationId: PluginHostId;

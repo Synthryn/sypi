@@ -1,5 +1,32 @@
 import { types as runtimeTypes } from "node:util";
 import { parseControlFrame } from "./session-contract.ts";
+import {
+  isPluginObserveParams,
+  isPluginObserveResult,
+  isPluginObserveCancelParams,
+  isPluginObserveCancelResult,
+  type PluginObserveParams,
+  type PluginObserveResult,
+  type PluginObserveCancelParams,
+  type PluginObserveCancelResult,
+  type PluginObservationOrigin,
+} from "./plugin-hooks-contract.ts";
+import {
+  fitsContributionEnvelope,
+  isContributionDescriptor,
+  isContributionPlacement,
+  negotiateContributions,
+  type ContributionMode,
+  type ContributionHandshake,
+  type ContributionNegotiation,
+  type ContributionMutation,
+  type ContributionRegistryResult,
+} from "./plugin-contribution-contract.ts";
+import {
+  captureContributionDelivery,
+  type ContributionDelivery,
+} from "./plugin-contribution-snapshot.ts";
+import { type PublicActionValue } from "./public-session-contract.ts";
 
 // These shape checks establish no authority, registration, or executable readiness.
 export type PluginHostId = string;
@@ -67,7 +94,11 @@ export interface PluginHostGrants {
   readonly revision: PluginHostRevision;
   readonly actions: readonly PluginHostAction[];
 }
-export type PluginHostFeature = "host.supervision.v1";
+export type PluginHostFeature =
+  | "host.supervision.v1"
+  | "host.effects.v1"
+  | "host.observation.v1"
+  | "host.contributions.v1";
 export type PluginHostJson =
   | null
   | boolean
@@ -89,20 +120,170 @@ export type PluginHostErrorKind =
   | "deadline-exceeded"
   | "unavailable"
   | "protocol-state"
+  | "revision-conflict"
+  | "undeclared-contribution"
+  | "reentry"
+  | "occurrence-conflict"
   | "already-terminal";
 export interface PluginHostError {
   readonly code: number;
   readonly message: string;
   readonly data?: { readonly kind: PluginHostErrorKind };
 }
+export interface PluginHostMutation {
+  readonly occurrenceId: PluginHostId;
+  readonly actionId: PluginHostId;
+  readonly packageDigest: PluginHostId;
+  readonly generation: PluginHostId;
+  readonly operationId: PluginHostId | null;
+  readonly runId: PluginHostId | null;
+  readonly beforeRevision: PluginHostRevision | null;
+  readonly afterRevision: PluginHostRevision;
+}
+export type PluginHostEffectSpec =
+  | { readonly kind: "state.read"; readonly key: PluginHostId }
+  | {
+      readonly kind: "state.compare-exchange";
+      readonly key: PluginHostId;
+      readonly expectedRevision: PluginHostRevision | null;
+      readonly value: PluginHostJson;
+    }
+  | {
+      readonly kind: "presentation.publish";
+      readonly registrationId: PluginHostId;
+      readonly expectedRevision: PluginHostRevision;
+      readonly delivery: ContributionDelivery;
+    }
+  | { readonly kind: "desktop.submit"; readonly title: string; readonly body: string }
+  | {
+      readonly kind: "network.request";
+      readonly destinationId: PluginHostId;
+      readonly destinationRevision: PluginHostRevision;
+      readonly method: "POST";
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body: string;
+    };
+export type PluginHostEffectValue =
+  | {
+      readonly revision: PluginHostRevision | null;
+      readonly value: PluginHostJson;
+      readonly mutation: PluginHostMutation | null;
+    }
+  | { readonly revision: PluginHostRevision; readonly mutation: PluginHostMutation }
+  | { readonly deliveryId: PluginHostId; readonly status: "accepted" | "unavailable" }
+  | { readonly status: "submitted" }
+  | { readonly statusCode: number; readonly body: string };
+export interface PluginHostOccurrenceReference {
+  readonly instanceId: PluginHostId;
+  readonly occurrenceId: PluginHostId;
+}
+export interface PluginHostObserveParams
+  extends PluginObserveParams, PluginHostOccurrenceReference {
+  readonly subscriptionId: PluginHostId;
+  readonly streamId: PluginHostId;
+  readonly sequence: string;
+  readonly origin: PluginObservationOrigin;
+}
 export interface PluginHostMethodMap {
+  "host.effect.admit": {
+    params: PluginHostOccurrenceReference & {
+      readonly remainingMs: number;
+      readonly effect: PluginHostEffectSpec;
+    };
+    result: PluginHostOccurrenceReference & {
+      readonly actionId: PluginHostId;
+      readonly actionRevision: PluginHostRevision;
+      readonly remainingMs: number;
+    };
+  };
+  "host.effect.execute": {
+    params: PluginHostOccurrenceReference & {
+      readonly actionId: PluginHostId;
+      readonly actionRevision: PluginHostRevision;
+      readonly remainingMs: number;
+    };
+    result: PluginHostOccurrenceReference & {
+      readonly actionId: PluginHostId;
+      readonly status: "completed" | "refused" | "failed" | "cancelled" | "unknown";
+      readonly effects: "none" | "known" | "unknown";
+      readonly value: PluginHostJson;
+      readonly reason: PluginHostId | null;
+    };
+  };
+  "host.effect.cancel": {
+    params: PluginHostOccurrenceReference & {
+      readonly actionId: PluginHostId;
+      readonly reason: "user" | "deadline";
+    };
+    result: {
+      readonly instanceId: PluginHostId;
+      readonly actionId: PluginHostId;
+      readonly status: "accepted" | "already-terminal";
+    };
+  };
+  "host.events.subscribe": {
+    params: {
+      readonly instanceId: PluginHostId;
+      readonly registrationId: PluginHostId;
+      readonly expectedRevision: PluginHostRevision;
+      readonly remainingMs: number;
+    };
+    result: {
+      readonly instanceId: PluginHostId;
+      readonly subscriptionId: PluginHostId;
+      readonly streamId: PluginHostId;
+      readonly sequence: "0";
+    };
+  };
+  "host.events.unsubscribe": {
+    params: { readonly instanceId: PluginHostId; readonly subscriptionId: PluginHostId };
+    result: {
+      readonly instanceId: PluginHostId;
+      readonly subscriptionId: PluginHostId;
+      readonly status: "unsubscribed" | "already-terminal";
+    };
+  };
+  "plugin.observe": { params: PluginHostObserveParams; result: PluginObserveResult };
+  "plugin.observe.cancel": { params: PluginObserveCancelParams; result: PluginObserveCancelResult };
+  "host.contributions.negotiate": {
+    params: { readonly instanceId: PluginHostId; readonly handshake: ContributionHandshake };
+    result: { readonly instanceId: PluginHostId; readonly negotiation: ContributionNegotiation };
+  };
+  "host.contributions.describe": {
+    params: {
+      readonly instanceId: PluginHostId;
+      readonly expectedRegistryRevision: PluginHostRevision;
+      readonly mutations: readonly ContributionMutation[];
+    };
+    result: ContributionRegistryResult;
+  };
+  "plugin.view.action": {
+    params: PluginHostOccurrenceReference & {
+      readonly invocationId: PluginHostId;
+      readonly scope: PluginHostScope;
+      readonly registrationId: PluginHostId;
+      readonly expectedRevision: PluginHostRevision;
+      readonly handler: PluginHostHandler;
+      readonly remainingMs: number;
+      readonly viewId: PluginHostId;
+      readonly viewRevision: PluginHostRevision;
+      readonly nodeId: PluginHostId;
+      readonly value: PublicActionValue;
+    };
+    result: {
+      readonly instanceId: PluginHostId;
+      readonly invocationId: PluginHostId;
+      readonly status: "completed" | "cancelled" | "failed";
+      readonly output: PluginHostJson;
+    };
+  };
   "host.handshake": {
     params: {
       readonly protocols: readonly PluginHostProtocol[];
       readonly applicationVersion: PluginHostVersion;
       readonly package: PluginHostPackage;
-      readonly requiredFeatures: readonly PluginHostFeature[];
-      readonly optionalFeatures: readonly PluginHostFeature[];
+      readonly requiredFeatures: readonly string[];
+      readonly optionalFeatures: readonly string[];
       readonly limits: PluginHostLimits;
     };
     result: {
@@ -124,6 +305,7 @@ export interface PluginHostMethodMap {
     params: {
       readonly instanceId: PluginHostId;
       readonly invocationId: PluginHostId;
+      readonly occurrenceId?: PluginHostId;
       readonly scope: PluginHostScope;
       readonly handler: PluginHostHandler;
       readonly remainingMs: number;
@@ -214,6 +396,17 @@ export type PluginHostNotification =
       readonly jsonrpc: "2.0";
       readonly method: "host.authority.changed";
       readonly params: { readonly instanceId: PluginHostId; readonly grants: PluginHostGrants };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      readonly method: "host.events.closed";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly subscriptionId: PluginHostId;
+        readonly streamId: PluginHostId;
+        readonly lastSequence: string;
+        readonly reason: "overflow" | "revoked" | "disabled" | "deadline" | "disposed";
+      };
     };
 export type PluginHostEnvelope =
   | PluginHostRequest
@@ -391,8 +584,13 @@ export function isPluginHostGrants(value: unknown): value is PluginHostGrants {
     actions: (items) => list(items, action, 8, true),
   });
 }
-const feature = oneOf("host.supervision.v1");
-const features: Guard = (value) => list(value, feature, 1, true);
+const feature = oneOf(
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.observation.v1",
+  "host.contributions.v1",
+);
+const features: Guard = (value) => list(value, feature, 4, true);
 const label: Guard = (value) => text(value, 1024);
 const effects = oneOf("none", "known", "unknown");
 const errorKind = oneOf(
@@ -409,6 +607,10 @@ const errorKind = oneOf(
   "deadline-exceeded",
   "unavailable",
   "protocol-state",
+  "revision-conflict",
+  "undeclared-contribution",
+  "reentry",
+  "occurrence-conflict",
   "already-terminal",
 );
 const error: Guard = (value) =>
@@ -432,28 +634,352 @@ function json(value: unknown, limits: PluginHostLimits, depth: number): boolean 
     )
   );
 }
-const params: Record<PluginHostMethod, Guard> = {
-  "host.handshake": (value) =>
+const occurrence = { instanceId: isPluginHostId, occurrenceId: isPluginHostId };
+const actionReference = { ...occurrence, actionId: isPluginHostId };
+const nullableId: Guard = (value) => value === null || isPluginHostId(value);
+const hostJson: Guard = (value) => json(value, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1);
+const sequence: Guard = (value) => text(value, 128, 1) && /^(0|[1-9][0-9]*)$/u.test(value);
+const actionValue: Guard = (value) =>
+  shape(value, { kind: oneOf("press") }) ||
+  shape(value, { kind: oneOf("choice"), optionId: isPluginHostId }) ||
+  shape(value, { kind: oneOf("input"), text: (item) => text(item, 65536) });
+function effectSpec(value: unknown, mode?: ContributionMode): boolean {
+  return (
+    shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {
+      kind: oneOf("state.compare-exchange"),
+      key: isPluginHostId,
+      expectedRevision: nullableId,
+      value: hostJson,
+    }) ||
+    shape(value, {
+      kind: oneOf("presentation.publish"),
+      registrationId: isPluginHostId,
+      expectedRevision: isPluginHostRevision,
+      delivery: (item) => !!mode && captureContributionDelivery(item, mode) !== undefined,
+    }) ||
+    shape(value, {
+      kind: oneOf("desktop.submit"),
+      title: (item) => text(item, 128),
+      body: (item) => text(item, 512),
+    }) ||
+    shape(value, {
+      kind: oneOf("network.request"),
+      destinationId: isPluginHostId,
+      destinationRevision: isPluginHostRevision,
+      method: oneOf("POST"),
+      headers: (item) =>
+        object(item) &&
+        Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),
+      body: (item) => text(item, 16384),
+    })
+  );
+}
+function mutation(value: unknown, mode?: ContributionMode): boolean {
+  if (!object(value) || !mode) return false;
+  const descriptor: Guard = (item) => isContributionDescriptor(item, mode, true);
+  const reference = { registrationId: isPluginHostId, expectedRevision: isPluginHostRevision };
+  return (
+    shape(value, { kind: oneOf("add"), descriptor }) ||
+    shape(value, { kind: oneOf("replace"), ...reference, descriptor }) ||
+    shape(value, { kind: oneOf("remove", "dispose"), ...reference }) ||
+    shape(value, {
+      kind: oneOf("move"),
+      ...reference,
+      placement: (item) =>
+        isContributionPlacement(item, "view") ||
+        isContributionPlacement(item, "component") ||
+        isContributionPlacement(item, "command"),
+    })
+  );
+}
+const contributionFeature: Guard = oneOf(
+  "contribution.registry.v1",
+  "contribution.portable.v1",
+  "contribution.observers.v1",
+  "contribution.hooks.v1",
+  "contribution.metadata.v1",
+  "contribution.workflow-reviewer.v1",
+  "contribution.ui-composition.v1",
+);
+const contributionLimits: Guard = (value) =>
+  shape(value, {
+    frameBytes: integer(1024, 65536),
+    nesting: integer(4, 16),
+    collectionEntries: integer(1, 128),
+    queueEvents: integer(1, 32),
+  });
+const contributionFeatures: Guard = (items) => list(items, contributionFeature, 7, true);
+function contributionHandshake(value: unknown): boolean {
+  return (
+    shape(value, {
+      protocols: (items) => list(items, protocol, 16, true) && items.length > 0,
+      requiredFeatures: contributionFeatures,
+      optionalFeatures: contributionFeatures,
+      requiredInteractions: (items) => list(items, () => false, 0),
+      optionalInteractions: (items) => list(items, () => false, 0),
+      limits: contributionLimits,
+    }) &&
+    Array.isArray(value["requiredFeatures"]) &&
+    Array.isArray(value["optionalFeatures"]) &&
+    !value["requiredFeatures"].some((item) =>
+      (value["optionalFeatures"] as unknown[]).includes(item),
+    )
+  );
+}
+function routeParams(context: PluginHostDecodeContext): Record<string, Guard> {
+  const mode = context.contributionMode;
+  return {
+    "host.effect.admit": (value) =>
+      shape(value, {
+        ...occurrence,
+        remainingMs: integer(1, 120000),
+        effect: (item) => effectSpec(item, mode),
+      }),
+    "host.effect.execute": (value) =>
+      shape(value, {
+        ...actionReference,
+        actionRevision: isPluginHostRevision,
+        remainingMs: integer(1, 120000),
+      }),
+    "host.effect.cancel": (value) =>
+      shape(value, { ...actionReference, reason: oneOf("user", "deadline") }),
+    "host.events.subscribe": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        registrationId: isPluginHostId,
+        expectedRevision: isPluginHostRevision,
+        remainingMs: integer(1, 120000),
+      }),
+    "host.events.unsubscribe": (value) =>
+      shape(value, { instanceId: isPluginHostId, subscriptionId: isPluginHostId }),
+    "plugin.observe": (value) => {
+      if (
+        !shape(value, {
+          ...occurrence,
+          observationId: isPluginHostId,
+          subscriptionId: isPluginHostId,
+          streamId: isPluginHostId,
+          sequence: (item) => sequence(item) && item !== "0",
+          handler: isPluginHostHandler,
+          remainingMs: integer(1, 30000),
+          origin: (item) =>
+            shape(item, {
+              profileId: isPluginHostId,
+              configRevision: isPluginHostRevision,
+              submissionId: nullableId,
+            }),
+          event: (item) => hostJson(item),
+        })
+      )
+        return false;
+      return isPluginObserveParams({
+        instanceId: value["instanceId"],
+        observationId: value["observationId"],
+        handler: value["handler"],
+        remainingMs: value["remainingMs"],
+        event: value["event"],
+      });
+    },
+    "plugin.observe.cancel": isPluginObserveCancelParams,
+    "host.contributions.negotiate": (value) =>
+      shape(value, { instanceId: isPluginHostId, handshake: contributionHandshake }),
+    "host.contributions.describe": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        expectedRegistryRevision: isPluginHostRevision,
+        mutations: (items) =>
+          list(items, (item) => mutation(item, mode), mode?.limits.collectionEntries ?? 0),
+      }),
+    "plugin.view.action": (value) =>
+      shape(value, {
+        ...occurrence,
+        invocationId: isPluginHostId,
+        scope: isPluginHostScope,
+        registrationId: isPluginHostId,
+        expectedRevision: isPluginHostRevision,
+        handler: isPluginHostHandler,
+        remainingMs: integer(1, 120000),
+        viewId: isPluginHostId,
+        viewRevision: isPluginHostRevision,
+        nodeId: isPluginHostId,
+        value: actionValue,
+      }),
+  };
+}
+const registryReason = oneOf(
+  "revision-conflict",
+  "identity-conflict",
+  "unknown-registration",
+  "stale-generation",
+  "not-authorized",
+  "undeclared-contribution",
+  "unsupported-family",
+  "limit-exceeded",
+  "already-disposed",
+  "invalid-descriptor",
+);
+function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
+  const mode = context.contributionMode;
+  return {
+    "host.effect.admit": (value) =>
+      shape(value, {
+        ...actionReference,
+        actionRevision: isPluginHostRevision,
+        remainingMs: integer(1, 120000),
+      }),
+    "host.effect.execute": (value) =>
+      shape(value, {
+        ...actionReference,
+        status: oneOf("completed", "refused", "failed", "cancelled", "unknown"),
+        effects,
+        value: hostJson,
+        reason: nullableId,
+      }),
+    "host.effect.cancel": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        actionId: isPluginHostId,
+        status: oneOf("accepted", "already-terminal"),
+      }),
+    "host.events.subscribe": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        subscriptionId: isPluginHostId,
+        streamId: isPluginHostId,
+        sequence: oneOf("0"),
+      }),
+    "host.events.unsubscribe": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        subscriptionId: isPluginHostId,
+        status: oneOf("unsubscribed", "already-terminal"),
+      }),
+    "plugin.observe": isPluginObserveResult,
+    "plugin.observe.cancel": isPluginObserveCancelResult,
+    "host.contributions.negotiate": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        negotiation: (item) =>
+          shape(item, {
+            status: oneOf("rejected"),
+            reason: oneOf(
+              "invalid-descriptor",
+              "unsupported-version",
+              "unsupported-required-feature",
+              "unsupported-required-interaction",
+              "unsupported-family",
+              "limit-exceeded",
+            ),
+          }) ||
+          shape(item, {
+            status: oneOf("selected"),
+            mode: (selected) => {
+              if (
+                !shape(selected, {
+                  protocol: (candidate) => shape(candidate, { major: oneOf(1), minor: oneOf(1) }),
+                  features: contributionFeatures,
+                  interactions: (items) => list(items, () => false, 0),
+                  limits: contributionLimits,
+                }) ||
+                !Array.isArray(selected["features"]) ||
+                !selected["features"].includes("contribution.registry.v1")
+              )
+                return false;
+              const result = negotiateContributions(
+                {
+                  protocols: [selected["protocol"]],
+                  requiredFeatures: selected["features"],
+                  optionalFeatures: [],
+                  requiredInteractions: [],
+                  optionalInteractions: [],
+                  limits: selected["limits"],
+                },
+                mode ?? (selected as unknown as ContributionMode),
+                "plugin",
+              );
+              const limits = selected["limits"];
+              return (
+                result.status === "selected" &&
+                Array.isArray(selected["interactions"]) &&
+                selected["interactions"].length === 0 &&
+                object(limits) &&
+                Object.entries(result.mode.limits).every(([key, entry]) => limits[key] === entry) &&
+                Array.isArray(selected["features"]) &&
+                selected["features"].length === result.mode.features.length &&
+                selected["features"].every((entry) => result.mode.features.includes(entry))
+              );
+            },
+          }),
+      }),
+    "host.contributions.describe": (value) =>
+      shape(value, { status: oneOf("rejected"), reason: registryReason }) ||
+      shape(value, {
+        status: oneOf("described"),
+        registryRevision: isPluginHostRevision,
+        results: (items) =>
+          list(
+            items,
+            (item) =>
+              shape(item, {
+                kind: oneOf("added", "replaced", "moved", "removed", "disposed", "unchanged"),
+                registrationId: isPluginHostId,
+                revision: isPluginHostRevision,
+                state: oneOf("described", "eligible", "draining", "detached", "disposed"),
+              }),
+            mode?.limits.collectionEntries ?? 0,
+          ),
+      }),
+    "plugin.view.action": (value) =>
+      shape(value, {
+        instanceId: isPluginHostId,
+        invocationId: isPluginHostId,
+        status: oneOf("completed", "cancelled", "failed"),
+        output: hostJson,
+      }),
+  };
+}
+function routeFeature(method: string): PluginHostFeature | undefined {
+  if (method.startsWith("host.effect.")) return "host.effects.v1";
+  if (method.startsWith("host.events.") || method.startsWith("plugin.observe"))
+    return "host.observation.v1";
+  if (method.startsWith("host.contributions.") || method === "plugin.view.action")
+    return "host.contributions.v1";
+  return undefined;
+}
+const params: Partial<Record<PluginHostMethod, Guard>> = {
+  "host.handshake": (value) => {
+    const offeredFeatures: Guard =
+      object(value) &&
+      Array.isArray(value["protocols"]) &&
+      value["protocols"].some((item) => object(item) && item["major"] === 1 && item["minor"] === 1)
+        ? (items) => list(items, isPluginHostId, 128, true)
+        : features;
+    return shape(value, {
       protocols: (items) => list(items, protocol, 16, true),
       applicationVersion: version,
       package: isPluginHostPackage,
-      requiredFeatures: features,
-      optionalFeatures: features,
+      requiredFeatures: offeredFeatures,
+      optionalFeatures: offeredFeatures,
       limits: isPluginHostLimits,
-    }),
+    });
+  },
   "host.ready": (value) =>
     shape(value, { instanceId: isPluginHostId, status: oneOf("ready") }) ||
     shape(value, { instanceId: isPluginHostId, status: oneOf("failed"), reason: label }),
   "plugin.invoke": (value) =>
-    shape(value, {
-      instanceId: isPluginHostId,
-      invocationId: isPluginHostId,
-      scope: isPluginHostScope,
-      handler: isPluginHostHandler,
-      remainingMs: integer(1, 120000),
-      input: (input) => json(input, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1),
-    }),
+    shape(
+      value,
+      {
+        instanceId: isPluginHostId,
+        invocationId: isPluginHostId,
+        scope: isPluginHostScope,
+        handler: isPluginHostHandler,
+        remainingMs: integer(1, 120000),
+        input: (input) => json(input, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1),
+      },
+      { occurrenceId: isPluginHostId },
+    ),
   "plugin.cancel": (value) =>
     shape(value, {
       instanceId: isPluginHostId,
@@ -465,7 +991,7 @@ const params: Record<PluginHostMethod, Guard> = {
   "plugin.shutdown": (value) =>
     shape(value, { instanceId: isPluginHostId, reason: oneOf("drained", "failed", "revoked") }),
 };
-const results: Record<PluginHostMethod, Guard> = {
+const results: Partial<Record<PluginHostMethod, Guard>> = {
   "host.handshake": (value) =>
     shape(value, {
       protocol,
@@ -474,7 +1000,13 @@ const results: Record<PluginHostMethod, Guard> = {
       features,
       limits: isPluginHostLimits,
       grants: isPluginHostGrants,
-    }),
+    }) &&
+    object(value["protocol"]) &&
+    value["protocol"]["major"] === 1 &&
+    (value["protocol"]["minor"] === 0 || value["protocol"]["minor"] === 1) &&
+    Array.isArray(value["features"]) &&
+    (value["features"].every((item) => item === "host.supervision.v1") ||
+      (value["protocol"]["minor"] === 1 && value["features"].includes("host.supervision.v1"))),
   "host.ready": (value) =>
     shape(value, { instanceId: isPluginHostId, status: oneOf("validated", "rejected") }),
   "plugin.invoke": (value) =>
@@ -509,6 +1041,14 @@ const results: Record<PluginHostMethod, Guard> = {
     shape(value, { instanceId: isPluginHostId, status: oneOf("accepted") }),
 };
 const notifications: Record<PluginHostNotification["method"], Guard> = {
+  "host.events.closed": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      subscriptionId: isPluginHostId,
+      streamId: isPluginHostId,
+      lastSequence: sequence,
+      reason: oneOf("overflow", "revoked", "disabled", "deadline", "disposed"),
+    }),
   "plugin.diagnostic": (value) =>
     shape(
       value,
@@ -536,18 +1076,53 @@ const idFields = new Set([
   "invocationId",
   "nonce",
   "code",
+  "occurrenceId",
+  "actionId",
+  "actionRevision",
+  "registrationId",
+  "expectedRevision",
+  "subscriptionId",
+  "streamId",
+  "observationId",
+  "profileId",
+  "configRevision",
+  "submissionId",
+  "viewId",
+  "viewRevision",
+  "nodeId",
+  "destinationId",
+  "destinationRevision",
+  "key",
+  "packageDigest",
+  "beforeRevision",
+  "afterRevision",
+  "registryRevision",
+  "expectedRegistryRevision",
 ]);
-function selectedBounds(value: unknown, limits: PluginHostLimits, depth = 1, field = ""): boolean {
+function selectedBounds(
+  value: unknown,
+  limits: PluginHostLimits,
+  depth = 1,
+  field = "",
+  strict = false,
+): boolean {
   if (typeof value === "string")
     return !idFields.has(field) || text(value, limits.identifierBytes, 1);
   if (value === null || typeof value !== "object") return true;
   if (depth > limits.nesting) return false;
   if (field === "input" || field === "output") return json(value, limits, depth);
   if (Array.isArray(value))
-    return list(value, (item) => selectedBounds(item, limits, depth + 1), limits.collectionEntries);
+    return list(
+      value,
+      (item) => selectedBounds(item, limits, depth + 1, "", strict),
+      limits.collectionEntries,
+    );
   return (
     object(value) &&
-    Object.entries(value).every(([key, item]) => selectedBounds(item, limits, depth + 1, key))
+    (!strict || Object.keys(value).length <= limits.collectionEntries) &&
+    Object.entries(value).every(([key, item]) =>
+      selectedBounds(item, limits, depth + 1, key, strict),
+    )
   );
 }
 function invalid(): never {
@@ -557,6 +1132,11 @@ export type PluginHostDecodeContext = {
   readonly direction: "plugin-to-host" | "host-to-plugin";
   readonly responseMethod?: PluginHostMethod;
   readonly limits?: PluginHostLimits;
+  readonly protocol?: PluginHostProtocol;
+  readonly features?: readonly PluginHostFeature[];
+  readonly contributionMode?: ContributionMode;
+  readonly responseParams?: PluginHostMethodMap[PluginHostMethod]["params"];
+  readonly responseId?: PluginHostId;
 };
 function validate(value: unknown, context: PluginHostDecodeContext): PluginHostEnvelope {
   const limits = context.limits ?? PLUGIN_HOST_BOOTSTRAP_LIMITS;
@@ -573,34 +1153,112 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
     isPluginHostId(id) && id.startsWith(peerRequest) && id.length > 2;
   const responseId: Guard = (id) =>
     isPluginHostId(id) && id.startsWith(peerResponse) && id.length > 2;
+  const methodName = typeof value["method"] === "string" ? value["method"] : context.responseMethod;
+  const required = methodName && routeFeature(methodName);
+  if (required && !selectedBounds(value, limits, 1, "", true)) return invalid();
+  if (
+    required &&
+    (context.protocol?.major !== 1 ||
+      context.protocol.minor !== 1 ||
+      !context.features?.includes("host.supervision.v1") ||
+      !context.features.includes(required))
+  )
+    return invalid();
+  if (
+    required === "host.contributions.v1" &&
+    methodName !== "host.contributions.negotiate" &&
+    (!context.contributionMode ||
+      context.contributionMode.protocol.major !== 1 ||
+      context.contributionMode.protocol.minor !== 1 ||
+      !context.contributionMode.features.includes("contribution.registry.v1"))
+  )
+    return invalid();
+  if (
+    required &&
+    context.contributionMode &&
+    !fitsContributionEnvelope(value, context.contributionMode)
+  )
+    return invalid();
+  if (methodName === "plugin.invoke" && Object.hasOwn(value, "method") && object(value["params"])) {
+    const routed =
+      context.protocol?.major === 1 &&
+      context.protocol.minor === 1 &&
+      context.features?.some((item) => item !== "host.supervision.v1");
+    if (
+      routed
+        ? !isPluginHostId(value["params"]["occurrenceId"])
+        : Object.hasOwn(value["params"], "occurrenceId")
+    )
+      return invalid();
+  }
+  if (!Object.hasOwn(value, "method")) {
+    if (
+      required &&
+      methodName &&
+      methodName.startsWith("host.") !== (context.direction === "host-to-plugin")
+    )
+      return invalid();
+    if (context.responseId !== undefined && value["id"] !== context.responseId) return invalid();
+    if (object(value["result"]) && context.responseParams && object(context.responseParams)) {
+      for (const key of [
+        "instanceId",
+        "occurrenceId",
+        "actionId",
+        "invocationId",
+        "observationId",
+        "subscriptionId",
+      ])
+        if (
+          Object.hasOwn(context.responseParams, key) &&
+          Object.hasOwn(value["result"], key) &&
+          (context.responseParams as unknown as ObjectValue)[key] !== value["result"][key]
+        )
+          return invalid();
+    }
+  }
   if (Object.hasOwn(value, "method")) {
     const method = value["method"];
     if (typeof method !== "string") return invalid();
     if (Object.hasOwn(value, "id")) {
       const allowed =
         context.direction === "plugin-to-host"
-          ? ["host.handshake", "host.ready"]
-          : ["plugin.invoke", "plugin.cancel", "plugin.ping", "plugin.shutdown"];
+          ? [
+              "host.handshake",
+              "host.ready",
+              ...Object.keys(routeParams(context)).filter((item) => item.startsWith("host.")),
+            ]
+          : [
+              "plugin.invoke",
+              "plugin.cancel",
+              "plugin.ping",
+              "plugin.shutdown",
+              "plugin.observe",
+              "plugin.observe.cancel",
+              "plugin.view.action",
+            ];
       if (
         !allowed.includes(method) ||
-        !Object.hasOwn(params, method) ||
+        !(Object.hasOwn(params, method) || Object.hasOwn(routeParams(context), method)) ||
         !shape(value, {
           jsonrpc: oneOf("2.0"),
           id: requestId,
           method: oneOf(method),
-          params: params[method as PluginHostMethod],
+          params:
+            params[method as PluginHostMethod] ?? routeParams(context)[method] ?? (() => false),
         })
       )
         return invalid();
     } else {
       const allowed =
-        context.direction === "plugin-to-host" ? "plugin.diagnostic" : "host.authority.changed";
+        context.direction === "plugin-to-host"
+          ? ["plugin.diagnostic"]
+          : ["host.authority.changed", "host.events.closed"];
       if (
-        method !== allowed ||
+        !allowed.includes(method) ||
         !shape(value, {
           jsonrpc: oneOf("2.0"),
           method: oneOf(method),
-          params: notifications[allowed],
+          params: notifications[method as PluginHostNotification["method"]],
         })
       )
         return invalid();
@@ -614,7 +1272,10 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
       !shape(value, {
         jsonrpc: oneOf("2.0"),
         id: responseId,
-        result: results[context.responseMethod],
+        result:
+          results[context.responseMethod] ??
+          routeResults(context)[context.responseMethod] ??
+          (() => false),
       })
     )
       return invalid();
@@ -640,7 +1301,16 @@ export function decodePluginHostFrame(
       if (++depth > limits.nesting) return invalid();
     } else if (byte === 125 || byte === 93) depth--;
   }
-  return validate(parseControlFrame(frame).value, context);
+  const value = validate(parseControlFrame(frame).value, context);
+  const method = "method" in value ? value.method : context.responseMethod;
+  if (
+    method &&
+    routeFeature(method) &&
+    context.contributionMode &&
+    frame.length > context.contributionMode.limits.frameBytes
+  )
+    return invalid();
+  return value;
 }
 export function encodePluginHostFrame(
   value: PluginHostEnvelope,
@@ -716,10 +1386,21 @@ export function negotiatePluginHost(
     offered.version.patch !== instance.package.version.patch
   )
     return refuse("stale-instance");
-  if (!request.params.protocols.some((item) => item.major === 1 && item.minor === 0))
-    return refuse("unsupported-version");
-  if (request.params.requiredFeatures.some((item) => item !== "host.supervision.v1"))
+  const selectedProtocol =
+    request.params.protocols.find((item) => item.major === 1 && item.minor === 1) ??
+    request.params.protocols.find((item) => item.major === 1 && item.minor === 0);
+  if (!selectedProtocol) return refuse("unsupported-version");
+  const offeredFeatures = [...request.params.requiredFeatures, ...request.params.optionalFeatures];
+  const supports = (item: string): item is PluginHostFeature =>
+    feature(item) &&
+    (item === "host.supervision.v1" ||
+      (selectedProtocol.minor === 1 && offeredFeatures.includes("host.supervision.v1")));
+  if (request.params.requiredFeatures.some((item) => !supports(item)))
     return refuse("unsupported-required-feature");
+  if (
+    request.params.requiredFeatures.some((item) => request.params.optionalFeatures.includes(item))
+  )
+    return invalid();
   const limits: PluginHostLimits = {
     frameBytes: Math.min(policy.frameBytes, request.params.limits.frameBytes),
     nesting: Math.min(policy.nesting, request.params.limits.nesting),
@@ -730,13 +1411,10 @@ export function negotiatePluginHost(
     jsonrpc: "2.0",
     id: request.id,
     result: {
-      protocol: { major: 1, minor: 0 },
+      protocol: selectedProtocol,
       hostVersion,
       instance,
-      features:
-        request.params.requiredFeatures.length || request.params.optionalFeatures.length
-          ? ["host.supervision.v1"]
-          : [],
+      features: offeredFeatures.filter(supports),
       limits,
       grants,
     },

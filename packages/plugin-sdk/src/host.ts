@@ -22,6 +22,11 @@ export type {
   PluginHostNotification,
   PluginHostEnvelope,
   PluginHostDecodeContext,
+  PluginHostMutation,
+  PluginHostEffectSpec,
+  PluginHostEffectValue,
+  PluginHostOccurrenceReference,
+  PluginHostObserveParams,
 } from "../../protocol/src/plugin-host-contract.ts";
 export {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,

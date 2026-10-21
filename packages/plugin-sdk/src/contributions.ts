@@ -15,10 +15,18 @@ export type {
   ContributionConfigValue,
   ContributionConfigField,
   ContributionDescriptor,
+  ContributionMutation,
+  ContributionMutationResult,
+  ContributionRegistryError,
+  ContributionRegistryResult,
 } from "../../protocol/src/plugin-contribution-contract.ts";
 export {
   negotiateContributions,
   isContributionDescriptor,
+  captureContributionData,
+  fitsContributionEnvelope,
+  isContributionConfigType,
+  isContributionConfigValue,
 } from "../../protocol/src/plugin-contribution-contract.ts";
 export type {
   ContributionIdentity,
@@ -33,6 +41,7 @@ export {
   captureContributionRecord,
   captureContributionDelivery,
   captureContributionSnapshot,
+  captureContributionSnapshotBase,
   isContributionSnapshot,
   encodeContributionSnapshot,
   decodeContributionSnapshot,

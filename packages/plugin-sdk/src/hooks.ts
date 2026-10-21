@@ -18,6 +18,7 @@ export type {
   PluginHookFailure,
   PluginContinuation,
   PluginObserveParams,
+  PluginObservationOrigin,
   PluginObserveResult,
   PluginObserveCancelParams,
   PluginObserveCancelResult,

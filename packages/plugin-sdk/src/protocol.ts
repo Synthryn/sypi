@@ -15,6 +15,8 @@ export type {
   PublicViewBinding,
   PublicErrorKind,
   PublicNotification,
+  PublicActionValue,
+  PublicDecodeContext,
 } from "../../protocol/src/public-session-contract.ts";
 export {
   PUBLIC_BOOTSTRAP_LIMITS,
