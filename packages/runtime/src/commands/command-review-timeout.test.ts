@@ -45,8 +45,12 @@ const settings: TrustedCommandApprovalSettings = Object.freeze({
 
 type ReviewerRequest = Parameters<NonNullable<CommandReviewBackends["chat"]>>[1];
 
-function deferred<T>(): PromiseWithResolvers<T> {
-  return Promise.withResolvers<T>();
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
 }
 
 function allowedAuthorization() {
