@@ -22,6 +22,16 @@ type SelectionContext = Parameters<
   NonNullable<PrivateRuntimeApplicationOptions["selectMcpTools"]>
 >[0];
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected private runtime object");
@@ -221,15 +231,15 @@ it("private application forwards admission-bound MCP tools", async () => {
         scope: SelectionContext["scope"];
       }[] = [];
       let selections = 0;
-      const { promise: continuation, resolve: continued } = Promise.withResolvers<void>();
-      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      const { promise: terminalNotice, resolve: terminal } = Promise.withResolvers<ControlObject>();
+      const { promise: continuation, resolve: continued } = deferred<void>();
+      const { promise: gate, resolve: release } = deferred<void>();
+      const { promise: terminalNotice, resolve: terminal } = deferred<ControlObject>();
       let application: PrivateRuntimeApplication | undefined;
       let client: PrivateLocalConnection | undefined;
       let control: PrivateLocalConnection | undefined;
       let unsubscribe: (() => void) | undefined;
       let restoreSavedView: (() => void) | undefined;
-      const { promise: persisted, resolve: saved } = Promise.withResolvers<void>();
+      const { promise: persisted, resolve: saved } = deferred<void>();
       const options: PrivateRuntimeApplicationOptions = {
         stateDirectory,
         workspaceDirectory,
@@ -253,7 +263,7 @@ it("private application forwards admission-bound MCP tools", async () => {
               const signal = init.signal;
               if (!signal) throw new Error("missing owner cancellation signal");
               if (mode === "stop") {
-                const { promise: aborted, resolve: onAbort } = Promise.withResolvers<void>();
+                const { promise: aborted, resolve: onAbort } = deferred<void>();
                 if (signal.aborted) onAbort();
                 else signal.addEventListener("abort", () => onAbort(), { once: true });
                 await Promise.race([gate, aborted]);
@@ -403,7 +413,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           } catch (error) {
             disconnectError = error;
           }
-          const { promise: deadline, reject } = Promise.withResolvers<never>();
+          const { promise: deadline, reject } = deferred<never>();
           // Bound real socket/storage completion; fake time cannot drive these I/O events.
           const timer = setTimeout(
             () => reject(new Error("detached continuation did not save its canonical view")),
