@@ -672,22 +672,41 @@ void test(
       const current = fixture(false, mode);
       const { renderer } = current;
       try {
+        const assertSelection = (selected: "Profiles" | "Session") => {
+          for (const name of ["Profiles", "Session"] as const) {
+            const button = renderer.screen.getByRole("button", { name });
+            assert.equal(button.node?.state.selected, name === selected);
+            assert.equal(button.node?.state.disabled, false);
+          }
+        };
+        assertSelection("Session");
         for (let visit = 0; visit < 3; visit++) {
           const profiles = renderer.screen.getByRole("button", { name: "Profiles" });
           assert.equal(profiles.node?.state.disabled, false);
           const opened = await renderer.user.clickTarget(profiles);
           assert.ok(opened.ok);
+          assert.equal(opened.value.route, "pointer");
+          assert.equal(opened.value.pointer?.activated, true);
           assert.equal(opened.value.command?.commandId, "workspace.profiles");
           await renderer.screen.waitFor(() =>
             renderer.screen.getByRole("textbox", { name: "New profile name" }),
           );
-          assert.equal(
-            renderer.screen.getByRole("button", { name: "Profiles" }).node?.state.disabled,
-            false,
+          assertSelection("Profiles");
+          const reselected = await renderer.user.clickTarget(
+            renderer.screen.getByRole("button", { name: "Profiles" }),
           );
+          assert.ok(reselected.ok);
+          assert.equal(reselected.value.route, "pointer");
+          assert.equal(reselected.value.pointer?.activated, true);
+          assert.equal(reselected.value.command?.commandId, "workspace.profiles");
+          await renderer.user.idle();
+          assertSelection("Profiles");
           await current.click("Session");
           renderer.screen.getByRole("textbox", { name: "Message input" });
           assert.equal(renderer.screen.queryByRole("textbox", { name: "New profile name" }), null);
+          assertSelection("Session");
+          await current.click("Session");
+          assertSelection("Session");
         }
         assert.deepEqual(current.stops, []);
         assert.deepEqual(current.decisions, []);

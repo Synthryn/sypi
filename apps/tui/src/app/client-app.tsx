@@ -3099,6 +3099,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           const buttonProps = (active: boolean) =>
             applyPalette
               ? {
+                  semantics: { role: "button" as const, state: { selected: active } },
                   ...(active ? { className: "bold" } : {}),
                   style: {
                     layout: toolbarButtonLayout,
@@ -3121,6 +3122,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   },
                 }
               : {
+                  semantics: { role: "button" as const, state: { selected: active } },
                   className: active ? "fg-accent bold" : "fg-muted",
                   style: { layout: toolbarButtonLayout },
                 };

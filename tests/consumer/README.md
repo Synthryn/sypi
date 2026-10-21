@@ -87,7 +87,8 @@ In Full and Minimal, Escape dismisses an open dialog or overlay first; otherwise
 it stops the running task, including from Minimal's Menu and approval view.
 Stop remains a separate keyboard- and pointer-accessible action. After a matching
 task terminal clears an automatically opened file approval, the session returns.
-Profiles indicates selection visually, never by disabling its toolbar button;
-repeated Profiles → Session → Profiles pointer navigation must remain usable.
+Toolbar views publish their active state through public selected semantics as well
+as visual styling, never by disabling the active button. Repeated Profiles →
+Session → Profiles pointer navigation and reselecting the active view remain usable.
 Closing Profiles is complete when the session input returns and the old editor
 is absent, not when the Profiles button becomes enabled.
