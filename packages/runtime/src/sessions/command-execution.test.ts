@@ -40,6 +40,16 @@ import {
 } from "../service/application.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 const node = realpathSync(process.execPath);
 const commandFixture = fileURLToPath(
   new URL("../../../../tests/fixtures/command-process.mjs", import.meta.url),
@@ -471,11 +481,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
     };
     const controller = new AbortController();
     const watcher = watch(workspace, { persistent: false });
-    const {
-      promise: started,
-      resolve: resolveStarted,
-      reject: rejectStarted,
-    } = Promise.withResolvers<void>();
+    const { promise: started, resolve: resolveStarted, reject: rejectStarted } = deferred<void>();
     watcher.on("change", (_event, filename) => {
       if ((filename === null || filename.toString() === basename(marker)) && existsSync(marker))
         resolveStarted();
@@ -498,7 +504,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
       },
     });
     // Real child-process readiness needs a platform-clock watchdog, not fake timers.
-    const watchdog = Promise.withResolvers<never>();
+    const watchdog = deferred<never>();
     const timer = setTimeout(
       () => watchdog.reject(new Error("command did not reach revocation readiness")),
       5_000,
