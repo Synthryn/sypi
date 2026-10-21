@@ -76,10 +76,13 @@ The maintained language-neutral corpus is
 python3 tests/fixtures/protocol-peer/peer.py tests/fixtures/protocol-peer/control-values.json
 ```
 
-Build first: the selected test imports built package exports, never private source
-paths. It uses canonical TypeScript codecs as the oracle for accepted logical values
-and refusals; it does not launch Python or a compiler. Python is a separately run,
-stdlib-only fixture for this bounded corpus, not a canonical production validator.
+The selected ordinary test imports the source SDK barrel (`./protocol.ts`) and
+validates source framing without `dist/`; it does not prove packed-export resolution.
+It uses canonical TypeScript codecs as the oracle for accepted logical values and
+refusals, without launching Python or a compiler. Packed exports and type contracts
+are qualified only by the separate manual NodeNext, Bundler and `consumer.mjs`
+commands above. The separately run Python command is a stdlib-only peer check for
+this bounded corpus, not a packed-export check or canonical production validator.
 Both exercise legal controls, false versus absent, decoded duplicate keys, safe
 numbers, canonical cursors, strict UTF-8, negotiation rejection and frame limits.
 
