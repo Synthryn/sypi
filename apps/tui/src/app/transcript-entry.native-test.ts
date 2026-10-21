@@ -261,6 +261,11 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       const stale = Object.entries(current.workspace.actions).filter(([id]) =>
         id.startsWith("transcript."),
       );
+      assert.deepEqual(stale.map(([id]) => id.replace(/\.\d+$/u, "")).toSorted(), [
+        "transcript.earlier",
+        "transcript.later",
+        "transcript.live",
+      ]);
       await current.update(replacement);
       const before = current.text();
       for (const [id, action] of stale) {
@@ -278,6 +283,11 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
     const stale = Object.entries(current.workspace.actions).filter(([id]) =>
       id.startsWith("transcript."),
     );
+    assert.deepEqual(stale.map(([id]) => id.replace(/\.\d+$/u, "")).toSorted(), [
+      "transcript.earlier",
+      "transcript.later",
+      "transcript.live",
+    ]);
     current.workspace.session.setConnection("disconnected");
     current.workspace.session.setConnection("connected");
     await current.idle();

@@ -328,12 +328,20 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
         releaseIntent = resolve;
       });
       let pendingId: string | undefined;
+      const providerEffectIds: string[] = [];
       let earlierEffects: readonly JournalEffect[] = [];
       const dispatchJournal: OpenJournal = {
         ...journal,
         recordIntent: async (intentScope, effectId, operation) => {
           const receipt = await journal.recordIntent(intentScope, effectId, operation);
-          if (held && effectId.endsWith("_2__")) {
+          const providerIntent =
+            operation !== null &&
+            typeof operation === "object" &&
+            !Array.isArray(operation) &&
+            "accountId" in operation &&
+            operation["accountId"] === "fixture-account";
+          if (providerIntent) providerEffectIds.push(effectId);
+          if (held && providerIntent && providerEffectIds.length === 2) {
             if (!receipt.created) throw new Error("barrier intent already existed");
             pendingId = effectId;
             earlierEffects = receipt.submission.effects.filter(
@@ -388,6 +396,7 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
         requests,
         saved,
         preBarrierRequests,
+        providerEffectIds,
         earlierEffects,
         earlierSavedEffects: saved?.effects.filter((effect) => effect.effectId !== pendingId),
         pendingEffect: saved?.effects.find((effect) => effect.effectId === pendingId),
@@ -406,7 +415,24 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
       expect(permitted.turn.status).toBe("completed");
       expect(permitted.requests).toHaveLength(2);
       for (const body of permitted.requests) expect(body).toContain(guidance);
-      expect(permitted.saved?.effects.every((effect) => effect.outcome === "completed")).toBe(true);
+      expect(permitted.providerEffectIds).toHaveLength(2);
+      expect(permitted.turn.toolResults).toMatchObject([
+        { callId: "read-call", result: { status: "completed", operation: "read", text: note } },
+      ]);
+      expect(permitted.saved?.effects).toHaveLength(3);
+      expect(permitted.saved?.effects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            effectId: permitted.providerEffectIds[0],
+            outcome: "completed",
+          }),
+          expect.objectContaining({ effectId: "read-call", outcome: "completed" }),
+          expect.objectContaining({
+            effectId: permitted.providerEffectIds[1],
+            outcome: "completed",
+          }),
+        ]),
+      );
     }
     const recordedResult = expect.any(String);
     const cancelled = {
@@ -437,8 +463,13 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
       const refused = await exercise(scenario.provider, scenario.mode);
       expect(refused.preBarrierRequests).toHaveLength(1);
       expect(refused.preBarrierRequests[0]).toContain(guidance);
-      expect(refused.earlierEffects).toContainEqual(
-        expect.objectContaining({ outcome: "completed" }),
+      expect(refused.providerEffectIds).toHaveLength(2);
+      expect(refused.earlierEffects).toHaveLength(2);
+      expect(refused.earlierEffects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ effectId: refused.providerEffectIds[0], outcome: "completed" }),
+          expect.objectContaining({ effectId: "read-call", outcome: "completed" }),
+        ]),
       );
       expect(refused.turn).toMatchObject({
         status: scenario.status,
@@ -450,6 +481,7 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
       expect(refused.responses).toMatchObject([{ status: "completed" }]);
       expect(refused.earlierSavedEffects).toEqual(refused.earlierEffects);
       expect(refused.pendingEffect).toMatchObject({
+        effectId: refused.providerEffectIds[1],
         outcome: scenario.outcome,
         resultSequence: scenario.resultSequence,
       });
@@ -464,7 +496,11 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
     expect(empty.turn.status).toBe("completed");
     expect(empty.requests).toHaveLength(1);
     expect(empty.requests[0]).not.toContain(guidance);
-    expect(empty.saved?.effects.every((effect) => effect.outcome === "completed")).toBe(true);
+    expect(empty.providerEffectIds).toHaveLength(1);
+    expect(empty.turn.toolResults).toEqual([]);
+    expect(empty.saved?.effects).toMatchObject([
+      { effectId: empty.providerEffectIds[0], outcome: "completed" },
+    ]);
   } finally {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });

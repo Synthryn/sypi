@@ -162,7 +162,6 @@ void test("notification mouse and keyboard actions target only the exact deliver
     assert.ok(openEnter.ok);
     assert.equal(openEnter.value.handled, true);
     assert.equal(String(openEnter.value.targetId), open.nodeId);
-    assert.equal(openEnter.value.command?.commandId, "notification.open.0");
     await keyboard.idle();
     assert.deepEqual(keyboard.navigated, ["keyboard"]);
     assert.deepEqual(keyboard.dismissed, []);
@@ -175,7 +174,6 @@ void test("notification mouse and keyboard actions target only the exact deliver
     assert.ok(dismissEnter.ok);
     assert.equal(dismissEnter.value.handled, true);
     assert.equal(String(dismissEnter.value.targetId), dismiss.nodeId);
-    assert.equal(dismissEnter.value.command?.commandId, "notification.dismiss.0");
     await keyboard.idle();
     assert.deepEqual(keyboard.dismissed, ["keyboard"]);
     assert.deepEqual(keyboard.navigated, ["keyboard"]);

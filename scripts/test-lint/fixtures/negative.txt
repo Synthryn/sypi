@@ -1,0 +1,25 @@
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+
+test("behavior and explicit text contracts", () => {
+  expect(actual).toBe(true);
+  expect(next()).toEqual(next());
+  assert.strict.equal(actual, expected);
+  const artifact = readFileSync("packages/runtime/schema.json", "utf8");
+  expect(artifact).toContain("version");
+  const emitted = readFileSync("packages/runtime/dist/main.js", "utf8");
+  assert.match(emitted, /start/);
+  const source = readFileSync("packages/runtime/src/main.ts", "utf8");
+  // test-lint-allow source-spelling: Compiler fixture checks emitted source-map input spelling.
+  expect(source).toMatch(/start/);
+  // test-lint-allow constant-assertion: The assertion adapter itself is the subject here.
+  expect(true).toBe(true);
+  // test-lint-allow vacuous-universal: Empty results are permitted by this invariant.
+  expect(xs.every(valid)).toBe(true);
+  expect(ys).toHaveLength(2);
+  expect(ys.every(valid)).toBe(true);
+  assert.strict.equal(zs.length, 2);
+  for (const item of zs) assert.ok(item);
+  assert.deepStrictEqual(other, [expected]);
+  other.forEach((item) => assert.ok(item));
+});

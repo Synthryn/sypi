@@ -103,6 +103,7 @@ test("refuses a changed Forgejo manifest and disables authenticated redirects", 
   assert.equal(calls, 1);
 });
 
+// Workflow hygiene: exercise parsed configuration, not YAML spelling.
 test("Forgejo retains bounded Linux checks and GitHub has no active workflow", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
   const forgejo = parse(
@@ -122,7 +123,8 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
-  assert.deepEqual(forgejo.on.push.branches, ["sypi/reworkv2"]);
+  // SYPI-423 (0eee4eca734d17ebf8b9afc863bc77f089cf6e0b), approved stage cutover.
+  assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master", "sypi/reworkv2"]);
   assert.equal(forgejo.permissions.contents, "read");
   assert.match(forgejo.concurrency.group, /forgejo[.]ref/);
   assert.equal(forgejo.concurrency["cancel-in-progress"], true);
@@ -130,6 +132,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
+  assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), ["check", "gate", "history", "package"]);
   for (const job of Object.values(forgejo.jobs)) {
     assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);

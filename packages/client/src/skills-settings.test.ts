@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
 import { parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
@@ -73,7 +73,7 @@ function fixture() {
   };
 }
 
-await test("Skill private consumer preserves ordered preferences and removes descriptive authority", async () => {
+test("Skill private consumer preserves ordered preferences and removes descriptive authority", async () => {
   const f = fixture();
   assert.equal(f.requests.length, 0);
   const result = await required(f.peer.getSkillSettings?.bind(f.peer))("profile-a", "/workspace");
@@ -121,7 +121,7 @@ await test("Skill private consumer preserves ordered preferences and removes des
   );
 });
 
-await test("Skill private consumer rejects malformed, wrong-context and wrong-CAS projections", async () => {
+test("Skill private consumer rejects malformed, wrong-context and wrong-CAS projections", async () => {
   const f = fixture();
   for (const patch of [
     { profileId: "other" },
@@ -187,7 +187,7 @@ function profileView(profileId = "profile-a") {
   };
 }
 
-await test("profile Skills RPC preserves identity, selection and section-only mutations", async () => {
+test("profile Skills RPC preserves identity, selection and section-only mutations", async () => {
   const f = fixture();
   f.respond({ ...profileView(), result: { status: "updated" } });
   assert.equal(
@@ -237,7 +237,7 @@ await test("profile Skills RPC preserves identity, selection and section-only mu
   await assert.rejects(required(f.peer.clearSkillsSelection?.bind(f.peer))("profile-a"));
 });
 
-await test("profile Skills late response cannot replace a newer draft projection", async () => {
+test("profile Skills late response cannot replace a newer draft projection", async () => {
   let release!: () => void;
   const releasePromise = new Promise<void>((resolve) => {
     release = resolve;
@@ -283,7 +283,66 @@ await test("profile Skills late response cannot replace a newer draft projection
   assert.equal(required(peer.getSkillsFollowSourceId?.bind(peer))("profile-a"), undefined);
 });
 
-await test("profile Skills projection permits old peers but rejects supplied malformed sections", async () => {
+test("profile Skills fences a response superseded between transport and draft publication", async () => {
+  let beginNewer!: () => void;
+  const newerStarted = new Promise<void>((resolve) => {
+    beginNewer = resolve;
+  });
+  let newer!: ReturnType<NonNullable<typeof peer.detachSkillsSource>>;
+  let peer!: ReturnType<typeof createRemoteProfilePeer>;
+  const transport: string[] = [];
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") throw new Error("request required");
+      transport.push(request.method);
+      const first = request.method === "client.profile.skills.follow";
+      if (first) {
+        // Two microtasks let call() accept the reply before detach wins the draft-publication race.
+        queueMicrotask(() => {
+          queueMicrotask(() => {
+            newer = required(peer.detachSkillsSource?.bind(peer))("profile-a");
+            beginNewer();
+          });
+        });
+      }
+      const reply = new TextEncoder().encode(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: request.id,
+          result: {
+            ...profileView(),
+            skillsSourceKind: first ? "follow" : "none",
+            skillsFollowSourceId: first ? "source-a" : null,
+            result: { status: first ? "updated" : "detached" },
+          },
+        }) + "\n",
+      );
+      transport.push(first ? "follow reply delivered" : "detach reply delivered");
+      return reply;
+    },
+    onFrame: () => () => {},
+    close: async () => {},
+  };
+  peer = createRemoteProfilePeer(connection);
+  const older = required(peer.setSkillsFollowSource?.bind(peer))("profile-a", "source-a");
+  const rejected = assert.rejects(older, {
+    message: "superseded Skills profile response",
+  });
+  await newerStarted;
+  await rejected;
+  assert.equal((await newer).status, "detached");
+  assert.deepEqual(transport, [
+    "client.profile.skills.follow",
+    "follow reply delivered",
+    "client.profile.skills.detach",
+    "detach reply delivered",
+  ]);
+  assert.equal(required(peer.getSkillsSourceKind?.bind(peer))("profile-a"), "none");
+  assert.equal(required(peer.getSkillsFollowSourceId?.bind(peer))("profile-a"), undefined);
+});
+
+test("profile Skills projection permits old peers but rejects supplied malformed sections", async () => {
   const f = fixture();
   const oldView = profileView();
   Reflect.deleteProperty(oldView.profile.sections, "skills");
@@ -315,7 +374,7 @@ await test("profile Skills projection permits old peers but rejects supplied mal
   );
 });
 
-await test("profile Skills RPC reports missing sources and conflicts without publishing other drafts", async () => {
+test("profile Skills RPC reports missing sources and conflicts without publishing other drafts", async () => {
   const f = fixture();
   f.respond({ ...profileView(), result: { status: "updated" } });
   assert.equal(

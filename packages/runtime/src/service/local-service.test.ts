@@ -233,6 +233,11 @@ it("private local service rejects oversized socket paths without startup effects
     });
     const socketPath = service.socketPath;
     const credentialPaths = Object.values(service.credentialPaths);
+    expect(service.credentialPaths).toEqual({
+      user: join(stateDirectory, "runtime-user.token"),
+      model: join(stateDirectory, "runtime-model.token"),
+      plugin: join(stateDirectory, "runtime-plugin.token"),
+    });
     const socketInfo = statSync(socketPath);
     expect(Buffer.byteLength(socketPath, "utf8")).toBeLessThanOrEqual(maxSocketPathBytes);
     expect(socketInfo.isSocket()).toBe(true);
@@ -335,6 +340,11 @@ it("private local runtime binds clients and prevents a second owner", async () =
       dispatch,
     });
     expect(relative(workspaceDirectory, service.socketPath).startsWith("..")).toBe(true);
+    expect(service.credentialPaths).toEqual({
+      user: join(realpathSync(stateDirectory), "runtime-user.token"),
+      model: join(realpathSync(stateDirectory), "runtime-model.token"),
+      plugin: join(realpathSync(stateDirectory), "runtime-plugin.token"),
+    });
     for (const path of Object.values(service.credentialPaths)) {
       expect(relative(workspaceDirectory, path).startsWith("..")).toBe(true);
       expect(statSync(path).mode & 0o077).toBe(0);
@@ -758,16 +768,18 @@ it("disconnected clients release only settled private drafts", async () => {
         signalHoldStarted();
         if (sendFrame(encodeRpcResponse(call.id, { result: { invalidChannel: true } })))
           throw new Error("test response unexpectedly passed as a progress notification");
+        // Already-started work may settle a draft write after disconnect, before draft release.
         await gate;
-        return encodeRpcResponse(call.id, { result: { held: true } });
-      }
-      if (call.method !== "client.profile.theme.set")
+      } else if (call.method !== "client.profile.theme.set") {
         return encodeRpcResponse(call.id, { error: { code: -32601, message: "method not found" } });
+      }
       const params = call.params;
       const theme =
-        params !== undefined && !Array.isArray(params) && params !== null
-          ? Reflect.get(params, "theme")
-          : undefined;
+        call.method === "test.dispatch.hold"
+          ? "late-a"
+          : params !== undefined && !Array.isArray(params) && params !== null
+            ? Reflect.get(params, "theme")
+            : undefined;
       if (typeof theme !== "string") throw new Error("test request omitted its theme");
       const draft = catalog.openDraft(connectionId, profileId);
       catalog.updateDraft(connectionId, profileId, {
@@ -829,12 +841,7 @@ it("disconnected clients release only settled private drafts", async () => {
       throw new Error("authenticated dispatch identities were not captured");
     const closedA = once(clientA, "close");
     void closedA.catch(() => undefined);
-    clientA.write(
-      Buffer.concat([
-        encodeRpcRequest("test.dispatch.hold", "hold-a", {}),
-        encodeRpcRequest("client.profile.theme.set", "late-a", { theme: "late-a" }),
-      ]),
-    );
+    clientA.write(encodeRpcRequest("test.dispatch.hold", "hold-a", {}));
     await holdStarted;
     await closedA;
     expect(cleanupCalls).toEqual([]);
@@ -938,6 +945,11 @@ it("targeted catalogue drain does not await unrelated dispatches", async () => {
       /active dispatches remain and ownership is retained/u,
     );
     expect(existsSync(service.socketPath)).toBe(true);
+    expect(service.credentialPaths).toEqual({
+      user: join(realpathSync(stateDirectory), "runtime-user.token"),
+      model: join(realpathSync(stateDirectory), "runtime-model.token"),
+      plugin: join(realpathSync(stateDirectory), "runtime-plugin.token"),
+    });
     expect(Object.values(service.credentialPaths).every((path) => existsSync(path))).toBe(true);
     releaseOther();
     expect(parseRpcEnvelope(await otherResponse)).toMatchObject({

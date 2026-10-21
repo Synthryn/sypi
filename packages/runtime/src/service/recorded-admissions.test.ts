@@ -1,54 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  connectPrivateLocalService,
-  type PrivateLocalConnection,
-} from "../../../client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { openJournal } from "../storage/journal.ts";
-import { startPrivateRuntimeApplication } from "./application.ts";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 
 async function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "sypi-recorded-admissions-"));
-  const stateDirectory = join(root, "state");
-  const workspaceDirectory = join(root, "workspace");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspaceDirectory);
-  let providerCalls = 0;
-  const application = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    provider: {
-      kind: "generate-content",
-      label: "Offline provider",
-      credentialReference: "offline-account",
-      modelReference: "offline-binding",
-      selection: { accountId: "offline-account", apiKey: "dummy-key", model: "offline-model" },
-      maxOutputTokens: 64,
-      fetcher: async () => {
-        providerCalls++;
-        throw new Error("metadata reads must not call provider");
-      },
-    },
-  });
-  const connections: PrivateLocalConnection[] = [];
-  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
-  async function connect(principal: "user" | "model" | "plugin") {
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths[principal],
-    });
-    connections.push(connection);
-    return connection;
-  }
-  const user = await connect("user");
-  const peer = createRemoteProfilePeer(user);
-  const workspace = await peer.openWorkspace();
-  const identity = { ...workspace.runtime.projection.identity, sessionId: "saved" };
+  const service = await recordedServiceFixture(
+    "recorded-admissions",
+    "client.session.recorded.admissions.page",
+  );
+  const { journal } = service;
+  const identity = { ...service.identity, sessionId: "saved" };
   async function save(
     submissionId: string,
     options: {
@@ -75,30 +34,10 @@ async function fixture() {
     if (options.completed) await journal.conversation.completeSubmission(scope);
     return admission;
   }
-  let request = 0;
   return {
+    ...service,
     identity,
-    peer,
-    journal,
     save,
-    connect,
-    rpc: async (connection: PrivateLocalConnection, params: ControlObject) =>
-      parseRpcEnvelope(
-        await connection.sendFrame(
-          encodeRpcRequest(
-            "client.session.recorded.admissions.page",
-            `admissions-${++request}`,
-            params,
-          ),
-        ),
-      ),
-    close: async () => {
-      expect(providerCalls).toBe(0);
-      await journal.close();
-      for (const connection of connections) await connection.close();
-      await application.close();
-      rmSync(root, { recursive: true, force: true });
-    },
   };
 }
 

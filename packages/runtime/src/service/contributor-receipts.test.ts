@@ -463,6 +463,7 @@ it("trusted contributor readback identifies only included private profile instru
       const live = await peer.getSessionContributors(profileId, submissionId);
       expect(live.status).toBe("available");
       expect(live.requests).toHaveLength(2);
+      expect(bodies).toHaveLength(2);
       for (const request of live.requests) {
         expect(request.status).toBe("available");
         expect(request.contributors.map((entry) => entry.ordinal)).toEqual(
@@ -542,6 +543,18 @@ it("trusted contributor readback identifies only included private profile instru
             ? groups.flatMap((group) => object(group)["functionDeclarations"] as unknown[])
             : groups;
         const projected = required(live.requests[index], "projected contributors");
+        expect(projected.contributors).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              sourceId: "builtin-tool-v1:read",
+              redacted: expect.objectContaining({ kind: "tool-definition" }),
+            }),
+            expect.objectContaining({
+              sourceId: "builtin-tool-v1:edit",
+              redacted: expect.objectContaining({ kind: "tool-definition" }),
+            }),
+          ]),
+        );
         expect(
           projected.contributors.filter((entry) => entry.redacted.kind === "tool-definition"),
         ).toHaveLength(definitions.length);
@@ -677,6 +690,8 @@ it("trusted contributor readback identifies only included private profile instru
         copiedOrImportedProfileIds.add(importedId);
         generatedProfiles.push(freshProfile, copied, imported);
       }
+      expect(importedProfileIds).toHaveLength(providerKind === "messages" ? 1 : 0);
+      expect(generatedProfiles).toHaveLength(providerKind === "messages" ? 3 : 0);
       for (const importedId of importedProfileIds) {
         result(
           await rpc(control, "client.profile.authReferences.select", {
@@ -701,11 +716,9 @@ it("trusted contributor readback identifies only included private profile instru
         expect(users[0]?.sourceId.startsWith(`conversation-v1:${id}:`)).toBe(true);
         expect(users[0]?.sourceId).not.toBe(firstUser?.sourceId);
         expect(users[0]?.checksum).toBe(firstUser?.checksum);
-        const instructions = copiedOrImportedProfileIds.has(id)
-          ? readback.requests
-              .flatMap((request) => request.contributors)
-              .filter((entry) => entry.redacted.kind === "profile-instructions")
-          : [];
+        const instructions = readback.requests
+          .flatMap((request) => request.contributors)
+          .filter((entry) => entry.redacted.kind === "profile-instructions");
         expect(instructions).toHaveLength(copiedOrImportedProfileIds.has(id) ? 1 : 0);
         for (const instruction of instructions) {
           expect(instruction.sourceId).toMatch(
@@ -738,18 +751,26 @@ it("trusted contributor readback identifies only included private profile instru
       allowFreshRequests = true;
       const later = await submitFresh(reopened, persistedId, "after-restart");
       expect(later.status).toBe("available");
+      const laterContext = later.requests
+        .flatMap((request) => request.contributors)
+        .filter((entry) => !["tool-definition", "tool-description"].includes(entry.redacted.kind));
+      expect(laterContext).toMatchObject([
+        // Only Messages submitted this profile before restart; its earlier turn remains included.
+        ...(providerKind === "messages"
+          ? [
+              { sourceId: "unknown", redacted: { kind: "user-message", format: providerKind } },
+              {
+                sourceId: "unknown",
+                redacted: { kind: "assistant-message", format: providerKind },
+              },
+            ]
+          : []),
+        { sourceId: "unknown", redacted: { kind: "user-message", format: providerKind } },
+      ]);
+      // This newly created profile has no instructions, including after restart.
       expect(
-        later.requests
-          .flatMap((request) => request.contributors)
-          .filter((entry) => !["tool-definition", "tool-description"].includes(entry.redacted.kind))
-          .every((entry) => entry.sourceId === "unknown"),
-      ).toBe(true);
-      expect(
-        later.requests
-          .flatMap((request) => request.contributors)
-          .filter((entry) => entry.redacted.kind === "profile-instructions")
-          .every((entry) => entry.sourceId === "unknown"),
-      ).toBe(true);
+        laterContext.filter((entry) => entry.redacted.kind === "profile-instructions"),
+      ).toEqual([]);
       expect(requests).toBe(beforeRestart + 1);
     } finally {
       for (const client of clients) await client.close();

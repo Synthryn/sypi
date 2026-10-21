@@ -15,7 +15,9 @@ function writeFixture(root: string, path: string, source: string): string {
   return file;
 }
 
-it("headless runtime imports retain protocol ownership", () => {
+// Hygiene regression for the lint overrides: production imports are checked by
+// no-restricted-imports; these fixtures prove its denied and permitted controls.
+it("import boundary hygiene rejects private presentation imports and permits public controls", () => {
   const root = resolve(process.cwd());
   const fixtureRoot = mkdtempSync(join(tmpdir(), "sypi-import-boundary-"));
   try {
@@ -57,13 +59,6 @@ it("headless runtime imports retain protocol ownership", () => {
           'export * from "@sytui/jsx/_internal/semantic-projection";',
         ].join("\n"),
       ),
-      join(root, "packages/runtime/src/sessions/client-turn-peer.ts"),
-      join(root, "packages/protocol/src/session-contract.ts"),
-      join(root, "apps/tui/src/app/client-app.tsx"),
-      join(root, "apps/tui/src/profiles/editor.tsx"),
-      join(root, "apps/tui/src/shell/shell.tsx"),
-      join(root, "apps/tui/src/profiles/editor.native-test.ts"),
-      join(root, "apps/tui/src/shell/shell.native-test.ts"),
     ];
     const result = spawnSync(
       join(root, "node_modules/.bin/oxlint"),
@@ -88,18 +83,24 @@ it("headless runtime imports retain protocol ownership", () => {
     expect(result.signal).toBeNull();
     expect(result.status).toBe(1);
 
-    const report = JSON.parse(result.stdout) as { diagnostics: unknown[] };
-    expect(report.diagnostics).toHaveLength(5);
-    const diagnostics = JSON.stringify(report.diagnostics);
-    expect(diagnostics).toContain("no-restricted-imports");
-    expect(diagnostics.split(runtimeMessage)).toHaveLength(4);
-    expect(diagnostics.split(clientMessage)).toHaveLength(3);
-    expect(diagnostics).toContain("runtime-import.ts");
-    expect(diagnostics).toContain("runtime-reexport.ts");
-    expect(diagnostics).toContain("client-imports.ts");
-    expect(diagnostics).not.toContain("client-app.tsx");
-    expect(diagnostics).not.toContain("client-turn-peer.ts");
-    expect(diagnostics).not.toContain("session-contract.ts");
+    const report = JSON.parse(result.stdout) as {
+      diagnostics: { filename: string; code: string; help: string }[];
+    };
+    expect(
+      report.diagnostics
+        .map(({ filename, code, help }) => {
+          expect(code).toContain("no-restricted-imports");
+          return [filename.slice(fixtureRoot.length + 1), help] as const;
+        })
+        .toSorted(([left], [right]) => left.localeCompare(right)),
+      result.stdout,
+    ).toEqual([
+      ["apps/tui/src/client-imports.ts", clientMessage],
+      ["apps/tui/src/client-imports.ts", clientMessage],
+      ["packages/runtime/src/runtime-import.ts", runtimeMessage],
+      ["packages/runtime/src/runtime-import.ts", runtimeMessage],
+      ["packages/runtime/src/runtime-reexport.ts", runtimeMessage],
+    ]);
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,16 +8,8 @@ import {
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import {
-  encodeRpcRequest,
-  parseRpcEnvelope,
-  type RpcEnvelope,
-} from "../../../protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 
@@ -27,20 +20,6 @@ interface CapturedRequest {
 }
 
 let rpcId = 0;
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
-}
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(

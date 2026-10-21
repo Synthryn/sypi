@@ -1,9 +1,6 @@
 import { expect, it } from "vitest";
-import { encodeRpcResponse, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
-import type { ControlValue } from "../../protocol/src/session-contract.ts";
+import { scriptedRemotePeer } from "../../../tests/helpers/remote-peer-transport.ts";
 import { parseRecordedMessageSearchPage } from "../../runtime/src/sessions/recorded-message-search.ts";
-import type { PrivateLocalConnection } from "./local-connection.ts";
-import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
 
 it("remote peer binds recorded message search responses and rejects malformed hits", async () => {
   const scope = { runtimeId: "runtime", historyId: "history" };
@@ -24,35 +21,13 @@ it("remote peer binds recorded message search responses and rejects malformed hi
     cursor: "signed-current",
     nextCursor: null,
   };
-  let result: ControlValue = page;
-  let wrongResponseId = false;
-  let remoteError = false;
-  let sends = 0;
-  const requests: { method: string; params: unknown }[] = [];
-  const connection: PrivateLocalConnection = {
-    async sendFrame(frame) {
-      sends++;
-      const request = parseRpcEnvelope(frame);
-      if (request.kind !== "request") throw new Error("expected request");
-      requests.push({
-        method: request.method,
-        params: Object.fromEntries(Object.entries(request.params ?? {})),
-      });
-      return encodeRpcResponse(
-        wrongResponseId ? "foreign" : request.id,
-        remoteError ? { error: { code: -32004, message: "private-sentinel" } } : { result },
-      );
-    },
-    onFrame: () => () => {},
-    close: async () => {},
-  };
-  const peer = createRemoteProfilePeer(connection);
+  const { peer, response, requests } = scriptedRemotePeer(page);
   if (!peer.searchRecordedMessages) throw new Error("recorded message search unavailable");
   const search = peer.searchRecordedMessages.bind(peer);
 
   expect(await search("needle")).toEqual(page);
   const continuation = { ...page, cursor: "signed-older" };
-  result = continuation;
+  response.result = continuation;
   expect(await search("needle", "signed-older")).toEqual(continuation);
   expect(requests).toEqual([
     {
@@ -65,7 +40,7 @@ it("remote peer binds recorded message search responses and rejects malformed hi
     },
   ]);
   const spacedQuery = { ...page, query: " needle " };
-  result = spacedQuery;
+  response.result = spacedQuery;
   expect(await search(" needle ")).toEqual(spacedQuery);
   expect(requests.at(-1)).toEqual({
     method: "client.session.recorded.messages.search",
@@ -85,7 +60,7 @@ it("remote peer binds recorded message search responses and rejects malformed hi
       "invalid recorded message search selection",
     );
   }
-  expect(sends).toBe(3);
+  expect(requests).toHaveLength(3);
   expect(
     parseRecordedMessageSearchPage({ ...page, hits: [{ ...hit, excerpt: "\ud800" }] }),
   ).toBeUndefined();
@@ -111,19 +86,19 @@ it("remote peer binds recorded message search responses and rejects malformed hi
     { ...page, hits: [hit], nextCursor: "more" },
     { ...page, nextCursor: "signed-current" },
   ]) {
-    result = invalid;
+    response.result = invalid;
     await expect(search("needle")).rejects.toThrow(
       "private runtime returned invalid recorded message search",
     );
   }
-  result = { ...page, cursor: "different" };
+  response.result = { ...page, cursor: "different" };
   await expect(search("needle", "signed-current")).rejects.toThrow(
     "private runtime returned invalid recorded message search",
   );
-  result = page;
-  wrongResponseId = true;
+  response.result = page;
+  response.wrongId = true;
   await expect(search("needle")).rejects.toThrow(/^recorded message search unavailable$/u);
-  wrongResponseId = false;
-  remoteError = true;
+  response.wrongId = false;
+  response.remoteError = true;
   await expect(search("needle")).rejects.toThrow(/^recorded message search unavailable$/u);
 });

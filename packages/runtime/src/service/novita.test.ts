@@ -1,3 +1,4 @@
+import { object, result, executionFrom } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,11 +13,7 @@ import {
   type RpcEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -38,35 +35,10 @@ interface CapturedRequest {
 
 type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
-}
-
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `novita-${++nextRequestId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
 }
 
 function notification(client: PrivateLocalConnection): Promise<Notification> {

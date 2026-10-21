@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,11 +13,7 @@ import {
   type RpcEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -31,20 +28,6 @@ interface CapturedRequest {
   readonly headers: Headers;
   readonly body: ControlObject;
   readonly redirect: string | undefined;
-}
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
 }
 
 let requestId = 0;

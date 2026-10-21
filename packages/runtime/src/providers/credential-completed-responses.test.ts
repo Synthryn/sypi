@@ -448,11 +448,36 @@ it("Responses omits unsafe embedded output across retained event forms", async (
       usage: testCase.type === "response.updated" ? null : { input_tokens: 11, output_tokens: 7 },
     });
     expect(result.events.some((event) => event.type === testCase.type)).toBe(false);
-    expect(result.events.some((event) => event.payload["delta"] === "Safe answer")).toBe(true);
-    expect(result.events.some((event) => event.payload["delta"] === "Safe reasoning")).toBe(true);
     expect(
-      result.events.some((event) => event.type === "response.function_call_arguments.delta"),
-    ).toBe(testCase.streamedCall);
+      result.events
+        .filter((event) => event.type === "response.output_text.delta")
+        .map((event) => event.payload),
+    ).toEqual([
+      {
+        type: "response.output_text.delta",
+        output_index: 0,
+        content_index: 0,
+        item_id: "message",
+        delta: "Safe answer",
+      },
+    ]);
+    expect(
+      result.events
+        .filter((event) => event.type === "response.reasoning_summary_text.delta")
+        .map((event) => event.payload["delta"]),
+    ).toEqual(["Safe reasoning"]);
+    expect(
+      result.events
+        .filter((event) => event.type === "response.function_call_arguments.delta")
+        .map((event) => ({
+          itemId: event.payload["item_id"],
+          arguments: event.payload["delta"],
+        })),
+    ).toEqual(
+      testCase.streamedCall
+        ? [{ itemId: "safe-tool", arguments: '{"path":"allowed/notes.txt"}' }]
+        : [],
+    );
     const retainedArguments: ControlValue[] = [];
     for (const event of result.events) {
       const forms = [

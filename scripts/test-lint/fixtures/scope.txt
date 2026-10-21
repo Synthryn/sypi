@@ -1,0 +1,30 @@
+import { strict as check, equal as eq, ok as truth } from "node:assert";
+import { readFile } from "node:fs/promises";
+
+test("aliases and awaited production text", async () => {
+  eq(value, value);
+  truth(true);
+  check.equal(value, value);
+  const source = await readFile(new URL("../../apps/tui/src/main.ts", import.meta.url), "utf8");
+  expect(source.match(/start/)).toBeTruthy();
+  check.ok(xs.every(valid));
+});
+
+test("preconditions must precede and refer to the same collection", () => {
+  expect(xs.every(valid)).toBe(true);
+  expect(xs).toHaveLength(1);
+  if (condition) expect(ys).toHaveLength(1);
+  expect(ys.every(valid)).toBe(true);
+  expect(xs.every(valid)).toBe(true);
+  expect(zs).toEqual([expected]);
+  for (const value of zs) check.ok(value);
+});
+
+test("helpers carry explicit assertion semantics", () => {
+  requireObservations(items);
+  items.forEach((item) => verifyItem(item));
+  others.forEach((item) => verifyItem(item));
+  const source = readFile("packages/x/src/a.ts", "utf8");
+  verifyItem(true);
+  verifyItem(source.includes("start"));
+});

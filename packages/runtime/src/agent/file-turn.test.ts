@@ -2675,6 +2675,12 @@ it("xAI Responses file work preserves admitted authority and native call pairing
     const firstTools = requests[0]?.body["tools"];
     expect(Array.isArray(firstTools)).toBe(true);
     if (!Array.isArray(firstTools)) throw new Error("xAI file tools were not sent");
+    expect(firstTools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "function", name: "read" }),
+        expect.objectContaining({ type: "function", name: "edit" }),
+      ]),
+    );
     expect(firstTools.every((tool) => isControlObject(tool) && tool["type"] === "function")).toBe(
       true,
     );

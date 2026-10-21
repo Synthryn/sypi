@@ -277,18 +277,23 @@ it("bounded journal discovery isolates interrupted session submissions", async (
     expect(JSON.stringify(discovered)).not.toContain("private payload");
     expect(JSON.stringify(discovered)).not.toContain("private-operation-payload");
     expect(JSON.stringify(discovered)).not.toContain("private-effect-id");
-    for (const submission of discovered.submissions) {
-      expect(Object.keys(submission).toSorted()).toEqual([
-        "admissionSequence",
-        "recovery",
-        "scope",
-      ]);
-      expect(Object.keys(submission.scope).toSorted()).toEqual([
-        "clientId",
-        "identity",
-        "submissionId",
-      ]);
-    }
+    expect(discovered.submissions).toEqual([
+      ...Array.from({ length: 62 }, (_, index) => ({
+        scope: targetScope(`prior-${(index + 1).toString().padStart(2, "0")}`),
+        admissionSequence: String(index + 2),
+        recovery: "pending",
+      })),
+      {
+        scope: pendingScope,
+        admissionSequence: "64",
+        recovery: "pending",
+      },
+      {
+        scope: unknownScope,
+        admissionSequence: "65",
+        recovery: "outcome-unknown",
+      },
+    ]);
     expect(await journal.discoverSubmissions(identity, "client-target")).toEqual(discovered);
     await expect(
       journal.discoverSubmissions({ ...identity, sessionId: "" }, "client-target"),

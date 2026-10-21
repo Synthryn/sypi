@@ -437,7 +437,16 @@ it("trusted usage readback binds all native request receipts without replay", as
             }
           : { usageStatus: "available" },
       );
-      for (const file of readdirSync(join(stateDirectory, "usage-receipts"))) {
+      const receiptFiles = readdirSync(join(stateDirectory, "usage-receipts"));
+      expect(receiptFiles).toHaveLength(2);
+      const persistedCalls = receiptFiles.map((file) => {
+        const receipt: unknown = JSON.parse(
+          readFileSync(join(stateDirectory, "usage-receipts", file), "utf8"),
+        );
+        return object(receipt)["effectId"];
+      });
+      expect(new Set(persistedCalls)).toEqual(new Set(live.calls.map((entry) => entry.effectId)));
+      for (const file of receiptFiles) {
         const bytes = readFileSync(join(stateDirectory, "usage-receipts", file), "utf8");
         expect(bytes).not.toContain("synthetic-private-key");
         expect(bytes).not.toContain("discard-private-key");

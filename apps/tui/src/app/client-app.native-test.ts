@@ -827,6 +827,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text("keep this message")).ok, true);
     await renderer.user.idle();
+    renderer.screen.assertFocus(composer.nodeId);
 
     currentAction = "navigate to Profiles";
     assert.equal(
@@ -889,7 +890,10 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal((await renderer.user.clickTarget(closeSearch)).ok, true);
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
-    assert.match(renderer.screen.captureText(), /Persona draft/u);
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      "Persona draft",
+    );
     assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
     assert.equal(sentFrames.length, 0);
 
@@ -901,6 +905,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
     assert.equal((await renderer.user.text(" after Search")).ok, true);
     await renderer.user.idle();
+    renderer.screen.assertFocus(restoredProfileName.nodeId);
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
       "Persona draft after Search",
@@ -951,7 +956,6 @@ void test("client workspace preserves drafts across runtime and profile navigati
 
     assert.equal(sentFrames.length, 0);
     assert.equal(resyncs.length, 0);
-    assert.match(renderer.screen.captureText(), /Persona draft/u);
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
       "Persona draft after Search",
@@ -993,7 +997,10 @@ void test("client workspace preserves drafts across runtime and profile navigati
       true,
     );
     await renderer.user.idle();
-    assert.match(currentSession, /keep this message/u);
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+      "keep this message",
+    );
     assert.equal(sentFrames.length, 0);
 
     currentAction = "edit retained composer and submit under current identity";
@@ -1002,6 +1009,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
     assert.equal((await renderer.user.text(" after Search")).ok, true);
     await renderer.user.idle();
+    renderer.screen.assertFocus(restoredComposer.nodeId);
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       "keep this message after Search",
@@ -1038,7 +1046,6 @@ void test("client workspace preserves drafts across runtime and profile navigati
       true,
     );
     await renderer.user.idle();
-    assert.match(renderer.screen.captureText(), /Persona draft/u);
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
       "Persona draft after Search",
@@ -1055,18 +1062,24 @@ void test("client workspace preserves drafts across runtime and profile navigati
       true,
     );
     await renderer.user.idle();
-    assert.match(renderer.screen.captureText(), /Save changes before closing\?/u);
-    evidenceFrames["closePrompt"] = renderer.screen.captureText();
-    evidenceBounds["closeDialog"] = renderer.screen.getByRole("dialog", {
+    const closeDialog = renderer.screen.getByRole("dialog", {
       name: "Unsaved profile changes",
-    }).node?.bounds;
+    });
+    assert.ok(closeDialog.node?.bounds);
+    assert.ok(closeDialog.node.bounds.width > 0 && closeDialog.node.bounds.height > 0);
+    evidenceFrames["closePrompt"] = renderer.screen.captureText();
+    evidenceBounds["closeDialog"] = closeDialog.node.bounds;
     currentAction = "cancel close and keep the Work draft";
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Cancel" }))).ok,
       true,
     );
     await renderer.user.idle();
-    assert.match(renderer.screen.captureText(), /Persona draft/u);
+    assert.equal(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      "Persona draft after Search",
+    );
     assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
 
     currentAction = "save the Work draft and return to Session";

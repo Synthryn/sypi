@@ -443,7 +443,13 @@ async function assertSavedUserPrivacy(fixture: PrivacyFixture): Promise<void> {
   if (!cut) throw new Error("missing persisted input request cut");
   expect(JSON.stringify(cut.records)).not.toContain(JSON.stringify(apiKey).slice(1, -1));
   expect(JSON.stringify(cut.records)).not.toContain(JSON.stringify(reflection).slice(1, -1));
-  expect(cut.records.every((record) => record.kind === "user-message")).toBe(true);
+  expect(cut.records).toMatchObject([
+    {
+      ...admitted.admission.scope,
+      kind: "user-message",
+      content: { text: "Use selected echo" },
+    },
+  ]);
 }
 
 async function assertUnknownRecovery(
@@ -477,12 +483,16 @@ async function assertRuntimeOutcome(
   const denied = mode === "mismatch" || mode === "revoked";
   const permitted = mode.startsWith("permit");
   const projectable = permitted || denied;
+  // SYPI-417 (9c65ecc4b): a user stop closes a safely settled conversation.
+  // Here cancellation occurs during the provider request, before any MCP call is admitted.
   expect(turn.status).toBe(
     mode.startsWith("context-")
       ? "context-unavailable"
       : projectable
         ? "completed"
-        : "reconciliation-required",
+        : mode === "cancelled"
+          ? "stopped"
+          : "reconciliation-required",
   );
   expect(fixture.requests).toBe(mode.startsWith("context-") ? 0 : projectable ? 2 : 1);
   const effectSent =

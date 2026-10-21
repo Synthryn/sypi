@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -25,22 +25,16 @@ const execution = {
   generation: "generation-a",
   configRevision: "revision-a",
 };
-const defaultRead =
-  "Read an authorized workspace file, optionally as a bounded byte window without an edit revision.";
-const defaultEdit = "Replace an authorized text file after user approval and revision checking.";
-const defaultWrite =
-  "Create an authorized text file or replace one only after the user approves the exact operation and target revision.";
-const defaultSearch =
-  "Search a bounded byte range of an authorized UTF-8 file for a literal query.";
-const defaultCommand =
-  "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.";
+// Custom wording is captured verbatim; built-in prose may evolve without changing
+// the model-facing tool identity, schema, or authority.
+const defaultDescription = expect.stringMatching(/\S/u);
 const readSchema = {
   type: "object",
   properties: {
     path: { type: "string", minLength: 1 },
     range: {
       type: ["object", "null"],
-      description: "Optional byte window; use null for a whole-file read with an edit revision.",
+      description: defaultDescription,
       properties: {
         offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
         length: { type: "integer", minimum: 1, maximum: 65_536 },
@@ -59,8 +53,7 @@ const writeSchema = {
     mode: { type: "string", enum: ["create", "replace"] },
     expectedRevision: {
       type: "string",
-      description:
-        'Use "target-absent" for create; for replace provide the current SHA-256 revision.',
+      description: defaultDescription,
       pattern: "^(target-absent|sha256:[0-9a-f]{64})$",
     },
     content: { type: "string", maxLength: 65_536 },
@@ -74,7 +67,7 @@ const searchSchema = {
     path: { type: "string", minLength: 1 },
     query: {
       type: "string",
-      description: "Non-empty literal UTF-8 query up to 4096 bytes.",
+      description: defaultDescription,
       minLength: 1,
       maxLength: 4_096,
     },
@@ -255,16 +248,22 @@ function expectedToolDefinitions(
   enabled: { readonly write?: boolean; readonly command?: boolean } = {},
 ): readonly Record<string, unknown>[] {
   const definitions = [
-    { name: "read", description: descriptions.read ?? defaultRead, schema: readSchema },
-    { name: "edit", description: descriptions.edit ?? defaultEdit, schema: editSchema },
+    { name: "read", description: descriptions.read ?? defaultDescription, schema: readSchema },
+    { name: "edit", description: descriptions.edit ?? defaultDescription, schema: editSchema },
     ...(enabled.write
-      ? [{ name: "write", description: descriptions.write ?? defaultWrite, schema: writeSchema }]
+      ? [
+          {
+            name: "write",
+            description: descriptions.write ?? defaultDescription,
+            schema: writeSchema,
+          },
+        ]
       : []),
     ...(provider === "responses" || provider === "chat-completions"
       ? [
           {
             name: "search",
-            description: descriptions.search ?? defaultSearch,
+            description: descriptions.search ?? defaultDescription,
             schema: searchSchema,
           },
         ]
@@ -273,7 +272,7 @@ function expectedToolDefinitions(
       ? [
           {
             name: "command",
-            description: descriptions.command ?? defaultCommand,
+            description: descriptions.command ?? defaultDescription,
             schema: commandSchema,
           },
         ]
@@ -310,6 +309,59 @@ function expectedToolDefinitions(
     type: "function",
     function: { name, description, parameters: schema, strict: true },
   }));
+}
+
+function toolMetadata(provider: Provider, tools: unknown) {
+  if (!Array.isArray(tools)) throw new Error("provider omitted tool definitions");
+  const definitions = provider === "generate-content" ? tools[0]?.["functionDeclarations"] : tools;
+  if (!Array.isArray(definitions)) throw new Error("provider omitted function declarations");
+  return definitions.map((entry: unknown) => {
+    const tool = provider === "chat-completions" && isRecord(entry) ? entry["function"] : entry;
+    if (!isRecord(tool) || typeof tool["name"] !== "string") {
+      throw new Error("provider omitted tool identity");
+    }
+    return {
+      name: tool["name"],
+      description: tool["description"],
+      schema: tool["parameters"] ?? tool["input_schema"] ?? tool["parametersJsonSchema"],
+    };
+  });
+}
+
+function expectConfiguredTools(
+  provider: Provider,
+  tools: unknown,
+  control: unknown,
+  descriptions: FileToolDescriptions,
+  configuredStrings: readonly string[],
+) {
+  const expected = structuredClone(control);
+  if (!Array.isArray(expected)) throw new Error("control omitted tool definitions");
+  const definitions =
+    provider === "generate-content" ? expected[0]?.["functionDeclarations"] : expected;
+  if (!Array.isArray(definitions)) throw new Error("control omitted function declarations");
+  for (const entry of definitions) {
+    const tool = provider === "chat-completions" && isRecord(entry) ? entry["function"] : entry;
+    if (!isRecord(tool) || typeof tool["name"] !== "string")
+      throw new Error("control omitted tool identity");
+    const description = descriptions[tool["name"] as keyof FileToolDescriptions];
+    if (description !== undefined) tool["description"] = description;
+  }
+  // Preserve the complete captured envelope, including wrappers and provider flags.
+  expect(tools).toEqual(expected);
+  const actual = toolMetadata(provider, tools);
+  expect(actual).toEqual(
+    toolMetadata(provider, control).map((tool) => ({
+      ...tool,
+      description: descriptions[tool.name as keyof FileToolDescriptions] ?? tool.description,
+    })),
+  );
+  const unconfigured = actual.filter(
+    (tool) => descriptions[tool.name as keyof FileToolDescriptions] === undefined,
+  );
+  for (const tool of unconfigured) {
+    for (const configured of configuredStrings) expect(tool.description).not.toBe(configured);
+  }
 }
 
 function createPeer(input: {
@@ -360,7 +412,7 @@ function createPeer(input: {
 }
 
 it("captured tool descriptions preserve native schemas and authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-tool-descriptions-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-tool-descriptions-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   mkdirSync(join(workspace, "allowed"), { recursive: true });
@@ -462,6 +514,51 @@ it("captured tool descriptions preserve native schemas and authority", async () 
       return { results, bodies, fetchCount, admitted };
     };
 
+    const controls = new Map<Provider, unknown>();
+    for (const provider of ["responses", "messages", "generate-content"] as const) {
+      const response =
+        provider === "responses"
+          ? responsesFrame("control-response", [
+              {
+                id: "control-final",
+                type: "message",
+                status: "completed",
+                role: "assistant",
+                content: [{ type: "output_text", text: "Control complete." }],
+              },
+            ])
+          : provider === "messages"
+            ? messagesFrame("control-message", [{ type: "text", text: "Control complete." }])
+            : generateContentFrame([{ text: "Control complete." }]);
+      const control = await run({
+        provider,
+        sequenceId: `control-${provider}`,
+        apiKey: `synthetic-control-${provider}-key`,
+        descriptions: {},
+        maxModelRequests: 1,
+        responses: [response],
+      });
+      expect(control.results).toMatchObject([{ status: "completed", text: "Control complete." }]);
+      expect(control.bodies).toHaveLength(1);
+      expect(control.bodies[0]?.["tools"]).toEqual(expectedToolDefinitions(provider, {}));
+      controls.set(provider, control.bodies[0]?.["tools"]);
+    }
+    const configuredStrings = [
+      "Read approved notes only.",
+      "Late bootstrap mutation.",
+      "Replace only the approved note.",
+      "Read only the selected note.",
+    ];
+    const expectPartialTools = (
+      provider: Provider,
+      tools: unknown,
+      descriptions: FileToolDescriptions,
+    ) => {
+      const control = controls.get(provider);
+      if (!control) throw new Error("provider control was not captured");
+      expectConfiguredTools(provider, tools, control, descriptions, configuredStrings);
+    };
+
     const responseDescriptions = { read: "Read approved notes only." };
     const responses = await run({
       provider: "responses",
@@ -495,14 +592,9 @@ it("captured tool descriptions preserve native schemas and authority", async () 
     });
     expect(responses.fetchCount).toBe(2);
     expect(responses.results).toMatchObject([{ status: "completed", text: "Read approved file." }]);
-    expect(responses.bodies.map((body) => body["tools"])).toEqual(
-      Array.from({ length: 2 }, () =>
-        expectedToolDefinitions("responses", {
-          read: "Read approved notes only.",
-          edit: defaultEdit,
-        }),
-      ),
-    );
+    for (const body of responses.bodies) {
+      expectPartialTools("responses", body["tools"], { read: "Read approved notes only." });
+    }
     const continuation = responses.bodies[1]?.["input"];
     if (!Array.isArray(continuation)) throw new Error("Responses continuation omitted its input");
     const readCall = continuation.find(
@@ -552,12 +644,9 @@ it("captured tool descriptions preserve native schemas and authority", async () 
     });
     expect(messages.fetchCount).toBe(1);
     expect(messages.results).toMatchObject([{ status: "invalid-tool-batch" }]);
-    expect(messages.bodies[0]?.["tools"]).toEqual(
-      expectedToolDefinitions("messages", {
-        read: defaultRead,
-        edit: "Replace only the approved note.",
-      }),
-    );
+    expectPartialTools("messages", messages.bodies[0]?.["tools"], {
+      edit: "Replace only the approved note.",
+    });
 
     const generated = await run({
       provider: "generate-content",
@@ -571,12 +660,9 @@ it("captured tool descriptions preserve native schemas and authority", async () 
     expect(generated.results).toMatchObject([
       { status: "completed", text: "The file is available." },
     ]);
-    expect(generated.bodies[0]?.["tools"]).toEqual(
-      expectedToolDefinitions("generate-content", {
-        read: "Read only the selected note.",
-        edit: defaultEdit,
-      }),
-    );
+    expectPartialTools("generate-content", generated.bodies[0]?.["tools"], {
+      read: "Read only the selected note.",
+    });
 
     let validationFetches = 0;
     const validationHandler = createClientSubmitHandler({
@@ -637,7 +723,7 @@ it("captured tool descriptions preserve native schemas and authority", async () 
 });
 
 it("captured descriptions cover all available tools without changing authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-tool-description-projection-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-tool-description-projection-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(join(workspace, "allowed"), { recursive: true });
   let journal: Journal | undefined;
@@ -764,6 +850,27 @@ it("captured descriptions cover all available tools without changing authority",
       return { bodies, results };
     };
 
+    // Capture every provider before applying overrides, so later runs cannot
+    // silently inherit another provider's configured wording or schema prose.
+    const controls = new Map<Provider, unknown>();
+    for (const provider of providers) {
+      const control = await run({
+        runtime: writableRuntime,
+        provider,
+        sequenceId: `control-${provider}`,
+        descriptions: {},
+        allowCommand: true,
+      });
+      expect(control.results).toMatchObject([
+        { status: "completed", text: "Descriptions projected." },
+      ]);
+      expect(control.bodies).toHaveLength(1);
+      expect(control.bodies[0]?.["tools"]).toEqual(
+        expectedToolDefinitions(provider, {}, { write: true, command: true }),
+      );
+      controls.set(provider, control.bodies[0]?.["tools"]);
+    }
+
     for (const provider of providers) {
       const captured = { ...overrides };
       const bodies = await run({
@@ -786,6 +893,34 @@ it("captured descriptions cover all available tools without changing authority",
       expect(bodies.bodies).toHaveLength(1);
       expect(bodies.bodies[0]?.["tools"]).toEqual(
         expectedToolDefinitions(provider, overrides, { write: true, command: true }),
+      );
+
+      const partial = await run({
+        runtime: writableRuntime,
+        provider,
+        sequenceId: `partial-${provider}`,
+        descriptions: { read: overrides.read },
+        allowCommand: true,
+      });
+      expect(partial.results).toMatchObject([
+        { status: "completed", text: "Descriptions projected." },
+      ]);
+      expect(partial.bodies).toHaveLength(1);
+      const control = controls.get(provider);
+      if (!control) throw new Error("provider control was not captured");
+      expectConfiguredTools(
+        provider,
+        bodies.bodies[0]?.["tools"],
+        control,
+        overrides,
+        Object.values(overrides),
+      );
+      expectConfiguredTools(
+        provider,
+        partial.bodies[0]?.["tools"],
+        control,
+        { read: overrides.read },
+        [...Object.values(overrides), ...Object.values(captured)],
       );
 
       const disabledBodies = await run({

@@ -691,7 +691,7 @@ function gitIn(root, args) {
 }
 
 async function s00Fixture() {
-  const root = mkdtempSync(join(tmpdir(), "sypi-s00-lanes-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-s00-lanes-"));
   try {
     for (const path of [
       "scripts",
@@ -861,37 +861,37 @@ void test("explicit S00 lanes preserve exact selection", async () => {
   });
 
   try {
+    // Admit every approved lane in one single-worker run; per-file markers prove
+    // execution, while throwing siblings detect accidental discovery.
+    const result = await runHelper(
+      [...selections.flatMap(({ file }) => ["--files", file]), "--deadline-ms", "20000"],
+      { helper, cwd: root, timeoutMs: 30_000 },
+    );
+    assert.equal(result.timedOut, false, result.stderr);
+    assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+    assert.ok(result.stdout.includes("config=vitest.base.ts"), result.stdout);
+    assert.ok(
+      result.stdout.includes("workers=1 process-scope=group deadline=20000ms"),
+      result.stdout,
+    );
+    assert.ok(result.stdout.includes("runner=Vitest@4.1.10"), result.stdout);
+    assert.match(
+      result.stdout,
+      /selected-test: passed files=.* cases=7 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
+    );
+    const summary = result.stdout.match(/^selected-test: files=.* input=([a-f0-9]{64})$/mu);
+    const passed = result.stdout.match(/selected-test: passed .* input=([a-f0-9]{64})/u);
+    assert.equal(passed?.[1], summary?.[1], result.stdout);
+    const receipt = result.stdout
+      .split("\n")
+      .find((line) => line.startsWith("selected-test: input-closure "));
+    assert.match(receipt ?? "", /scope=group external=reviewed-prepared\/0 count=/u);
     for (const selected of selections) {
-      const result = await runHelper(
-        ["--files", selected.file, "--case", selected.name, "--deadline-ms", "20000"],
-        { helper, cwd: root, timeoutMs: 30_000 },
-      );
-      assert.equal(result.timedOut, false, result.stderr);
-      assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
-      assert.ok(result.stdout.includes("config=vitest.base.ts"), result.stdout);
       assert.ok(
-        result.stdout.includes("workers=1 process-scope=group deadline=20000ms"),
+        result.stdout.includes(JSON.stringify({ name: selected.name, status: "passed" })),
         result.stdout,
       );
-      assert.ok(result.stdout.includes("runner=Vitest@4.1.10"), result.stdout);
-      assert.ok(
-        result.stdout.includes(
-          `cases=[${JSON.stringify({ name: selected.name, status: "passed" })}]`,
-        ),
-        result.stdout,
-      );
-      assert.match(
-        result.stdout,
-        /selected-test: passed files=.* cases=1 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
-      );
-      const summary = result.stdout.match(/^selected-test: files=.* input=([a-f0-9]{64})$/mu);
-      const passed = result.stdout.match(/selected-test: passed .* input=([a-f0-9]{64})/u);
-      assert.equal(passed?.[1], summary?.[1], result.stdout);
-      const receipt = result.stdout
-        .split("\n")
-        .find((line) => line.startsWith("selected-test: input-closure "));
       assert.ok(receipt?.includes(join(root, selected.file)), result.stdout);
-      assert.match(receipt ?? "", /scope=group external=reviewed-prepared\/0 count=/u);
       assert.equal(readFileSync(selected.marker, "utf8"), "ran");
       assert.equal(existsSync(selected.siblingMarker), false);
     }
@@ -1348,6 +1348,176 @@ void test("selected runner preserves supervisor state and cleans harness roots o
   }
 });
 
+void test("selected runner supplies a canonical short private temp root and removes it on success and failure", async () => {
+  const root = await s00Fixture();
+  const callerTemp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-caller-"));
+  const longTemp = join(callerTemp, "long-".repeat(20));
+  const alias = join(callerTemp, "alias");
+  try {
+    await mkdir(longTemp);
+    symlinkSync(longTemp, alias, "dir");
+    writeFileSync(join(longTemp, "preserved"), "caller-owned");
+    const file = "packages/protocol/src/temp.test.ts";
+    for (const shouldFail of [false, true]) {
+      const receipt = join(root, "temp.json");
+      writeFileSync(
+        join(root, file),
+        `import assert from "node:assert/strict";
+         import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+         import { createServer } from "node:net";
+         import { tmpdir } from "node:os";
+         import { join } from "node:path";
+         import { it } from "vitest";
+         it("uses private canonical temporary storage", async () => {
+           const path = tmpdir();
+           const supervisor = process.env["SYPI_SELECTED_TEMP"];
+           writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ path, supervisor }));
+           assert.equal(path, join(supervisor, "tmp"));
+           assert.ok(Buffer.byteLength(path) <= 40, "child temp exceeds socket path budget");
+           // Fixed-name child scratch files must not overwrite supervisor receipts.
+           for (const name of ["vitest.json", "inputs.jsonl", "external-inputs.json"])
+             writeFileSync(join(path, name), "child-owned scratch");
+           mkdirSync(join(path, "leftover"));
+           writeFileSync(join(path, "leftover", "data"), "remove on either outcome");
+           assert.equal(path, realpathSync(path));
+           assert.equal(process.env.TMP, path);
+           assert.equal(process.env.TEMP, path);
+           assert.equal(statSync(path).mode & 0o777, 0o700);
+           const socketPath = join(path, "fixture-home-XXXXXX", "service.sock");
+           assert.ok(Buffer.byteLength(socketPath) < 104);
+           const socket = createServer();
+           await new Promise((resolve, reject) => {
+             socket.once("error", reject);
+             socket.listen(join(path, "service.sock"), resolve);
+           });
+           await new Promise((resolve, reject) => socket.close((error) => error ? reject(error) : resolve()));
+           ${shouldFail ? 'throw new Error("intentional temp failure");' : ""}
+         });`,
+      );
+      const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+        helper: join(root, "scripts/test.mjs"),
+        cwd: root,
+        env: { TMPDIR: alias, TMP: alias, TEMP: alias },
+      });
+      assert.equal(result.timedOut, false, result.stderr);
+      if (shouldFail) {
+        assert.notEqual(result.code, 0);
+        assert.match(result.stdout, /intentional temp failure/u);
+      } else {
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+      }
+      const observed = JSON.parse(readFileSync(receipt, "utf8"));
+      assert.equal(existsSync(observed.path), false, "child temp root leaked");
+      assert.equal(existsSync(observed.supervisor), false, "supervisor temp root leaked");
+      const line = result.stdout
+        .split("\n")
+        .find((value) => value.startsWith("selected-test: temp-root "));
+      assert.ok(line, result.stdout);
+      assert.deepEqual(JSON.parse(line.slice("selected-test: temp-root ".length)), {
+        path: observed.supervisor,
+        removed: true,
+      });
+      assert.equal(readFileSync(join(longTemp, "preserved"), "utf8"), "caller-owned");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(callerTemp, { recursive: true, force: true });
+  }
+});
+
+void test("selected runner reports temp setup and teardown failures without hiding primary errors", async () => {
+  const root = await s00Fixture();
+  const callerTemp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-errors-"));
+  const longTemp = join(callerTemp, "long-".repeat(20));
+  const leakedRoots = [];
+  try {
+    await mkdir(longTemp);
+    const helper = join(root, "scripts/test.mjs");
+    const file = "packages/protocol/src/temp-errors.test.ts";
+    const preload = join(root, "fault.mjs");
+    const receipt = join(root, "cleanup-root.txt");
+    for (const mode of [
+      "fallback-resolve",
+      "fallback-create",
+      "cleanup-success",
+      "cleanup-failure",
+    ]) {
+      writeFileSync(
+        join(root, file),
+        testSource(
+          `it("temp error control", () => { ${mode === "cleanup-failure" ? 'throw new Error("intentional primary failure");' : ""} });`,
+        ),
+      );
+      writeFileSync(
+        preload,
+        `
+        import fs from "node:fs";
+        import { syncBuiltinESMExports } from "node:module";
+        if (process.argv[1] === ${JSON.stringify(helper)}) {
+          const mode = ${JSON.stringify(mode)};
+          const originalRealpath = fs.realpathSync;
+          const originalMkdtemp = fs.mkdtempSync;
+          const originalRm = fs.rmSync;
+          if (mode === "fallback-resolve") fs.realpathSync = (path, ...args) => {
+            if (path === "/tmp") throw Object.assign(new Error("injected ENOENT"), { code: "ENOENT" });
+            return originalRealpath(path, ...args);
+          };
+          if (mode === "fallback-create") fs.mkdtempSync = (path, ...args) => {
+            if (path.includes("sypi-t-")) throw Object.assign(new Error("injected EROFS"), { code: "EROFS" });
+            return originalMkdtemp(path, ...args);
+          };
+          if (mode.startsWith("cleanup-")) fs.rmSync = (path, ...args) => {
+            if (path.includes("sypi-t-")) {
+              fs.writeFileSync(${JSON.stringify(receipt)}, path);
+              throw Object.assign(new Error("injected EACCES"), { code: "EACCES" });
+            }
+            return originalRm(path, ...args);
+          };
+          syncBuiltinESMExports();
+        }
+      `,
+      );
+      const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+        helper,
+        cwd: root,
+        env: { TMPDIR: longTemp, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+      });
+      if (existsSync(receipt)) {
+        leakedRoots.push(readFileSync(receipt, "utf8"));
+        rmSync(receipt);
+      }
+      assert.equal(result.timedOut, false, result.stderr);
+      assert.notEqual(result.code, 0, result.stdout + result.stderr);
+      if (mode.startsWith("fallback-")) {
+        assert.match(result.stderr, /cannot create private temporary storage at .*tmp/u);
+        assert.match(
+          result.stderr,
+          /40-byte socket constraint.*writable canonical short TMPDIR or writable \/tmp/u,
+        );
+        assert.match(
+          result.stderr,
+          mode === "fallback-resolve" ? /injected ENOENT/u : /injected EROFS/u,
+        );
+      } else {
+        assert.match(result.stderr, /teardown failed: cannot remove temp root .*injected EACCES/u);
+        if (mode === "cleanup-failure") {
+          assert.match(result.stdout, /intentional primary failure/u);
+          assert.match(
+            result.stderr,
+            /selected file contains failed, skipped, or todo cases: temp error control \(failed\)/u,
+          );
+        } else {
+          assert.match(result.stdout, /selected-test: passed /u);
+        }
+      }
+    }
+  } finally {
+    for (const path of leakedRoots) rmSync(path, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+    rmSync(callerTemp, { recursive: true, force: true });
+  }
+});
+
 void test("ordinary root setup isolates state and removes only its owned root", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "ordinary-setup.test.ts");
@@ -1651,8 +1821,12 @@ async function waitForProcessGroupExit(groupId, timeoutMs) {
 void test(
   "reports signal refusal without releasing runner ownership",
   { skip: process.platform === "win32", timeout: 25_000 },
-  async () => {
+  async (t) => {
     const dir = fixtureDirectory();
+    t.after(() => {
+      rmSync(dir, { recursive: true, force: true });
+      assert.equal(existsSync(dir), false, "refusal fixture survived failure cleanup");
+    });
     const file = join(dir, "signal-refusal.test.ts");
     const childPidFile = join(dir, "descendant.pid");
     const refusalFile = join(dir, "refusal.json");
@@ -1863,19 +2037,10 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     } else {
       refusalCleanupErrors.push(new Error("owned process-group identity remains unknown"));
     }
-    if (refusalCleanupErrors.length === 0 && !refusalBodyError) {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-      } catch (error) {
-        refusalCleanupErrors.push(
-          new Error(`fixture removal failed; evidence may remain at ${dir}`, { cause: error }),
-        );
-      }
-    }
     if (refusalCleanupErrors.length > 0) {
       const cleanupError = new AggregateError(
         refusalCleanupErrors,
-        `refusal fixture cleanup incomplete; evidence path ${dir}`,
+        "refusal process cleanup incomplete",
       );
       if (refusalBodyError) {
         throw new AggregateError(
@@ -1885,12 +2050,13 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       }
       throw cleanupError;
     }
-    if (refusalBodyError)
-      throw new Error(`refusal test failed; retained evidence at ${dir}`, {
-        cause: refusalBodyError,
-      });
+    if (refusalBodyError) throw refusalBodyError;
 
     const controlDir = fixtureDirectory();
+    t.after(() => {
+      rmSync(controlDir, { recursive: true, force: true });
+      assert.equal(existsSync(controlDir), false, "control fixture survived failure cleanup");
+    });
     const controlFile = join(controlDir, "owned-control.test.ts");
     const controlChildPidFile = join(controlDir, "descendant.pid");
     let controlPeer;
@@ -1944,21 +2110,10 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         );
       }
     }
-    if (controlCleanupErrors.length === 0 && !controlBodyError) {
-      try {
-        rmSync(controlDir, { recursive: true, force: true });
-      } catch (error) {
-        controlCleanupErrors.push(
-          new Error(`fixture removal failed; evidence may remain at ${controlDir}`, {
-            cause: error,
-          }),
-        );
-      }
-    }
     if (controlCleanupErrors.length > 0) {
       const cleanupError = new AggregateError(
         controlCleanupErrors,
-        `control fixture cleanup incomplete; evidence path ${controlDir}`,
+        "control process cleanup incomplete",
       );
       if (controlBodyError) {
         throw new AggregateError(
@@ -1968,9 +2123,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       }
       throw cleanupError;
     }
-    if (controlBodyError)
-      throw new Error(`control test failed; retained evidence at ${controlDir}`, {
-        cause: controlBodyError,
-      });
+    if (controlBodyError) throw controlBodyError;
   },
 );

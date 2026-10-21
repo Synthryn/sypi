@@ -34,6 +34,16 @@ import {
 
 const classify = (id: string) => (id.startsWith("native-request-") ? true : undefined);
 
+function expectUnknownToolContributors(
+  contributors: ReturnType<typeof withToolContributors>,
+  format: "responses" | "messages" = "responses",
+): void {
+  expect(contributors).toMatchObject([
+    { ordinal: 0, sourceId: "unknown", redacted: { kind: "tool-definition", format } },
+    { ordinal: 1, sourceId: "unknown", redacted: { kind: "tool-description", format } },
+  ]);
+}
+
 it("request contributor receipts preserve first observations across journal restart and storage gaps", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contributor-store-"));
   const stateDirectory = join(temporary, "state"),
@@ -257,7 +267,10 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
         apiKey: "synthetic-key",
       });
     const generic = await capture(admitted, "generic");
-    expect(generic.contributors.every((entry) => entry.sourceId === "unknown")).toBe(true);
+    expect(generic.contributors).toMatchObject([
+      { sourceId: "unknown", redacted: { kind: "profile-instructions" } },
+      { sourceId: "unknown", redacted: { kind: "user-message" } },
+    ]);
     registerPrivateConversationOrigin(admitted, { profileId, runtimeId: scope.identity.runtimeId });
     const trusted = await capture(admitted, "trusted");
     const user = trusted.contributors.find((entry) => entry.redacted.kind === "user-message");
@@ -266,18 +279,16 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     expect(user?.checksum).toBe(
       generic.contributors.find((entry) => entry.redacted.kind === "user-message")?.checksum,
     );
-    expect(
-      (await capture({ ...admitted }, "copied")).contributors.every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
+    expect((await capture({ ...admitted }, "copied")).contributors).toMatchObject([
+      { sourceId: "unknown", redacted: { kind: "profile-instructions" } },
+      { sourceId: "unknown", redacted: { kind: "user-message" } },
+    ]);
     const mismatched = { ...admitted };
     registerPrivateConversationOrigin(mismatched, { profileId, runtimeId: "different-runtime" });
-    expect(
-      (await capture(mismatched, "mismatched-origin")).contributors.every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
+    expect((await capture(mismatched, "mismatched-origin")).contributors).toMatchObject([
+      { sourceId: "unknown", redacted: { kind: "profile-instructions" } },
+      { sourceId: "unknown", redacted: { kind: "user-message" } },
+    ]);
     const intent = await journal.recordIntent(scope, "native-request-old", {
       request: "synthetic-secret-message",
     });
@@ -374,11 +385,9 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
       profileId: "legacy-profile",
       runtimeId: scope.identity.runtimeId,
     });
-    expect(
-      (await capture(legacy, "legacy-cut")).contributors.every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
+    expect((await capture(legacy, "legacy-cut")).contributors).toMatchObject([
+      { sourceId: "unknown", redacted: { kind: "user-message" } },
+    ]);
     let store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
     const old = {
       scope,
@@ -513,24 +522,16 @@ it("built-in contributor identities preserve old observations and reject custom 
       ]),
     );
     expect(edited).toEqual(contributors);
-    expect(
-      withToolContributors([], "responses", [{ ...definition }]).every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
-    expect(
+    expectUnknownToolContributors(withToolContributors([], "responses", [{ ...definition }]));
+    expectUnknownToolContributors(
       withToolContributors([], "responses", [
         Object.freeze({
           ...definition,
           parameters: { "synthetic-secret-key": { default: "synthetic-secret-value" } },
         }),
-      ]).every((entry) => entry.sourceId === "unknown"),
-    ).toBe(true);
-    expect(
-      withToolContributors([], "messages", definitions).every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
+      ]),
+    );
+    expectUnknownToolContributors(withToolContributors([], "messages", definitions), "messages");
     const mutable = { name: "read", description: "before" };
     registerBuiltinToolDefinitions("responses", [mutable]);
     let accessorName = "read";
@@ -542,26 +543,18 @@ it("built-in contributor identities preserve old observations and reject custom 
     });
     registerBuiltinToolDefinitions("responses", [accessor]);
     accessorName = "custom-secret";
-    expect(
-      withToolContributors([], "responses", [accessor]).every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
+    expectUnknownToolContributors(withToolContributors([], "responses", [accessor]));
     mutable.name = "custom-secret";
-    expect(
-      withToolContributors([], "responses", [mutable]).every(
-        (entry) => entry.sourceId === "unknown",
-      ),
-    ).toBe(true);
-    expect(
+    expectUnknownToolContributors(withToolContributors([], "responses", [mutable]));
+    expectUnknownToolContributors(
       withToolContributors(
         [],
         "responses",
         registerBuiltinToolDefinitions("responses", [
           Object.freeze({ name: "custom-secret", description: "secret" }),
         ]),
-      ).every((entry) => entry.sourceId === "unknown"),
-    ).toBe(true);
+      ),
+    );
     const noDescription = withToolContributors(
       [],
       "responses",

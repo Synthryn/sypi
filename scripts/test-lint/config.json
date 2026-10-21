@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
+  "plugins": [],
+  "jsPlugins": ["./plugin.mjs"],
+  "rules": {
+    "test-quality/constant-assertion": ["warn", { "assertionFunctionNames": [] }],
+    "test-quality/source-spelling": ["warn", { "assertionFunctionNames": [] }],
+    "test-quality/vacuous-universal": [
+      "warn",
+      { "assertionFunctionNames": [], "nonEmptyAssertionFunctionNames": [] }
+    ]
+  }
+}

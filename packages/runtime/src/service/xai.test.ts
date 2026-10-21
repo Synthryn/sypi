@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,20 +30,6 @@ const selectedApiKey = "xai-private-key";
 const selectedModel = "xai-private-model";
 const message = "Read the file and attempt an edit.";
 let nextRequestId = 0;
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
-}
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(

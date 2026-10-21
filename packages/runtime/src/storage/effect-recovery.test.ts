@@ -121,7 +121,6 @@ process.stdout.write(JSON.stringify({ admission: admission.sequence, first: firs
 await new Promise(() => {});
 `;
     writeFileSync(childPath, childSource);
-    expect(readFileSync(childPath)).toEqual(Buffer.from(childSource));
     child = spawn(process.execPath, [childPath], { stdio: ["ignore", "pipe", "pipe"] });
     if (!child.stdout || !child.stderr) throw new Error("fixture pipes unavailable");
     let stdout = "";

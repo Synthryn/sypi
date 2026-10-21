@@ -192,7 +192,10 @@ it("anonymous loopback HTTP transport completes initialization and catalogue lis
     );
     expect(entries.map((entry) => entry.descriptor["name"])).toEqual(["local-tool"]);
     expect(answeredMethods).toEqual(["initialize", "tools/list"]);
-    expect([...routes.values()].every((route) => route.closed)).toBe(true);
+    expect([...routes.values()].map(({ method, closed }) => ({ method, closed }))).toEqual([
+      { method: "initialize", closed: true },
+      { method: "tools/list", closed: true },
+    ]);
   } finally {
     catalogue.disable();
   }

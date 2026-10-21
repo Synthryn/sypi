@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,16 +8,8 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
-import {
-  encodeRpcRequest,
-  parseRpcEnvelope,
-  type RpcEnvelope,
-} from "../../../protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -30,13 +23,6 @@ interface CapturedRequest {
   readonly redirect: RequestInit["redirect"];
   readonly headers: Headers;
   readonly body: ControlObject;
-}
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
 }
 
 function event(value: ControlObject): string {
@@ -109,13 +95,6 @@ function terminalFor(client: PrivateLocalConnection, submissionId: string): Prom
       resolve(object(envelope.params));
     });
   });
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
 }
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {

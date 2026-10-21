@@ -1,3 +1,9 @@
+import {
+  object,
+  result,
+  executionFrom,
+  notification,
+} from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,16 +12,8 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
-import {
-  encodeRpcRequest,
-  parseRpcEnvelope,
-  type RpcEnvelope,
-} from "../../../protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -38,55 +36,12 @@ interface CapturedRequest {
   readonly body: ControlObject;
 }
 
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 let nextRequestId = 0;
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
-}
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `venice-${++nextRequestId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-function notification(client: PrivateLocalConnection, method: string): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error(`timed out waiting for ${method}`));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== method) return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
 }
 
 function captureRequest(

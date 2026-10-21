@@ -5,6 +5,7 @@ import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import { parseRecordedMessageSearchPage } from "../../../../packages/runtime/src/sessions/recorded-message-search.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "./library.tsx";
 
 const identity = (id: string) => ({
@@ -104,12 +105,7 @@ void test("Library message search returns to its retained recorded selection", a
       await renderer.user.idle();
       await library.source.whenIdle();
     }
-    async function click(role: "button" | "textbox" | "listitem", name: string) {
-      const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
-      assert.ok(receipt.ok);
-      assert.equal(receipt.value.pointer?.activated, true);
-      await idle();
-    }
+    const { click } = createNativeJourney(renderer, idle);
     try {
       await click("button", "Refresh");
       await click("textbox", "Filter identities on this page");
@@ -124,12 +120,12 @@ void test("Library message search returns to its retained recorded selection", a
       assert.deepEqual(searches, []);
       await click("button", "Search");
       await click("listitem", "older · assistant-message · 8");
-      assert.match(renderer.screen.captureText(), /Admission: 7/u);
+      renderer.screen.getByText(/Admission: 7/u);
       await click("button", "Read selected");
       assert.deepEqual(reads, []);
       await click("button", "Load");
       assert.deepEqual(reads, [{ identity: stored, selection: { submissionId: "saved-7" } }]);
-      assert.match(renderer.screen.captureText(), /EXACT OLDER needle/u);
+      renderer.screen.getByText("EXACT OLDER needle");
       assert.ok(renderer.native.applied.nativeFrame);
       await click("button", "Close");
       assert.equal(
@@ -260,13 +256,7 @@ void test("Library chooses an older admission and returns without refetching met
     await renderer.user.idle();
     await library.source.whenIdle();
   }
-  async function click(role: "button" | "listitem" | "textbox", name: string) {
-    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
-    assert.ok(receipt.ok);
-    assert.equal(receipt.value.pointer?.activated, true);
-    await idle();
-    return receipt.value;
-  }
+  const { click } = createNativeJourney(renderer, idle);
   try {
     await click("button", "Refresh");
     await click("textbox", "Filter identities on this page");
@@ -279,7 +269,8 @@ void test("Library chooses an older admission and returns without refetching met
     await click("button", "Refresh");
     await click("button", "Next");
     const older = await click("listitem", "Admission 11 · completed · profile-11");
-    assert.equal(older.command?.commandId, "recordedAdmissions.row.0");
+    assert.equal(older.command?.inputRoute, "pointer");
+    renderer.screen.getByText("Submission: saved-11");
     const row = renderer.screen.getByRole("listitem", {
       name: "Admission 11 · completed · profile-11",
     });
@@ -290,14 +281,14 @@ void test("Library chooses an older admission and returns without refetching met
     assert.ok(end.ok);
     assert.equal(end.value.command?.commandId, "selection.last");
     await idle();
-    assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+    renderer.screen.getByText("Submission: saved-7");
     await click("button", "Read selected");
     assert.deepEqual(texts, []);
     await click("button", "Load");
     assert.deepEqual(texts, [{ submissionId: "saved-7" }]);
-    assert.match(renderer.screen.captureText(), /OLDER-VERIFIED-MESSAGE/u);
+    renderer.screen.getByText("OLDER-VERIFIED-MESSAGE");
     await click("button", "Close");
-    assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+    renderer.screen.getByText("Submission: saved-7");
     assert.deepEqual(metadata, [undefined, "older-cut"]);
     await click("button", "Back");
     assert.deepEqual(metadata, [undefined, "older-cut", "first-cut"]);

@@ -1085,17 +1085,32 @@ void test("create and copy preserve the original profile draft", async (context)
     const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
     const focused = await renderer.user.clickTarget(input);
     if (!focused.ok) throw new Error(focused.error.code);
+    renderer.screen.assertFocus(input.nodeId);
     const filled = await renderer.user.fill(value);
     if (!filled.ok) throw new Error(filled.error.code);
     await renderer.user.idle();
     await editor.source.whenIdle();
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+      value,
+    );
+  }
+
+  // Query selection and preview without depending on where the header or controls are painted.
+  function assertSelectedProfile(name: string, id: string, dark: boolean): void {
+    assert.equal(renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.value, name);
+    renderer.screen.getByText(`ID: ${id}`, { exact: false });
+    assert.equal(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
+      dark,
+    );
   }
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 40);
-    assert.ok(renderer.screen.captureText().includes("Profile: Work"));
-    assert.ok(renderer.screen.queryByRole("textbox", { name: "New profile name" }));
+    assertSelectedProfile("Work", "profile-work", false);
+    renderer.screen.getByRole("textbox", { name: "New profile name" });
 
     const darkSwitch = renderer.screen.getByRole("switch", { name: "Dark appearance" });
     const mouseEdit = await renderer.user.clickTarget(darkSwitch);
@@ -1124,17 +1139,15 @@ void test("create and copy preserve the original profile draft", async (context)
     assertAction(create, "pointer", "profile.create");
     await renderer.screen.waitForText(/Profile created/u);
     await editor.source.whenIdle();
-    const freshFrame = renderer.screen.captureText();
-    assert.ok(freshFrame.includes("Profile: Fresh"), freshFrame);
-    assert.ok(freshFrame.includes("ID: generated-1"), freshFrame);
-    assert.ok(freshFrame.includes("Appearance: light"), freshFrame);
+    assertSelectedProfile("Fresh", "generated-1", false);
+    renderer.screen.getByText("Appearance: light", { exact: false });
     assert.equal(theme(catalog, "observer", "profile-work"), "light");
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
 
     editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+    assertSelectedProfile("Work", "profile-work", true);
     await enterName("Working copy");
     const copy = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Save as copy" }),
@@ -1142,10 +1155,7 @@ void test("create and copy preserve the original profile draft", async (context)
     assertAction(copy, "pointer", "profile.copy");
     await renderer.screen.waitForText(/Saved as copy/u);
     await editor.source.whenIdle();
-    const copyFrame = renderer.screen.captureText();
-    assert.ok(copyFrame.includes("Profile: Working copy"), copyFrame);
-    assert.ok(copyFrame.includes("ID: generated-2"), copyFrame);
-    assert.ok(copyFrame.includes("Appearance: dark"), copyFrame);
+    assertSelectedProfile("Working copy", "generated-2", true);
     assert.equal(theme(catalog, "observer", "profile-work"), "light");
     assert.equal(theme(catalog, "observer", "generated-2"), "dark");
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
@@ -1162,10 +1172,8 @@ void test("create and copy preserve the original profile draft", async (context)
     assertAction(conflict, "pointer", "profile.copy");
     await renderer.screen.waitForText(/Copy conflict/u);
     await editor.source.whenIdle();
-    const conflictFrame = renderer.screen.captureText();
-    assert.ok(conflictFrame.includes("Profile: Work"), conflictFrame);
-    assert.ok(conflictFrame.includes("ID: profile-work"), conflictFrame);
-    assert.ok(conflictFrame.includes("Copy conflict"), conflictFrame);
+    assertSelectedProfile("Work", "profile-work", true);
+    renderer.screen.getByText("Copy conflict", { exact: false });
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
     assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
 
@@ -1176,9 +1184,8 @@ void test("create and copy preserve the original profile draft", async (context)
     assertAction(invalid, "pointer", "profile.copy");
     await renderer.screen.waitForText(/Copy invalid/u);
     await editor.source.whenIdle();
-    const invalidFrame = renderer.screen.captureText();
-    assert.ok(invalidFrame.includes("Profile: Work"), invalidFrame);
-    assert.ok(invalidFrame.includes("Copy invalid"), invalidFrame);
+    assertSelectedProfile("Work", "profile-work", true);
+    renderer.screen.getByText("Copy invalid", { exact: false });
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
 
     delayNextCreate = true;
@@ -1226,11 +1233,7 @@ void test("create and copy preserve the original profile draft", async (context)
     await observeCreate("original native Create click consumed late reply after profile switch");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    const lateFrame = renderer.screen.captureText();
-    assert.ok(lateFrame.includes("Profile: Personal"), lateFrame);
-    assert.ok(lateFrame.includes("ID: profile-personal"), lateFrame);
-    assert.ok(!lateFrame.includes("Profile: Late profile"), lateFrame);
-    assert.ok(!lateFrame.includes("ID: generated-5"), lateFrame);
+    assertSelectedProfile("Personal", "profile-personal", false);
     assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
     assert.equal(catalog.getDraft(editorClient, "profile-work"), originalDraftBeforeLateCreate);
 
@@ -1252,9 +1255,9 @@ void test("create and copy preserve the original profile draft", async (context)
     assertAction(discard, "pointer", "profile.discard");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    const discardedFrame = renderer.screen.captureText();
-    assert.ok(discardedFrame.includes("Appearance: solarized"), discardedFrame);
-    assert.ok(!discardedFrame.includes("Preview rejected"), discardedFrame);
+    assertSelectedProfile("Work", "profile-work", false);
+    renderer.screen.getByText("Appearance: solarized", { exact: false });
+    assert.ok(!renderer.screen.captureText().includes("Preview rejected"));
     assert.equal(theme(catalog, editorClient, "profile-work"), "solarized");
 
     const input = renderer.screen.getByRole("textbox", { name: "New profile name" });

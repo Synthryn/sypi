@@ -12,6 +12,7 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import type { RecordedMessagePage } from "../../../../packages/runtime/src/sessions/recorded-messages.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -158,23 +159,11 @@ function fixture(
     workspace.source.dispose();
     throw cause;
   }
-  const idle = async () => {
-    await renderer.user.idle();
-  };
-  const click = async (role: "button" | "textbox" | "listitem", name: string) => {
-    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
-    assert.ok(receipt.ok);
-    assert.equal(receipt.value.pointer?.activated, true);
-    await idle();
-    return receipt.value;
-  };
+  const { idle, click, searchCommands } = createNativeJourney(renderer);
   const open = async () => {
-    await click("button", "Search");
-    await click("textbox", "Scoped search");
-    assert.ok((await renderer.user.fill("@commands Recorded identities")).ok);
-    await idle();
+    await searchCommands("Recorded identities");
     await click("listitem", "Recorded identities");
-    assert.match(renderer.screen.captureText(), /Recorded session identities/u);
+    renderer.screen.getByText(/Recorded session identities/u);
   };
   const settle = async (index: number, name: string, nextCursor: string | null = null) => {
     const request = requests[index];
@@ -286,7 +275,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
       const end = await renderer.user.keyboard({ key: "End" });
       assert.ok(end.ok);
       await current.idle();
-      assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+      renderer.screen.getByText(/Submission: saved-7/u);
       await current.click("button", "Read selected");
       assert.equal(reads.length, 0);
       await current.click("button", "Load");
@@ -333,14 +322,14 @@ void test("workspace reads an explicitly chosen older admission in both presenta
         nextCursor: null,
       });
       await current.idle();
-      assert.match(renderer.screen.captureText(), /HOST-OLDER-VERIFIED/u);
+      renderer.screen.getByText(/HOST-OLDER-VERIFIED/u);
       assert.ok(
         renderer.native.applied.nativeFrame,
         "selected text requires an applied native frame",
       );
       const staleLoad = current.retain("recordedMessages.load");
       await current.click("button", "Close");
-      assert.match(renderer.screen.captureText(), /Submission: saved-7/u);
+      renderer.screen.getByText(/Submission: saved-7/u);
       await staleLoad();
       await current.idle();
       assert.equal(reads.length, 1);
@@ -353,7 +342,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
         "older admission draft",
       );
-      assert.match(renderer.screen.captureText(), /Retained transcript/u);
+      renderer.screen.getByText(/Retained transcript/u);
       assert.deepEqual(current.effects, []);
     } finally {
       current.dispose();

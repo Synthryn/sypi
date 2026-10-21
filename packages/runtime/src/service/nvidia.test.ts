@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,20 +29,6 @@ const selectedAccount = "nvidia-private-account";
 const selectedApiKey = "nvidia-private-key";
 const selectedModel = "nvidia-private-model";
 const userMessage = "Read the file and try the denied edit.";
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
-}
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(

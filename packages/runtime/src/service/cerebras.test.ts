@@ -271,11 +271,10 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
     const afterDuplicate = result(await rpc(client, "client.runtime.open", {}));
     const transcript = afterDuplicate["transcript"];
     if (!Array.isArray(transcript)) throw new Error("runtime view omitted its transcript");
-    expect(transcript).toHaveLength(1);
-    expect(transcript[0]).toMatchObject({
-      status: "completed",
-      content: "The file is unchanged.",
-    });
+    expect(transcript).toMatchObject([
+      { kind: "user", status: "completed", content: "Read the fixture file." },
+      { kind: "assistant", status: "completed", content: "The file is unchanged." },
+    ]);
     expect(readFileSync(file, "utf8")).toBe(fileText);
   } finally {
     await closeRuntime(client, application);

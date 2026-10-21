@@ -1671,6 +1671,26 @@ function transcript(snapshot: ControlObject): readonly ControlValue[] {
   return value;
 }
 
+function expectTranscriptTurn(
+  snapshot: ControlObject,
+  userContent: string,
+  assistantContent: string,
+  assistantStatus: "completed" | "cancelled" = "completed",
+): void {
+  const entries = transcript(snapshot);
+  expect(entries.map((entry) => object(entry)["kind"])).toEqual(["user", "assistant"]);
+  expect(entries).toContainEqual(
+    expect.objectContaining({ kind: "user", status: "completed", content: userContent }),
+  );
+  expect(entries).toContainEqual(
+    expect.objectContaining({
+      kind: "assistant",
+      status: assistantStatus,
+      content: assistantContent,
+    }),
+  );
+}
+
 function recoveryTranscriptId(submissionId: string): string {
   return `interrupted-${createHash("sha256").update(submissionId).digest("hex")}`;
 }
@@ -2730,10 +2750,11 @@ it("private runtime binds selected native provider and approved file continuatio
 
       const terminal = object((await notifications.wait("runtime.session.terminal")).params);
       expect(terminal).toMatchObject({ status: "completed", text: finalText });
-      expect(transcript(object(terminal["snapshot"]))).toMatchObject([
-        { kind: "user", status: "completed" },
-        { kind: "assistant", status: "completed", content: finalText },
-      ]);
+      expectTranscriptTurn(
+        object(terminal["snapshot"]),
+        "Read and update the selected file.",
+        finalText,
+      );
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
       assertRequests(format, requests);
@@ -2741,12 +2762,11 @@ it("private runtime binds selected native provider and approved file continuatio
       expect(
         result(await rpc(approvalClient, "client.profile.open", { profileId })),
       ).toHaveProperty("profile");
-      expect(
-        transcript(object(result(await rpc(approvalClient, "client.runtime.open", {})))),
-      ).toMatchObject([
-        { kind: "user", status: "completed" },
-        { kind: "assistant", status: "completed", content: finalText },
-      ]);
+      expectTranscriptTurn(
+        object(result(await rpc(approvalClient, "client.runtime.open", {}))),
+        "Read and update the selected file.",
+        finalText,
+      );
       expect(requests).toHaveLength(3);
     } finally {
       held.release();
@@ -2834,16 +2854,21 @@ it("private runtime binds selected native provider and approved file continuatio
 }, 15_000);
 
 function capturedFileToolResult(
-  request: CapturedRequest | undefined,
+  requests: readonly CapturedRequest[],
   callId: string,
 ): ControlObject {
-  const input = request?.body["input"];
-  if (!Array.isArray(input)) throw new Error("provider request omitted input history");
-  const item = input.find((value) => {
-    const entry = object(value);
-    return entry["type"] === "function_call_output" && entry["call_id"] === callId;
+  const outputs = requests.flatMap(({ body }) => {
+    const input = body["input"];
+    if (!Array.isArray(input)) throw new Error("provider request omitted input history");
+    return input
+      .map((value) => object(value))
+      .filter((entry) => entry["type"] === "function_call_output" && entry["call_id"] === callId)
+      .map((entry) => entry["output"]);
   });
-  const output = object(item)["output"];
+  expect(outputs.length, `tool output for ${callId}`).toBeGreaterThan(0);
+  // Later requests may carry the same history, but must not rewrite an earlier result.
+  expect(new Set(outputs).size, `stable tool output for ${callId}`).toBe(1);
+  const output = outputs[0];
   if (typeof output !== "string")
     throw new Error("provider request omitted serialized tool output");
   return object(parseControlFrame(new TextEncoder().encode(`${output}\n`)).value);
@@ -3162,7 +3187,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     });
     expect(readFileSync(note, "utf8")).toBe(after);
     expect(readFileSync(createdBeforeRevoke, "utf8")).toBe("created before revocation\n");
-    expect(capturedFileToolResult(requests[1], "read-before")).toMatchObject({
+    expect(capturedFileToolResult(requests, "read-before")).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
@@ -3220,7 +3245,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(revokedSnapshot).not.toHaveProperty("pendingApproval");
     expect(revokedSnapshot["activeStop"]).toEqual({ ...pendingTarget, status: "active" });
     expect(existsSync(pendingPath)).toBe(false);
-    expect(capturedFileToolResult(requests[3], "write-pending-revoke")).toMatchObject({
+    expect(capturedFileToolResult(requests, "write-pending-revoke")).toMatchObject({
       status: "denied",
       reason: "approval",
     });
@@ -3247,7 +3272,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
       status: "admitted",
     });
     expect(existsSync(blockedPath)).toBe(false);
-    expect(capturedFileToolResult(requests[5], "write-after-revoke")).toMatchObject({
+    expect(capturedFileToolResult(requests, "write-after-revoke")).toMatchObject({
       status: "denied",
       reason: "revoked",
     });
@@ -3266,7 +3291,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(result(parseRpcEnvelope(await unrelatedTurn.submission))).toMatchObject({
       status: "admitted",
     });
-    expect(capturedFileToolResult(requests[7], "read-unrelated-grant")).toMatchObject({
+    expect(capturedFileToolResult(requests, "read-unrelated-grant")).toMatchObject({
       status: "completed",
       operation: "read",
       text: "unrelated grant data\n",
@@ -3283,7 +3308,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(result(parseRpcEnvelope(await otherTurn.submission))).toMatchObject({
       status: "admitted",
     });
-    expect(capturedFileToolResult(otherRequests[1], "read-other-runtime")).toMatchObject({
+    expect(capturedFileToolResult(otherRequests, "read-other-runtime")).toMatchObject({
       status: "completed",
       operation: "read",
       text: after,
@@ -3314,7 +3339,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
       status: "admitted",
     });
     expect(
-      capturedFileToolResult(otherRequests[3], "write-before-approval-registration"),
+      capturedFileToolResult(otherRequests, "write-before-approval-registration"),
     ).toMatchObject({
       status: "denied",
       reason: "approval",
@@ -4157,16 +4182,12 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           await rpc(client, "client.profile.select", { profileId: initialExecution["profileId"] }),
         ),
       );
-      expect(transcript(reopenedOriginal)).toContainEqual(
-        expect.objectContaining({ status: "cancelled", content: progress }),
+      expectTranscriptTurn(
+        reopenedOriginal,
+        "edit before the stopped provider request",
+        progress,
+        "cancelled",
       );
-      expect(transcript(reopenedOriginal).map((entry) => object(entry)["kind"])).toEqual([
-        "user",
-        "assistant",
-      ]);
-      expect(transcript(reopenedOriginal)[0]).toMatchObject({
-        content: "edit before the stopped provider request",
-      });
       expect(
         savedViews
           .loadSessionView(firstTarget["identity"] as unknown as EventHistoryIdentity)
@@ -4329,10 +4350,7 @@ it("private detach policy preserves work ownership across user reconnect", async
       credentialPath: defaultApplication.credentialPaths.user,
     });
     const defaultCompleted = object(result(await rpc(defaultReconnect, "client.runtime.open", {})));
-    expect(transcript(defaultCompleted)).toMatchObject([
-      { kind: "user", content: "continue after user disconnect" },
-      { kind: "assistant", status: "completed", content: finalText },
-    ]);
+    expectTranscriptTurn(defaultCompleted, "continue after user disconnect", finalText);
     expect(defaultRequests).toHaveLength(1);
     await defaultReconnect.close();
     defaultReconnect = undefined;

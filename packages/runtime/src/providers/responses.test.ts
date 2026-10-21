@@ -676,10 +676,9 @@ it("xAI Responses preserves fixed origin and streamed function identity", async 
     stream: true,
     store: false,
     include: ["reasoning.encrypted_content"],
-    tools: body.tools,
   });
   expect(sent["input"]).toEqual(body.input);
-  expect((sent["tools"] as Record<string, unknown>[])[0]).not.toHaveProperty("strict");
+  expect(sent["tools"]).toEqual(body.tools);
   expect(result).toMatchObject({
     provider: "xai-responses",
     status: "completed",

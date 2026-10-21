@@ -10,6 +10,7 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -209,22 +210,10 @@ function fixture(
     throw cause;
   }
 
-  async function idle(): Promise<void> {
-    assert.equal((await renderer.user.idle()).ok, true);
-  }
-
-  async function click(role: "button" | "textbox" | "listitem", name: string): Promise<void> {
-    const result = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
-    assert.ok(result.ok);
-    assert.equal(result.value.pointer?.activated, true);
-    await idle();
-  }
+  const { idle, click, searchCommands } = createNativeJourney(renderer);
 
   async function openCommandSearch(): Promise<void> {
-    await click("button", "Search");
-    await click("textbox", "Scoped search");
-    assert.ok((await renderer.user.fill("@commands Current admission metadata")).ok);
-    await idle();
+    await searchCommands("Current admission metadata");
   }
 
   async function openByMouse(): Promise<void> {

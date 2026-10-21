@@ -116,8 +116,9 @@ function response(
   );
 }
 
-it("admitted Messages credential refusals retain only stopped safe text without effects or retry while safe reads continue", async () => {
-  for (const scenario of ["refused", "stopped-refusal", "safe"] as const) {
+it.each(["refused", "stopped-refusal", "safe"] as const)(
+  "admitted Messages credential boundary: %s",
+  async (scenario) => {
     const reflected = scenario !== "safe";
     const stopped = scenario === "stopped-refusal";
     const controller = new AbortController();
@@ -265,6 +266,16 @@ it("admitted Messages credential refusals retain only stopped safe text without 
         stopped ? "stopped" : reflected ? "reconciliation-required" : "completed",
       );
       expect(turn.toolResults).toHaveLength(reflected ? 0 : 1);
+      expect(turn.toolResults).toMatchObject(
+        reflected
+          ? []
+          : [
+              {
+                callId: "safe-call",
+                result: { status: "completed", operation: "read", text: "safe file contents\n" },
+              },
+            ],
+      );
       const database = new DatabaseSync(join(temporary, "journal.sqlite"), { readOnly: true });
       let records: Record<string, SQLOutputValue>[];
       try {
@@ -337,5 +348,5 @@ it("admitted Messages credential refusals retain only stopped safe text without 
       await journal.close();
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-});
+  },
+);

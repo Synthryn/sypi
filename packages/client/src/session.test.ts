@@ -48,7 +48,7 @@ function runtimeSnapshot(frame: Uint8Array, label: string, content: string) {
   };
 }
 
-it("client reconnect projects events without resubmitting", () => {
+it("client projection preserves state across connection changes and rejects discontinuous history", () => {
   const accepted = eventFrame("1", {
     kind: "submission.accepted",
     submissionId: "submission-1",
@@ -80,16 +80,17 @@ it("client reconnect projects events without resubmitting", () => {
   });
 
   const known = session.snapshot;
-  expect(known?.projection.submissions).toHaveLength(1);
-  expect(known?.projection.submissions[0]?.submissionId).toBe("submission-1");
+  expect(known?.projection).toMatchObject({
+    cursor: "2",
+    runtime: "active",
+    submissions: [{ submissionId: "submission-1" }],
+  });
   const updateCount = updates.length;
   session.setConnection("disconnected");
+  expect(session.snapshot).toEqual({ ...known, connection: "disconnected" });
   session.setConnection("connected");
   expect(updates).toHaveLength(updateCount + 2);
-  expect(session.snapshot?.projection).toBe(known?.projection);
-  expect(session.snapshot?.profile).toBe(known?.profile);
-  expect(session.snapshot?.transcript).toBe(known?.transcript);
-  expect(session.snapshot?.projection.submissions).toHaveLength(1);
+  expect(session.snapshot).toEqual({ ...known, connection: "connected" });
 
   const duplicateCount = updates.length;
   expect(session.receiveEventFrames([active])).toEqual({ status: "applied", duplicates: 1 });
@@ -115,6 +116,7 @@ it("client reconnect projects events without resubmitting", () => {
   expect(session.snapshot?.transcript[0]?.content).toBe("Updated answer");
 
   const beforeInvalid = session.snapshot;
+  const publicationsBeforeInvalid = [...updates];
   const wrongHistory = {
     ...nextRuntime,
     profile: { id: "profile-2", label: "Other history" },
@@ -145,7 +147,8 @@ it("client reconnect projects events without resubmitting", () => {
     status: "resync-required",
     reason: "invalid-frame",
   });
-  expect(session.snapshot).toBe(beforeInvalid);
+  expect(session.snapshot).toEqual(beforeInvalid);
+  expect(updates).toEqual(publicationsBeforeInvalid);
   expect(session.snapshot?.profile.label).toBe("Renamed");
   expect(session.snapshot?.projection.cursor).toBe("2");
 

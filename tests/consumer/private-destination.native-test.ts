@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -16,53 +16,7 @@ import {
 } from "../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../../apps/tui/src/app/client-app.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-
-async function waitFor(
-  workspace: ReturnType<typeof createClientWorkspace>,
-  renderer: ReturnType<typeof testRender>,
-  ready: () => boolean,
-  description: string,
-): Promise<void> {
-  if (ready()) return;
-  await new Promise<void>((resolve, reject) => {
-    let checking = false;
-    let settled = false;
-    let unsubscribe: (() => void) | undefined;
-    const finish = (error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      if (error) reject(error);
-      else resolve();
-    };
-    const check = (): void => {
-      if (settled || checking) return;
-      checking = true;
-      void renderer.user.idle().then(
-        (idle) => {
-          checking = false;
-          if (!idle.ok) {
-            finish(new Error(`native renderer idle failed: ${idle.error.received.join(", ")}`));
-          } else if (ready()) {
-            finish();
-          }
-          return null;
-        },
-        (cause: unknown) => {
-          checking = false;
-          finish(cause instanceof Error ? cause : new Error(String(cause)));
-        },
-      );
-    };
-    const timeout = setTimeout(
-      () => finish(new Error(`${description} did not occur\n${renderer.screen.captureText()}`)),
-      5_000,
-    );
-    unsubscribe = workspace.source.subscribe(check);
-    check();
-  });
-}
+import { waitForNativeWorkspace as waitFor } from "../helpers/native-workspace.ts";
 
 function assertButtonReachable(
   renderer: ReturnType<typeof testRender>,
@@ -84,7 +38,7 @@ function assertButtonReachable(
 }
 
 test("next message destination stays bound to its profile and preserves controls", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-private-destination-native-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-destination-native-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -299,18 +253,39 @@ test("next message destination stays bound to its profile and preserves controls
     assert.equal(provider.requests(), 0);
 
     assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Discard" })))
-        .ok,
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Discard ALL profile changes" }),
+        )
+      ).ok,
       true,
     );
     await waitFor(
       workspace,
       renderer,
       () =>
-        profilePeer.getAuthReferencesFollowSourceId(profileId) === configuredSourceProfileId &&
+        profilePeer.getProfileEditorState(profileId)?.guard === null &&
+        renderer.screen.captureText().includes("Discarded ALL profile changes") &&
         renderer.screen.captureText().includes("Next: Responses · private-fixture-model"),
       "configured destination after draft discard",
     );
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Open profile editor" }),
+        )
+      ).ok,
+      true,
+    );
+    await waitFor(
+      workspace,
+      renderer,
+      () =>
+        renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
+          .disabled === false,
+      "configured profile editor reload",
+    );
+    assert.equal(profilePeer.getAuthReferencesFollowSourceId(profileId), configuredSourceProfileId);
 
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
@@ -334,6 +309,8 @@ test("next message destination stays bound to its profile and preserves controls
 
     const configuredSnapshot = await profilePeer.openWorkspace();
     assert.equal(configuredSnapshot.runtime.profile.id, profileId);
+    assert.ok(initial.nextDestination);
+    assert.deepEqual(configuredSnapshot.nextDestination, initial.nextDestination);
     assert.equal(provider.requests(), 0);
     const otherProfile = await profilePeer.selectProfile(unavailableProfileId);
     assert.equal(otherProfile.runtime.profile.id, unavailableProfileId);

@@ -359,7 +359,7 @@ async function sendRpc(
 }
 
 it("admitted command modes bind decisions and execution", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-command-execution-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-execution-"));
   const workspace = join(temporary, "workspace");
   const originalDirectory = join(temporary, "originals");
   const journalPath = join(temporary, "journal.sqlite");
@@ -604,10 +604,6 @@ it("admitted command modes bind decisions and execution", async () => {
       responseTurn.toolResults.map(({ result }) => result.status),
       ["completed", "denied"],
     );
-    assert.match(JSON.stringify(responseTurn.toolResults[0]), /stdout-responses/u);
-    assert.match(JSON.stringify(responseTurn.toolResults[0]), /stderr-responses/u);
-    assert.match(JSON.stringify(responseTurn.toolResults[0]), /always-ask/u);
-    assert.match(JSON.stringify(responseTurn.toolResults[0]), /api-key=\[redacted\]/u);
     assert.equal(JSON.stringify(responseTurn.toolResults[0]).includes(syntheticSecret), false);
     const responseCommandResult = responseTurn.toolResults[0]?.result;
     if (
@@ -616,6 +612,10 @@ it("admitted command modes bind decisions and execution", async () => {
       responseCommandResult.operation !== "command"
     )
       throw new Error("Responses command result did not complete");
+    assert.match(responseCommandResult.stdout, /stdout-responses/u);
+    assert.match(responseCommandResult.stderr, /stderr-responses/u);
+    assert.equal(responseCommandResult.decision.mode, "always-ask");
+    assert.match(responseCommandResult.stdout, /api-key=\[redacted\]/u);
     assert.equal(responseCommandResult.stdoutRedacted, true);
     assert.equal(responseCommandResult.stdoutTransformed, true);
     assert.equal(responseTurn.toolResults[1]?.result.status, "denied");
@@ -726,8 +726,15 @@ it("admitted command modes bind decisions and execution", async () => {
       messagesTurn.toolResults.map(({ result }) => result.status),
       ["completed", "denied", "completed", "denied"],
     );
-    assert.match(JSON.stringify(messagesTurn.toolResults[0]), /auto-approve/u);
-    assert.match(JSON.stringify(messagesTurn.toolResults[0]), /separate-command-reviewer-model/u);
+    const reviewedResult = messagesTurn.toolResults[0]?.result;
+    if (
+      !reviewedResult ||
+      reviewedResult.status !== "completed" ||
+      reviewedResult.operation !== "command"
+    )
+      throw new Error("Messages reviewed command result did not complete");
+    assert.equal(reviewedResult.decision.mode, "auto-approve");
+    assert.equal(reviewedResult.decision.reviewer?.model, "separate-command-reviewer-model");
     assert.equal(autoPrompts.length, 2);
     assert.deepEqual(
       autoPrompts.map(({ reason }) => reason),

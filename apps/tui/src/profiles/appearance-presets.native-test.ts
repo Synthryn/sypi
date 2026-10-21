@@ -11,7 +11,7 @@ import {
 } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  type RemoteProfilePeer,
+  type RemoteProfilePeerWithTransfer,
   type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -82,30 +82,47 @@ function createRpcResponseBarrier(connection: PrivateLocalConnection) {
   };
 }
 
-function createProfileLoadReadiness(peer: RemoteProfilePeer) {
+function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
   const loaded = new Set<string>();
-  const waiters = new Map<string, Array<() => void>>();
+  const failures = new Map<string, unknown>();
+  const waiters = new Map<
+    string,
+    Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
+  >();
 
   function markLoaded(profileId: string): void {
     loaded.add(profileId);
-    for (const resolve of waiters.get(profileId) ?? []) resolve();
+    failures.delete(profileId);
+    for (const waiter of waiters.get(profileId) ?? []) waiter.resolve();
     waiters.delete(profileId);
   }
 
-  const editorPeer: RemoteProfilePeer = {
+  const editorPeer: RemoteProfilePeerWithTransfer = {
     ...peer,
-    async loadDraft(profileId) {
-      const profile = await peer.loadDraft(profileId);
-      markLoaded(profileId);
-      return profile;
+    async openProfileEditor(profileId, expectedGuard) {
+      try {
+        const opened = await peer.openProfileEditor(profileId, expectedGuard);
+        if ("result" in opened) {
+          assert.equal(opened.result.status, "opened");
+          assert.ok(opened.result.editorState?.guard);
+        } else assert.equal(opened.status, "stale");
+        markLoaded(profileId);
+        return opened;
+      } catch (cause) {
+        failures.set(profileId, cause);
+        for (const waiter of waiters.get(profileId) ?? []) waiter.reject(cause);
+        waiters.delete(profileId);
+        throw cause;
+      }
     },
   };
 
   function wait(profileId: string): Promise<void> {
     if (loaded.has(profileId)) return Promise.resolve();
-    return new Promise<void>((resolve) => {
+    if (failures.has(profileId)) return Promise.reject(failures.get(profileId));
+    return new Promise<void>((resolve, reject) => {
       const pending = waiters.get(profileId) ?? [];
-      pending.push(resolve);
+      pending.push({ resolve, reject });
       waiters.set(profileId, pending);
     });
   }
@@ -115,6 +132,7 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
     wait,
     expectNext(profileId: string): Promise<void> {
       loaded.delete(profileId);
+      failures.delete(profileId);
       return wait(profileId);
     },
   };
@@ -179,7 +197,7 @@ void test(
     let application: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;
     let barrier: ReturnType<typeof createRpcResponseBarrier> | undefined;
-    let peer: RemoteProfilePeer | undefined;
+    let peer: RemoteProfilePeerWithTransfer | undefined;
     let readiness: ReturnType<typeof createProfileLoadReadiness> | undefined;
     let workspace: ReturnType<typeof createClientWorkspace> | undefined;
     let renderer: ReturnType<typeof testRender> | undefined;
@@ -405,8 +423,8 @@ void test(
       await clickButton("Profiles", "workspace.profiles");
 
       step = "discard Paper and restore inherited values, then preview Midnight";
-      await clickButton("Discard", "profile.discard");
-      await renderer.screen.waitForText(/Changes discarded/u);
+      await clickButton("Discard ALL profile changes", "profile.discard");
+      await renderer.screen.waitForText(/Discarded ALL profile changes/u);
       const restored = peer.resolveDraft(childProfileId);
       assert.equal(restored.sections.appearance.values["theme"], "dark");
       assert.equal(restored.sections.appearance.provenance["/theme"]?.profileId, sourceProfileId);
@@ -415,6 +433,11 @@ void test(
         sourceProfileId,
       );
       assert.equal(restored.sections.appearance.provenance["/colors/canvas"]?.kind, "saved");
+      const reopenedChild = readiness.expectNext(childProfileId);
+      await clickButton("Open profile editor", "profile.editor.open");
+      await reopenedChild;
+      await workspace.source.whenIdle?.();
+      assert.ok((await renderer.user.idle()).ok);
       assert.equal(peer.getAppearanceSourceKind(childProfileId), "follow");
 
       await clickButton("Preview Midnight palette", "profile.appearance.preset.midnight");
@@ -443,14 +466,34 @@ void test(
       assert.equal(monochrome.sections.appearance.values["contrast"], "high");
       const monochromeColors = monochrome.sections.appearance.values["colors"];
       assert.ok(record(monochromeColors));
-      for (const color of Object.values(monochromeColors))
+      // Every role must be supplied locally by the preset, not inherited gray values.
+      assert.deepEqual(Object.keys(monochromeColors).toSorted(), [
+        "border",
+        "canvas",
+        "coral",
+        "indigo",
+        "ink",
+        "mist",
+        "muted",
+        "raised",
+        "surface",
+      ]);
+      for (const [role, color] of Object.entries(monochromeColors)) {
+        assert.equal(
+          monochrome.sections.appearance.provenance[`/colors/${role}`]?.profileId,
+          childProfileId,
+          `${role} must be supplied by the child preset`,
+        );
         assert.match(color as string, /^#([\da-f]{2})\1\1$/iu);
+      }
       await clickButton("Session", "workspace.session");
       assertSelectedNavigation(renderer, "Session", "truecolor:8a8a8a", "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
 
       fullBarrier.holdNext("client.profile.save", childProfileId);
-      const save = renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Save" }));
+      const save = renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
+      );
       await fullBarrier.waitUntilHeld();
       fullBarrier.release();
       const saved = await save;
@@ -528,10 +571,10 @@ void test(
         /(?:truecolor (?:supported|available)|Unicode (?:supported|available))/iu,
       );
       await clickButton("Profiles", "workspace.profiles");
-      assertVisibleBounds(renderer, "button", "Save", 40, 24);
-      assertVisibleBounds(renderer, "button", "Discard", 40, 24);
+      assertVisibleBounds(renderer, "button", "Save ALL profile changes", 40, 24);
+      assertVisibleBounds(renderer, "button", "Discard ALL profile changes", 40, 24);
       assertVisibleBounds(renderer, "button", "Preview Monochrome palette", 40, 24);
-      await clickButton("Discard", "profile.discard");
+      await clickButton("Discard ALL profile changes", "profile.discard");
       assert.equal(peer.hasUnsavedChanges(childProfileId), false);
     } catch (cause) {
       throw new Error(`${step}: ${cause instanceof Error ? cause.message : String(cause)}`, {

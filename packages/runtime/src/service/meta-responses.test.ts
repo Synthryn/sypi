@@ -1,3 +1,4 @@
+import { object } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,13 +20,6 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
 
 function result(envelope: RpcEnvelope): ControlValue {
   if (envelope.kind !== "response" || "error" in envelope) {

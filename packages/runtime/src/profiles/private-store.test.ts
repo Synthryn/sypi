@@ -307,6 +307,39 @@ it("private state reopens profiles and session views without replay", async () =
     });
     expect(await journal.lastSequence()).toBe(journalSequence);
 
+    const recovered = await new RuntimeSubmissionAdmission({ profiles: reopened, journal }).admit({
+      scope,
+      profileId: "profile-b",
+      message: { text: "captured profile settings" },
+    });
+    expect(recovered.status).toBe("reconciliation-required");
+    expect(await journal.lastSequence()).toBe(journalSequence);
+
+    const profileFile = `${createHash("sha256").update("profile-a").digest("hex")}.json`;
+    if (!readdirSync(join(stateDirectory, "profiles")).includes(profileFile))
+      throw new Error("private profile file was not written");
+    const corruptPath = join(stateDirectory, "profiles", profileFile);
+    const malformed = "{malformed private profile";
+    writeFileSync(corruptPath, malformed, { mode: 0o600 });
+    expect(() =>
+      openPrivateProfileCatalog({
+        ...input(),
+        stateDirectory,
+        workspaceDirectory,
+      }),
+    ).toThrow(/JSON|private profile/u);
+    expect(readFileSync(corruptPath, "utf8")).toBe(malformed);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("reopened profile writers never reuse revisions accepted by a stale draft", () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-revisions-"));
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
     const revisionStateDirectory = join(temporary, "revision-state");
     const revisionStore = openPrivateProfileStore({
       stateDirectory: revisionStateDirectory,
@@ -353,31 +386,7 @@ it("private state reopens profiles and session views without replay", async () =
     expect(currentLegacy.resolve("reader", "legacy-4").sections.appearance.values["theme"]).toBe(
       "current-control",
     );
-
-    const recovered = await new RuntimeSubmissionAdmission({ profiles: reopened, journal }).admit({
-      scope,
-      profileId: "profile-b",
-      message: { text: "captured profile settings" },
-    });
-    expect(recovered.status).toBe("reconciliation-required");
-    expect(await journal.lastSequence()).toBe(journalSequence);
-
-    const profileFile = `${createHash("sha256").update("profile-a").digest("hex")}.json`;
-    if (!readdirSync(join(stateDirectory, "profiles")).includes(profileFile))
-      throw new Error("private profile file was not written");
-    const corruptPath = join(stateDirectory, "profiles", profileFile);
-    const malformed = "{malformed private profile";
-    writeFileSync(corruptPath, malformed, { mode: 0o600 });
-    expect(() =>
-      openPrivateProfileCatalog({
-        ...input(),
-        stateDirectory,
-        workspaceDirectory,
-      }),
-    ).toThrow(/JSON|private profile/u);
-    expect(readFileSync(corruptPath, "utf8")).toBe(malformed);
   } finally {
-    await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 });

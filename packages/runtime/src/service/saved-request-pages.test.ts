@@ -1,27 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import {
-  connectPrivateLocalService,
-  type PrivateLocalConnection,
-} from "../../../client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { openJournal } from "../storage/journal.ts";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { INITIAL_REQUEST_ID } from "../agent/file-turn.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
 import * as receiptStores from "../storage/usage-receipts.ts";
-import { startPrivateRuntimeApplication } from "./application.ts";
 
 async function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "sypi-saved-request-pages-"));
-  const stateDirectory = join(root, "state");
-  const workspaceDirectory = join(root, "workspace");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspaceDirectory);
-  let providerCalls = 0;
   let receiptReads = 0;
   const openStore = receiptStores.openUsageReceiptStore;
   const spy = vi.spyOn(receiptStores, "openUsageReceiptStore").mockImplementation((options) => {
@@ -38,63 +21,29 @@ async function fixture() {
       },
     };
   });
-  const application = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    provider: {
-      kind: "generate-content",
-      label: "Offline provider",
-      credentialReference: "offline-account",
-      modelReference: "offline-binding",
-      selection: { accountId: "offline-account", apiKey: "dummy-key", model: "offline-model" },
-      maxOutputTokens: 64,
-      fetcher: async () => {
-        providerCalls++;
-        throw new Error("metadata must not call provider");
-      },
-    },
-  });
-  const connections: PrivateLocalConnection[] = [];
-  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  const service = await recordedServiceFixture(
+    "saved-request-pages",
+    "client.session.usage.requests.page",
+  );
+  const { journal, stateDirectory, workspaceDirectory } = service;
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
-  async function connect(principal: "user" | "model" | "plugin") {
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths[principal],
-    });
-    connections.push(connection);
-    return connection;
-  }
-  const user = await connect("user");
-  const peer = createRemoteProfilePeer(user);
-  const workspace = await peer.openWorkspace();
-  const identity = { ...workspace.runtime.projection.identity, sessionId: "saved" };
-  let number = 0;
+  const identity = { ...service.identity, sessionId: "saved" };
   return {
+    ...service,
     identity,
-    peer,
-    journal,
     views,
-    connect,
     receiptReads: () => receiptReads,
     async save(submissionId: string, clientId = "private-user", sessionId = "saved") {
       const scope = { identity: { ...identity, sessionId }, clientId, submissionId };
       await journal.admit({ scope, payload: { text: "private request" } });
       return scope;
     },
-    rpc: async (connection: PrivateLocalConnection, params: ControlObject) =>
-      parseRpcEnvelope(
-        await connection.sendFrame(
-          encodeRpcRequest("client.session.usage.requests.page", `page-${++number}`, params),
-        ),
-      ),
     async close() {
-      await journal.close();
-      for (const connection of connections) await connection.close();
-      await application.close();
-      spy.mockRestore();
-      rmSync(root, { recursive: true, force: true });
-      expect(providerCalls).toBe(0);
+      try {
+        await service.close();
+      } finally {
+        spy.mockRestore();
+      }
     },
   };
 }

@@ -118,13 +118,14 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
-it("admitted Responses credential refusals preserve only safe stopped text without tool effects or retry", async () => {
-  for (const { apiKey, stopped } of [
-    { apiKey: "synthetic-selected-key", stopped: false },
-    { apiKey: 'synthetic-"selected\\key', stopped: false },
-    { apiKey: "synthetic-selected-key", stopped: true },
-    { apiKey: 'synthetic-"selected\\key', stopped: true },
-  ]) {
+it.each([
+  { label: "literal refusal", apiKey: "synthetic-selected-key", stopped: false },
+  { label: "escaped refusal", apiKey: 'synthetic-"selected\\key', stopped: false },
+  { label: "literal stopped refusal", apiKey: "synthetic-selected-key", stopped: true },
+  { label: "escaped stopped refusal", apiKey: 'synthetic-"selected\\key', stopped: true },
+])(
+  "admitted Responses credential refusals preserve only safe stopped text without tool effects or retry: $label",
+  async ({ apiKey, stopped }) => {
     const temporary = mkdtempSync(join(tmpdir(), "sypi-credential-responses-"));
     let journal: OpenJournal | undefined;
     try {
@@ -276,7 +277,11 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
           const body = JSON.parse(init.body) as { input: Record<string, unknown>[] };
           if (safeRequests === 1) return syntheticResponse("safe-tool-response", [benignCall]);
           expect(body.input).toContainEqual(benignCall);
-          expect(body.input.some((item) => item["type"] === "function_call_output")).toBe(true);
+          expect(body.input).toContainEqual({
+            type: "function_call_output",
+            call_id: "safe-call",
+            output: expect.any(String),
+          });
           if (stopped) safeController.abort();
           return syntheticResponse("safe-response", [
             {
@@ -298,6 +303,12 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
       expect(safe).toMatchObject(
         stopped ? { status: "stopped" } : { status: "completed", text: "Safe continuation" },
       );
+      expect(safe.toolResults).toMatchObject([
+        {
+          callId: "safe-call",
+          result: { status: "completed", operation: "read", text: "unchanged" },
+        },
+      ]);
       expect(
         await journal.conversation.readLatestAssistantText({
           ...next.admitted.admission.scope,
@@ -308,5 +319,5 @@ it("admitted Responses credential refusals preserve only safe stopped text witho
       await journal?.close();
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-});
+  },
+);

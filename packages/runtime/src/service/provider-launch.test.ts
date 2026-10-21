@@ -1,3 +1,4 @@
+import { object } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,13 +28,6 @@ interface CapturedRequest {
 }
 
 let requestId = 0;
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
 
 function result(envelope: RpcEnvelope): ControlValue {
   if (envelope.kind !== "response" || "error" in envelope) {

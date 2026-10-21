@@ -596,8 +596,14 @@ it("profile copies preserve sources and reject reused identities", () => {
   expect(copy.id).toBe("copy");
   expect(copy.displayName).toBe("Shared name");
   expect(copy.revision).not.toBe("source-1");
-  for (const section of Object.keys(schemas) as (keyof typeof schemas)[])
-    expect(copy.sections[section]?.source?.kind).toBe("snapshot");
+  expect(copy.sections).toMatchObject({
+    authReferences: { source: { kind: "snapshot" } },
+    appearance: { source: { kind: "snapshot" } },
+    permissionRequests: { source: { kind: "snapshot" } },
+    pluginConfiguration: { source: { kind: "snapshot" } },
+    instructions: { source: { kind: "snapshot" } },
+    skills: { source: { kind: "snapshot" } },
+  });
   expect(catalog.resolve("reader", "copy").sections).toEqual(chosen.sections);
   expect(catalog.getDraft("editor", "source")).toBe(chosenDraft);
   expect(originalProfiles.get("source")).toEqual(sourceBefore);

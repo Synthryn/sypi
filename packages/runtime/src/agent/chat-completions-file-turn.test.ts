@@ -70,6 +70,30 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
+function readOnlyRuntime(
+  workspaceRoot: string,
+  journal: OpenJournal,
+  onEditApproval: () => void,
+): RuntimeFileExecutionOwner {
+  return new RuntimeFileExecutionOwner({
+    workspaceRoot,
+    policy: {
+      grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
+    },
+    owner: {
+      requestEdit: async () => {
+        onEditApproval();
+        return undefined;
+      },
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    },
+    profiles: profiles(),
+    journal,
+  });
+}
+
 function submitFrame(sequenceId: string, text: string): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
@@ -3135,23 +3159,8 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
   let editApprovals = 0;
   try {
     journal = await openJournal(join(temporary, "journal.sqlite"));
-    const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => {
-        editApprovals++;
-        return undefined;
-      },
-      requestWrite: async () => undefined,
-      isRevoked: () => false,
-      isRevokedNow: () => false,
-    };
-    const runtime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
-      },
-      owner,
-      profiles: profiles(),
-      journal,
+    const runtime = readOnlyRuntime(workspace, journal, () => {
+      editApprovals++;
     });
     const admitted = await admit(runtime, "deepinfra-tool-turn", "session-deepinfra-tool-turn");
     const deepinfraSelection = { ...selection, model: "tencent/Hy4-preview" };
@@ -3556,23 +3565,8 @@ it("together tool turns preserve permissions and history", async () => {
   let editApprovals = 0;
   try {
     journal = await openJournal(join(temporary, "journal.sqlite"));
-    const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => {
-        editApprovals++;
-        return undefined;
-      },
-      requestWrite: async () => undefined,
-      isRevoked: () => false,
-      isRevokedNow: () => false,
-    };
-    const runtime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
-      },
-      owner,
-      profiles: profiles(),
-      journal,
+    const runtime = readOnlyRuntime(workspace, journal, () => {
+      editApprovals++;
     });
     const togetherSelection = {
       accountId: "together-account-31",
@@ -3801,23 +3795,8 @@ it("mistral tool turns preserve permissions and history", async () => {
   let editApprovals = 0;
   try {
     journal = await openJournal(join(temporary, "journal.sqlite"));
-    const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => {
-        editApprovals++;
-        return undefined;
-      },
-      requestWrite: async () => undefined,
-      isRevoked: () => false,
-      isRevokedNow: () => false,
-    };
-    const runtime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
-      },
-      owner,
-      profiles: profiles(),
-      journal,
+    const runtime = readOnlyRuntime(workspace, journal, () => {
+      editApprovals++;
     });
     const mistralSelection = {
       accountId: "mistral-account-31",
@@ -4037,23 +4016,8 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
   try {
     const activeJournal = await openJournal(join(temporary, "journal.sqlite"));
     journal = activeJournal;
-    const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => {
-        editApprovals++;
-        return undefined;
-      },
-      requestWrite: async () => undefined,
-      isRevoked: () => false,
-      isRevokedNow: () => false,
-    };
-    const runtime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
-      },
-      owner,
-      profiles: profiles(),
-      journal: activeJournal,
+    const runtime = readOnlyRuntime(workspace, activeJournal, () => {
+      editApprovals++;
     });
     const nvidiaSelection = {
       accountId: "nvidia-account-31",
@@ -4273,23 +4237,8 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
   try {
     const activeJournal = await openJournal(join(temporary, "journal.sqlite"));
     journal = activeJournal;
-    const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => {
-        editApprovals++;
-        return undefined;
-      },
-      requestWrite: async () => undefined,
-      isRevoked: () => false,
-      isRevokedNow: () => false,
-    };
-    const runtime = new RuntimeFileExecutionOwner({
-      workspaceRoot: workspace,
-      policy: {
-        grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
-      },
-      owner,
-      profiles: profiles(),
-      journal: activeJournal,
+    const runtime = readOnlyRuntime(workspace, activeJournal, () => {
+      editApprovals++;
     });
     const moonshotSelection = {
       accountId: "moonshot-account-31",

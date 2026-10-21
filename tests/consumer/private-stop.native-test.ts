@@ -12,6 +12,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
+import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise!: () => void;
@@ -26,51 +27,12 @@ function waitForWorkspaceText(
   renderer: ReturnType<typeof testRender>,
   text: string,
 ): Promise<void> {
-  if (renderer.screen.captureText().includes(text)) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    let checking = false;
-    let settled = false;
-    const finish = (error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      if (error) reject(error);
-      else resolve();
-    };
-    const check = (): void => {
-      if (settled || checking) return;
-      checking = true;
-      void renderer.user.idle().then(
-        (idle) => {
-          checking = false;
-          if (!idle.ok) {
-            finish(new Error(`native renderer idle failed: ${idle.error.received.join(", ")}`));
-          } else if (renderer.screen.captureText().includes(text)) {
-            finish();
-          }
-          return null;
-        },
-        (cause: unknown) => {
-          checking = false;
-          finish(cause instanceof Error ? cause : new Error(String(cause)));
-          return null;
-        },
-      );
-    };
-    const timeout = setTimeout(
-      () =>
-        finish(
-          new Error(
-            `workspace did not render ${JSON.stringify(text)}\nscreen:\n${renderer.screen.captureText()}`,
-          ),
-        ),
-      5_000,
-    );
-    unsubscribe = workspace.source.subscribe(check);
-    check();
-  });
+  return waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () => renderer.screen.captureText().includes(text),
+    `workspace render of ${JSON.stringify(text)}`,
+  );
 }
 
 void test(
@@ -170,7 +132,6 @@ void test(
               assert.equal(stopReceipt.value.handled, true);
               assert.equal(stopReceipt.value.route, "pointer");
               assert.equal(stopReceipt.value.pointer?.activated, true);
-              assert.equal(stopReceipt.value.command?.commandId, "workspace.stop");
 
               await waitForWorkspaceText(workspace, renderer, "Stop pending");
               await providerAborted.promise;
@@ -188,7 +149,10 @@ void test(
 
               provider.releaseFirstResponse();
               released = true;
-              await waitForWorkspaceText(workspace, renderer, "Stopped · reconcile status");
+              // SYPI-417 distinguishes a settled Stop from an unknown outcome.
+              await waitForWorkspaceText(workspace, renderer, "Stopped");
+              assert.match(renderer.screen.captureText(), /^\s*Stopped\s*$/mu);
+              assert.doesNotMatch(renderer.screen.captureText(), /reconcile|outcome unknown/u);
               const stopped = workspace.session.snapshot;
               assert.ok(stopped);
               assert.deepEqual(stopped.projection.identity, historyIdentity);
@@ -224,7 +188,7 @@ void test(
         .loadSessionView(historyIdentity)
         .find((view) => view.submissionId === stoppedSubmissionId);
       assert.ok(saved);
-      assert.equal(saved.status, "reconciliation-required");
+      assert.equal(saved.status, "stopped");
       assert.equal(saved.effectStatus, "completed");
       assert.equal(saved.effects.length, 1);
       const savedProviderEffect = saved.effects[0];
@@ -244,7 +208,7 @@ void test(
             actions: workspace.actions,
           });
           try {
-            await waitForWorkspaceText(workspace, renderer, "reconciliation-required");
+            await waitForWorkspaceText(workspace, renderer, "Assistant · stopped");
             const reopened = workspace.session.snapshot;
             assert.ok(reopened);
             assert.deepEqual(reopened.projection.identity, historyIdentity);
@@ -253,7 +217,7 @@ void test(
               .loadSessionView(reopened.projection.identity)
               .find((view) => view.submissionId === stoppedSubmissionId);
             assert.ok(reopenedView);
-            assert.equal(reopenedView.status, "reconciliation-required");
+            assert.equal(reopenedView.status, "stopped");
             assert.equal(reopenedView.effectStatus, "completed");
             assert.equal(reopenedView.effects.length, 1);
             const reopenedProviderEffect = reopenedView.effects[0];

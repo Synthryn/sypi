@@ -31,6 +31,29 @@ const requestBody = {
   ],
 } satisfies ControlObject;
 
+function strictReadRequest() {
+  const body = structuredClone(requestBody);
+  const tool = body.tools[0];
+  if (!tool) throw new Error("read tool fixture is missing");
+  return {
+    ...body,
+    tools: [
+      {
+        ...tool,
+        function: {
+          ...tool.function,
+          parameters: {
+            ...tool.function.parameters,
+            required: ["path"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      },
+    ],
+  } satisfies ControlObject;
+}
+
 function novitaCompletion(message: ControlObject): Response {
   return new Response(
     JSON.stringify({
@@ -854,25 +877,7 @@ it("deepinfra service preserves selected identity and bounded tool output", asyn
 });
 
 it("deepseek service preserves fragmented thinking and selected origin", async () => {
-  const deepseekBody = {
-    ...requestBody,
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: "read",
-          description: "Read one admitted workspace file.",
-          parameters: {
-            type: "object",
-            properties: { path: { type: "string" } },
-            required: ["path"],
-            additionalProperties: false,
-          },
-          strict: true,
-        },
-      },
-    ],
-  } satisfies ControlObject;
+  const deepseekBody = strictReadRequest();
   const chunks = [
     event(
       chunk({
@@ -1037,25 +1042,7 @@ it("deepseek service preserves fragmented thinking and selected origin", async (
 });
 
 it("cerebras service preserves parsed reasoning and selected origin", async () => {
-  const cerebrasBody = {
-    ...requestBody,
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: "read",
-          description: "Read one admitted workspace file.",
-          parameters: {
-            type: "object",
-            properties: { path: { type: "string" } },
-            required: ["path"],
-            additionalProperties: false,
-          },
-          strict: true,
-        },
-      },
-    ],
-  } satisfies ControlObject;
+  const cerebrasBody = strictReadRequest();
   const chunks = [
     event(
       chunk({
@@ -1320,25 +1307,7 @@ it("cerebras service preserves parsed reasoning and selected origin", async () =
 });
 
 it("groq service preserves selected reasoning and fragmented tool identity", async () => {
-  const groqBody = {
-    ...requestBody,
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: "read",
-          description: "Read one admitted workspace file.",
-          parameters: {
-            type: "object",
-            properties: { path: { type: "string" } },
-            required: ["path"],
-            additionalProperties: false,
-          },
-          strict: true,
-        },
-      },
-    ],
-  } satisfies ControlObject;
+  const groqBody = strictReadRequest();
   const groqSelection = { ...selection, model: "qwen/qwen3.8-27b" };
   const frames = [
     event(

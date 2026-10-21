@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+test("suspicious assertions", () => {
+  expect(true).toBe(true);
+  expect(value).toEqual(value);
+  assert.equal(value, value);
+  assert.ok(true);
+  assert.strict(true);
+  expect(1).toBe(2);
+  const source = readFileSync("packages/runtime/src/main.ts", "utf8");
+  expect(source).toContain("start");
+  assert.ok(source.includes("start"));
+  assert.ok(/start/.test(source));
+  assert.match(source, /start/);
+  expect(xs.every(valid)).toBe(true);
+  assert.ok(ys.every(valid));
+  assert.strict(strictItems.every(valid));
+  for (const item of zs) {
+    expect(item).toBeDefined();
+  }
+  other.forEach((item) => assert.ok(item));
+});

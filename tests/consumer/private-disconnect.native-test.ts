@@ -37,54 +37,7 @@ import {
 } from "../../apps/tui/src/main.tsx";
 import { createProfileEditorPeer } from "../../apps/tui/src/profiles/catalog-peer.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-
-async function waitForWorkspace(
-  workspace: PrivateNativeWorkspace,
-  renderer: ReturnType<typeof testRender>,
-  ready: () => boolean,
-  description: string,
-): Promise<void> {
-  if (ready()) return;
-  await new Promise<void>((resolve, reject) => {
-    let checking = false;
-    let settled = false;
-    let unsubscribe: (() => void) | undefined;
-    const finish = (error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      if (error) reject(error);
-      else resolve();
-    };
-    const check = (): void => {
-      if (settled || checking) return;
-      checking = true;
-      void renderer.user.idle().then(
-        (idle) => {
-          checking = false;
-          if (!idle.ok) {
-            finish(new Error(`native renderer idle failed: ${idle.error.received.join(", ")}`));
-          } else if (ready()) {
-            finish();
-          }
-          return null;
-        },
-        (cause: unknown) => {
-          checking = false;
-          finish(cause instanceof Error ? cause : new Error(String(cause)));
-          return null;
-        },
-      );
-    };
-    const timeout = setTimeout(
-      () => finish(new Error(`${description} did not occur\n${renderer.screen.captureText()}`)),
-      5_000,
-    );
-    unsubscribe = workspace.source.subscribe(check);
-    check();
-  });
-}
+import { waitForNativeWorkspace as waitForWorkspace } from "../helpers/native-workspace.ts";
 
 function controlObject(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -135,6 +88,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
 
           const profileTab = renderer.screen.getByRole("button", { name: "Profiles" });
           assert.equal((await renderer.user.clickTarget(profileTab)).ok, true);
+          await waitForWorkspace(
+            workspace,
+            renderer,
+            () =>
+              renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
+                .disabled === false,
+            "connected profile editor load",
+          );
           const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
           assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
           assert.equal((await renderer.user.text("Create while connected")).ok, true);
@@ -146,7 +107,8 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
             renderer,
             () =>
               workspace.session.snapshot?.profile.id !== profileId &&
-              renderer.screen.getByRole("button", { name: "Save" }).node?.state.disabled === false,
+              renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
+                .disabled === false,
             "connected profile creation and load",
           );
           const selectedProfileId = workspace.session.snapshot?.profile.id;
@@ -176,7 +138,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
           assert.equal(workspace.session.snapshot?.connection, "disconnected");
 
           const offlineCreate = renderer.screen.getByRole("button", { name: "Create profile" });
-          const offlineSave = renderer.screen.getByRole("button", { name: "Save" });
+          const offlineSave = renderer.screen.getByRole("button", {
+            name: "Save ALL profile changes",
+          });
           const offlineDelete = renderer.screen.getByRole("button", { name: "Delete profile" });
           assert.equal(offlineCreate.node?.state.disabled, true);
           assert.equal(offlineSave.node?.state.disabled, true);
@@ -207,13 +171,20 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
           assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
           await renderer.user.idle();
           const preservedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
-          assert.equal(preservedComposer.node?.state.disabled, true);
+          // SYPI-77 disables submission routes, not local draft editing.
+          assert.equal(preservedComposer.node?.state.disabled, false);
           assert.match(renderer.screen.captureText(), /Keep this unsent message\./u);
           assert.match(renderer.screen.captureText(), /Disconnected · draft kept/u);
           assert.equal(
             renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
             true,
           );
+          assert.equal((await renderer.user.clickTarget(preservedComposer)).ok, true);
+          assert.equal((await renderer.user.text(" Offline edit.")).ok, true);
+          assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+          await renderer.user.idle();
+          assert.match(renderer.screen.captureText(), /Keep this unsent message\. Offline edit\./u);
+          assert.equal(provider.requests(), 0);
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
         } finally {
           renderer.dispose();
@@ -296,9 +267,11 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
     assert.equal(controlProjection.status, "applied");
     if (controlProjection.status !== "applied")
       throw new Error("target-control snapshot was rejected");
-    const controlApproval: PrivateRuntimeApproval = {
+    const controlApproval = {
       approvalId: "approval-controls",
       approvalBinding: "binding-controls",
+      operation: "edit",
+      principal: { kind: "model", provider: "responses", model: "private-fixture-model" },
       grantId: "grant-controls",
       path: "allowed/notes.txt",
       resourcePath: "allowed/notes.txt",
@@ -306,7 +279,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       replacementDigest: "sha256:replacement",
       replacement: "after\n",
       execution: controlExecution,
-    };
+    } satisfies PrivateRuntimeApproval;
     const controlStop = {
       identity: controlIdentity,
       submissionId: readySubmissionId,
@@ -384,8 +357,11 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
               !sendFrame(
                 encodeRpcNotification("runtime.session.terminal", {
                   submissionId,
+                  identity: { ...controlIdentity },
+                  execution: { ...controlExecution },
                   status: "completed",
                   text: completedText,
+                  snapshot: {},
                 }),
               )
             )
@@ -508,7 +484,6 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
           return response;
         },
         approvalPeer: createRemoteProfilePeer(observedConnection),
-        initialApproval: controlApproval,
         initialStopTarget: controlStop,
       });
       unsubscribeFrames = observedConnection.onFrame((frame) =>
@@ -526,19 +501,6 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       });
       assert.equal(renderer.native.acknowledgement.accepted, true);
       assert.equal(workspace.session.snapshot?.connection, "connected");
-      assert.equal(
-        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
-          .disabled,
-        false,
-      );
-      assert.equal(
-        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
-        false,
-      );
-      assert.equal(
-        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
-        false,
-      );
 
       const sessionTab = renderer.screen.getByRole("button", { name: "Session" });
       assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
@@ -547,8 +509,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       assert.equal((await renderer.user.text("Request one controlled stream.")).ok, true);
       const send = renderer.screen.getByRole("button", { name: "send" });
       assert.equal(send.node?.state.disabled, false);
-      assert.equal((await renderer.user.clickTarget(send)).ok, true);
-      assert.ok(workspaceSubmit);
+      const sent = await renderer.user.clickTarget(send);
+      assert.equal(sent.ok, true);
+      if (!sent.ok) throw new Error("controlled send interaction failed");
+      assert.equal(sent.value.pointer?.activated, true, renderer.screen.captureText());
+      assert.ok(
+        workspaceSubmit,
+        `send ${sent.value.command?.commandId}: ${renderer.screen.captureText()}`,
+      );
       await workspaceSubmit;
       await waitForWorkspace(
         workspace,
@@ -563,6 +531,19 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
         workspace.session.snapshot?.transcript.some(
           (entry) => entry.content === completedText && entry.status === "completed",
         ),
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
+          .disabled,
+        false,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
+        false,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+        false,
       );
 
       const sessionAfterReply = renderer.screen.getByRole("button", { name: "Session" });

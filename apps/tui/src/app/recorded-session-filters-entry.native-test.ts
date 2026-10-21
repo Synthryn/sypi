@@ -7,6 +7,7 @@ import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-p
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { parseRecordedSessionFilterPage } from "../../../../packages/runtime/src/sessions/recorded-session-filters.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
@@ -151,12 +152,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       await eventHandoff();
       assert.ok((await renderer.user.idle()).ok);
     }
-    async function click(role: "button" | "textbox" | "listitem", name: string) {
-      const receipt = await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }));
-      assert.ok(receipt.ok);
-      assert.equal(receipt.value.pointer?.activated, true);
-      await idle();
-    }
+    const { click, searchCommands } = createNativeJourney(renderer, idle);
     async function keyboardActivate(name: string) {
       const target = renderer.screen.getByRole("button", { name }).nodeId;
       for (let tabs = 0; tabs < 30 && renderer.screen.queryFocused() !== target; tabs++) {
@@ -219,10 +215,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       await click("textbox", "Message input");
       assert.ok((await renderer.user.text("retained filter draft")).ok);
       await idle();
-      await click("button", "Search");
-      await click("textbox", "Scoped search");
-      assert.ok((await renderer.user.fill("@commands Recorded identities")).ok);
-      await idle();
+      await searchCommands("Recorded identities");
       await click("listitem", "Recorded identities");
       if (mode === "full") await keyboardActivate("Filter recorded sessions");
       else await click("button", "Filter recorded sessions");

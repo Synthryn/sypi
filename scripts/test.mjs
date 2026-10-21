@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -956,37 +957,55 @@ async function main() {
     .packages?.["node_modules/vitest"]?.version;
   if (!pinnedVitestVersion || vitestPackage.version !== pinnedVitestVersion)
     fail("canonical root Vitest does not match the prepared lockfile pin");
-  const tempDir = mkdtempSync(join(tmpdir(), "sypi-selected-test-"));
-  const reportFile = join(tempDir, "vitest.json");
-  const inputReceiptFile = join(tempDir, "inputs.jsonl");
-  const preparedInputsFile = join(tempDir, "external-inputs.json");
-  const nativeToolsFile = join(tempDir, "native-tools.json");
-  writeFileSync(nativeToolsFile, JSON.stringify(nativeTools));
-  writeFileSync(preparedInputsFile, JSON.stringify([...preparedInputs, ...nativeTools]));
-  writeFileSync(
-    inputReceiptFile,
-    [...preparedInputs, ...nativeTools].map((item) => JSON.stringify(item)).join("\n") + "\n",
-  );
-  const selectedFiles = selected.map((entry) =>
-    relative(lane.root, entry.path).split(sep).join("/"),
-  );
-  const sourceDigest = createHash("sha256")
-    .update(
-      [...before]
-        .map(([path, digest]) => `${relative(ROOT, path)}:${digest}`)
-        .toSorted()
-        .join("\n"),
-    )
-    .digest("hex");
-
-  console.log(
-    `selected-test: repo=${ROOT} config=${relative(ROOT, lane.config)} runner=Vitest@${vitestPackage.version} node=${nodeVersion} native=${process.platform}/${process.arch};modules=${process.versions.modules};napi=${process.versions.napi};v8=${process.versions.v8}`,
-  );
-  console.log(
-    `selected-test: files=${selected.map((entry) => entry.pathFromRoot).join(", ")} case=${caseName ?? "all required cases"} workers=1 process-scope=${processScope} deadline=${deadlineMs}ms input=${sourceDigest}`,
-  );
-
+  // Leave room for fixture subdirectories and Darwin's 104-byte socket paths.
+  const systemTemp = realpathSync(tmpdir());
+  let tempBase = systemTemp;
+  let tempDir;
   try {
+    if (Buffer.byteLength(join(systemTemp, "sypi-t-XXXXXX", "tmp")) > 40) {
+      tempBase = "/tmp";
+      tempBase = realpathSync(tempBase);
+    }
+    tempDir = mkdtempSync(join(tempBase, "sypi-t-"));
+  } catch (error) {
+    throw new Error(
+      `selected-test: cannot create private temporary storage at ${tempBase}; child temp paths must fit the 40-byte socket constraint; provide a writable canonical short TMPDIR or writable /tmp: ${error.message}`,
+      { cause: error },
+    );
+  }
+  let primaryError;
+  try {
+    const childTemp = join(tempDir, "tmp");
+    mkdirSync(childTemp, { mode: 0o700 });
+    const reportFile = join(tempDir, "vitest.json");
+    const inputReceiptFile = join(tempDir, "inputs.jsonl");
+    const preparedInputsFile = join(tempDir, "external-inputs.json");
+    const nativeToolsFile = join(tempDir, "native-tools.json");
+    writeFileSync(nativeToolsFile, JSON.stringify(nativeTools));
+    writeFileSync(preparedInputsFile, JSON.stringify([...preparedInputs, ...nativeTools]));
+    writeFileSync(
+      inputReceiptFile,
+      [...preparedInputs, ...nativeTools].map((item) => JSON.stringify(item)).join("\n") + "\n",
+    );
+    const selectedFiles = selected.map((entry) =>
+      relative(lane.root, entry.path).split(sep).join("/"),
+    );
+    const sourceDigest = createHash("sha256")
+      .update(
+        [...before]
+          .map(([path, digest]) => `${relative(ROOT, path)}:${digest}`)
+          .toSorted()
+          .join("\n"),
+      )
+      .digest("hex");
+
+    console.log(
+      `selected-test: repo=${ROOT} config=${relative(ROOT, lane.config)} runner=Vitest@${vitestPackage.version} node=${nodeVersion} native=${process.platform}/${process.arch};modules=${process.versions.modules};napi=${process.versions.napi};v8=${process.versions.v8}`,
+    );
+    console.log(
+      `selected-test: files=${selected.map((entry) => entry.pathFromRoot).join(", ")} case=${caseName ?? "all required cases"} workers=1 process-scope=${processScope} deadline=${deadlineMs}ms input=${sourceDigest}`,
+    );
+
     if (performance.now() >= deadlineAt) fail("deadline elapsed before runner setup completed");
     const child = await runChild(
       process.execPath,
@@ -1007,6 +1026,9 @@ async function main() {
         cwd: ROOT,
         env: {
           ...process.env,
+          TMPDIR: childTemp,
+          TMP: childTemp,
+          TEMP: childTemp,
           SYPI_SELECTED_CONFIG: lane.config,
           SYPI_SELECTED_RUNNER_KIND: runnerKind,
           SYPI_SELECTED_NATIVE_TOOLS: nativeToolsFile,
@@ -1107,11 +1129,26 @@ async function main() {
       console.log(
         `selected-test: native-tool-startup scope=observed-node-loads-forks-and-threads;not-os-sandbox sha256=${inputReceipt.digest} events=${JSON.stringify(inputReceipt.bootstrap)} threadRetirement=${JSON.stringify(inputReceipt.threadRetirement)}`,
       );
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-    if (performance.now() > deadlineAt)
-      fail(`report or teardown exceeded ${deadlineMs}ms deadline`);
+  } catch (error) {
+    primaryError = error;
   }
+  const cleanupErrors = [];
+  try {
+    rmSync(tempDir, { recursive: true, force: true });
+    console.log(`selected-test: temp-root ${JSON.stringify({ path: tempDir, removed: true })}`);
+  } catch (error) {
+    cleanupErrors.push(
+      new Error(`cannot remove temp root ${tempDir}: ${error.message}`, { cause: error }),
+    );
+  }
+  if (performance.now() > deadlineAt)
+    cleanupErrors.push(new Error(`report or teardown exceeded ${deadlineMs}ms deadline`));
+  if (cleanupErrors.length > 0) {
+    const message = `selected-test: teardown failed: ${cleanupErrors.map((error) => error.message).join("; ")}`;
+    if (primaryError) console.error(message);
+    else throw new AggregateError(cleanupErrors, message);
+  }
+  if (primaryError) throw primaryError;
 }
 
 main().catch((error) => {

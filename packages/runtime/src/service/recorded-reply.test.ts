@@ -1,65 +1,16 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  connectPrivateLocalService,
-  type PrivateLocalConnection,
-} from "../../../client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { openJournal } from "../storage/journal.ts";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
-import { startPrivateRuntimeApplication } from "./application.ts";
 
 it("recorded reply preview reads only the selected canonical admission", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-recorded-reply-"));
-  const stateDirectory = join(root, "state");
-  const workspaceDirectory = join(root, "workspace");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspaceDirectory);
-  let providerCalls = 0;
-  const application = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    provider: {
-      kind: "generate-content",
-      label: "Offline provider",
-      credentialReference: "offline-account",
-      modelReference: "offline-binding",
-      selection: { accountId: "offline-account", apiKey: "dummy-key", model: "offline-model" },
-      maxOutputTokens: 64,
-      fetcher: async () => {
-        providerCalls++;
-        throw new Error("preview must not call provider");
-      },
-    },
-  });
-  const connections: PrivateLocalConnection[] = [];
-  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
-  let request = 0;
-  async function connect(principal: "user" | "model" | "plugin") {
-    const connection = await connectPrivateLocalService({
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths[principal],
-    });
-    connections.push(connection);
-    return connection;
-  }
-  async function rpc(connection: PrivateLocalConnection, params: ControlObject) {
-    return parseRpcEnvelope(
-      await connection.sendFrame(
-        encodeRpcRequest("client.session.recorded.preview", `preview-${++request}`, params),
-      ),
-    );
-  }
+  const service = await recordedServiceFixture("recorded-reply", "client.session.recorded.preview");
+  const { stateDirectory, workspaceDirectory, journal, connect, rpc, peer } = service;
   try {
     const user = await connect("user");
-    const peer = createRemoteProfilePeer(user);
-    const workspace = await peer.openWorkspace();
     const identity = {
-      ...workspace.runtime.projection.identity,
+      ...service.identity,
       sessionId: "recorded-deleted-profile",
     };
     const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
@@ -172,11 +123,7 @@ it("recorded reply preview reads only the selected canonical admission", async (
       submissionId: null,
       text: null,
     });
-    expect(providerCalls).toBe(0);
   } finally {
-    await journal.close();
-    for (const connection of connections) await connection.close();
-    await application.close();
-    rmSync(root, { recursive: true, force: true });
+    await service.close();
   }
 });

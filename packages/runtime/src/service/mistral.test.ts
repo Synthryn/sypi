@@ -1,3 +1,4 @@
+import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,11 +13,7 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -36,13 +33,6 @@ interface CapturedRequest {
 
 let nextRequestId = 0;
 
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
-}
-
 function event(value: ControlObject): string {
   return `data: ${JSON.stringify(value)}\n\n`;
 }
@@ -61,13 +51,6 @@ function stream(chunks: readonly ControlObject[]): Response {
   return new Response([...chunks.map(event), "data: [DONE]\n\n"].join(""), {
     headers: { "content-type": "text/event-stream; charset=utf-8" },
   });
-}
-
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
-  }
-  return envelope.result;
 }
 
 async function rpc(

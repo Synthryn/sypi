@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
-import { encodeRpcResponse, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
-import type { ControlValue } from "../../protocol/src/session-contract.ts";
-import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
+import { scriptedRemotePeer } from "../../../tests/helpers/remote-peer-transport.ts";
 import { parseRecordedMessagePage } from "../../runtime/src/sessions/recorded-messages.ts";
 
 it("remote peer validates recorded message identity chunks and continuation", async () => {
@@ -23,32 +21,26 @@ it("remote peer validates recorded message identity chunks and continuation", as
     cursor: "signed-current",
     nextCursor: null,
   };
-  let result: ControlValue = available;
-  let wrongResponseId = false;
-  const peer = createRemoteProfilePeer({
-    sendFrame: async (frame) => {
-      const request = parseRpcEnvelope(frame);
-      if (request.kind !== "request") throw new Error("expected request");
-      expect(request.method).toBe("client.session.recorded.messages.page");
-      expect(request.params).toEqual({
-        sessionId: "saved",
-        submissionId: "saved-request",
-        cursor: "signed-current",
-      });
-      return encodeRpcResponse(wrongResponseId ? "foreign" : request.id, { result });
-    },
-    onFrame: () => () => {},
-    close: async () => {},
-  });
+  const { peer, response, requests } = scriptedRemotePeer(available);
   const read = () =>
     peer.pageRecordedMessages?.(identity, {
       submissionId: "saved-request",
       cursor: "signed-current",
     });
   expect(await read()).toEqual(available);
+  expect(requests).toEqual([
+    {
+      method: "client.session.recorded.messages.page",
+      params: {
+        sessionId: "saved",
+        submissionId: "saved-request",
+        cursor: "signed-current",
+      },
+    },
+  ]);
   const invalidUnicode = { ...available, messages: [{ ...part, text: "\ud800" }] };
   expect(parseRecordedMessagePage(invalidUnicode)).toBeUndefined();
-  result = invalidUnicode;
+  response.result = invalidUnicode;
   await expect(read()).rejects.toThrow("recorded messages unavailable");
   for (const invalid of [
     { ...available, identity: { ...identity, runtimeId: "foreign" } },
@@ -89,10 +81,10 @@ it("remote peer validates recorded message identity chunks and continuation", as
     { ...available, raw: "private" },
     { ...available, status: "unavailable" },
   ]) {
-    result = invalid;
+    response.result = invalid;
     await expect(read()).rejects.toThrow("invalid recorded messages");
   }
-  result = {
+  response.result = {
     identity,
     status: "unavailable",
     submissionId: null,
@@ -102,7 +94,17 @@ it("remote peer validates recorded message identity chunks and continuation", as
     cursor: null,
     nextCursor: null,
   };
-  expect(await read()).toEqual(result);
-  wrongResponseId = true;
+  expect(await read()).toEqual(response.result);
+  response.wrongId = true;
   await expect(read()).rejects.toThrow("recorded messages unavailable");
+  expect(requests).toEqual(
+    Array.from({ length: 22 }, () => ({
+      method: "client.session.recorded.messages.page",
+      params: {
+        sessionId: "saved",
+        submissionId: "saved-request",
+        cursor: "signed-current",
+      },
+    })),
+  );
 });

@@ -43,6 +43,104 @@ is unavailable on Windows. External closures verify reviewed input identities,
 not closure completeness. Do not substitute `npm test` or broad Vitest for a
 literal selection or broaden a failed/unavailable selection into a suite run.
 
+`npm run lint:tests` reports advisory constant/self-comparison assertions,
+production-source spelling checks, and potentially empty universal assertions.
+Pass literal test paths with `npm run lint:tests -- path/to/example.test.ts`;
+without paths it selects tracked and untracked, non-ignored `.test.ts`,
+`.test.mjs`, `.native-test.ts`, and `.native-test.mjs` files using
+`git ls-files -co --exclude-standard`, excluding dot directories, dependencies,
+build output, and fixtures. The summary reports Oxlint's actual linted count;
+incomplete input processing is a tool failure.
+Findings exit zero, independently of `--deny-warnings`; parser, plugin, config,
+and missing-input failures remain blocking. Required `npm run lint` is unchanged.
+This separate lane uses Oxlint's installed JS-plugin API (currently alpha);
+its parsed fixture tests guard compatibility during dependency updates.
+
+For a genuine generated-output/compiler/serializer/text-hygiene contract or
+valid empty-set invariant, place `// test-lint-allow <rule>: <specific reason>`
+immediately before the flagged assertion/loop. Rule names are
+`constant-assertion`, `source-spelling`, and `vacuous-universal`. Non-source
+artifacts (`.json`, `.md`) and `dist`/`generated`/`fixtures` output are not
+source-spelling findings. Relative paths and `new URL(..., import.meta.url)`
+are resolved against the test directory. Templates with source-root segments
+and literal `join`/`resolve` segments are recognized. For joined paths, unknown
+roots such as `join(tmpDir, ...)` are exempt; supported roots are uninitialized
+`root`, `repoRoot`, `repositoryRoot`, `projectRoot`, `process.cwd()`, and resolvable
+literal initializers. `__dirname`, `dirname(fileURLToPath(import.meta.url))`, and
+`fileURLToPath(new URL("./a.ts", import.meta.url))` resolve against the test file.
+`mkdtemp`/`mkdtempSync`/`tmpdir`-derived roots are treated as non-repository paths.
+These syntactic review prompts are not proof: aliases/dynamic paths, mutable
+tables, and indirect helper preconditions can be missed or misclassified.
+Non-empty literal tables (including TypeScript assertions) without spreads
+and `Array.from({length: N})` with literal positive N are accepted as non-empty.
+Equality against a literal object with at least one explicit property also
+establishes non-empty `Object.values`/`Object.keys`/`Object.entries` observations.
+Add truth-asserting helper names to each rule's `assertionFunctionNames` in
+`scripts/test-lint/config.json`: the first argument is treated as asserted truth,
+like `assert.ok`, in all three rules. For example, `verify(true)` is constant
+and `verify(xs.every(f))` is universal; a helper taking a message or an expected
+failure is not suitable. Helpers guaranteeing their first argument's non-empty
+observations belong in `vacuous-universal`'s `nonEmptyAssertionFunctionNames`.
+Do not add fake expectations or weaken tests to silence findings.
+The root required lint's explicit path list intentionally stays unchanged;
+checker maintenance uses
+`node node_modules/oxlint/bin/oxlint --type-aware --deny-warnings scripts/test-lint`
+and the checker fixture test step in CI.
+
+The supervisor gives its child a private canonical `tmp` subdirectory, separate
+from its control files, through `TMPDIR`, `TMP`, and `TEMP`. It uses the canonical
+system temp directory when the resulting child path is at most 40 bytes,
+otherwise canonical `/tmp`, leaving room for Unix sockets. An unavailable short
+temp root fails with the path and writable-directory guidance. The entire root
+is removed during bounded teardown on success or failure; `selected-test: temp-root`
+records its path and removal. Teardown failures are reported alongside any
+primary failure, not in place of it.
+Tests need not set `TMPDIR=/tmp` or canonicalize the supervisor-provided root.
+This does not shorten arbitrary socket names or change unsupervised runners.
+
+### Supervisor self-tests
+
+`scripts/test.test.mjs` uses Node's built-in runner. Its product-setup cases
+require `SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS`, not just the ordinary runner's
+`SYPI_TEST_EXTERNAL_INPUTS`. For the exact isolation case that CI runs, prepare
+the installed, lockfile-pinned Vitest test API identity:
+
+```sh
+node --input-type=module - <<'NODE'
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+const id = realpathSync("node_modules/vitest/dist/index.js");
+writeFileSync("/tmp/sypi-vitest-inputs.json", JSON.stringify([
+  { id, sha256: createHash("sha256").update(readFileSync(id)).digest("hex") },
+]));
+NODE
+SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS=/tmp/sypi-vitest-inputs.json \
+  node --test --test-concurrency=1 \
+  --test-name-pattern='^runs only the literal selected file and case; lifecycle code stays out$' \
+  scripts/test.test.mjs
+```
+
+Use an outer 120-second deadline for self-test commands. CI prepares that
+manifest in `RUNNER_TEMP`, after preparing the private SDK and installing
+dependencies, and runs the literal case above plus
+`selected runner supplies a canonical short private temp root and removes it on success and failure`,
+which needs no reviewed external inputs—not the entire self-test file.
+Other selected product cases may require additional reviewed external inputs
+in the manifest.
+
+The named native-tool self-tests additionally require prepared Node **22.23.2**
+and both `SYPI_SUPERVISOR_TEST_NATIVE_TOOL_JS_INPUTS` and
+`SYPI_SUPERVISOR_TEST_NATIVE_TOOL_INPUTS`. Each is a reviewed JSON array of
+`{ "id": "<absolute canonical file path>", "sha256": "<lowercase SHA-256>" }`.
+The first must cover the complete external JS/package input closure of the
+prepared Vitest tool; the second lists its exact prepared `.node` addons.
+These are separate from the product-setup manifest. Hash the actual prepared
+files after reviewing their closure; do not infer admission from a failed
+load or install/build missing artifacts inside the test command. The named
+route checks startup loads, forks, threads, and frozen identities; the
+ordinary CI isolation manifest alone cannot qualify these cases. Missing
+preparation is a failed prerequisite, not a skip or consolidation regression.
+
 ## Continuous integration
 
 Pull requests and `sypi/reworkv2` pushes run the same bounded Linux checks on

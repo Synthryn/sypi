@@ -55,3 +55,25 @@ The caller enforces a 180-second outer deadline, isolates HOME/TMPDIR, and binds
 source, emitted output, package/native hashes, and cleanup to the candidate.
 Headless disposal does not prove physical terminal restoration or other-host
 support.
+
+## Private runtime fixtures
+
+Private-runtime fixtures create temporary state beneath `realpathSync(tmpdir())`;
+the private store rejects symlinked path ancestors, including macOS `/tmp`.
+Destination, Stop and disconnect scenarios share `tests/helpers/native-workspace.ts`
+to wait for source notifications and settled native rendering with a bounded
+diagnostic, re-checking notifications received during an in-flight render check.
+Assert semantic interaction targets and runtime effects rather than generated
+command IDs, which may change between rendered frames.
+
+Discard completes the guarded whole-profile editor lifetime: require a null draft
+guard and the restored configured destination, then reopen the editor and verify
+the saved follow source (SYPI-479). Wait for the connected editor to load before
+editing or creating profiles; native input completion does not acknowledge remote
+loading.
+
+A settled Stop with known effects renders `Stopped` and persists `stopped`, while
+the transcript labels its cancelled entry `Assistant · stopped` (SYPI-417,
+SYPI-486). Unknown effects must remain visibly distinct. The Stop consumer also
+checks pending acknowledgement, abort delivery, unchanged file bytes, preserved
+draft, original effect receipts, and reopen without producer replay.

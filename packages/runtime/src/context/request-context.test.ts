@@ -356,88 +356,89 @@ async function readJournalSubmission(
   }
 }
 
-it("instructions and prior conversation reach admitted provider requests", async () => {
-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-context-"));
-  const instructions = "Use the saved concise style.";
-  const fileText = "captured file output";
-  const fileRevision = `sha256:${createHash("sha256").update(fileText).digest("hex")}`;
-  const toolResult = {
-    status: "completed",
-    operation: "read",
-    text: fileText,
-    revision: fileRevision,
-  };
-  const expectedInputs = {
-    responses: [
-      { role: "user", content: "first question" },
-      {
-        id: "responses-1-call-item",
-        type: "function_call",
-        call_id: "provider-read-call",
-        name: "read",
-        arguments: JSON.stringify({ path: "allowed/notes.txt" }),
-      },
-      {
-        type: "function_call_output",
-        call_id: "provider-read-call",
-      },
-      {
-        id: "responses-2-message",
-        type: "message",
-        status: "completed",
-        role: "assistant",
-        content: [{ type: "output_text", text: "answer-1", annotations: [] }],
-      },
-      { role: "user", content: "second question" },
-    ],
-    messages: [
-      { role: "user", content: "first question" },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool_use",
-            id: "provider-read-call",
-            name: "read",
-            input: { path: "allowed/notes.txt" },
-          },
-        ],
-      },
-      {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "provider-read-call",
-          },
-        ],
-      },
-      { role: "assistant", content: [{ type: "text", text: "answer-1" }] },
-      { role: "user", content: "second question" },
-    ],
-    "generate-content": [
-      { role: "user", parts: [{ text: "first question" }] },
-      {
-        role: "model",
-        parts: [
-          { functionCall: { name: "read", args: { path: "allowed/notes.txt" } } },
-          { functionCall: { name: "read", args: { path: "allowed/notes.txt" } } },
-        ],
-      },
-      {
-        role: "user",
-        parts: [
-          { functionResponse: { name: "read", response: toolResult } },
-          { functionResponse: { name: "read", response: toolResult } },
-        ],
-      },
-      { role: "model", parts: [{ text: "answer-1" }] },
-      { role: "user", parts: [{ text: "second question" }] },
-    ],
-  } satisfies Record<Format, readonly ControlValue[]>;
+it.each(["responses", "messages", "generate-content"] as const)(
+  "%s instructions and prior conversation reach admitted provider requests",
+  async (format) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-context-"));
+    const instructions = "Use the saved concise style.";
+    const fileText = "captured file output";
+    const fileRevision = `sha256:${createHash("sha256").update(fileText).digest("hex")}`;
+    const toolResult = {
+      status: "completed",
+      operation: "read",
+      text: fileText,
+      revision: fileRevision,
+    };
+    const expectedInputs = {
+      responses: [
+        { role: "user", content: "first question" },
+        {
+          id: "responses-1-call-item",
+          type: "function_call",
+          call_id: "provider-read-call",
+          name: "read",
+          arguments: JSON.stringify({ path: "allowed/notes.txt" }),
+        },
+        {
+          type: "function_call_output",
+          call_id: "provider-read-call",
+        },
+        {
+          id: "responses-2-message",
+          type: "message",
+          status: "completed",
+          role: "assistant",
+          content: [{ type: "output_text", text: "answer-1", annotations: [] }],
+        },
+        { role: "user", content: "second question" },
+      ],
+      messages: [
+        { role: "user", content: "first question" },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "provider-read-call",
+              name: "read",
+              input: { path: "allowed/notes.txt" },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "provider-read-call",
+            },
+          ],
+        },
+        { role: "assistant", content: [{ type: "text", text: "answer-1" }] },
+        { role: "user", content: "second question" },
+      ],
+      "generate-content": [
+        { role: "user", parts: [{ text: "first question" }] },
+        {
+          role: "model",
+          parts: [
+            { functionCall: { name: "read", args: { path: "allowed/notes.txt" } } },
+            { functionCall: { name: "read", args: { path: "allowed/notes.txt" } } },
+          ],
+        },
+        {
+          role: "user",
+          parts: [
+            { functionResponse: { name: "read", response: toolResult } },
+            { functionResponse: { name: "read", response: toolResult } },
+          ],
+        },
+        { role: "model", parts: [{ text: "answer-1" }] },
+        { role: "user", parts: [{ text: "second question" }] },
+      ],
+    } satisfies Record<Format, readonly ControlValue[]>;
 
-  try {
-    for (const format of ["responses", "messages", "generate-content"] as const) {
+    try {
       const stateDirectory = join(temporary, format, "state");
       const workspaceDirectory = join(temporary, format, "workspace");
       mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
@@ -741,8 +742,15 @@ it("instructions and prior conversation reach admitted provider requests", async
         await close(mismatchClient, mismatchApplication);
         await close(recoveryClient, recoveryApplication);
       }
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
     }
+  },
+);
 
+it("legacy context refuses continuation without recording effects", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-legacy-context-"));
+  try {
     const legacyStateDirectory = join(temporary, "legacy", "state");
     const legacyWorkspaceDirectory = join(temporary, "legacy", "workspace");
     mkdirSync(legacyStateDirectory, { recursive: true, mode: 0o700 });
@@ -845,7 +853,14 @@ it("instructions and prior conversation reach admitted provider requests", async
       await close(legacyClient, legacyApplication);
       await close(legacyReopenedClient, legacyReopenedApplication);
     }
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
+it("oversized saved context refuses continuation without truncation", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-capacity-context-"));
+  try {
     const capacityStateDirectory = join(temporary, "capacity", "state");
     const capacityWorkspaceDirectory = join(temporary, "capacity", "workspace");
     mkdirSync(capacityStateDirectory, { recursive: true, mode: 0o700 });

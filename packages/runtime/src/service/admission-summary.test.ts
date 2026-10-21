@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -23,7 +23,7 @@ import { requestContributor } from "../usage/contributors.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 it("private admission metadata remains scoped and cannot authorize work", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-admission-metadata-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-metadata-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
-import { encodeRpcResponse, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
-import type { ControlValue } from "../../protocol/src/session-contract.ts";
-import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
+import { scriptedRemotePeer } from "../../../tests/helpers/remote-peer-transport.ts";
 import { parseRecordedAdmissionPage } from "../../runtime/src/sessions/recorded-admissions.ts";
 
 it("remote peer validates recorded admission pages and continuation identity", async () => {
@@ -19,21 +17,15 @@ it("remote peer validates recorded admission pages and continuation identity", a
     nextCursor: "next",
     metadataTiming: "current-records",
   };
-  let result: ControlValue = page;
-  let wrongResponseId = false;
-  const peer = createRemoteProfilePeer({
-    sendFrame: async (frame) => {
-      const request = parseRpcEnvelope(frame);
-      if (request.kind !== "request") throw new Error("expected request");
-      expect(request.method).toBe("client.session.recorded.admissions.page");
-      expect(request.params).toEqual({ sessionId: "saved", cursor: "current" });
-      return encodeRpcResponse(wrongResponseId ? "foreign" : request.id, { result });
-    },
-    onFrame: () => () => {},
-    close: async () => {},
-  });
+  const { peer, response, requests } = scriptedRemotePeer(page);
   const read = () => peer.pageRecordedAdmissions?.(identity, "current");
   expect(await read()).toEqual(page);
+  expect(requests).toEqual([
+    {
+      method: "client.session.recorded.admissions.page",
+      params: { sessionId: "saved", cursor: "current" },
+    },
+  ]);
   for (const invalid of [
     ...["runtimeId", "historyId", "sessionId"].map((key) => ({
       ...page,
@@ -64,20 +56,25 @@ it("remote peer validates recorded admission pages and continuation identity", a
       })),
     },
   ]) {
-    result = invalid;
+    response.result = invalid;
     await expect(read()).rejects.toThrow("invalid recorded admissions");
   }
-  result = { ...page, admissions: [], nextCursor: null };
-  expect(await read()).toEqual(result);
-  wrongResponseId = true;
-  await expect(read()).rejects.toThrow("recorded admissions unavailable");
-  wrongResponseId = false;
+  response.result = { ...page, admissions: [], nextCursor: null };
+  expect(await read()).toEqual(response.result);
+  response.result = page;
+  response.wrongId = true;
+  await expect(read()).rejects.toThrow(/^recorded admissions unavailable$/u);
+  response.wrongId = false;
+  response.remoteError = true;
+  await expect(read()).rejects.toThrow(/^recorded admissions unavailable$/u);
+  response.remoteError = false;
+  expect(await read()).toEqual(page);
   for (const invalid of [
     { ...page, identity: { ...identity, sessionId: "\ud800" } },
     { ...page, admissions: [{ ...row, profileId: "\ud800" }] },
   ]) {
     expect(parseRecordedAdmissionPage(invalid)).toBeUndefined();
-    result = invalid;
+    response.result = invalid;
     await expect(read()).rejects.toThrow("recorded admissions unavailable");
   }
   expect(
@@ -85,5 +82,11 @@ it("remote peer validates recorded admission pages and continuation identity", a
   ).toBeDefined();
   await expect(peer.pageRecordedAdmissions?.({ ...identity, sessionId: "\ud800" })).rejects.toThrow(
     "invalid recorded admission selection",
+  );
+  expect(requests).toEqual(
+    Array.from({ length: 27 }, () => ({
+      method: "client.session.recorded.admissions.page",
+      params: { sessionId: "saved", cursor: "current" },
+    })),
   );
 });

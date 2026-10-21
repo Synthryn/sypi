@@ -251,47 +251,71 @@ it("StepFun aborted transport reports cancellation without another request", asy
 it("StepFun reflection refusals remove contaminated fields and raw events including fragmented reasoning and tools", async () => {
   const split = Math.floor(selection.apiKey.length / 2);
   const cases = [
-    [
-      chunk({ reasoning: selection.apiKey.slice(0, split) }),
-      chunk({ reasoning: selection.apiKey.slice(split) }, "stop", 2),
-    ],
-    [chunk({ content: selection.apiKey }, "stop")],
-    [
-      chunk({
-        tool_calls: [
+    {
+      field: "fragmented reasoning",
+      retainsUsage: true,
+      events: [
+        chunk({ reasoning: selection.apiKey.slice(0, split) }),
+        chunk({ reasoning: selection.apiKey.slice(split) }, "stop", 2),
+      ],
+    },
+    { field: "text", retainsUsage: false, events: [chunk({ content: selection.apiKey }, "stop")] },
+    {
+      field: "fragmented tool arguments",
+      retainsUsage: true,
+      events: [
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: "call",
+              type: "function",
+              function: { name: "read", arguments: '{"path":"' + selection.apiKey.slice(0, split) },
+            },
+          ],
+        }),
+        chunk(
           {
-            index: 0,
-            id: "call",
-            type: "function",
-            function: { name: "read", arguments: '{"path":"' + selection.apiKey.slice(0, split) },
+            tool_calls: [
+              { index: 0, function: { arguments: selection.apiKey.slice(split) + '"}' } },
+            ],
           },
-        ],
-      }),
-      chunk(
-        {
-          tool_calls: [{ index: 0, function: { arguments: selection.apiKey.slice(split) + '"}' } }],
-        },
-        "tool_calls",
-        2,
-      ),
-    ],
-    [{ ...chunk({ content: "safe" }, "stop"), metadata: { reflected: selection.apiKey } }],
-    [{ error: { code: selection.apiKey, message: selection.apiKey } }],
-    [{ ...chunk({ content: "safe" }, "stop"), usage: { reflected: selection.apiKey } }],
-  ] satisfies ControlObject[][];
-  for (const [index, events] of cases.entries()) {
+          "tool_calls",
+          2,
+        ),
+      ],
+    },
+    {
+      field: "metadata",
+      retainsUsage: false,
+      events: [
+        { ...chunk({ content: "safe" }, "stop"), metadata: { reflected: selection.apiKey } },
+      ],
+    },
+    {
+      field: "provider error",
+      retainsUsage: false,
+      events: [{ error: { code: selection.apiKey, message: selection.apiKey } }],
+    },
+    {
+      field: "usage",
+      retainsUsage: false,
+      events: [{ ...chunk({ content: "safe" }, "stop"), usage: { reflected: selection.apiKey } }],
+    },
+  ] satisfies { field: string; retainsUsage: boolean; events: ControlObject[] }[];
+  for (const { field, events, retainsUsage } of cases) {
     const result = await requestChatCompletions({ selection, service: "stepfun", body }, async () =>
       stream(events),
     );
-    expect(result).toMatchObject({
+    expect(result, field).toMatchObject({
       status: "unknown",
       text: "",
       events: [],
       toolCalls: [],
       error: { reason: "credential-reflected-in-response" },
     });
-    expect(result.usage).toEqual(
-      index === 0 || index === 2
+    expect(result.usage, field).toEqual(
+      retainsUsage
         ? { prompt_tokens: 4, cached_tokens: 2, completion_tokens: 2, total_tokens: 6 }
         : null,
     );
