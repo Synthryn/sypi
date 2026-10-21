@@ -12,7 +12,6 @@ import { spawnSync } from "node:child_process";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
@@ -20,14 +19,6 @@ import { searchFileRange } from "../tools/file-search.ts";
 import { createOriginalStore } from "./originals.ts";
 
 it("stored original FIFO refuses without replay or an unresolved read", () => {
-  const originalsModule = process.env["SYPI_ORIGINALS_COMPILED_MODULE"];
-  const journalModule = process.env["SYPI_JOURNAL_COMPILED_MODULE"];
-  const searchModule = process.env["SYPI_FILE_SEARCH_COMPILED_MODULE"];
-  if (!originalsModule || !journalModule || !searchModule) {
-    throw new Error(
-      "FIFO regression requires prepared compiled originals, journal and search modules",
-    );
-  }
   const root = mkdtempSync(join(tmpdir(), "sypi-originals-fifo-"));
   try {
     const childPath = join(root, "read-original.mjs");
@@ -39,9 +30,9 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { createOriginalStore } from ${JSON.stringify(pathToFileURL(originalsModule).href)};
-import { openJournal } from ${JSON.stringify(pathToFileURL(journalModule).href)};
-import { searchFileRange } from ${JSON.stringify(pathToFileURL(searchModule).href)};
+import { createOriginalStore } from ${JSON.stringify(new URL("./originals.ts", import.meta.url).href)};
+import { openJournal } from ${JSON.stringify(new URL("../storage/journal.ts", import.meta.url).href)};
+import { searchFileRange } from ${JSON.stringify(new URL("../tools/file-search.ts", import.meta.url).href)};
 const root = ${JSON.stringify(root)};
 const scope = {
   identity: { runtimeId: "runtime-original", historyId: "history-original", sessionId: "session-original" },
@@ -92,7 +83,7 @@ try {
 process.stdout.write("original-fifo-refused\\n");
 `,
     );
-    const child = spawnSync(process.execPath, [childPath], {
+    const child = spawnSync(process.execPath, ["--experimental-strip-types", childPath], {
       timeout: 5000,
       killSignal: "SIGKILL",
       maxBuffer: 16 * 1024,

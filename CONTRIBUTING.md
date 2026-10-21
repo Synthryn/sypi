@@ -43,6 +43,12 @@ is unavailable on Windows. External closures verify reviewed input identities,
 not closure completeness. Do not substitute `npm test` or broad Vitest for a
 literal selection or broaden a failed/unavailable selection into a suite run.
 
+Runtime child-process tests import checkout `.ts` sources using
+`new URL(relativePath, import.meta.url)` and Node's `--experimental-strip-types`,
+as in `packages/runtime/src/main.test.ts`. FIFO originals regressions use this
+route too; no separately compiled modules or module-path environment variables
+are required.
+
 `npm run lint:tests` reports advisory constant/self-comparison assertions,
 production-source spelling checks, and potentially empty universal assertions.
 Pass literal test paths with `npm run lint:tests -- path/to/example.test.ts`;
