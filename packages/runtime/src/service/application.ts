@@ -889,7 +889,14 @@ function assertProviderMetadataSecretFree(providers: readonly PrivateRuntimeProv
     .filter((key) => key.length > 0);
   for (const provider of providers) {
     const metadata = [provider.label, provider.credentialReference, provider.modelReference];
-    if (apiKeys.some((apiKey) => metadata.some((value) => value.includes(apiKey))))
+    const published = JSON.stringify(metadata);
+    if (
+      apiKeys.some(
+        (apiKey) =>
+          reflectsSelectedCredential(published, apiKey) ||
+          metadata.some((value) => reflectsSelectedCredential(value, apiKey)),
+      )
+    )
       throw new TypeError("private runtime provider metadata must not contain credential bytes");
   }
 }
