@@ -80,3 +80,7 @@ See the [GMI Cloud LLM API reference](https://docs.gmicloud.ai/inference-engine/
 and tool schemas over the private loopback HTTP transport. It excludes invalid
 header annotations, bounds listing, and fences factories with live authority.
 Server-reported identity remains display data, not an authority grant.
+
+`ModernToolCatalogue` adapts that generation to selected-tool dispatch. Tool
+provenance comes from the trusted caller. Exact captured entries and live
+invocation authorization are required; uncertain effects are not retried.
