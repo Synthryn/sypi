@@ -90,3 +90,9 @@ callback. It receives only frozen admitted execution and journal scope, captures
 selection once per admission, and forwards it across the five provider families.
 Rejected, uncertain, and replayed submissions cannot acquire a new selection.
 An absent callback selects no MCP tools.
+
+`startPrivateRuntimeApplication` forwards an explicitly supplied process-local
+selector and captures its function reference before startup awaits. Wire inputs
+cannot supply it. Missing selection performs no MCP discovery or invocation.
+This plumbing does not activate servers, expose settings, add grants, or define
+a public protocol, authentication, or persistence contract.

@@ -276,6 +276,7 @@ export interface PrivateRuntimeApplicationOptions {
   /** Trusted, process-local Skill selection supplied by the headless CLI only. */
   readonly selectedSkillIds?: readonly string[];
   readonly commandPolicy?: RuntimeCommandPolicy;
+  readonly selectMcpTools?: Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"];
 }
 
 export interface PrivateRuntimeProfileSummary {
@@ -1498,6 +1499,7 @@ function nextMessageDestination(
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
+  const selectMcpTools = options.selectMcpTools;
   const filePolicy = Object.freeze({
     grants: Object.freeze(
       (options.grants ?? []).map((grant) =>
@@ -4073,6 +4075,7 @@ export async function startPrivateRuntimeApplication(
             let outcome: ClientTurnDisplayResult | undefined;
             let capturedText: string | undefined;
             const peerOptions = {
+              ...(selectMcpTools === undefined ? {} : { selectMcpTools }),
               recordContributors: (observation: ContributorObservation) => {
                 contributorReceipts?.record(observation);
               },
