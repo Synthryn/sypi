@@ -17,3 +17,26 @@ external hosts, runtime downloads and transitive dependencies, lifecycle/script
 trust, authenticated executable approval, and host authority/activation remain
 unqualified. No imported configuration, agent request, or user inspection can turn
 this preview into permission to install. A checksum establishes identity, not trust.
+
+## Inspection surface
+
+`apps/tui/src/plugins/impact.tsx` supplies a private, caller-composed SyTUI inspection
+view; it is not wired to a managed installation command. The trusted caller supplies
+the metadata reader and changes the selection revision when selected metadata changes.
+Refresh reads only after a native keyboard/pointer action. Replaced selections,
+disconnect, Close, and disposal fence stale responses and old refresh actions.
+Arrow and page keys, plus wheel scrolling, expose the complete dependency disclosure.
+
+The view distinguishes user commands from model tools and shows owners, dependencies,
+hooks, process entry declarations, runtimes, requested permissions, prompts and model-call
+triggers. It labels declared byte/token subtotals separately from unknown overhead.
+Self-reported measurements are downgraded to estimates by the manifest reader; these
+are not known-model whole-request marginal measurements. A UI-only declaration can
+contribute zero declared always-on bytes/tokens without authorizing a request or
+promising that later invocation/history is free.
+
+Repeated declared command/tool names across selected packages produce collision
+warnings with owners. Active-registry collision analysis and known-model whole-request
+accounting are not implemented by this inspection surface. Their missing qualification
+is displayed, not presented as zero cost or a successful registry check. Installation
+approval, live plugin activation and lifecycle readiness are not provided.
