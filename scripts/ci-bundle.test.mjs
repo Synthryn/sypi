@@ -191,6 +191,20 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   );
 });
 
+test("Forgejo PR concurrency groups do not collide after a cross-base retarget", () => {
+  const parse = createRequire(import.meta.url)("yaml").parse;
+  const forgejo = parse(
+    readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  );
+  const group = forgejo.concurrency.group;
+  const baseRef = "${{ forgejo.base_ref || 'no-base' }}";
+
+  assert.match(group, /forgejo[.]event[.]number \|\| forgejo[.]ref/u);
+  assert.match(group, /inputs[.]tier/u);
+  assert.ok(group.includes(baseRef));
+  assert.notEqual(group.replace(baseRef, "staging"), group.replace(baseRef, "dev"));
+});
+
 test("downloads an authenticated pinned Forgejo bundle into a new directory", async () => {
   const bundle = makeBundleFixture();
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-bundle-"));
