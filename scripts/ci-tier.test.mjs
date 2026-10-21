@@ -13,7 +13,7 @@ const workflow = parse(
 );
 const tierStep = workflow.jobs.check.steps.find((step) => step.name === "select fixed branch tier");
 
-test("tier routing uses trusted event refs and never lowers the selected tier", async () => {
+void test("tier routing uses trusted event refs and never lowers the selected tier", async () => {
   assert.ok(tierStep?.run);
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-tier-"));
   try {
