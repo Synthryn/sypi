@@ -11,6 +11,8 @@ const DEFAULT_TERM_GRACE_MS = 150;
 const DEFAULT_CLEANUP_BUDGET_MS = 1_000;
 const GROUP_POLL_MS = 20;
 const ERROR_TEXT_LIMIT = 512;
+const MAX_BOOTSTRAP_ENV_ENTRIES = 1_024;
+const MAX_BOOTSTRAP_BYTES = 65_536;
 const census = promisify(execFile);
 
 // POSIX reserves a live session leader's PID/PGID. Keep this anchor alive after the
@@ -19,7 +21,13 @@ const SESSION_ANCHOR = `
 const {spawn} = require("node:child_process");
 process.on("SIGTERM", () => {});
 process.on("disconnect", () => process.exit(1));
-process.once("message", env => {
+process.once("message", message => {
+  if (!message || message.type !== "sypi.anchor.bootstrap" ||
+      !message.env || typeof message.env !== "object" || Array.isArray(message.env) ||
+      !Object.values(message.env).every(value => typeof value === "string")) {
+    process.exit(1);
+  }
+  const env = message.env;
   const child = spawn(process.argv[1], process.argv.slice(2), {
     stdio: [0, 1, 2], env
   });
@@ -396,6 +404,23 @@ async function runOwnedProcess(
 
   const validation = validate(input);
   if ("error" in validation) return notStartedResult("rejected", { reason: validation.error });
+  let bootstrap:
+    | { readonly type: "sypi.anchor.bootstrap"; readonly env: Record<string, string> }
+    | undefined;
+  if (session) {
+    const entries = Object.entries(validation.env);
+    if (entries.length > MAX_BOOTSTRAP_ENV_ENTRIES)
+      return notStartedResult("rejected", { reason: "bootstrap env exceeds 1024 entries" });
+    let bytes = 0;
+    for (const [key, value] of entries) {
+      bytes += Buffer.byteLength(key) + Buffer.byteLength(value);
+      if (bytes > MAX_BOOTSTRAP_BYTES)
+        return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
+    }
+    bootstrap = { type: "sypi.anchor.bootstrap", env: validation.env };
+    if (Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
+      return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
+  }
   const abortSignal = input.signal;
   const maxStdoutBytes = input.maxStdoutBytes;
   const maxStderrBytes = input.maxStderrBytes;
@@ -507,7 +532,6 @@ async function runOwnedProcess(
   });
 
   session?.attach(child, () => requestStop("cancelled"));
-  if (session && child.pid !== undefined) child.send(env);
   const onAbort = (): void => requestStop("cancelled");
   abortSignal?.addEventListener("abort", onAbort, { once: true });
   const deadlineTimer = setTimeout(
@@ -515,6 +539,18 @@ async function runOwnedProcess(
     Math.max(0, executionDeadlineAt - performance.now()),
   );
   if (abortSignal?.aborted) requestStop("cancelled");
+  if (bootstrap && child.pid !== undefined && stopCause === undefined) {
+    const sendFailed = (error: Error | null): void => {
+      if (!error) return;
+      spawnError = error;
+      requestStop("exited");
+    };
+    try {
+      child.send(bootstrap, sendFailed);
+    } catch (error) {
+      sendFailed(error instanceof Error ? error : new Error(errorMessage(error)));
+    }
+  }
 
   const output = (): OwnedCommandOutput => ({
     stdout: Buffer.concat(stdoutChunks, stdoutBytes),
@@ -615,6 +651,7 @@ export interface OwnedSession {
 /**
  * Bounded duplex transport with a PID-reserving POSIX session anchor.
  * The anchor starts with an empty environment; only the plugin receives input.env.
+ * Bootstrap accepts at most 1024 env entries and 65536 UTF-8 JSON bytes, envelope included.
  * exited describes the plugin (null code/signal on spawn failure), not the anchor;
  * retirement reconciles the group via /bin/ps. Unavailable census is unknown.
  * Detached descendants remain outside this boundary; this is not a sandbox.

@@ -1,4 +1,5 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import type * as ChildProcesses from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,6 +9,28 @@ import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { runOwnedCommand, startOwnedSession } from "./process-runner.ts";
+
+const bootstrapFailure = vi.hoisted(() => ({ mode: "none" as "none" | "sync" | "async" }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcesses>();
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args);
+      if (bootstrapFailure.mode !== "none") {
+        child.send = (...sendArgs) => {
+          const error = new Error("bootstrap delivery failed");
+          if (bootstrapFailure.mode === "sync") throw error;
+          const callback = sendArgs.at(-1);
+          if (typeof callback !== "function") throw new Error("missing send callback");
+          queueMicrotask(() => callback(error));
+          return false;
+        };
+      }
+      return child;
+    },
+  };
+});
 
 const node = realpathSync(process.execPath);
 const cwd = realpathSync(tmpdir());
@@ -562,3 +585,93 @@ it("anchor-mediated spawn failure preserves diagnostic without anchor signal", a
     await rm(root, { recursive: true, force: true });
   }
 }, 4000);
+
+it("session delivers Node-reserved cmd env entries unchanged", async () => {
+  const session = startOwnedSession({
+    executable: node,
+    argv: ["-e", "process.stdout.write(process.env.cmd)"],
+    cwd,
+    env: { cmd: "NODE_TEST" },
+    deadlineMs: 2000,
+    cleanupBudgetMs: 800,
+    maxStdoutBytes: 256,
+    maxStderrBytes: 256,
+    maxPendingStdinBytes: 16,
+  });
+  try {
+    const result = await session.completed;
+    expect(result.status).toBe("exited");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe("NODE_TEST");
+    expect(result.cleanup.status).toBe("complete");
+  } finally {
+    expect((await session.stop()).cleanup.status).toBe("complete");
+  }
+}, 4000);
+
+it("session refuses oversized bootstrap env before spawning and permits bounded delivery", async () => {
+  const input = {
+    executable: node,
+    argv: ["-e", "process.stdout.write(process.env.DATA)"],
+    cwd,
+    deadlineMs: 2000,
+    cleanupBudgetMs: 800,
+    maxStdoutBytes: 65536,
+    maxStderrBytes: 256,
+    maxPendingStdinBytes: 16,
+  };
+  const entries = Object.fromEntries(Array.from({ length: 1024 }, (_, i) => [`E${i}`, "v"]));
+  for (const oversized of [
+    { ...entries, DATA: "extra entry" },
+    { DATA: "é".repeat(32768) },
+    { DATA: "\n".repeat(32768) },
+  ]) {
+    const session = startOwnedSession({ ...input, env: oversized });
+    try {
+      const result = await session.completed;
+      expect(result.status).toBe("rejected");
+      expect(result.reason).toContain("bootstrap");
+      expect(result.cleanup.status).toBe("not_started");
+      expect(result.stdout.length).toBe(0);
+    } finally {
+      expect((await session.stop()).cleanup.status).toBe("not_started");
+    }
+  }
+  const permitted = startOwnedSession({ ...input, env: { DATA: "é".repeat(16000) } });
+  try {
+    const result = await permitted.completed;
+    expect(result.status).toBe("exited");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe("é".repeat(16000));
+    expect(result.cleanup.status).toBe("complete");
+  } finally {
+    expect((await permitted.stop()).cleanup.status).toBe("complete");
+  }
+}, 5000);
+
+it("bootstrap send failures retire the owned anchor", async () => {
+  for (const asynchronous of [false, true]) {
+    bootstrapFailure.mode = asynchronous ? "async" : "sync";
+    const session = startOwnedSession({
+      executable: node,
+      argv: ["-e", "process.stdout.write('unexpected spawn')"],
+      cwd,
+      env,
+      deadlineMs: 2000,
+      cleanupBudgetMs: 800,
+      maxStdoutBytes: 256,
+      maxStderrBytes: 256,
+      maxPendingStdinBytes: 16,
+    });
+    try {
+      const result = await session.completed;
+      expect(result.status).toBe("spawn_error");
+      expect(result.error).toContain("bootstrap delivery failed");
+      expect(result.stdout.length).toBe(0);
+      expect(result.cleanup.status).toBe("complete");
+    } finally {
+      bootstrapFailure.mode = "none";
+      expect((await session.stop()).cleanup.status).toBe("complete");
+    }
+  }
+}, 5000);
