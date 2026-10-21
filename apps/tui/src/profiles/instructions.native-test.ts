@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import type { UIActionContext } from "sytui";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { testRender } from "@sytui/testing";
 import {
   connectPrivateLocalService,
@@ -11,7 +13,7 @@ import {
 } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  type RemoteProfilePeer,
+  type RemoteProfilePeerWithTransfer as RemoteProfilePeer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   startPrivateRuntimeApplication,
@@ -40,7 +42,7 @@ void test(
       string,
       Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
     >();
-    const actions: Record<string, () => void | Promise<void>> = {};
+    const actions: Record<string, (input?: UIActionContext) => void | Promise<void>> = {};
 
     function waitForProfileDraft(profileId: string): Promise<void> {
       if (loadedProfileDrafts.has(profileId)) return Promise.resolve();
@@ -64,6 +66,30 @@ void test(
       failedProfileDraftLoads.set(profileId, cause);
       for (const waiter of profileDraftWaiters.get(profileId) ?? []) waiter.reject(cause);
       profileDraftWaiters.delete(profileId);
+    }
+
+    async function settleDraft(): Promise<void> {
+      if (!renderer || !editor) throw new Error("native profile editor is not rendered");
+      const view = renderer;
+      await waitForNativeWorkspace(
+        editor,
+        renderer,
+        () => !/Updating whole profile draft/u.test(view.screen.captureText()),
+        "whole-profile draft settlement",
+      );
+      assert.ok((await renderer.user.idle()).ok);
+    }
+
+    async function reopenEditor(): Promise<void> {
+      await clickButton("Open profile editor", "profile.editor.open");
+      if (!renderer || !editor) throw new Error("native profile editor is not rendered");
+      const view = renderer;
+      await waitForNativeWorkspace(
+        editor,
+        renderer,
+        () => /Save ALL profile changes to publish/u.test(view.screen.captureText()),
+        "whole-profile editor reopening",
+      );
     }
 
     function nativeInputEvidence(
@@ -246,9 +272,9 @@ void test(
       profileDraftWaiters = new Map();
       const editorPeer: RemoteProfilePeer = {
         ...runtimePeer,
-        async loadDraft(profileId) {
+        async openProfileEditor(profileId, expectedGuard) {
           try {
-            const loaded = await runtimePeer.loadDraft(profileId);
+            const loaded = await runtimePeer.openProfileEditor(profileId, expectedGuard);
             markProfileDraftLoaded(profileId);
             return loaded;
           } catch (cause) {
@@ -265,6 +291,8 @@ void test(
         registerProfileActions,
       );
       Object.assign(actions, {
+        "profile.editor.open": (input?: UIActionContext) =>
+          editor?.actions["profile.editor.open"]?.(input),
         "profile.close.request": () => editor?.requestClose(),
         "profile.close.save": () => editor?.saveAndClose(),
         "profile.close.discard": () => editor?.discardAndClose(),
@@ -306,6 +334,7 @@ void test(
       await waitForProfileDraft(profile.id);
       assert.equal(runtimePeer.resolveDraft(profile.id).profileId, profile.id);
       await editor.source.whenIdle();
+      await settleDraft();
       const nameInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
       const nameEvidence = nativeInputEvidence("New profile name");
       const nameNode = nameInput.node;
@@ -315,7 +344,12 @@ void test(
           `New profile name is not an enabled native target: ${JSON.stringify(nameEvidence)}`,
         );
       assertReachable("textbox", "New profile name", 100, 50);
-      for (const name of ["Create profile", "Save as copy", "Save", "Discard"])
+      for (const name of [
+        "Create profile",
+        "Save as copy",
+        "Save ALL profile changes",
+        "Discard ALL profile changes",
+      ])
         assertReachable("button", name, 100, 50);
     }
 
@@ -379,6 +413,7 @@ void test(
         );
       await renderer.user.idle();
       await editor?.source.whenIdle();
+      await settleDraft();
     }
 
     async function clickButton(name: string, commandId: string): Promise<void> {
@@ -390,6 +425,7 @@ void test(
       assert.equal(result.value.pointer?.activated, true);
       await renderer.user.idle();
       await editor?.source.whenIdle();
+      await settleDraft();
     }
 
     async function closeEditor(): Promise<void> {
@@ -418,7 +454,9 @@ void test(
         id: workspace.runtime.profile.id,
         label: workspace.runtime.profile.label,
       });
-      await renderer?.screen.waitForText(/Temporary preview · Save to publish/u);
+      await renderer?.screen.waitForText(
+        /Temporary preview · Save ALL profile changes to publish/u,
+      );
 
       await fillTextbox("New profile name", "Instruction source");
       await clickButton("Create profile", "profile.create");
@@ -430,9 +468,10 @@ void test(
       const sourceText = "Keep replies concise.\nPreserve the user's wording.";
       await clickButton("Show instructions controls", "profile.instructions.section");
       await fillTextbox("Profile instructions", sourceText);
-      await clickButton("Save", "profile.save");
+      await clickButton("Save ALL profile changes", "profile.save");
       await renderer?.screen.waitForText(/\bSaved\b/u);
       assert.ok(renderer?.screen.captureText().includes(sourceText.split("\n")[0] ?? ""));
+      await reopenEditor();
 
       await fillTextbox("New profile name", "Instruction child");
       await clickButton("Create profile", "profile.create");
@@ -470,14 +509,15 @@ void test(
 
       const temporaryText = "This override should be discarded.";
       await fillTextbox("Profile instructions", temporaryText);
-      await clickButton("Discard", "profile.discard");
-      await renderer?.screen.waitForText(/\bChanges discarded\b/u);
+      await clickButton("Discard ALL profile changes", "profile.discard");
+      await renderer?.screen.waitForText(/\bDiscarded ALL profile changes\b/u);
       assert.equal(peer.resolveDraft(child.id).sections.instructions.values["text"], "");
       assert.equal(peer.hasUnsavedChanges(child.id), false);
+      await reopenEditor();
 
       await fillTextbox("Instructions follow source ID", source.id);
       await clickButton("Follow instructions source", "profile.instructions.follow");
-      await clickButton("Save", "profile.save");
+      await clickButton("Save ALL profile changes", "profile.save");
       await renderer?.screen.waitForText(/\bSaved\b/u);
 
       await closeEditor();
@@ -543,7 +583,12 @@ void test(
       await renderer?.user.idle();
       await editor?.source.whenIdle();
       assertReachable("textbox", "New profile name", 40, 24);
-      for (const name of ["Create profile", "Save as copy", "Save", "Discard"])
+      for (const name of [
+        "Create profile",
+        "Save as copy",
+        "Save ALL profile changes",
+        "Discard ALL profile changes",
+      ])
         assertReachable("button", name, 40, 24);
       await clickButton("Show instructions controls", "profile.instructions.section");
       assertReachable("textbox", "Profile instructions", 40, 24);
@@ -552,12 +597,13 @@ void test(
         "Follow instructions source",
         "Freeze instructions",
         "Detach instructions",
-        "Save",
-        "Discard",
+        "Save ALL profile changes",
+        "Discard ALL profile changes",
       ])
         assertReachable("button", name, 40, 24);
       assert.ok(renderer?.screen.captureText().includes(sourceText.split("\n")[0] ?? ""));
-      assert.ok(renderer?.screen.captureText().includes("Temporary preview · Save to publish"));
+      assert.ok(renderer?.screen.captureText().includes("Temporary preview · Save ALL"));
+      assert.ok(peer.getProfileEditorState(child.id)?.guard);
     } catch (cause) {
       if (renderer) {
         context.diagnostic(
@@ -616,6 +662,18 @@ void test(
               assert.ok(idle.ok, `${name} did not settle: ${view.screen.captureText()}`);
             }
 
+            async function untilDraftOpen(): Promise<void> {
+              await waitForNativeWorkspace(
+                workspace,
+                view,
+                () =>
+                  view.screen.queryByRole("textbox", { name: "New profile name" })?.node?.state
+                    .disabled === false &&
+                  !/Updating whole profile draft/u.test(view.screen.captureText()),
+                "whole-profile editor opening",
+              );
+            }
+
             async function fillTextbox(name: string, value: string): Promise<void> {
               const input = await view.screen.waitFor(() => {
                 const candidate = view.screen.queryByRole("textbox", { name });
@@ -630,6 +688,7 @@ void test(
               assert.ok(fill.ok, `${name} rejected input: ${view.screen.captureText()}`);
               assert.ok((await view.user.idle()).ok);
               assert.equal(view.screen.getByRole("textbox", { name }).node?.value, value);
+              await untilDraftOpen();
             }
 
             function assertTargets(columns: number, rows: number): void {
@@ -639,8 +698,8 @@ void test(
                 ["textbox", "Instructions follow source ID"],
                 ["button", "Create profile"],
                 ["button", "Save as copy"],
-                ["button", "Save"],
-                ["button", "Discard"],
+                ["button", "Save ALL profile changes"],
+                ["button", "Discard ALL profile changes"],
                 ["button", "Follow instructions source"],
                 ["button", "No followed instructions"],
                 ["button", "Instructions detached"],
@@ -723,6 +782,7 @@ void test(
 
               step = `${presentation}: navigate to Profiles`;
               await clickButton("Profiles", "workspace.profiles");
+              await untilDraftOpen();
               const nameInput = await view.screen.waitFor(() => {
                 const input = view.screen.queryByRole("textbox", { name: "New profile name" });
                 return input?.node?.state.disabled === false ? input : null;
@@ -733,12 +793,13 @@ void test(
               await fillTextbox("New profile name", profileName);
               await clickButton("Create profile", "profile.create");
               await view.screen.waitForText(profileName, { exact: false });
+              await untilDraftOpen();
               await clickButton("Show instructions controls", "profile.instructions.section");
               assertTargets(100, 50);
 
               step = `${presentation}: save instructions`;
               await fillTextbox("Profile instructions", instructionText);
-              await clickButton("Save", "profile.save");
+              await clickButton("Save ALL profile changes", "profile.save");
               await view.screen.waitForText(/\bSaved\b/u);
 
               step = `${presentation}: verify saved value through a fresh private peer`;
@@ -767,6 +828,7 @@ void test(
               );
               assert.ok(sessionInput, `Editor did not close: ${view.screen.captureText()}`);
               await clickButton("Profiles", "workspace.profiles");
+              await untilDraftOpen();
               await clickButton("Show instructions controls", "profile.instructions.section");
               step = `${presentation}: wait for actual profile reload into the editor`;
               await waitForLoadedInstructions(instructionText);

@@ -71,6 +71,11 @@ guard and the restored configured destination, then reopen the editor and verify
 the saved follow source (SYPI-479). Wait for the connected editor to load before
 editing or creating profiles; native input completion does not acknowledge remote
 loading.
+Save also completes the guarded draft. Close remains available after completion;
+reopen before making another edit. Native readiness barriers must observe the
+guarded editor operation and settled UI, not the legacy `loadDraft`/`saveDraft`
+methods or renderer idling alone. Use `waitForNativeWorkspace` for source-driven
+I/O completion so a notification during a pending native render is not lost.
 
 A settled Stop with known effects renders `Stopped` and persists `stopped`, while
 the transcript labels its cancelled entry `Assistant · stopped` (SYPI-417,

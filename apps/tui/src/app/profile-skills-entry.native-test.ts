@@ -68,9 +68,15 @@ void test(
     const peer = createProfileEditorPeer(catalog, "workspace-skills");
     const setSkillsSelection = peer.setSkillsSelection?.bind(peer);
     if (!setSkillsSelection) throw new Error("Skills selection unavailable");
+    let selectSkills = setSkillsSelection;
+    const setSkillsFollowSource = peer.setSkillsFollowSource?.bind(peer);
+    if (!setSkillsFollowSource) throw new Error("Skills follow unavailable");
+    let followSkills = setSkillsFollowSource;
+    peer.setSkillsFollowSource = (profileId, sourceProfileId) =>
+      followSkills(profileId, sourceProfileId);
     let selectionWritten = Promise.resolve();
     peer.setSkillsSelection = (profileId, ids) => {
-      const result = setSkillsSelection(profileId, ids);
+      const result = selectSkills(profileId, ids);
       selectionWritten = Promise.resolve(result);
       return result;
     };
@@ -171,6 +177,8 @@ void test(
         Profiles: "workspace.profiles",
         "Follow Skills source": "profile.skills.follow",
         "Detach Skills source": "profile.skills.detach",
+        "Close editor": "profile.close.request",
+        "Discard ALL profile changes and close": "profile.close.discard",
       };
       if (commands[name]) {
         assert.equal(result.value.command?.commandId, commands[name], evidence);
@@ -272,12 +280,11 @@ void test(
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow", "fresh native handler works after overlay closure");
     await click("Detach Skills source");
-    await workspace.actions["profile.discard"]?.();
-    await idle();
     await fill("Skills follow source ID", "parent");
     const beforeClose = workspace.actions["profile.skills.follow"];
     if (!beforeClose) throw new Error("current forwarding unavailable");
-    await workspace.actions["profile.close.request"]?.();
+    await click("Close editor");
+    await click("Discard ALL profile changes and close");
     await renderer.screen.waitFor(
       () => {
         const profilesButton = renderer.screen.getByRole("button", { name: "Profiles" });
@@ -324,7 +331,7 @@ void test(
     await click("Detach Skills source");
     await fill("Skills follow source ID", "parent");
     // Hold a real selection update while Follow waits, without hiding Profiles.
-    const select = peer.setSkillsSelection.bind(peer);
+    const select = selectSkills;
     let enterSelection!: () => void;
     let releaseSelection!: () => void;
     const selectionEntered = new Promise<void>((resolve) => {
@@ -335,9 +342,9 @@ void test(
     });
     releaseHeld = releaseSelection;
     restoreHeld = () => {
-      peer.setSkillsSelection = select;
+      selectSkills = select;
     };
-    peer.setSkillsSelection = (profileId, ids) => {
+    selectSkills = (profileId, ids) => {
       const mutation = (async () => {
         await select(profileId, ids);
         enterSelection();
@@ -382,13 +389,13 @@ void test(
     } finally {
       actionEntered = undefined;
       releaseSelection();
-      peer.setSkillsSelection = select;
+      selectSkills = select;
       await joinHeldWork();
     }
     await idle();
     assert.equal(sourceKind(), "none", "entered Follow cannot issue after a context transition");
     assert.deepEqual(draft().sections.skills.values["selectedSkillIds"], ["held"]);
-    peer.setSkillsSelection = select;
+    selectSkills = select;
     workspace.updateSnapshot(snapshot, frame, undefined, undefined);
     await idle();
     const currentSource = renderer.screen.getByRole("textbox", { name: "Skills follow source ID" });
@@ -418,8 +425,7 @@ void test(
     // An issued mutation may finish, but its old-context result cannot replace the editor view.
     await click("Detach Skills source");
     await fill("Profile name", "Context transition draft");
-    const follow = peer.setSkillsFollowSource?.bind(peer);
-    if (!follow) throw new Error("Skills follow unavailable");
+    const follow = followSkills;
     let enterFollow!: () => void;
     let releaseFollow!: () => void;
     const followEntered = new Promise<void>((resolve) => {
@@ -430,9 +436,9 @@ void test(
     });
     releaseHeld = releaseFollow;
     restoreHeld = () => {
-      peer.setSkillsFollowSource = follow;
+      followSkills = follow;
     };
-    peer.setSkillsFollowSource = (profileId, sourceProfileId) => {
+    followSkills = (profileId, sourceProfileId) => {
       const mutation = (async () => {
         const result = await follow(profileId, sourceProfileId);
         enterFollow();
@@ -473,7 +479,7 @@ void test(
       );
     } finally {
       releaseFollow();
-      peer.setSkillsFollowSource = follow;
+      followSkills = follow;
       await joinHeldWork();
     }
     await idle();
@@ -483,7 +489,7 @@ void test(
       "old-context completion must not publish its editor status",
     );
     assert.equal(peer.getDraftName?.("child"), "Context transition draft");
-    peer.setSkillsFollowSource = follow;
+    followSkills = follow;
     workspace.updateSnapshot(snapshot, frame, undefined, undefined);
     await idle();
     await click("Detach Skills source");

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@sytui/testing";
 import type { AppSource, UIActionContext } from "sytui";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import {
   createRemoteProfilePeer,
   type RemoteProfilePeer,
@@ -224,32 +225,7 @@ void test(
           });
           const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
           async function waitFor(predicate: () => boolean, label: string) {
-            await new Promise<void>((resolve, reject) => {
-              let settled = false;
-              let checking = false;
-              let unsubscribe: (() => void) | undefined;
-              const finish = (error?: unknown) => {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                unsubscribe?.();
-                if (error) reject(error);
-                else resolve();
-              };
-              const check = () => {
-                if (settled || checking) return;
-                checking = true;
-                void renderer.user.idle().then((receipt) => {
-                  checking = false;
-                  if (!receipt.ok) finish(new Error("native idle failed"));
-                  else if (predicate()) finish();
-                  return undefined;
-                }, finish);
-              };
-              const timer = setTimeout(() => finish(new Error(`Timed out: ${label}`)), 5000);
-              unsubscribe = workspace.source.subscribe(check);
-              check();
-            });
+            await waitForNativeWorkspace(workspace, renderer, predicate, label);
           }
           async function enter(name: string): Promise<void> {
             if (name.startsWith("Usage · ")) {
@@ -295,14 +271,22 @@ void test(
                   ).ok,
                 );
                 assert.ok((await renderer.user.text(`Offline ${outcome} receipt request.`)).ok);
-                await enter("send");
+                assert.ok((await renderer.user.idle()).ok);
+                const submitted = await renderer.user.clickTarget(
+                  renderer.screen.getByRole("button", { name: "send" }),
+                );
+                assert.ok(submitted.ok);
+                assert.ok(submitted.value.command);
+                assert.equal(submitted.value.pointer?.activated, true);
                 await waitFor(
                   () =>
                     Boolean(
                       workspace.session.snapshot?.projection.submissions.some(
                         (entry) => !previous.has(entry.submissionId) && entry.terminal === outcome,
                       ),
-                    ),
+                    ) &&
+                    renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled ===
+                      false,
                   `${outcome} saved submission`,
                 );
                 const submission = workspace.session.snapshot?.projection.submissions.find(

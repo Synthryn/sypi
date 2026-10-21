@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import type { PresentationMode } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
@@ -104,7 +105,7 @@ void test(
         name: "full" | "minimal",
         presentationArguments: readonly string[],
       ): Promise<{
-        readonly composerBounds: unknown;
+        readonly composerBounds: { column: number; row: number; width: number; height: number };
         readonly profiles: ReturnType<typeof buttonVisual>;
       }> {
         const stateDirectory = join(temporary, `${name}-state`);
@@ -124,7 +125,12 @@ void test(
         let uiStarts = 0;
         let result:
           | {
-              readonly composerBounds: unknown;
+              readonly composerBounds: {
+                column: number;
+                row: number;
+                width: number;
+                height: number;
+              };
               readonly profiles: ReturnType<typeof buttonVisual>;
             }
           | undefined;
@@ -152,6 +158,10 @@ void test(
               const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
               const composerBounds = composer.node?.bounds;
               assert.ok(composerBounds);
+              assert.ok(composerBounds.width > 0 && composerBounds.height > 0);
+              assert.ok(composerBounds.column >= 0 && composerBounds.row >= 0);
+              assert.ok(composerBounds.column + composerBounds.width <= 100);
+              assert.ok(composerBounds.row + composerBounds.height <= 42);
               const profiles = buttonVisual(renderer, "Profiles");
               const initial = {
                 composerBounds,
@@ -167,6 +177,14 @@ void test(
                 true,
               );
               assert.equal((await renderer.user.idle()).ok, true);
+              await waitForNativeWorkspace(
+                workspace,
+                renderer,
+                () =>
+                  renderer.screen.queryByRole("textbox", { name: "New profile name" })?.node?.state
+                    .disabled === false,
+                "whole-profile editor opening",
+              );
               renderer.screen.getByRole("textbox", { name: "New profile name" });
 
               assert.equal(
@@ -224,8 +242,15 @@ void test(
 
       const full = await renderMode("full", []);
       const minimal = await renderMode("minimal", ["--ui", "minimal"]);
-      assert.deepEqual(minimal.composerBounds, full.composerBounds);
-      assert.deepEqual(minimal.profiles.bounds, full.profiles.bounds);
+      // Full reserves space for its sidebar; Minimal gives that space to the composer.
+      assert.equal(minimal.composerBounds.column, 0);
+      assert.equal(minimal.composerBounds.width, 100);
+      assert.ok(full.composerBounds.column > 0);
+      assert.ok(full.composerBounds.width < minimal.composerBounds.width);
+      assert.equal(minimal.profiles.bounds.width, full.profiles.bounds.width);
+      assert.equal(minimal.profiles.bounds.height, full.profiles.bounds.height);
+      assert.ok(minimal.profiles.bounds.row < full.profiles.bounds.row);
+      assert.ok(minimal.profiles.bounds.column < full.profiles.bounds.column);
       assert.notDeepEqual(minimal.profiles.styles, full.profiles.styles);
     } finally {
       rmSync(temporary, { recursive: true, force: true });

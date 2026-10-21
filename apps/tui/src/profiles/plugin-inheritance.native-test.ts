@@ -343,11 +343,12 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     assert.equal(profile.sections.appearance.values["theme"], "light");
     await clickButton("Discard ALL profile changes", "profile.discard");
     assert.equal(catalog.getDraft(clientId, targetProfile.id), undefined);
-    assert.equal(catalog.getPluginConfigurationSourceKind(clientId, targetProfile.id), "none");
+    assert.equal(catalog.getPluginConfigurationSourceKind(clientId, targetProfile.id), undefined);
     assert.deepEqual(
       plainJson(catalog.resolve(clientId, targetProfile.id).sections.pluginConfiguration.values),
       localConfiguration,
     );
+    await clickButton("Open profile editor", "profile.editor.open");
     assert.equal(
       renderer.screen.getByRole("button", { name: "No followed plugin configuration" }).node?.state
         .disabled,
@@ -359,7 +360,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       true,
     );
 
-    await clickButton("Open profile editor", "profile.editor.open");
     await chooseSource();
     assert.equal(
       renderer.screen.getByRole("button", { name: "Freeze plugin configuration" }).node?.state

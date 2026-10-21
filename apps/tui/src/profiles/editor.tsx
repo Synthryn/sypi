@@ -907,6 +907,7 @@ export function createProfileEditor(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
+      const dense = compact || rows < 64;
       const compactAppearanceEditor = compact && optionalAppearanceOpen;
       const showAllSettings = !compact && compactSection !== "instructions";
       const showFullInstructions = !compact && compactSection === "instructions";
@@ -1277,7 +1278,7 @@ export function createProfileEditor(
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
       // ponytail: compact labels are fixed ASCII; measure cell width if they become variable.
       const compactButtonProps = (text: string, primary = false) =>
-        palette || compact
+        palette || dense
           ? {
               style: {
                 ...(palette
@@ -1292,7 +1293,7 @@ export function createProfileEditor(
                       },
                     }
                   : {}),
-                ...(compact
+                ...(dense
                   ? {
                       layout: {
                         width: { kind: "cells" as const, value: text.length + 2 },
@@ -1305,7 +1306,7 @@ export function createProfileEditor(
             }
           : {};
       const closeButtonProps = compactButtonProps("Close");
-      const compactInputStyle = compact
+      const compactInputStyle = dense
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
       const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
@@ -1484,7 +1485,7 @@ export function createProfileEditor(
                 }
               : {}),
           }}
-          className={cx("col", compact ? undefined : "gap-1", "bg-canvas")}
+          className={cx("col", dense ? undefined : "gap-1", "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi profile editor"
@@ -1578,7 +1579,11 @@ export function createProfileEditor(
                 id={profileActionId("profile.close.request")}
                 label="Close editor"
                 commandId="profile.close.request"
-                disabled={!canWrite || saving || profileState === "pending"}
+                disabled={
+                  !(canWrite || (editorCompleted && isConnected())) ||
+                  saving ||
+                  profileState === "pending"
+                }
                 className="bg-surface"
                 {...closeButtonProps}
                 {...(palette
@@ -1642,8 +1647,8 @@ export function createProfileEditor(
           <Panel
             className={cx(
               "col",
-              compact ? undefined : "gap-1",
-              compact ? "p-0" : "p-1",
+              dense ? undefined : "gap-1",
+              dense ? "p-0" : "p-1",
               "bg-surface",
               "border-border",
               "grow",
@@ -2401,7 +2406,9 @@ export function createProfileEditor(
                     tone="danger"
                   />
                 ) : null}
-                <Text className="fg-accent bold" text="Configured providers" tone="accent" />
+                {!compact ? (
+                  <Text className="fg-accent bold" text="Configured providers" tone="accent" />
+                ) : null}
                 {providerBindingChoicesState === "loading" ? (
                   <Text className="fg-muted" text="Loading configured providers" tone="muted" />
                 ) : providerBindingChoicesState === "unavailable" ? (
@@ -2517,7 +2524,14 @@ export function createProfileEditor(
                     id={profileActionId("profile.authReferences.follow")}
                     disabled={!canChooseAuthReferencesSource}
                     className="bg-raised"
-                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                    {...compactButtonProps("Set")}
+                    style={{
+                      ...compactButtonProps("Set").style,
+                      layout: {
+                        ...compactButtonProps("Set").style?.layout,
+                        width: { kind: "cells", value: 8 },
+                      },
+                    }}
                   >
                     Set
                   </Button>

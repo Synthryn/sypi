@@ -235,6 +235,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     const input = renderer.screen.getByRole("textbox", { name: label });
     const focused = await renderer.user.clickTarget(input);
     if (!focused.ok) throw new Error(focused.error.code);
+    await renderer.user.idle();
     const filled = await renderer.user.fill(sourceProfileId);
     if (!filled.ok) throw new Error(filled.error.code);
     const action = await renderer.user.clickTarget(
@@ -274,8 +275,8 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertReachable("button", "Follow auth references", columns, rows);
     assertReachable("button", "Freeze auth references", columns, rows);
     assertReachable("button", "Detach auth references", columns, rows);
-    assertReachable("button", "Save", columns, rows);
-    assertReachable("button", "Discard", columns, rows);
+    assertReachable("button", "Save ALL profile changes", columns, rows);
+    assertReachable("button", "Discard ALL profile changes", columns, rows);
     assertReachable("button", "Create profile", columns, rows);
     assertReachable("button", "Save as copy", columns, rows);
     assertReachable("textbox", "New profile name", columns, rows);
@@ -286,6 +287,11 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 48);
+    await renderer.screen.waitFor(
+      () =>
+        renderer.screen.getByRole("button", { name: "Saved profiles" }).node?.state.disabled ===
+        false,
+    );
 
     const profilesControl = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Saved profiles" }),
@@ -384,6 +390,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.equal(currentSourceRevision, authSourceProfile.revision);
     editor.updateSelectedProfile({ id: workProfile.id, label: workProfile.displayName });
     await editor.source.whenIdle();
+    await renderer.screen.waitFor(
+      () => !/Updating whole profile draft/u.test(renderer.screen.captureText()),
+    );
     frame = renderer.screen.captureText();
     assertVisibleProvenance(
       frame,
@@ -448,8 +457,8 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.equal(renderer.native.applied.rows, 20);
     assertReachable("button", "Saved profiles", 40, 20);
     assertReachable("button", "Create profile", 40, 20);
-    assertReachable("button", "Save", 40, 20);
-    assertReachable("button", "Discard", 40, 20);
+    assertReachable("button", "Save ALL profile changes", 40, 20);
+    assertReachable("button", "Discard ALL profile changes", 40, 20);
     assertReachable("button", "Save as copy", 40, 20);
     assertReachable("textbox", "New profile name", 40, 20);
     frame = renderer.screen.captureText();
@@ -476,8 +485,8 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertReachable("textbox", "Auth reference follow source ID", 40, 20);
     assertReachable("button", "Follow auth references", 40, 20);
     assertReachable("button", "Create profile", 40, 20);
-    assertReachable("button", "Save", 40, 20);
-    assertReachable("button", "Discard", 40, 20);
+    assertReachable("button", "Save ALL profile changes", 40, 20);
+    assertReachable("button", "Discard ALL profile changes", 40, 20);
     assertReachable("button", "Save as copy", 40, 20);
     assertReachable("textbox", "New profile name", 40, 20);
 

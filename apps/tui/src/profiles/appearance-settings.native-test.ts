@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { testRender } from "@sytui/testing";
 import {
   connectPrivateLocalService,
@@ -11,7 +12,7 @@ import {
 } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  type RemoteProfilePeer,
+  type RemoteProfilePeerWithTransfer as RemoteProfilePeer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   encodeRpcRequest,
@@ -49,10 +50,10 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
 
   const editorPeer: RemoteProfilePeer = {
     ...peer,
-    async loadDraft(profileId) {
+    async openProfileEditor(profileId, expectedGuard) {
       loadStates.set(profileId, "started");
       try {
-        const result = await peer.loadDraft(profileId);
+        const result = await peer.openProfileEditor(profileId, expectedGuard);
         loadStates.set(profileId, "resolved");
         loaded.add(profileId);
         failures.delete(profileId);
@@ -67,14 +68,14 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
         throw cause;
       }
     },
-    async saveDraft(profileId) {
+    async saveProfileEditor(profileId, expectedGuard) {
       try {
-        const result = await peer.saveDraft(profileId);
+        const result = await peer.saveProfileEditor(profileId, expectedGuard);
         const pending = saveWaiters.get(profileId) ?? [];
-        if (result.status === "saved") {
+        if ("result" in result && result.result.status === "saved") {
           for (const waiter of pending) waiter.resolve();
         } else {
-          const cause = new Error(`profile save returned ${result.status}`);
+          const cause = new Error(`profile save failed: ${JSON.stringify(result)}`);
           for (const waiter of pending) waiter.reject(cause);
         }
         saveWaiters.delete(profileId);
@@ -176,7 +177,7 @@ async function pressEnterOnSwitch(
 
 void test(
   "optional appearance controls preview save and reopen in both presentations",
-  { timeout: 20_000 },
+  { timeout: 40_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-appearance-settings-"));
     const stateDirectory = join(temporary, "state");
@@ -289,6 +290,18 @@ void test(
       return result.profile.id;
     }
 
+    async function settleDraft(): Promise<void> {
+      if (!renderer || !workspace) throw new Error("workspace renderer is unavailable");
+      const view = renderer;
+      await waitForNativeWorkspace(
+        workspace,
+        renderer,
+        () => !/Updating whole profile draft/u.test(view.screen.captureText()),
+        "whole-profile draft settlement",
+      );
+      assert.ok((await renderer.user.idle()).ok);
+    }
+
     async function clickButton(name: string, commandId: string): Promise<void> {
       if (!renderer) throw new Error("workspace renderer is unavailable");
       const target = renderer.screen.getByRole("button", { name });
@@ -298,6 +311,7 @@ void test(
       assert.equal(result.value.command?.commandId, commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
+      await settleDraft();
     }
 
     async function clickSwitch(name: string, commandId: string): Promise<void> {
@@ -309,6 +323,7 @@ void test(
       assert.equal(result.value.command?.commandId, commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
+      await settleDraft();
     }
 
     async function fillTextbox(name: string, value: string): Promise<void> {
@@ -322,6 +337,7 @@ void test(
       assert.ok((await renderer.user.fill(value)).ok);
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(renderer.screen.getByRole("textbox", { name }).node?.value, value);
+      await settleDraft();
     }
 
     function assertReachable(
@@ -357,6 +373,7 @@ void test(
         throw new Error("profile load gate is unavailable");
       await clickButton("Profiles", "workspace.profiles");
       await readiness.waitForProfileDraft(initialProfileId);
+      await settleDraft();
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Appearance: (light|dark)/u);
     }
@@ -366,6 +383,7 @@ void test(
         throw new Error("profile selector is unavailable");
       if (workspace.session.snapshot?.profile.id === profileId) {
         await readiness.waitForProfileDraft(profileId);
+        await settleDraft();
         assert.ok((await renderer.user.idle()).ok);
         await renderer.screen.waitForText(new RegExp(`Profile: ${label}`, "u"));
         return;
@@ -500,7 +518,7 @@ void test(
       await clickButton("Edit optional appearance", "profile.appearance.optional.toggle");
       assertReachable("textbox", "Appearance color", 100, 32);
       assertReachable("button", "Preview appearance color", 100, 32);
-      assertReachable("button", "Save", 100, 32);
+      assertReachable("button", "Save ALL profile changes", 100, 32);
       assert.match(renderer.screen.captureText(), />Profiles/u);
 
       step = "reject malformed color input without changing the inherited draft";
@@ -606,7 +624,7 @@ void test(
         "#d36e67",
       );
       const savedPreview = readiness.expectNextProfileSave(childId);
-      await clickButton("Save", "profile.save");
+      await clickButton("Save ALL profile changes", "profile.save");
       await savedPreview;
       assert.equal(peer.hasUnsavedChanges(childId), false);
       assert.equal(
@@ -629,7 +647,7 @@ void test(
       await selectColorRole("ink");
       assertReachable("textbox", "Appearance color", 40, 24);
       assertReachable("button", "Preview appearance color", 40, 24);
-      assertReachable("button", "Save", 40, 24);
+      assertReachable("button", "Save ALL profile changes", 40, 24);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
         "#d36e67",
@@ -673,9 +691,12 @@ void test(
         )["ink"],
         "#000000",
       );
+      await clickButton("Discard ALL profile changes", "profile.discard");
+      await renderer.screen.waitForText(/Discarded ALL profile changes/u);
       const reload = readiness.expectNextProfileDraft(childId);
-      await clickButton("Discard", "profile.discard");
+      await clickButton("Open profile editor", "profile.editor.open");
       await reload;
+      await settleDraft();
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
         "#d36e67",
@@ -704,7 +725,7 @@ void test(
         childId,
       );
       const savedReset = readiness.expectNextProfileSave(childId);
-      await clickButton("Save", "profile.save");
+      await clickButton("Save ALL profile changes", "profile.save");
       await savedReset;
       assert.equal(peer.hasUnsavedChanges(childId), false);
       assert.equal(
