@@ -125,7 +125,10 @@ export class ModernToolCatalogue {
     this.#busy = true;
     let transport: CurrentMcpTransport | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const { promise: stopped, reject: rejectStopped } = Promise.withResolvers<never>();
+    let rejectStopped!: (reason: Error) => void;
+    const stopped = new Promise<never>((_resolve, reject) => {
+      rejectStopped = reject;
+    });
     // The abort promise may settle before the exchange is attached.
     void stopped.catch(() => {});
     const stop = () => {

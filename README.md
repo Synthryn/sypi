@@ -1106,8 +1106,9 @@ effects or replay unknown outcomes. Explicit runtime shutdown remains a
 separate operation that waits for admitted work to settle.
 
 `npm run check` runs the root typecheck, lint, and format checks; it is not an
-application build. Run a literal TypeScript test selection through the
-maintained runner:
+application build. TypeScript uses ES2023 libraries; use explicit deferred
+promises rather than ES2024 `Promise.withResolvers` in runtime code and tests.
+Run a literal TypeScript test selection through the maintained runner:
 
 ```sh
 node scripts/test.mjs \

@@ -26,6 +26,14 @@ import {
 } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 const encoder = new TextEncoder();
 const descriptor: ControlObject = {
   name: "lookup",
@@ -200,8 +208,8 @@ it("excludes an invalid annotated schema while keeping a callable valid sibling"
 });
 
 it("bounds concurrent work and reports aborted POST uncertainty while cancelling late response bodies", async () => {
-  const { promise: pendingResponse, resolve: deliver } = Promise.withResolvers<Response>();
-  const { promise: posted, resolve: started } = Promise.withResolvers<void>();
+  const { promise: pendingResponse, resolve: deliver } = deferred<Response>();
+  const { promise: posted, resolve: started } = deferred<void>();
   const f = await fixture(async () => {
     started();
     return pendingResponse;
@@ -218,7 +226,7 @@ it("bounds concurrent work and reports aborted POST uncertainty while cancelling
   abort.abort();
   expect(await work).toEqual({ status: "unknown" });
   expect(f.catalogue.entries).toBeUndefined();
-  const { promise: cancellation, resolve: cancelled } = Promise.withResolvers<void>();
+  const { promise: cancellation, resolve: cancelled } = deferred<void>();
   deliver(
     new Response(
       new ReadableStream<Uint8Array>({
