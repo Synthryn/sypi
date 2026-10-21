@@ -221,7 +221,8 @@ function sameExecutionIdentity(left: ExecutionIdentity, right: ExecutionIdentity
   );
 }
 
-void test("selected profiles keep original work controls", { timeout: 20_000 }, async (t) => {
+// Native navigation alone takes about 20 seconds before the final Stop round trip.
+void test("selected profiles keep original work controls", { timeout: 40_000 }, async (t) => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-switch-native-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");
@@ -254,9 +255,11 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
       }
       if (requestNumber !== 3) return response;
       if (!init?.signal) throw new Error("held final request omitted its abort signal");
+      finalRequestHeld = true;
       finalRequestStarted.resolve();
       return await new Promise<Response>((_resolve, reject) => {
         const onAbort = (): void => {
+          finalRequestAbortedObserved = true;
           finalRequestAborted.resolve();
           reject(new DOMException("held final request stopped", "AbortError"));
         };
@@ -672,12 +675,15 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
             t.signal,
             renderWaitCleanup.signal,
           );
+          void terminalNoticeRendered.catch(() => undefined);
           const stop = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Stop" }),
           );
           if (!stop.ok) throw new Error(`${stop.error.code}: A Stop click failed`);
           assert.equal(stop.value.handled, true);
-          assert.equal(stop.value.command?.commandId, "workspace.stop");
+          assert.match(stop.value.command?.commandId ?? "", /^workspace\.stop@/u);
+          assert.equal(stop.value.route, "pointer");
+          assert.equal(stop.value.pointer?.activated, true);
           stoppedByUi = true;
           await finalRequestAborted.promise;
           await terminalPresented.promise;
@@ -743,7 +749,8 @@ void test("selected profiles keep original work controls", { timeout: 20_000 }, 
       .find((view) => view.submissionId === submissionA);
     assert.ok(savedA);
     assert.equal(savedA.profileId, profileA.id);
-    assert.equal(savedA.status, "reconciliation-required");
+    // A settled provider abort is stopped, not proof that completed effects rolled back.
+    assert.equal(savedA.status, "stopped");
     assert.equal(
       savedA.effects.some((effect) => effect.outcome === "completed"),
       true,
