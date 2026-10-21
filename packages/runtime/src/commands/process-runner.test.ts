@@ -223,3 +223,78 @@ it("owned command cancellation preserves output and unrelated processes", async 
     }
   }
 }, 10_000);
+
+it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () => {
+  const permitted = await runOwnedCommand({
+    executable: node,
+    argv: [fixture, "normal"],
+    cwd,
+    env,
+    deadlineMs: 1_500,
+    cleanupBudgetMs: 300,
+    terminationGraceMs: 80,
+    maxStdoutBytes: outputLimit,
+    maxStderrBytes: outputLimit,
+  });
+  expect(permitted.status).toBe("exited");
+  expect(permitted.exitCode).toBe(0);
+  expect(permitted.stdout.toString("utf8")).toBe(`normal:${cwd}:owned-test\n`);
+
+  const controller = new AbortController();
+  const marker = "owned-sigterm-ignore-ready:";
+  let observedStdout = "";
+  let ownedPid: number | undefined;
+  const running = runOwnedCommand({
+    executable: node,
+    argv: [
+      "-e",
+      [
+        'process.on("SIGTERM", () => {});',
+        `process.stdout.write(${JSON.stringify(marker)} + process.pid + "\\n");`,
+        // A real child needs its own watchdog; parent fake timers cannot terminate it.
+        "setTimeout(() => process.exit(2), 4_000);",
+      ].join(" "),
+    ],
+    cwd,
+    env,
+    signal: controller.signal,
+    deadlineMs: 3_000,
+    cleanupBudgetMs: 750,
+    terminationGraceMs: 150,
+    maxStdoutBytes: outputLimit,
+    maxStderrBytes: outputLimit,
+    onStdout: (chunk) => {
+      observedStdout = `${observedStdout}${chunk.toString("utf8")}`.slice(-128);
+      const ready = /owned-sigterm-ignore-ready:(\d+)\n/u.exec(observedStdout);
+      if (ready?.[1] && ownedPid === undefined) {
+        ownedPid = Number(ready[1]);
+        controller.abort();
+      }
+    },
+  });
+  try {
+    const cancelled = await running;
+    expect(ownedPid).toBeGreaterThan(0);
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.signal).toBe("SIGKILL");
+    expect(cancelled.cleanup).toMatchObject({
+      status: "complete",
+      scope: "posix-process-group-only",
+      groupEmpty: true,
+      stdioClosed: true,
+      detachedDescendants: "not_certified",
+      signalSent: "SIGKILL",
+    });
+  } finally {
+    controller.abort();
+    await running;
+    expect(ownedPid, "owned readiness PID was not captured").toBeDefined();
+    let postFinishGroupError: NodeJS.ErrnoException | undefined;
+    try {
+      if (ownedPid !== undefined) process.kill(-ownedPid, 0);
+    } catch (error) {
+      postFinishGroupError = error as NodeJS.ErrnoException;
+    }
+    expect(postFinishGroupError?.code).toBe("ESRCH");
+  }
+}, 8_000);
