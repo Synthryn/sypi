@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  type PluginApproval,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import {
+  PluginCommandDispatcher,
+  pluginConsentPreparation,
+} from "../../../../packages/runtime/src/plugins/dispatch.ts";
+import {
+  PluginEffectLedger,
+  type EffectAuthority,
+} from "../../../../packages/runtime/src/plugins/effects.ts";
+import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
+import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
+import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/hooks.ts";
+import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { createClientWorkspace } from "../app/client-app.tsx";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+
+for (const presentationMode of ["full", "minimal"] as const) {
+  for (const decision of ["allow-once", "deny"] as const) {
+    void test(
+      `plugin consent ${presentationMode} ${decision} executes only the approved effect and fences stale controls`,
+      { timeout: 15000 },
+      async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-consent-ui-")));
+        const stateDirectory = join(root, "state");
+        const workspaceDirectory = join(root, "workspace");
+        mkdirSync(stateDirectory, { mode: 0o700 });
+        mkdirSync(workspaceDirectory);
+        let prepare!: NonNullable<EffectAuthority["prepare"]>;
+        const application = await startPrivateRuntimeApplication({
+          stateDirectory,
+          workspaceDirectory,
+          pluginRoute: {
+            dispatcher: new PluginCommandDispatcher(
+              new ContributionRegistry("consent", portableContributionMode),
+              new PluginGenerationRegistry(),
+            ),
+            events: new PluginEventPublisher(),
+            authenticateAttachment: () => false,
+            permissions: () => [],
+            bindConsent(grants, request) {
+              prepare = pluginConsentPreparation(grants, request);
+            },
+          },
+        });
+        const connection = await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        });
+        const peer = createRemoteProfilePeer(connection);
+        const initial = await peer.openWorkspace();
+        let lostResponse = true;
+        let loads = 0;
+        let attempts = 0;
+        const workspace = createClientWorkspace({
+          initialSnapshot: initial.runtime,
+          initialSnapshotFrame: initial.snapshotFrame,
+          profilePeer: peer,
+          pluginPeer: {
+            getPluginApprovalOffers: async (approval) => {
+              const offers = await peer.getPluginApprovalOffers(approval);
+              loads++;
+              return offers;
+            },
+            decidePluginApproval: async (approval, choice, displayed) => {
+              attempts++;
+              if (lostResponse) {
+                lostResponse = false;
+                throw new Error("decision response lost before commit");
+              }
+              await peer.decidePluginApproval(approval, choice, displayed);
+            },
+          },
+          presentationMode,
+          requestResync: (reason) => assert.fail(reason),
+          sendFrame: async (frame) => {
+            await connection.sendFrame(frame);
+          },
+        });
+        const captured: UIActionContext[] = [];
+        let hold = true;
+        const renderer = testRender(workspace.source, {
+          viewport: { columns: 110, rows: 40 },
+          actions: {
+            ...workspace.actions,
+            "consent.activate": (context?: UIActionContext) => {
+              assert.ok(context);
+              captured.push(context);
+              if (!hold) return workspace.actions["consent.activate"]?.(context);
+            },
+          },
+        });
+        const unsubscribe = connection.onFrame((frame) => workspace.receiveNotification(frame));
+        let notice!: (approval: PluginApproval) => void;
+        const detach = peer.onPluginApproval((approval) => notice(approval));
+        let effects = 0;
+        const ledger = new PluginEffectLedger(
+          { prepare, current: () => ({ epoch: 0, allowed: true }) },
+          {
+            "network.request": {
+              capMs: 10000,
+              async prepare() {
+                return {
+                  async dispatch() {
+                    effects++;
+                    return { statusCode: 200, body: "controlled" };
+                  },
+                  release() {},
+                };
+              },
+            },
+          },
+        );
+        const action = () => {
+          const occurrenceId = ledger.issue({
+            instance: {
+              runtimeId: "runtime",
+              instanceId: "fixture",
+              profileId: initial.runtime.profile.id,
+              configRevision: "config",
+              generation: "generation",
+              stateNamespace: "private",
+              package: {
+                origin: "local",
+                id: "consent-fixture",
+                digest: "reviewed-digest",
+                version: { major: 1, minor: 0, patch: 0 },
+              },
+            },
+            operationId: "operation",
+            runId: null,
+            permissionMode: "inherit-profile",
+            requestedCapabilities: [],
+            permissionCeiling: ["network.request"],
+            deadline: performance.now() + 10000,
+            purpose: "invocation",
+            admittedConfig: {},
+            registryLease: "lease",
+          });
+          return ledger.admit({
+            instanceId: "fixture",
+            occurrenceId,
+            remainingMs: 10000,
+            effect: {
+              kind: "network.request",
+              destinationId: "reviewed-destination",
+              destinationRevision: "1",
+              method: "POST",
+              headers: {},
+              body: "fixture",
+            },
+          });
+        };
+        const click = async (name: string) => {
+          assert.ok(
+            (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+          );
+          assert.ok((await renderer.user.idle()).ok);
+        };
+        const ready = () =>
+          waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () => Boolean(renderer.screen.queryByRole("button", { name: "Deny" })),
+            "plugin consent controls",
+          );
+        try {
+          const pending = new Promise<PluginApproval>((resolve) => {
+            notice = resolve;
+          });
+          const effect = ledger.execute(action());
+          await pending;
+          await ready();
+          assert.equal(effects, 0);
+          assert.match(renderer.screen.captureText(), /Host-owned plugin approval/u);
+          assert.match(renderer.screen.captureText(), /consent-fixture/u);
+          assert.match(renderer.screen.captureText(), /network.request/u);
+          assert.match(renderer.screen.captureText(), /reviewed-destination/u);
+          for (const name of [
+            "Deny",
+            "Allow Once — this operation only",
+            `Always allow for this Workspace — ${workspaceDirectory}`,
+            "Always Allow — this profile in all workspaces",
+          ]) {
+            assert.ok(renderer.screen.getByRole("button", { name }));
+          }
+          hold = false;
+          await click("Always Allow — this profile in all workspaces");
+          assert.match(renderer.screen.captureText(), /HIGH RISK/u);
+          assert.equal(effects, 0);
+          assert.equal(attempts, 0);
+          await click("Cancel persistent grant");
+          hold = true;
+          const label = decision === "deny" ? "Deny" : "Allow Once — this operation only";
+          await click(label);
+          const stale = captured.at(-1);
+          assert.ok(stale);
+          hold = false;
+          await workspace.actions["consent.activate"]?.(stale);
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () => loads === 2 && Boolean(renderer.screen.queryByRole("button", { name: "Deny" })),
+            "trusted plugin offer reload",
+          );
+          await workspace.actions["consent.activate"]?.(stale);
+          assert.equal(attempts, 1, "lost-response controls cannot replay");
+          await click(label);
+          const result = await effect;
+          assert.equal(result.status, decision === "deny" ? "refused" : "completed");
+          assert.equal(effects, decision === "deny" ? 0 : 1);
+          await renderer.user.idle();
+          assert.doesNotMatch(renderer.screen.captureText(), /Host-owned plugin approval/u);
+          const nextNotice = new Promise<PluginApproval>((resolve) => {
+            notice = resolve;
+          });
+          const nextEffect = ledger.execute(action());
+          await nextNotice;
+          await ready();
+          await workspace.actions["consent.activate"]?.(stale);
+          assert.equal(effects, decision === "deny" ? 0 : 1);
+          await click("Deny");
+          assert.equal((await nextEffect).status, "refused");
+          assert.equal(effects, decision === "deny" ? 0 : 1);
+        } finally {
+          detach();
+          unsubscribe();
+          renderer.dispose();
+          workspace.source.dispose?.();
+          connection.close();
+          await application.close();
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+  }
+}

@@ -2520,6 +2520,10 @@ export async function startPrivateRuntimeApplication(
       const settle = (approved: boolean) => {
         context.signal.removeEventListener("abort", abort);
         pendingPluginApprovals.delete(target.approvalId);
+        notify(fanout, "runtime.plugin.approval.resolved", {
+          approval: target.target,
+          decision: approved ? "approved" : "denied",
+        });
         resolveConsent(approved);
       };
       const abort = () => settle(false);

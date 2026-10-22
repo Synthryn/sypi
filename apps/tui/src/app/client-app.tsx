@@ -98,8 +98,11 @@ import {
   type DisplayedGrantChoice,
   parseMcpApprovalPending,
   type McpApproval,
+  parsePluginApproval,
+  type PluginApproval,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
+import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -152,6 +155,7 @@ export interface ClientWorkspaceOptions {
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession"> &
     Partial<Pick<RemoteProfilePeer, "getApprovalOffers">>;
   readonly mcpPeer?: Pick<RemoteProfilePeer, "getMcpApprovalOffers" | "decideMcpApproval">;
+  readonly pluginPeer?: Pick<RemoteProfilePeer, "getPluginApprovalOffers" | "decidePluginApproval">;
   readonly commandPeer?: Pick<
     RemoteProfilePeer,
     "decideCommandApproval" | "setCommandApprovalMode" | "revokeCommandGrant"
@@ -756,6 +760,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let mcpApproval: McpApproval | null = null;
   let mcpApprovalTarget: RemoteActiveStopTarget | undefined;
+  let pluginApproval: PluginApproval | null = null;
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
     unknownDrafts: new Set(),
@@ -1325,6 +1330,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       })
     : null;
   const unsubscribeMcpApproval = mcpApprovalView?.source.subscribe(invalidate);
+  const pluginApprovalView = options.pluginPeer
+    ? createPluginApprovalView(options.pluginPeer, () => {
+        pluginApproval = null;
+        pluginApprovalView?.update(null);
+        returnToSessionIfSettled();
+        invalidate();
+      })
+    : null;
+  const unsubscribePluginApproval = pluginApprovalView?.source.subscribe(invalidate);
   const commandApprovalView = createCommandApprovalView(
     {
       approval: commandApproval,
@@ -3122,7 +3136,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function returnToSessionIfSettled(): void {
-    if (!returnToSessionWhenSettled || approval || commandApproval || commandResult || mcpApproval)
+    if (
+      !returnToSessionWhenSettled ||
+      approval ||
+      commandApproval ||
+      commandResult ||
+      mcpApproval ||
+      pluginApproval
+    )
       return;
     returnToSessionWhenSettled = false;
     if (view === "approval") view = "session";
@@ -3401,7 +3422,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (stopTarget && activeStop && sameStopTarget(stopTarget, activeStop)) requestStop(true);
       };
       const commandViewSelected =
-        view === "approval" && !mcpApproval && approval === null && commandApprovalViewSelected;
+        view === "approval" &&
+        !pluginApproval &&
+        !mcpApproval &&
+        approval === null &&
+        commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
       const sessionViewSelected =
         view === "session" &&
@@ -3573,10 +3598,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                           mcpApprovalView.source.getSnapshot(),
                           renderContext,
                         )
-                      : approvalView.source.render(
-                          approvalView.source.getSnapshot(),
-                          renderContext,
-                        )}
+                      : pluginApproval && pluginApprovalView
+                        ? pluginApprovalView.source.render(
+                            pluginApprovalView.source.getSnapshot(),
+                            renderContext,
+                          )
+                        : approvalView.source.render(
+                            approvalView.source.getSnapshot(),
+                            renderContext,
+                          )}
                 {contributionStatus ? <Text text={contributionStatus} /> : null}
               </Stack>
             );
@@ -4010,6 +4040,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       approvalView.dispose();
       unsubscribeMcpApproval?.();
       mcpApprovalView?.dispose();
+      unsubscribePluginApproval?.();
+      pluginApprovalView?.dispose();
       unsubscribeCommandApproval();
       commandApprovalView.dispose();
     },
@@ -4223,6 +4255,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !retainedWorkspaceNodeIds.has(context.nodeId)
       )
         return;
+      if (pluginApproval && pluginApprovalView)
+        return pluginApprovalView.actions["consent.activate"](context);
       if (mcpApproval && mcpApprovalView)
         return mcpApprovalView.actions["consent.activate"](context);
       return approval === null && commandApprovalViewSelected
@@ -4514,6 +4548,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : undefined;
         }
+        if (
+          pluginApproval &&
+          JSON.stringify(pluginApproval.execution) === JSON.stringify(settledTarget.execution)
+        ) {
+          pluginApproval = null;
+          pluginApprovalView?.update(null);
+          returnToSessionIfSettled();
+        }
         if (settlesApproval) setApproval(null, "File decision settled");
         else if (approval && !approvalTarget) requestApprovalOwnerResync();
         if (settlesMcpApproval) {
@@ -4596,6 +4638,29 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         mcpApprovalView.update(next);
         commandApprovalViewSelected = false;
         showApprovalForPending();
+      } else if (envelope.method === "runtime.plugin.approval.pending") {
+        if (!pluginApprovalView || !transportAvailable) return;
+        let next: PluginApproval;
+        try {
+          next = parsePluginApproval(params);
+        } catch {
+          return;
+        }
+        if (pluginApproval && JSON.stringify(pluginApproval) !== JSON.stringify(next)) return;
+        pluginApproval = next;
+        pluginApprovalView.update(next);
+        commandApprovalViewSelected = false;
+        showApprovalForPending();
+      } else if (envelope.method === "runtime.plugin.approval.resolved") {
+        if (
+          pluginApproval &&
+          (params["decision"] === "approved" || params["decision"] === "denied") &&
+          JSON.stringify(params["approval"]) === JSON.stringify(pluginApproval)
+        ) {
+          pluginApproval = null;
+          pluginApprovalView?.update(null);
+          returnToSessionIfSettled();
+        }
       } else if (envelope.method === "runtime.command.stop.state") {
         const previous = commandActiveStop;
         let next: RemoteActiveStopTarget | undefined;

@@ -846,6 +846,7 @@ export async function runPrivateNativeApplication(
       },
       approvalPeer,
       mcpPeer: profilePeer,
+      pluginPeer: profilePeer,
       presentationMode,
       ...(options.stopContinueKey === undefined
         ? {}

@@ -211,7 +211,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
                 .map((offer) => (
                   <Stack direction="column" gap={0}>
                     {button(
-                      `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${JSON.stringify(offer.selector)}`,
+                      `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${offer.selector.family === "plugin" ? "Exact runtime selector" : JSON.stringify(offer.selector)}`,
                       () => {
                         generation++;
                         selectedId = offer.id;

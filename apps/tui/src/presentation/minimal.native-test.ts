@@ -253,7 +253,9 @@ void test(
                       const idle = await renderer.user.idle();
                       if (!idle.ok) throw new Error("native renderer did not become idle");
                       if (
-                        renderer.screen.queryByRole("button", { name: "Approve this file edit" })
+                        renderer.screen.queryByRole("button", {
+                          name: "Allow Once — this operation only",
+                        })
                       ) {
                         finish();
                         return;
@@ -326,7 +328,7 @@ void test(
             assert.match(renderer.screen.captureText(), /Review the requested file change/u);
             assert.match(renderer.screen.captureText(), /Requested replacement/u);
             const captureApproval = (columns: number, rows: number): string => {
-              const approvalActions = ["Approve this file edit", "Deny this file edit"] as const;
+              const approvalActions = ["Allow Once — this operation only", "Deny"] as const;
               const actions = Object.fromEntries(
                 approvalActions.map((name) => {
                   const visual = buttonVisual(renderer, name);
@@ -338,18 +340,18 @@ void test(
                 }),
               );
               const capture = renderer.screen.captureText();
-              assert.match(capture, /Approve file edit/u);
+              assert.match(capture, /Allow Once/u);
               assert.match(capture, /Deny/u);
               return JSON.stringify({ viewport: `${columns}x${rows}`, text: capture, actions });
             };
             visualEvidence.push(`--- wide pending approval ---\n${assertControls(100, 32)}`);
             visualEvidence.push(`--- wide approval actions ---\n${captureApproval(100, 32)}`);
-            await focusButton("Approve this file edit");
+            await focusButton("Allow Once — this operation only");
 
             assert.equal((await renderer.user.resize({ columns: 40, rows: 24 })).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
             const compactApprove = renderer.screen.getByRole("button", {
-              name: "Approve this file edit",
+              name: "Allow Once — this operation only",
             });
             assert.ok(compactApprove.nodeId);
             assert.equal(renderer.screen.queryFocused(), compactApprove.nodeId);
@@ -359,7 +361,7 @@ void test(
               const placement = compactDetailsNodeId
                 ? approvalDetailsPlacement(compactDetailsNodeId)
                 : undefined;
-              const actions = ["Approve this file edit", "Deny this file edit"].map((name) => {
+              const actions = ["Allow Once — this operation only", "Deny"].map((name) => {
                 const action = renderer.screen.queryByRole("button", { name });
                 return {
                   name,
@@ -535,7 +537,7 @@ void test(
             await focusStop();
             visualEvidence.push(`--- compact pending approval ---\n${assertControls(40, 24)}`);
             visualEvidence.push(`--- compact approval actions ---\n${captureApproval(40, 24)}`);
-            await focusButton("Deny this file edit");
+            await focusButton("Deny");
           } finally {
             provider.releaseFirstResponse();
             assert.equal(renderer.dispose().ok, true);

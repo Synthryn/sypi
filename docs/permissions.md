@@ -274,3 +274,10 @@ runtime selector, and require high-risk confirmation for all-workspaces grants.
 File and command decision controls stay outside scrolling details. An unknown
 decision response stays fenced until trusted runtime reconciliation rotates the
 controls and reloads offers.
+
+In Full and Minimal presentations, inherit-profile plugin effects use a host-owned
+approval view, never plugin-rendered consent. It shows the package, capability,
+exact target/destination, operation and runtime-issued selector/risk with the same
+four choices and fixed action footer. Trusted plugin resolution (including abort
+or revocation) clears the exact pending target; lost responses reload offers and
+rotate controls rather than replaying a retained decision.
