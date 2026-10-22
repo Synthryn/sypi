@@ -16,7 +16,8 @@ import {
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
@@ -94,14 +95,6 @@ function readOnlyRuntime(
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
-  return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
-    sequenceId,
-    payload: { text },
-    execution: { ...execution },
-  });
-}
-
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("expected an object");
@@ -136,7 +129,17 @@ async function admit(
       clientId: "client-chat",
       execution,
     },
-  })(submitFrame(sequenceId, "Read the note and check the requested commands."));
+  })(
+    encodeRpcRequest("client.session.submit", "fixture-submit", {
+      sequenceId: sequenceId,
+      payload: { text: "Read the note and check the requested commands." },
+      selectionRevision: issueClientSelectionToken({
+        identity: { ...identity, sessionId },
+        clientId: "client-chat",
+        execution,
+      }),
+    }),
+  );
   if (!submitted.response) throw new Error("client submit handler omitted its response");
   const response = parseRpcEnvelope(submitted.response);
   if (
@@ -367,7 +370,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
 
     const admitted = await admit(runtime, "local-functions", "session-local-functions");
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: localSelection,
       service: "local",
       local: { endpoint, capabilities: "functions", responseMode: "sse" },
@@ -455,7 +458,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
     ] as const) {
       const changed = await admit(runtime, sequenceId, "session-local-functions");
       const refused = await runAdmittedChatCompletionsFileLoop({
-        admitted: changed,
+        admitted: await startAdmitted(journal, changed),
         selection: { ...localSelection, model },
         service: "local",
         local,
@@ -470,7 +473,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
     const noneAdmission = await admit(runtime, "local-none", "session-local-none");
     let noneBody: Record<string, unknown> | undefined;
     const noneTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: noneAdmission,
+      admitted: await startAdmitted(journal, noneAdmission),
       selection: localSelection,
       service: "local",
       local: { endpoint, capabilities: "none", responseMode: "sse" },
@@ -571,7 +574,7 @@ it("Novita text-only turns refuse unsolicited effects", async () => {
       },
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "novita",
       novita: { maxOutputTokens: 64 },
@@ -678,7 +681,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
       throw new Error("private CN provider request was unexpectedly replayed");
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "siliconflow-cn",
       journal,
@@ -740,7 +743,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
     const foreignAccount = await admit(runtime, "cn-foreign-account", "session-cn-read-and-deny");
     const beforeForeignCall = requests.length;
     const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignAccount,
+      admitted: await startAdmitted(journal, foreignAccount),
       selection: { ...selection, accountId: "another-cn-account" },
       service: "siliconflow-cn",
       journal,
@@ -752,7 +755,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
 
     const foreignProvider = await admit(runtime, "cn-foreign-provider", "session-cn-read-and-deny");
     const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProvider,
+      admitted: await startAdmitted(journal, foreignProvider),
       selection,
       service: "openai",
       journal,
@@ -768,7 +771,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
       "session-cn-invalid",
     );
     const invalidBatch = await runAdmittedChatCompletionsFileLoop({
-      admitted: invalidBatchAdmission,
+      admitted: await startAdmitted(journal, invalidBatchAdmission),
       selection,
       service: "siliconflow-cn",
       journal,
@@ -813,7 +816,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
 
     const malformedAdmission = await admit(runtime, "cn-malformed-last", "session-cn-malformed");
     const malformed = await runAdmittedChatCompletionsFileLoop({
-      admitted: malformedAdmission,
+      admitted: await startAdmitted(journal, malformedAdmission),
       selection,
       service: "siliconflow-cn",
       journal,
@@ -940,7 +943,7 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
     };
     const venice = { includeSystemPrompt: false };
     const running = runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: selected,
       service: "venice",
       venice,
@@ -1017,7 +1020,7 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
         text: "Continue with the existing tool history.",
       });
       const rejected = await runAdmittedChatCompletionsFileLoop({
-        admitted: followup,
+        admitted: await startAdmitted(journal, followup),
         selection: selectedForRetry,
         service: "venice",
         venice: { includeSystemPrompt },
@@ -1114,7 +1117,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
     };
     const coreweave = { team: "team-31", project: "project-31" };
     const turnPromise = runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "coreweave",
       coreweave,
@@ -1192,7 +1195,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
     );
     let reachedNetwork = false;
     const changedTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: changed,
+      admitted: await startAdmitted(journal, changed),
       selection,
       service: "coreweave",
       coreweave: { team: "team-31", project: "another-project" },
@@ -1312,7 +1315,7 @@ it("OpenRouter tools preserve authority and settings-bound history", async () =>
       allowFallbacks: false,
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "openrouter",
       openrouter: options,
@@ -1381,7 +1384,7 @@ it("OpenRouter tools preserve authority and settings-bound history", async () =>
     );
     let reachedNetwork = false;
     const changedTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: changed,
+      admitted: await startAdmitted(journal, changed),
       selection,
       service: "openrouter",
       openrouter: { ...options, only: ["google"] },
@@ -1519,7 +1522,7 @@ it("chat completions keeps admitted file and command history", async () => {
       throw new Error("chat completion request was unexpectedly repeated");
     };
     const turnInput = {
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       journal,
       maxModelRequests: 2,
@@ -1615,7 +1618,7 @@ it("chat completions keeps admitted file and command history", async () => {
     const partialAdmission = await admit(runtime, "chat-partial", "session-chat-partial");
     let partialRequests = 0;
     const partialInput = {
-      admitted: partialAdmission,
+      admitted: await startAdmitted(journal, partialAdmission),
       selection,
       journal,
       maxModelRequests: 2,
@@ -1664,7 +1667,7 @@ it("chat completions keeps admitted file and command history", async () => {
       replacement: "x".repeat(65_537),
     });
     const oversized = await runAdmittedChatCompletionsFileLoop({
-      admitted: oversizedAdmission,
+      admitted: await startAdmitted(journal, oversizedAdmission),
       selection,
       journal,
       maxModelRequests: 2,
@@ -1698,7 +1701,7 @@ it("chat completions keeps admitted file and command history", async () => {
       throw new Error("unsupported media history must not reach the provider");
     };
     const mediaTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: mediaAdmission,
+      admitted: await startAdmitted(journal, mediaAdmission),
       selection,
       journal,
       maxModelRequests: 1,
@@ -1714,7 +1717,7 @@ it("chat completions keeps admitted file and command history", async () => {
       { text: "Continue with a text-only request." },
     );
     const textAfterMedia = await runAdmittedChatCompletionsFileLoop({
-      admitted: textAfterMediaAdmission,
+      admitted: await startAdmitted(journal, textAfterMediaAdmission),
       selection,
       journal,
       maxModelRequests: 1,
@@ -1836,7 +1839,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     };
 
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       ...deepseek,
       journal,
@@ -1883,7 +1886,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
 
     const later = await admit(runtime, "deepseek-later", "session-deepseek-history");
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: later,
+      admitted: await startAdmitted(journal, later),
       selection,
       ...deepseek,
       journal,
@@ -2013,7 +2016,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
       "session-deepseek-capacity",
     );
     const capacityControl = await runAdmittedChatCompletionsFileLoop({
-      admitted: capacityControlAdmission,
+      admitted: await startAdmitted(journal, capacityControlAdmission),
       selection,
       ...deepseek,
       journal,
@@ -2029,7 +2032,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
       "session-deepseek-capacity",
     );
     const oversizedTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: oversizedAdmission,
+      admitted: await startAdmitted(journal, oversizedAdmission),
       selection,
       ...deepseek,
       journal,
@@ -2057,7 +2060,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
       { effectId: "__sypi_chat_completions_file_loop_round_1__", outcome: "failed" },
     ]);
     await runAdmittedChatCompletionsFileLoop({
-      admitted: oversizedAdmission,
+      admitted: await startAdmitted(journal, oversizedAdmission),
       selection,
       ...deepseek,
       journal,
@@ -2074,7 +2077,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
       "session-deepseek-capacity",
     );
     const afterCapacity = await runAdmittedChatCompletionsFileLoop({
-      admitted: afterCapacityAdmission,
+      admitted: await startAdmitted(journal, afterCapacityAdmission),
       selection,
       ...deepseek,
       journal,
@@ -2106,7 +2109,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     );
     let crossServiceRequests = 0;
     const crossService = await runAdmittedChatCompletionsFileLoop({
-      admitted: changedService,
+      admitted: await startAdmitted(journal, changedService),
       selection,
       service: "openai",
       journal,
@@ -2126,7 +2129,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     );
     let crossAccountRequests = 0;
     const crossAccount = await runAdmittedChatCompletionsFileLoop({
-      admitted: changedAccount,
+      admitted: await startAdmitted(journal, changedAccount),
       selection: { ...selection, accountId: "another-account" },
       ...deepseek,
       journal,
@@ -2146,7 +2149,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
     );
     let missingReasonRequests = 0;
     const missingReason = await runAdmittedChatCompletionsFileLoop({
-      admitted: missingReasonAdmission,
+      admitted: await startAdmitted(journal, missingReasonAdmission),
       selection,
       ...deepseek,
       journal,
@@ -2259,7 +2262,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     const cerebrasSelection = { ...selection, model: "qwen-3.8-27b" };
 
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: cerebrasSelection,
       ...cerebras,
       journal,
@@ -2335,7 +2338,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
 
     const later = await admit(runtime, "cerebras-later", "session-cerebras-history");
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: later,
+      admitted: await startAdmitted(journal, later),
       selection: cerebrasSelection,
       ...cerebras,
       journal,
@@ -2351,7 +2354,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     const crossService = await admit(runtime, "cerebras-cross-service", "session-cerebras-history");
     let crossServiceRequests = 0;
     const changedService = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossService,
+      admitted: await startAdmitted(journal, crossService),
       selection: cerebrasSelection,
       service: "deepseek",
       thinking: { enabled: true, effort: "high" },
@@ -2368,7 +2371,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     const crossAccount = await admit(runtime, "cerebras-cross-account", "session-cerebras-history");
     let crossAccountRequests = 0;
     const changedAccount = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossAccount,
+      admitted: await startAdmitted(journal, crossAccount),
       selection: { ...cerebrasSelection, accountId: "another-account" },
       ...cerebras,
       journal,
@@ -2421,7 +2424,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
       "session-groq-history",
     );
     const nullReasoningTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: nullReasoningAdmission,
+      admitted: await startAdmitted(journal, nullReasoningAdmission),
       selection: groqSelection,
       ...groq,
       journal,
@@ -2504,7 +2507,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     };
 
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: groqSelection,
       ...groq,
       journal,
@@ -2628,7 +2631,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
 
     const later = await admit(runtime, "groq-later", "session-groq-history");
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: later,
+      admitted: await startAdmitted(journal, later),
       selection: groqSelection,
       ...groq,
       journal,
@@ -2652,7 +2655,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     );
     let crossServiceRequests = 0;
     const crossService = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossServiceAdmission,
+      admitted: await startAdmitted(journal, crossServiceAdmission),
       selection: groqSelection,
       service: "openai",
       journal,
@@ -2672,7 +2675,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     );
     let crossAccountRequests = 0;
     const crossAccount = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossAccountAdmission,
+      admitted: await startAdmitted(journal, crossAccountAdmission),
       selection: { ...groqSelection, accountId: "another-account" },
       ...groq,
       journal,
@@ -2715,7 +2718,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
       ]);
     };
     const stopped = await runAdmittedChatCompletionsFileLoop({
-      admitted: stoppedAdmission,
+      admitted: await startAdmitted(journal, stoppedAdmission),
       selection: groqSelection,
       ...groq,
       journal,
@@ -2736,7 +2739,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     });
     expect(readFileSync(file, "utf8")).toBe(before);
     await runAdmittedChatCompletionsFileLoop({
-      admitted: stoppedAdmission,
+      admitted: await startAdmitted(journal, stoppedAdmission),
       selection: groqSelection,
       ...groq,
       journal,
@@ -2843,7 +2846,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     };
 
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -2933,7 +2936,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
 
     const later = await admit(runtime, "fireworks-later", "session-fireworks-history");
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: later,
+      admitted: await startAdmitted(journal, later),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -2956,7 +2959,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     );
     let crossServiceRequests = 0;
     const crossService = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossServiceAdmission,
+      admitted: await startAdmitted(journal, crossServiceAdmission),
       selection: fireworksSelection,
       service: "openai",
       journal,
@@ -2976,7 +2979,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     );
     let crossAccountRequests = 0;
     const crossAccount = await runAdmittedChatCompletionsFileLoop({
-      admitted: crossAccountAdmission,
+      admitted: await startAdmitted(journal, crossAccountAdmission),
       selection: { ...fireworksSelection, accountId: "another-account" },
       ...fireworks,
       journal,
@@ -3013,7 +3016,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     });
     let unknownHistoryRequests = 0;
     const unknownHistory = await runAdmittedChatCompletionsFileLoop({
-      admitted: unknownHistoryAdmission,
+      admitted: await startAdmitted(journal, unknownHistoryAdmission),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -3041,7 +3044,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
       return new Response(sse(stoppedChunk), { headers: { "content-type": "text/event-stream" } });
     };
     const stopped = await runAdmittedChatCompletionsFileLoop({
-      admitted: stoppedAdmission,
+      admitted: await startAdmitted(journal, stoppedAdmission),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -3055,7 +3058,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
       toolResults: [],
     });
     await runAdmittedChatCompletionsFileLoop({
-      admitted: stoppedAdmission,
+      admitted: await startAdmitted(journal, stoppedAdmission),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -3072,7 +3075,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     const largeReasoning = "r".repeat(524_288);
     let capacityRequests = 0;
     const capacity = await runAdmittedChatCompletionsFileLoop({
-      admitted: capacityAdmission,
+      admitted: await startAdmitted(journal, capacityAdmission),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -3126,7 +3129,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
     ]);
     const capacitySequence = await journal.lastSequence();
     await runAdmittedChatCompletionsFileLoop({
-      admitted: capacityAdmission,
+      admitted: await startAdmitted(journal, capacityAdmission),
       selection: fireworksSelection,
       ...fireworks,
       journal,
@@ -3326,7 +3329,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
       edit: "Attempt an edit through the existing permission gate.",
     };
     const turnInput = {
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: deepinfraSelection,
       service: "deepinfra" as const,
       journal,
@@ -3430,7 +3433,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
       { text: "Report the saved tool results." },
     );
     const followupTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: followup,
+      admitted: await startAdmitted(journal, followup),
       selection: deepinfraSelection,
       service: "deepinfra",
       journal,
@@ -3478,7 +3481,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
     );
     const beforeForeignProvider = requestCount;
     const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProviderAdmission,
+      admitted: await startAdmitted(journal, foreignProviderAdmission),
       selection: deepinfraSelection,
       service: "openai",
       journal,
@@ -3495,7 +3498,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
       { text: "Do not reuse another account's DeepInfra history." },
     );
     const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignAccountAdmission,
+      admitted: await startAdmitted(journal, foreignAccountAdmission),
       selection: { ...deepinfraSelection, accountId: "different-deepinfra-account" },
       service: "deepinfra",
       journal,
@@ -3511,7 +3514,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
       "session-deepinfra-capacity",
     );
     const capacityInput = {
-      admitted: capacityAdmission,
+      admitted: await startAdmitted(journal, capacityAdmission),
       selection: deepinfraSelection,
       service: "deepinfra" as const,
       journal,
@@ -3633,7 +3636,7 @@ it("together tool turns preserve permissions and history", async () => {
       throw new Error("Together tool turn issued an unexpected provider request");
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: togetherSelection,
       service: "together",
       journal,
@@ -3725,7 +3728,7 @@ it("together tool turns preserve permissions and history", async () => {
       { text: "Report the saved tool results." },
     );
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: followup,
+      admitted: await startAdmitted(journal, followup),
       selection: togetherSelection,
       service: "together",
       journal,
@@ -3768,7 +3771,7 @@ it("together tool turns preserve permissions and history", async () => {
     );
     const beforeForeignProvider = requestCount;
     const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProvider,
+      admitted: await startAdmitted(journal, foreignProvider),
       selection: togetherSelection,
       service: "openai",
       journal,
@@ -3859,7 +3862,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       throw new Error("Mistral tool turn issued an unexpected provider request");
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: mistralSelection,
       service: "mistral",
       journal,
@@ -3950,7 +3953,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       { text: "Report the saved tool results." },
     );
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: followup,
+      admitted: await startAdmitted(journal, followup),
       selection: mistralSelection,
       service: "mistral",
       journal,
@@ -3988,7 +3991,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       { text: "Do not reinterpret Mistral-native history." },
     );
     const foreignTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProvider,
+      admitted: await startAdmitted(journal, foreignProvider),
       selection: mistralSelection,
       service: "openai",
       journal,
@@ -4079,7 +4082,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
       throw new Error("NVIDIA hosted tool turn issued an unexpected provider request");
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: nvidiaSelection,
       service: "nvidia",
       journal: activeJournal,
@@ -4170,7 +4173,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
       { text: "Report the saved tool results." },
     );
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: followup,
+      admitted: await startAdmitted(journal, followup),
       selection: nvidiaSelection,
       service: "nvidia",
       journal: activeJournal,
@@ -4208,7 +4211,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
         text: "Do not reinterpret NVIDIA-native history.",
       });
       const rejected = await runAdmittedChatCompletionsFileLoop({
-        admitted: foreign,
+        admitted: await startAdmitted(journal, foreign),
         selection: { ...nvidiaSelection, accountId: selectedAccountId },
         service,
         journal: activeJournal,
@@ -4319,7 +4322,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
       },
     } as const;
     const turnInput = {
-      admitted,
+      admitted: await startAdmitted(activeJournal, admitted),
       selection: moonshotSelection,
       ...moonshot,
       journal: activeJournal,
@@ -4425,7 +4428,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
       },
     );
     const laterTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: later,
+      admitted: await startAdmitted(journal, later),
       selection: moonshotSelection,
       ...moonshot,
       journal: activeJournal,
@@ -4450,7 +4453,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
       { text: "Do not reuse opaque history under changed provider settings." },
     );
     const unavailable = await runAdmittedChatCompletionsFileLoop({
-      admitted: changedSettings,
+      admitted: await startAdmitted(journal, changedSettings),
       selection: moonshotSelection,
       ...moonshot,
       moonshot: { ...moonshot.moonshot, cacheWriteTtl: "5m" },
@@ -4511,7 +4514,7 @@ it("stopped Chat Completions text continues in the next message without settling
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection: stoppedSelection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -4631,7 +4634,10 @@ it("stopped Chat Completions text continues in the next message without settling
 
     const followupBodies: ControlObject[] = [];
     const followup = await runAdmittedChatCompletionsFileLoop({
-      admitted: await admit(runtime, "after-stop", "session-stopped-chat"),
+      admitted: await startAdmitted(
+        monitoredJournal,
+        await admit(runtime, "after-stop", "session-stopped-chat"),
+      ),
       selection: stoppedSelection,
       journal: monitoredJournal,
       maxModelRequests: 1,
@@ -4709,7 +4715,7 @@ it("oversized stopped Chat Completions text closes the turn without a canonical 
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection: stoppedSelection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -5096,6 +5102,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
         };
         const toolBindings =
           mode === "unselected" ? [] : mode === "duplicate" ? [binding, binding] : [binding];
+        await startAdmitted(requestJournal, admitted);
         const run = () =>
           runAdmittedChatCompletionsFileLoop({
             admitted,
@@ -5611,6 +5618,7 @@ async function withChatMcpPrivacyCase(
       }
       throw new Error("provider request replayed");
     };
+    await startAdmitted(activeJournal, admitted);
     const run = () =>
       runAdmittedChatCompletionsFileLoop({
         admitted,
@@ -5877,7 +5885,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
     const continueSession = async (sequenceId: string, sessionId: string) => {
       let messages: ControlObject[] = [];
       const next = await runAdmittedChatCompletionsFileLoop({
-        admitted: await admit(runtime, sequenceId, sessionId),
+        admitted: await startAdmitted(stoppingJournal, await admit(runtime, sequenceId, sessionId)),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -5908,7 +5916,10 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
     // (a) Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedChatCompletionsFileLoop({
-      admitted: await admit(runtime, "approval-stop", "session-approval-stop"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit(runtime, "approval-stop", "session-approval-stop"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -5944,7 +5955,10 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
 
     // (b) Stop after the first of several calls.
     const betweenStopped = await runAdmittedChatCompletionsFileLoop({
-      admitted: await admit(runtime, "between-stop", "session-between-stop"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit(runtime, "between-stop", "session-between-stop"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,

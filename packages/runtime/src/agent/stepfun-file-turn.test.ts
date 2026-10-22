@@ -8,7 +8,9 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
+
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
@@ -58,14 +60,6 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
-  return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
-    sequenceId,
-    payload: { text },
-    execution: { ...execution },
-  });
-}
-
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("expected an object");
@@ -87,7 +81,17 @@ async function admit(
       clientId: "client-chat",
       execution,
     },
-  })(submitFrame(sequenceId, "Read the note and check the requested commands."));
+  })(
+    encodeRpcRequest("client.session.submit", "fixture-submit", {
+      sequenceId: sequenceId,
+      payload: { text: "Read the note and check the requested commands." },
+      selectionRevision: issueClientSelectionToken({
+        identity: { ...identity, sessionId },
+        clientId: "client-chat",
+        execution,
+      }),
+    }),
+  );
   if (!submitted.response) throw new Error("client submit handler omitted its response");
   const response = parseRpcEnvelope(submitted.response);
   if (
@@ -211,7 +215,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
       throw new Error("private StepFun provider request was unexpectedly replayed");
     };
     const turn = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "stepfun",
       journal,
@@ -238,7 +242,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     ).toBe(true);
     expect(requests.every((request) => request["stream"] === true)).toBe(true);
     const replay = await runAdmittedChatCompletionsFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       service: "stepfun",
       journal,
@@ -295,7 +299,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     );
     const beforeForeignCall = requests.length;
     const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignAccount,
+      admitted: await startAdmitted(journal, foreignAccount),
       selection: { ...selection, accountId: "another-stepfun-account" },
       service: "stepfun",
       journal,
@@ -311,7 +315,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
       "session-stepfun-read-and-deny",
     );
     const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProvider,
+      admitted: await startAdmitted(journal, foreignProvider),
       selection,
       service: "openai",
       journal,
@@ -328,7 +332,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     );
     let reflectedSends = 0;
     const reflected = await runAdmittedChatCompletionsFileLoop({
-      admitted: reflectedAdmission,
+      admitted: await startAdmitted(journal, reflectedAdmission),
       selection,
       service: "stepfun",
       journal,
@@ -372,7 +376,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     );
     let malformedSends = 0;
     const malformed = await runAdmittedChatCompletionsFileLoop({
-      admitted: malformedAdmission,
+      admitted: await startAdmitted(journal, malformedAdmission),
       selection,
       service: "stepfun",
       journal,
@@ -450,7 +454,7 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     const controller = new AbortController();
     controller.abort();
     const cancelled = await runAdmittedChatCompletionsFileLoop({
-      admitted: cancelledAdmission,
+      admitted: await startAdmitted(journal, cancelledAdmission),
       selection,
       service: "stepfun",
       journal,

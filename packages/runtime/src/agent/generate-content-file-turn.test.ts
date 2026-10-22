@@ -17,7 +17,8 @@ import type {
   ManagedFileOwnerPort,
   ManagedFileWriteApprovalRequest,
 } from "../tools/managed-files.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
@@ -66,11 +67,15 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
+function submitFrame(sequenceId: string, text: string, sessionId: string): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId },
+      clientId: "client-1",
+      execution,
+    }),
   });
 }
 
@@ -212,7 +217,17 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
         clientId: "client-generate-content",
         execution,
       },
-    })(submitFrame("generate-content-write-create", "create a notes file"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "generate-content-write-create",
+        payload: { text: "create a notes file" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-generate-content-write" },
+          clientId: "client-generate-content",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(submitted.response)).toBe("admitted");
     const admitted = submitted.admitted;
     if (!admitted) throw new Error("GenerateContent write did not retain its admission");
@@ -245,7 +260,7 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
         : streamedResponse([candidateEvent([{ text: "Created the file." }])]);
     };
     const turn = await runAdmittedGenerateContentFileLoop({
-      admitted,
+      admitted: await startAdmitted(openedJournal, admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 2,
@@ -299,6 +314,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       readonly operation: ControlValue;
     }[] = [];
     const monitoredJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -345,7 +361,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
           execution,
         },
       });
-      const submitted = await submit(submitFrame(sequenceId, text));
+      const submitted = await submit(submitFrame(sequenceId, text, sessionId));
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -415,7 +431,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       throw new Error("GenerateContent loop exceeded its captured request ceiling");
     };
     const mainInput = {
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       journal,
       maxModelRequests: 4,
@@ -563,7 +579,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       ]);
     const approvalsBeforeInvalidBatch = approvals.length;
     const invalidResult = await runAdmittedGenerateContentFileLoop({
-      admitted: invalidAdmission,
+      admitted: await startAdmitted(journal, invalidAdmission),
       selection: { accountId: "invalid-account", apiKey: "invalid-test-key", model: "gemini-test" },
       journal,
       maxModelRequests: 2,
@@ -590,7 +606,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
     );
     let unknownRequests = 0;
     const unknownInput = {
-      admitted: unknownAdmission,
+      admitted: await startAdmitted(journal, unknownAdmission),
       selection: { accountId: "unknown-account", apiKey: "unknown-test-key", model: "gemini-test" },
       journal,
       maxModelRequests: 2,
@@ -624,7 +640,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
     );
     let suppressedRequests = 0;
     const suppressed = await runAdmittedGenerateContentFileLoop({
-      admitted: afterUnknownAdmission,
+      admitted: await startAdmitted(journal, afterUnknownAdmission),
       selection: { accountId: "control-account", apiKey: "control-test-key", model: "gemini-test" },
       journal,
       maxModelRequests: 2,
@@ -688,7 +704,17 @@ it("stopped Generate Content text continues in the next message without settling
         clientId: "client-generate-content",
         execution,
       },
-    })(submitFrame("generate-content-stopped-text", "keep stopped provider text"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "generate-content-stopped-text",
+        payload: { text: "keep stopped provider text" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-stopped-generate-content" },
+          clientId: "client-generate-content",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(submitted.response)).toBe("admitted");
     const admitted = submitted.admitted;
     if (!admitted) throw new Error("GenerateContent stop test did not retain its admission");
@@ -701,7 +727,7 @@ it("stopped Generate Content text continues in the next message without settling
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -779,11 +805,21 @@ it("stopped Generate Content text continues in the next message without settling
         clientId: "client-generate-content",
         execution,
       },
-    })(submitFrame("generate-content-after-stop", "after the stop"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "generate-content-after-stop",
+        payload: { text: "after the stop" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-stopped-generate-content" },
+          clientId: "client-generate-content",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(next.response)).toBe("admitted");
     if (!next.admitted) throw new Error("GenerateContent follow-up did not retain its admission");
     const followup = await runAdmittedGenerateContentFileLoop({
-      admitted: next.admitted,
+      admitted: await startAdmitted(monitoredJournal, next.admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 1,
@@ -968,7 +1004,17 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
           clientId: "client-generate-content",
           execution,
         },
-      })(submitFrame(`mcp-${mode}`, "Use the selected tool"));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: `mcp-${mode}`,
+          payload: { text: "Use the selected tool" },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: `mcp-${mode}` },
+            clientId: "client-generate-content",
+            execution,
+          }),
+        }),
+      );
       if (!submitted.admitted) throw new Error("missing admission");
       const admitted = submitted.admitted;
       const authorizations: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0][] =
@@ -1012,6 +1058,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
             }),
       };
       const selectedEntry = binding.entry;
+      await startAdmitted(journal, admitted);
       if (mode === "prior-effect") {
         await journal.recordIntent(admitted.admission.scope, "native-mcp-call", { kind: "prior" });
         await journal.recordResult(admitted.admission.scope, "native-mcp-call", "completed");
@@ -1040,7 +1087,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
         },
       };
       const input = {
-        admitted,
+        admitted: await startAdmitted(turnJournal, admitted),
         journal: turnJournal,
         signal: invocationController.signal,
         selection: { accountId: "synthetic", apiKey: "synthetic-mcp-key", model: "gemini-test" },
@@ -1601,7 +1648,17 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
           clientId: "client-generate-content",
           execution,
         },
-      })(submitFrame(sequenceId, text));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: sequenceId,
+          payload: { text: text },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId },
+            clientId: "client-generate-content",
+            execution,
+          }),
+        }),
+      );
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -1625,7 +1682,10 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
     const continueSession = async (sequenceId: string, sessionId: string) => {
       let contents: ControlValue[] = [];
       const next = await runAdmittedGenerateContentFileLoop({
-        admitted: await admit(sequenceId, sessionId, "keep going"),
+        admitted: await startAdmitted(
+          stoppingJournal,
+          await admit(sequenceId, sessionId, "keep going"),
+        ),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -1648,7 +1708,10 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
     // (a) Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedGenerateContentFileLoop({
-      admitted: await admit("approval-stop", "session-approval-stop", "edit it"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("approval-stop", "session-approval-stop", "edit it"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -1678,7 +1741,10 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
 
     // (b) Stop after the first of several calls.
     const betweenStopped = await runAdmittedGenerateContentFileLoop({
-      admitted: await admit("between-stop", "session-between-stop", "read twice"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("between-stop", "session-between-stop", "read twice"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,

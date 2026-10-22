@@ -8,7 +8,8 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { JournalConflictError, openJournal } from "../storage/journal.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
@@ -49,14 +50,6 @@ function profiles(): ProfileDraftCatalog {
       },
     },
     bindings: { credential: new Set(), model: new Set() },
-  });
-}
-
-function submitFrame(sequenceId: string, text: string): Uint8Array {
-  return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
-    sequenceId,
-    payload: { text },
-    execution: { ...execution },
   });
 }
 
@@ -153,7 +146,17 @@ it.each(["refused", "stopped-refusal", "safe"] as const)(
           clientId: "credential-client",
           execution,
         },
-      })(submitFrame("credential-turn", "read notes"));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: "credential-turn",
+          payload: { text: "read notes" },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: "credential-session" },
+            clientId: "credential-client",
+            execution,
+          }),
+        }),
+      );
       expect(submissionStatus(submitted.response)).toBe("admitted");
       const admitted = submitted.admitted;
       if (!admitted) throw new Error("submission omitted admission");
@@ -161,7 +164,7 @@ it.each(["refused", "stopped-refusal", "safe"] as const)(
       let requests = 0;
       const bodies: ControlObject[] = [];
       const turn = await runAdmittedMessagesFileLoop({
-        admitted,
+        admitted: await startAdmitted(journal, admitted),
         journal,
         selection: { accountId: "safe-account", model: "messages-model", apiKey },
         maxModelRequests: 2,

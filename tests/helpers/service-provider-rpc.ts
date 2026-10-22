@@ -5,6 +5,24 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../packages/protocol/src/session-contract.ts";
+import type { RuntimeFileExecutionResult } from "../../packages/runtime/src/sessions/file-execution.ts";
+import type { Journal, QueueJournal } from "../../packages/runtime/src/storage/journal.ts";
+
+/** Direct provider leaves explicitly perform the queue dispatch boundary before effects. */
+export async function startAdmitted(
+  journal: Journal,
+  admitted: Extract<RuntimeFileExecutionResult, { readonly status: "admitted" }>,
+) {
+  const owner = journal as QueueJournal;
+  const receipt = await owner.readQueue(admitted.admission.scope);
+  if (receipt?.state === "queued")
+    await owner.transitionQueue({
+      scope: receipt.scope,
+      expectedVersion: receipt.version,
+      state: "running",
+    });
+  return admitted;
+}
 
 export function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

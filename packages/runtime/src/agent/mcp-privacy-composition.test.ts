@@ -11,7 +11,8 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
@@ -60,11 +61,15 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
+function submitFrame(sequenceId: string, text: string, sessionId = identity.sessionId): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId },
+      clientId: "client-1",
+      execution,
+    }),
   });
 }
 
@@ -380,6 +385,7 @@ async function withMcpPrivacyCase(
         },
       ]);
     };
+    await startAdmitted(selectedJournal, admitted);
     const invoke = () =>
       runAdmittedResponsesFileLoop({
         admitted,

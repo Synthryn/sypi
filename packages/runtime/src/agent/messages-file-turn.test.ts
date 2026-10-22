@@ -17,7 +17,8 @@ import type {
   ManagedFileOwnerPort,
   ManagedFileWriteApprovalRequest,
 } from "../tools/managed-files.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
 import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
@@ -67,11 +68,15 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
+function submitFrame(sequenceId: string, text: string, sessionId: string): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId },
+      clientId: "client-1",
+      execution,
+    }),
   });
 }
 
@@ -254,7 +259,17 @@ it("admitted Messages writes use scoped create approval", async () => {
         clientId: "client-messages",
         execution,
       },
-    })(submitFrame("messages-write-create", "create a notes file"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "messages-write-create",
+        payload: { text: "create a notes file" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-messages-write" },
+          clientId: "client-messages",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(submitted.response)).toBe("admitted");
     const admitted = submitted.admitted;
     if (!admitted) throw new Error("Messages write did not retain its admission");
@@ -281,7 +296,7 @@ it("admitted Messages writes use scoped create approval", async () => {
           ]);
     };
     const turn = await runAdmittedMessagesFileLoop({
-      admitted,
+      admitted: await startAdmitted(openedJournal, admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 2,
@@ -355,7 +370,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
           execution,
         },
       });
-      const submitted = await submit(submitFrame(sequenceId, text));
+      const submitted = await submit(submitFrame(sequenceId, text, sessionId));
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -413,7 +428,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
       throw new Error("Messages loop exceeded its captured request ceiling");
     };
     const messagesInput = {
-      admitted: messageAdmission,
+      admitted: await startAdmitted(openedJournal, messageAdmission),
       selection: { ...expectedSelection },
       journal: openedJournal,
       maxModelRequests: 3,
@@ -432,7 +447,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
     );
     let responseRequests = 0;
     const responsePromise = runAdmittedResponsesFileLoop({
-      admitted: queuedAdmission,
+      admitted: await startAdmitted(openedJournal, queuedAdmission),
       selection: {
         accountId: "responses-account",
         apiKey: "responses-test-key",
@@ -575,7 +590,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
     });
     let crossProviderRequests = 0;
     const changedProvider = await runAdmittedResponsesFileLoop({
-      admitted: messageAdmission,
+      admitted: await startAdmitted(openedJournal, messageAdmission),
       selection: {
         accountId: "responses-other-account",
         apiKey: "responses-other-key",
@@ -603,7 +618,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
       "session-invalid-batch",
     );
     const invalidResult = await runAdmittedMessagesFileLoop({
-      admitted: invalidAdmission,
+      admitted: await startAdmitted(openedJournal, invalidAdmission),
       selection: expectedSelection,
       journal: openedJournal,
       maxModelRequests: 3,
@@ -638,7 +653,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
     );
     let unknownRequests = 0;
     const unknownInput = {
-      admitted: unknownAdmission,
+      admitted: await startAdmitted(openedJournal, unknownAdmission),
       selection: expectedSelection,
       journal: openedJournal,
       maxModelRequests: 3,
@@ -809,7 +824,17 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         clientId: "client-messages",
         execution,
       },
-    })(submitFrame("messages-mcp", "Use the selected echo tool"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "messages-mcp",
+        payload: { text: "Use the selected echo tool" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-messages-mcp" },
+          clientId: "client-messages",
+          execution,
+        }),
+      }),
+    );
     if (!submitted.admitted) throw new Error("Messages MCP call was not admitted");
 
     const authorizationInputs: unknown[] = [];
@@ -831,7 +856,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
     const requestBodies: Record<string, unknown>[] = [];
     const observations: ContributorObservation[] = [];
     const input = {
-      admitted: submitted.admitted,
+      admitted: await startAdmitted(openedJournal, submitted.admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 2,
@@ -941,7 +966,17 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
           clientId: "client-messages",
           execution,
         },
-      })(submitFrame(`messages-mismatch-${field}`, "Use the selected echo tool"));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: `messages-mismatch-${field}`,
+          payload: { text: "Use the selected echo tool" },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: `session-messages-mismatch-${field}` },
+            clientId: "client-messages",
+            execution,
+          }),
+        }),
+      );
       if (!next.admitted) throw new Error("Messages binding mismatch was not admitted");
       const bodies: Record<string, unknown>[] = [];
       const callsBefore = calls.length;
@@ -951,7 +986,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       };
       const outcome = await runAdmittedMessagesFileLoop({
         ...input,
-        admitted: next.admitted,
+        admitted: await startAdmitted(openedJournal, next.admitted),
         mcpTools: [{ ...binding, execution: mismatchedExecution }],
         fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
           bodies.push(requestBody(init));
@@ -973,7 +1008,17 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         clientId: "client-messages",
         execution,
       },
-    })(submitFrame("messages-mcp-unknown", "Use the selected echo tool"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "messages-mcp-unknown",
+        payload: { text: "Use the selected echo tool" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-messages-mcp-unknown" },
+          clientId: "client-messages",
+          execution,
+        }),
+      }),
+    );
     if (!unknownAdmission.admitted)
       throw new Error("Messages MCP unknown-outcome turn was not admitted");
     const unknownBodies: Record<string, unknown>[] = [];
@@ -981,7 +1026,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
     const callsBeforeUnknown = calls.length;
     const unknownInput = {
       ...input,
-      admitted: unknownAdmission.admitted,
+      admitted: await startAdmitted(openedJournal, unknownAdmission.admitted),
       mcpTools: [{ ...binding, execution: unknownAdmission.admitted.execution }],
       maxModelRequests: 3,
       fetcher: async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -1039,14 +1084,24 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
           clientId: "client-messages",
           execution,
         },
-      })(submitFrame(`messages-${change}`, "Use the selected echo tool"));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: `messages-${change}`,
+          payload: { text: "Use the selected echo tool" },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: `session-messages-${change}` },
+            clientId: "client-messages",
+            execution,
+          }),
+        }),
+      );
       if (!next.admitted) throw new Error("Messages discovery case was not admitted");
       const bodies: Record<string, unknown>[] = [];
       const callsBefore = calls.length;
       const replacementObservations: boolean[] = [];
       const pending = runAdmittedMessagesFileLoop({
         ...input,
-        admitted: next.admitted,
+        admitted: await startAdmitted(openedJournal, next.admitted),
         mcpTools: [{ ...binding, entry: currentEntry, execution: next.admitted.execution }],
         fetcher: async (_url: string | URL | Request, init?: RequestInit) => {
           bodies.push(requestBody(init));
@@ -1100,7 +1155,17 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
           clientId: "client-messages",
           execution,
         },
-      })(submitFrame(`messages-${change}`, "Use the selected echo tool"));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: `messages-${change}`,
+          payload: { text: "Use the selected echo tool" },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: `session-messages-${change}` },
+            clientId: "client-messages",
+            execution,
+          }),
+        }),
+      );
       if (!next.admitted) throw new Error("Messages intent-boundary case was not admitted");
       let enterIntent: (() => void) | undefined;
       let releaseIntent: (() => void) | undefined;
@@ -1127,7 +1192,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       const bodies: Record<string, unknown>[] = [];
       const intentInput = {
         ...input,
-        admitted: next.admitted,
+        admitted: await startAdmitted(journal, next.admitted),
         journal,
         mcpTools: [{ ...binding, entry: currentEntry, execution: next.admitted.execution }],
         recordContributors: (observation: ContributorObservation) => {
@@ -1221,7 +1286,17 @@ it("stopped Messages text continues in the next message without settling unknown
         clientId: "client-messages",
         execution,
       },
-    })(submitFrame("messages-stopped-text", "keep stopped provider text"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "messages-stopped-text",
+        payload: { text: "keep stopped provider text" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-stopped-messages" },
+          clientId: "client-messages",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(submitted.response)).toBe("admitted");
     const admitted = submitted.admitted;
     if (!admitted) throw new Error("Messages stop test did not retain its admission");
@@ -1234,7 +1309,7 @@ it("stopped Messages text continues in the next message without settling unknown
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -1308,11 +1383,21 @@ it("stopped Messages text continues in the next message without settling unknown
         clientId: "client-messages",
         execution,
       },
-    })(submitFrame("messages-after-stop", "after the stop"));
+    })(
+      encodeRpcRequest("client.session.submit", "fixture-submit", {
+        sequenceId: "messages-after-stop",
+        payload: { text: "after the stop" },
+        selectionRevision: issueClientSelectionToken({
+          identity: { ...identity, sessionId: "session-stopped-messages" },
+          clientId: "client-messages",
+          execution,
+        }),
+      }),
+    );
     expect(submissionStatus(next.response)).toBe("admitted");
     if (!next.admitted) throw new Error("Messages follow-up did not retain its admission");
     const followup = await runAdmittedMessagesFileLoop({
-      admitted: next.admitted,
+      admitted: await startAdmitted(monitoredJournal, next.admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 1,
@@ -1382,7 +1467,17 @@ it("stopping the Messages tool phase keeps paired history for the next message",
           clientId: "client-messages",
           execution,
         },
-      })(submitFrame(sequenceId, text));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: sequenceId,
+          payload: { text: text },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId },
+            clientId: "client-messages",
+            execution,
+          }),
+        }),
+      );
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -1401,7 +1496,10 @@ it("stopping the Messages tool phase keeps paired history for the next message",
     const continueSession = async (sessionId: string, sequenceId: string) => {
       let messages: unknown;
       const next = await runAdmittedMessagesFileLoop({
-        admitted: await admit(sessionId, sequenceId, "keep going"),
+        admitted: await startAdmitted(
+          stoppingJournal,
+          await admit(sessionId, sequenceId, "keep going"),
+        ),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -1423,7 +1521,10 @@ it("stopping the Messages tool phase keeps paired history for the next message",
 
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedMessagesFileLoop({
-      admitted: await admit("session-approval-stop", "approval-stop", "edit it"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("session-approval-stop", "approval-stop", "edit it"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -1447,7 +1548,10 @@ it("stopping the Messages tool phase keeps paired history for the next message",
     expect(afterApproval.answered).toEqual(["call-edit", "call-after"]);
 
     const betweenStopped = await runAdmittedMessagesFileLoop({
-      admitted: await admit("session-between-stop", "between-stop", "read twice"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("session-between-stop", "between-stop", "read twice"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,

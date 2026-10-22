@@ -13,7 +13,8 @@ import {
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
@@ -66,7 +67,11 @@ function encodeSubmit(sequenceId: string): Uint8Array {
   return encodeRpcRequest("client.session.submit", `bedrock-${sequenceId}`, {
     sequenceId,
     payload: { text: "Read the admitted Bedrock fixture." },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId: "session-bedrock" },
+      clientId: "client-bedrock",
+      execution,
+    }),
   });
 }
 
@@ -234,7 +239,10 @@ it("bedrock file loop preserves native history and current authority", async () 
       journal: openedJournal,
     });
     const submitted = await admissionHandler(runtime)(encodeSubmit("bedrock-native-history"));
-    expect(result(submitted.response)).toEqual({ status: "admitted" });
+    expect(result(submitted.response)).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     const admitted = submitted.admitted;
     if (!admitted) throw new Error("Bedrock submission did not retain its admission");
 
@@ -268,7 +276,7 @@ it("bedrock file loop preserves native history and current authority", async () 
       throw new Error("Bedrock file loop exceeded its bounded request count");
     };
     const turn = await runAdmittedBedrockConverseFileLoop({
-      admitted,
+      admitted: await startAdmitted(openedJournal, admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 3,
@@ -345,10 +353,13 @@ it("bedrock file loop preserves native history and current authority", async () 
     ]) {
       const changedSequence = `bedrock-binding-${requests.length}-${changedSelection.region}-${changedSelection.model}-${changedSelection.accountId}`;
       const changedAdmission = await admissionHandler(runtime)(encodeSubmit(changedSequence));
-      expect(result(changedAdmission.response)).toEqual({ status: "admitted" });
+      expect(result(changedAdmission.response)).toMatchObject({
+        status: "admitted",
+        receipt: expect.any(Object),
+      });
       if (!changedAdmission.admitted) throw new Error("changed Bedrock binding was not admitted");
       const changedTurn = await runAdmittedBedrockConverseFileLoop({
-        admitted: changedAdmission.admitted,
+        admitted: await startAdmitted(openedJournal, changedAdmission.admitted),
         selection: changedSelection,
         journal: openedJournal,
         maxModelRequests: 1,
@@ -413,7 +424,7 @@ it("stopped Bedrock text continues in the next message without settling unknown 
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -524,7 +535,7 @@ it("stopped Bedrock text continues in the next message without settling unknown 
     expect(result(next.response)["status"]).toBe("admitted");
     if (!next.admitted) throw new Error("Bedrock follow-up did not retain its admission");
     const followup = await runAdmittedBedrockConverseFileLoop({
-      admitted: next.admitted,
+      admitted: await startAdmitted(monitoredJournal, next.admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 1,
@@ -581,7 +592,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
     };
     const stop = new AbortController();
     const turn = await runAdmittedBedrockConverseFileLoop({
-      admitted,
+      admitted: await startAdmitted(openedJournal, admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 2,
@@ -614,7 +625,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
     const next = await admissionHandler(runtime)(encodeSubmit("after-empty-stop"));
     if (!next.admitted) throw new Error("Bedrock follow-up did not retain its admission");
     const followup = await runAdmittedBedrockConverseFileLoop({
-      admitted: next.admitted,
+      admitted: await startAdmitted(openedJournal, next.admitted),
       selection,
       journal: openedJournal,
       maxModelRequests: 1,
@@ -690,7 +701,7 @@ it("oversized stopped Bedrock text closes the turn without a canonical record", 
     const stop = new AbortController();
     let requests = 0;
     const input = {
-      admitted,
+      admitted: await startAdmitted(monitoredJournal, admitted),
       selection,
       journal: monitoredJournal,
       maxModelRequests: 2,
@@ -942,7 +953,17 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
           clientId: "client-bedrock",
           execution,
         },
-      })(encodeSubmit(`mcp-${mode}`));
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: `mcp-${mode}`,
+          payload: { text: "Read the admitted Bedrock fixture." },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId: `session-mcp-${mode}` },
+            clientId: "client-bedrock",
+            execution,
+          }),
+        }),
+      );
       const admitted = submitted.admitted;
       if (!admitted) throw new Error("missing MCP admission");
       const altered =
@@ -1008,9 +1029,9 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
               },
             }
           : journal;
-      const invoke = () =>
+      const invoke = async () =>
         runAdmittedBedrockConverseFileLoop({
-          admitted,
+          admitted: await startAdmitted(requestJournal, admitted),
           journal: requestJournal,
           recordContributors: (observation) => {
             observations.push(observation);
@@ -1395,8 +1416,21 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
           clientId: "client-bedrock",
           execution,
         },
-      })(encodeSubmit(sequenceId));
-      expect(result(submitted.response)).toEqual({ status: "admitted" });
+      })(
+        encodeRpcRequest("client.session.submit", "fixture-submit", {
+          sequenceId: sequenceId,
+          payload: { text: "Read the admitted Bedrock fixture." },
+          selectionRevision: issueClientSelectionToken({
+            identity: { ...identity, sessionId },
+            clientId: "client-bedrock",
+            execution,
+          }),
+        }),
+      );
+      expect(result(submitted.response)).toMatchObject({
+        status: "admitted",
+        receipt: expect.any(Object),
+      });
       if (!submitted.admitted) throw new Error("Bedrock submission did not retain its admission");
       return submitted.admitted;
     };
@@ -1430,7 +1464,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
     const continueSession = async (sequenceId: string, sessionId: string) => {
       let messages: ControlObject[] = [];
       const next = await runAdmittedBedrockConverseFileLoop({
-        admitted: await admit(sequenceId, sessionId),
+        admitted: await startAdmitted(stoppingJournal, await admit(sequenceId, sessionId)),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -1470,7 +1504,10 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
     // (a) Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedBedrockConverseFileLoop({
-      admitted: await admit("approval-stop", "session-approval-stop"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("approval-stop", "session-approval-stop"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -1504,7 +1541,10 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
 
     // (b) Stop after the first of several calls.
     const betweenStopped = await runAdmittedBedrockConverseFileLoop({
-      admitted: await admit("between-stop", "session-between-stop"),
+      admitted: await startAdmitted(
+        stoppingJournal,
+        await admit("between-stop", "session-between-stop"),
+      ),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,

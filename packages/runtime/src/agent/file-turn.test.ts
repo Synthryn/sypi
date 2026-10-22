@@ -21,7 +21,8 @@ import type {
 } from "../tools/managed-files.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import {
   openJournal,
@@ -69,11 +70,20 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
+function submitFrame(
+  sequenceId: string,
+  text: string,
+  sessionId = identity.sessionId,
+  clientId = "client-1",
+): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId },
+      clientId,
+      execution,
+    }),
   });
 }
 
@@ -231,7 +241,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
                 execution,
               },
             })
-      )(submitFrame(sequenceId, text));
+      )(submitFrame(sequenceId, text, sessionId));
       expect(submissionStatus(result.response)).toBe("admitted");
       if (!result.admitted) throw new Error("client handler did not retain admission");
       return result.admitted;
@@ -322,7 +332,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
     };
 
     const turnPromise = runAdmittedResponsesFileTurn({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection: changedSelection,
       journal,
       fetcher,
@@ -359,7 +369,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
     if (!duplicateSubmission.admitted) throw new Error("duplicate submission lost its admission");
     expect(duplicateSubmission.admitted).toBe(admitted);
     const duplicateTurn = runAdmittedResponsesFileTurn({
-      admitted: duplicateSubmission.admitted,
+      admitted: await startAdmitted(journal, duplicateSubmission.admitted),
       selection: providerSelection,
       journal,
       fetcher,
@@ -376,7 +386,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
     ];
     const deniedCalls: string[] = [];
     const deniedTurn = await runAdmittedResponsesFileTurn({
-      admitted: deniedAdmission,
+      admitted: await startAdmitted(journal, deniedAdmission),
       selection: providerSelection,
       journal,
       fetcher: async (_url, init) => {
@@ -423,7 +433,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
         }),
       );
       const invalidTurn = await runAdmittedResponsesFileTurn({
-        admitted: invalidAdmission,
+        admitted: await startAdmitted(openedJournal, invalidAdmission),
         selection: providerSelection,
         journal: openedJournal,
         fetcher: async () => syntheticResponse(responseId, [validEdit, invalidCall]),
@@ -467,7 +477,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
 
     const moreAdmission = await admit("submission-more", "stop after one continuation");
     const moreTurn = await runAdmittedResponsesFileTurn({
-      admitted: moreAdmission,
+      admitted: await startAdmitted(journal, moreAdmission),
       selection: providerSelection,
       journal,
       fetcher: async (_url, init) => {
@@ -509,7 +519,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       throw new Error("synthetic connection lost after send");
     };
     const unknownPromise = runAdmittedResponsesFileTurn({
-      admitted: unknownAdmission,
+      admitted: await startAdmitted(journal, unknownAdmission),
       selection: providerSelection,
       journal,
       fetcher: unknownFetcher,
@@ -519,7 +529,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       reason: "provider-outcome",
     });
     const repeatedUnknown = runAdmittedResponsesFileTurn({
-      admitted: unknownAdmission,
+      admitted: await startAdmitted(journal, unknownAdmission),
       selection: providerSelection,
       journal,
       fetcher: unknownFetcher,
@@ -535,6 +545,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
 
     const beforeUnknownEdit = readFileSync(file, "utf8");
     const uncertainJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -585,7 +596,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       return syntheticResponse("response-uncertain", uncertainOutput);
     };
     const uncertainPromise = runAdmittedResponsesFileTurn({
-      admitted: uncertainAdmission,
+      admitted: await startAdmitted(uncertainJournal, uncertainAdmission),
       selection: providerSelection,
       journal: uncertainJournal,
       fetcher: uncertainFetch,
@@ -611,7 +622,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       uncertainReceipt?.effects.find((effect) => effect.effectId === "call-uncertain-edit"),
     ).toMatchObject({ outcome: null, recovery: "outcome-unknown" });
     const repeatedUncertain = runAdmittedResponsesFileTurn({
-      admitted: uncertainAdmission,
+      admitted: await startAdmitted(uncertainJournal, uncertainAdmission),
       selection: providerSelection,
       journal: uncertainJournal,
       fetcher: uncertainFetch,
@@ -814,7 +825,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
     };
 
     const turnPromise = runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(journalWithUnknownWrite, admitted),
       selection,
       journal: journalWithUnknownWrite,
       maxModelRequests: 2,
@@ -868,7 +879,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
     });
 
     const repeatedTurn = runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(journalWithUnknownWrite, admitted),
       selection,
       journal: journalWithUnknownWrite,
       maxModelRequests: 2,
@@ -900,9 +911,15 @@ it("admitted file writes require scoped approval and unchanged targets", async (
       },
     });
     const aliasSubmitted = await aliasSubmit(
-      submitFrame("submission-write-alias", "replace the aliased target"),
+      submitFrame(
+        "submission-write-alias",
+        "replace the aliased target",
+        "session-write-alias",
+        "client-write",
+      ),
     );
     if (!aliasSubmitted.admitted) throw new Error("alias race probe was not admitted");
+    await startAdmitted(journalWithUnknownWrite, aliasSubmitted.admitted);
     const aliasWrite = aliasSubmitted.admitted.tools.write;
     if (!aliasWrite) throw new Error("alias probe did not receive its write grant");
     const aliasRevision = revision("before alias\n");
@@ -955,9 +972,15 @@ it("admitted file writes require scoped approval and unchanged targets", async (
       },
     });
     const secondAliasSubmitted = await secondAliasSubmit(
-      submitFrame("submission-write-alias-second", "replace the stale alias"),
+      submitFrame(
+        "submission-write-alias-second",
+        "replace the stale alias",
+        "session-write-alias-second",
+        "client-write-alias-second",
+      ),
     );
     if (!secondAliasSubmitted.admitted) throw new Error("second alias probe was not admitted");
+    await startAdmitted(journalWithUnknownWrite, secondAliasSubmitted.admitted);
     const secondAliasTool = secondAliasSubmitted.admitted.tools.write;
     if (!secondAliasTool) throw new Error("second alias probe did not receive its write grant");
     const secondAliasWrite = secondAliasTool({
@@ -1005,11 +1028,16 @@ it("admitted file writes require scoped approval and unchanged targets", async (
       },
     });
     const selfClaimed = await selfClaimSubmit(
-      submitFrame("submission-self-approval", "self approval"),
+      submitFrame(
+        "submission-self-approval",
+        "self approval",
+        "session-self-approval",
+        "client-write",
+      ),
     );
     if (!selfClaimed.admitted) throw new Error("self-approval probe was not admitted");
     const selfClaim = runAdmittedResponsesFileLoop({
-      admitted: selfClaimed.admitted,
+      admitted: await startAdmitted(journalWithUnknownWrite, selfClaimed.admitted),
       selection,
       journal: journalWithUnknownWrite,
       maxModelRequests: 1,
@@ -1068,11 +1096,16 @@ it("admitted file writes require scoped approval and unchanged targets", async (
       },
     });
     const readEditAdmission = await readEditSubmit(
-      submitFrame("submission-read-edit-only", "write must stay unavailable"),
+      submitFrame(
+        "submission-read-edit-only",
+        "write must stay unavailable",
+        "session-read-edit-only",
+        "client-read-edit",
+      ),
     );
     if (!readEditAdmission.admitted) throw new Error("read/edit-only probe was not admitted");
     const readEditTurn = await runAdmittedResponsesFileLoop({
-      admitted: readEditAdmission.admitted,
+      admitted: await startAdmitted(journalWithUnknownWrite, readEditAdmission.admitted),
       selection,
       journal: journalWithUnknownWrite,
       maxModelRequests: 1,
@@ -1120,6 +1153,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       readonly operation: ControlValue;
     }[] = [];
     const observedJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -1172,7 +1206,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
                 execution,
               },
             })
-      )(submitFrame(sequenceId, text));
+      )(submitFrame(sequenceId, text, sessionId));
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -1284,7 +1318,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       return syntheticResponse(`response-loop-${roundIndex + 1}`, output);
     };
     const loopInput = {
-      admitted,
+      admitted: await startAdmitted(observedJournal, admitted),
       selection: mutableSelection,
       journal: observedJournal,
       maxModelRequests: 3,
@@ -1351,7 +1385,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     const beforeDuplicate = await openedJournal.lastSequence();
     expect(
       runAdmittedResponsesFileLoop({
-        admitted,
+        admitted: await startAdmitted(observedJournal, admitted),
         selection,
         journal: observedJournal,
         maxModelRequests: 3,
@@ -1361,7 +1395,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
     expect(providerRequests).toHaveLength(3);
     const changedSelection = await runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(observedJournal, admitted),
       selection: { ...selection, model: "different-model" },
       journal: observedJournal,
       maxModelRequests: 3,
@@ -1373,14 +1407,14 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       toolResults: turn.toolResults,
     });
     const changedMode = await runAdmittedResponsesFileTurn({
-      admitted,
+      admitted: await startAdmitted(observedJournal, admitted),
       selection,
       journal: observedJournal,
       fetcher,
     });
     expect(changedMode).toMatchObject({ status: "reconciliation-required" });
     const changedCeiling = await runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(observedJournal, admitted),
       selection,
       journal: observedJournal,
       maxModelRequests: 1,
@@ -1391,7 +1425,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(approvals).toHaveLength(1);
 
     type ScriptedReply = readonly ControlObject[] | (() => Response | Promise<Response>);
-    const scriptedLoop = (
+    const scriptedLoop = async (
       scriptedAdmission: NonNullable<Awaited<ReturnType<typeof admit>>>,
       replies: readonly ScriptedReply[],
       maxModelRequests = 4,
@@ -1407,7 +1441,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         );
       };
       const promise = runAdmittedResponsesFileLoop({
-        admitted: scriptedAdmission,
+        admitted: await startAdmitted(observedJournal, scriptedAdmission),
         selection,
         journal: observedJournal,
         maxModelRequests,
@@ -1417,7 +1451,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     };
 
     const ceilingAdmission = await admit("loop-ceiling", "stop at the trusted request ceiling");
-    const ceiling = scriptedLoop(
+    const ceiling = await scriptedLoop(
       ceilingAdmission,
       [
         [
@@ -1440,7 +1474,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(ceiling.requests()).toBe(1);
     expect(
       runAdmittedResponsesFileLoop({
-        admitted: ceilingAdmission,
+        admitted: await startAdmitted(observedJournal, ceilingAdmission),
         selection,
         journal: observedJournal,
         maxModelRequests: 1,
@@ -1450,7 +1484,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       }),
     ).toBe(ceilingPromise);
     const raisedCeiling = await runAdmittedResponsesFileLoop({
-      admitted: ceilingAdmission,
+      admitted: await startAdmitted(observedJournal, ceilingAdmission),
       selection,
       journal: observedJournal,
       maxModelRequests: 2,
@@ -1470,7 +1504,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "keep prior reads after uncertainty",
       "session-loop-unknown",
     );
-    const unknown = scriptedLoop(unknownAdmission, [
+    const unknown = await scriptedLoop(unknownAdmission, [
       [
         functionCall(
           "item-unknown-read",
@@ -1499,7 +1533,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "keep prior reads after provider failure",
       "session-loop-failed",
     );
-    const failed = scriptedLoop(failureAdmission, [
+    const failed = await scriptedLoop(failureAdmission, [
       [
         functionCall(
           "item-failure-read",
@@ -1523,7 +1557,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject a reused call id",
       "session-loop-duplicate-call",
     );
-    const duplicateCall = scriptedLoop(duplicateCallAdmission, [
+    const duplicateCall = await scriptedLoop(duplicateCallAdmission, [
       [
         functionCall(
           "item-duplicate-read",
@@ -1560,7 +1594,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject unsupported aliases",
       "session-loop-unsupported",
     );
-    const unsupported = scriptedLoop(unsupportedAdmission, [
+    const unsupported = await scriptedLoop(unsupportedAdmission, [
       [
         functionCall(
           "item-unsupported-read",
@@ -1601,7 +1635,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject invalid final arguments",
       "session-loop-malformed",
     );
-    const malformed = scriptedLoop(malformedAdmission, [
+    const malformed = await scriptedLoop(malformedAdmission, [
       [
         functionCall(
           "item-malformed-read",
@@ -1642,7 +1676,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject reserved model round ids",
       "session-loop-reserved",
     );
-    const reserved = scriptedLoop(reservedAdmission, [
+    const reserved = await scriptedLoop(reservedAdmission, [
       [
         functionCall(
           "item-reserved-read",
@@ -1719,7 +1753,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
           execution,
         },
       });
-      const submitted = submitFrame(sequenceId, "search the allowed file");
+      const submitted = submitFrame(sequenceId, "search the allowed file", sequenceId);
       const result = await submit(submitted);
       expect(submissionStatus(result.response)).toBe("admitted");
       if (!result.admitted) throw new Error("client handler did not retain admission");
@@ -1741,7 +1775,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       const admitted = await admit(sequenceId);
       let requests = 0;
       const turn = await runAdmittedResponsesFileLoop({
-        admitted,
+        admitted: await startAdmitted(openedJournal, admitted),
         selection,
         journal: openedJournal,
         maxModelRequests: 3,
@@ -1788,7 +1822,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
     const mainBodies: Record<string, unknown>[] = [];
     let mainRequests = 0;
     const mainTurnPromise = runAdmittedResponsesFileLoop({
-      admitted: mainAdmission,
+      admitted: await startAdmitted(openedJournal, mainAdmission),
       selection,
       journal: openedJournal,
       maxModelRequests: 3,
@@ -1969,6 +2003,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
     writeFileSync(file, originalBytes);
 
     const uncertainJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -1998,7 +2033,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
     );
     let uncertainRequests = 0;
     const uncertainTurn = await runAdmittedResponsesFileLoop({
-      admitted: uncertainAdmission,
+      admitted: await startAdmitted(uncertainJournal, uncertainAdmission),
       selection,
       journal: uncertainJournal,
       maxModelRequests: 3,
@@ -2055,7 +2090,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       "session-stopped-tool",
     );
     const stoppedTool = await runAdmittedResponsesFileLoop({
-      admitted: stoppedToolAdmission,
+      admitted: await startAdmitted(stoppingJournal, stoppedToolAdmission),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -2083,7 +2118,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
     );
     await expect(
       runAdmittedResponsesFileLoop({
-        admitted: afterStopAdmission,
+        admitted: await startAdmitted(stoppingJournal, afterStopAdmission),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -2132,6 +2167,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       readonly operation: ControlValue;
     }[] = [];
     const observedJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -2167,21 +2203,20 @@ it("foreground file loops queue captured profiles per session", async () => {
       profiles: profileCatalog,
       journal: observedJournal,
     });
-    const submitFor = (sessionId: string, clientId: string) =>
-      createClientSubmitHandler({
+    const submitFor = (sessionId: string, clientId: string) => {
+      const submit = createClientSubmitHandler({
         runtime,
-        trusted: {
-          identity: { ...identity, sessionId },
-          clientId,
-          execution,
-        },
+        trusted: { identity: { ...identity, sessionId }, clientId, execution },
       });
+      return (sequenceId: string, text: string) =>
+        submit(submitFrame(sequenceId, text, sessionId, clientId));
+    };
     const admit = async (
-      submit: ReturnType<typeof createClientSubmitHandler>,
+      submit: ReturnType<typeof submitFor>,
       sequenceId: string,
       text: string,
     ) => {
-      const submitted = await submit(submitFrame(sequenceId, text));
+      const submitted = await submit(sequenceId, text);
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -2272,7 +2307,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     });
     const secondScript = startScripted("second", secondAdmission, { ...secondSelection });
     const firstPromise = runAdmittedResponsesFileLoop({
-      admitted: firstAdmission,
+      admitted: await startAdmitted(observedJournal, firstAdmission),
       selection: firstSelection,
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2281,7 +2316,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     await firstEntered;
 
     const secondLoopInput = {
-      admitted: secondAdmission,
+      admitted: await startAdmitted(observedJournal, secondAdmission),
       selection: secondSelection,
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2322,7 +2357,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       independentSelection,
     );
     const independentResult = await runAdmittedResponsesFileLoop({
-      admitted: independentAdmission,
+      admitted: await startAdmitted(observedJournal, independentAdmission),
       selection: independentSelection,
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2381,7 +2416,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       };
       let stoppedFetches = 0;
       const stoppedInput = {
-        admitted: stoppedAdmission,
+        admitted: await startAdmitted(observedJournal, stoppedAdmission),
         selection,
         journal: observedJournal,
         maxModelRequests: 3,
@@ -2418,7 +2453,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       );
       let nextFetches = 0;
       const nextResult = await runAdmittedResponsesFileLoop({
-        admitted: nextAdmission,
+        admitted: await startAdmitted(observedJournal, nextAdmission),
         selection,
         journal: observedJournal,
         maxModelRequests: 3,
@@ -2444,7 +2479,7 @@ it("foreground file loops queue captured profiles per session", async () => {
       );
       let otherFetches = 0;
       const otherResult = await runAdmittedResponsesFileLoop({
-        admitted: otherOwner,
+        admitted: await startAdmitted(observedJournal, otherOwner),
         selection: { ...selection, accountId: "other-account" },
         journal: observedJournal,
         maxModelRequests: 3,
@@ -2469,7 +2504,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     );
     let unknownFetches = 0;
     const unknownResult = await runAdmittedResponsesFileLoop({
-      admitted: unknownAdmission,
+      admitted: await startAdmitted(observedJournal, unknownAdmission),
       selection: { accountId: "account-unknown", apiKey: "key-unknown", model: "model-unknown" },
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2489,7 +2524,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     );
     let suppressedFetches = 0;
     const suppressed = await runAdmittedResponsesFileLoop({
-      admitted: suppressedAdmission,
+      admitted: await startAdmitted(observedJournal, suppressedAdmission),
       selection: { accountId: "account-suppressed", apiKey: "key-suppressed", model: "model" },
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2517,7 +2552,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     };
     const controlScript = startScripted("control", controlAdmission, controlSelection);
     const controlResult = await runAdmittedResponsesFileLoop({
-      admitted: controlAdmission,
+      admitted: await startAdmitted(observedJournal, controlAdmission),
       selection: controlSelection,
       journal: observedJournal,
       maxModelRequests: 3,
@@ -2532,7 +2567,7 @@ it("foreground file loops queue captured profiles per session", async () => {
 });
 
 async function admitWithJournal(
-  frame: (sequenceId: string, text: string) => Uint8Array,
+  frame: (sequenceId: string, text: string, sessionId: string) => Uint8Array,
   sequenceId: string,
   text: string,
   journal: Journal,
@@ -2554,7 +2589,7 @@ async function admitWithJournal(
   const response = await createClientSubmitHandler({
     runtime,
     trusted: { identity: { ...identity, sessionId }, clientId: "client-1", execution },
-  })(frame(sequenceId, text));
+  })(frame(sequenceId, text, sessionId));
   if (!response.admitted) throw new Error("client handler did not retain uncertain admission");
   return response.admitted;
 }
@@ -2641,7 +2676,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
     };
 
     const turn = await runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       journal,
       maxModelRequests: 2,
@@ -2719,7 +2754,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
       throw new Error("foreign-provider control was not admitted");
     }
     const foreignProviderTurn = await runAdmittedResponsesFileLoop({
-      admitted: foreignProviderSubmission.admitted,
+      admitted: await startAdmitted(journal, foreignProviderSubmission.admitted),
       selection: {
         accountId: "openai-file-account",
         apiKey: "openai-file-key",
@@ -2738,7 +2773,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
       throw new Error("foreign-account control was not admitted");
     }
     const foreignAccountTurn = await runAdmittedResponsesFileLoop({
-      admitted: foreignAccountSubmission.admitted,
+      admitted: await startAdmitted(journal, foreignAccountSubmission.admitted),
       selection: { ...selection, accountId: "xai-other-account", apiKey: "xai-other-key" },
       journal,
       maxModelRequests: 1,
@@ -2851,7 +2886,7 @@ it("Meta Responses replays encrypted tool history without widening file authorit
     };
 
     const turnPromise = runAdmittedResponsesFileLoop({
-      admitted,
+      admitted: await startAdmitted(journal, admitted),
       selection,
       journal,
       maxModelRequests: 2,
@@ -2918,7 +2953,7 @@ it("Meta Responses replays encrypted tool history without widening file authorit
     if (!malformed.admitted) throw new Error("malformed-history control was not admitted");
     const beforeMalformed = requests.length;
     const refused = await runAdmittedResponsesFileLoop({
-      admitted: malformed.admitted,
+      admitted: await startAdmitted(journal, malformed.admitted),
       selection: {
         ...selection,
         metaOptions: {
@@ -2966,14 +3001,19 @@ it("Meta Responses replays encrypted tool history without widening file authorit
       },
     });
     const duplicateAdmission = await duplicateSubmit(
-      submitFrame("meta-duplicate-item-ids", "do not run duplicate-item calls"),
+      submitFrame(
+        "meta-duplicate-item-ids",
+        "do not run duplicate-item calls",
+        "session-meta-duplicate-ids",
+        "client-meta-duplicate-ids",
+      ),
     );
     if (!duplicateAdmission.admitted) {
       throw new Error("duplicate-item control was not admitted");
     }
     const beforeDuplicate = requests.length;
     const duplicateCalls = await runAdmittedResponsesFileLoop({
-      admitted: duplicateAdmission.admitted,
+      admitted: await startAdmitted(journal, duplicateAdmission.admitted),
       selection: {
         ...selection,
         metaOptions: {
@@ -3086,7 +3126,10 @@ it("stopping the Responses tool phase keeps paired history for the next message"
     const continueSession = async (sessionId: string, sequenceId: string) => {
       let nextInput: unknown;
       const next = await runAdmittedResponsesFileLoop({
-        admitted: await admit(sessionId, sequenceId, "keep going"),
+        admitted: await startAdmitted(
+          stoppingJournal,
+          await admit(sessionId, sequenceId, "keep going"),
+        ),
         selection,
         journal: stoppingJournal,
         maxModelRequests: 3,
@@ -3100,7 +3143,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
     };
     const approvalAdmission = await admit("session-approval-stop", "approval-stop", "edit it");
     const approvalRun = runAdmittedResponsesFileLoop({
-      admitted: approvalAdmission,
+      admitted: await startAdmitted(stoppingJournal, approvalAdmission),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,
@@ -3139,7 +3182,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
     // (b) Stop between calls: the finished read stays real, the calls that never ran are refused.
     const betweenAdmission = await admit("session-between-stop", "between-stop", "read twice");
     const betweenStopped = await runAdmittedResponsesFileLoop({
-      admitted: betweenAdmission,
+      admitted: await startAdmitted(stoppingJournal, betweenAdmission),
       selection,
       journal: stoppingJournal,
       maxModelRequests: 3,

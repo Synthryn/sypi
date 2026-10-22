@@ -8,7 +8,8 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
@@ -379,6 +380,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
     writeFileSync(file, "before\n");
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
     const observedJournal: OpenJournal = {
+      ...openedJournal,
       build: openedJournal.build,
       conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
@@ -426,7 +428,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
       encodeRpcRequest("client.session.submit", `rpc-${provider}`, {
         sequenceId: `${provider}-submission`,
         payload: { text: "read the approved file and report if its contents change" },
-        execution,
+        selectionRevision: issueClientSelectionToken({ identity, clientId, execution }),
       }),
     );
     const envelope = submitted.response ? parseRpcEnvelope(submitted.response) : undefined;
@@ -455,7 +457,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
     const turn =
       provider === "responses"
         ? runAdmittedResponsesFileLoop({
-            admitted,
+            admitted: await startAdmitted(observedJournal, admitted),
             selection,
             journal: observedJournal,
             maxModelRequests: 2,
@@ -463,7 +465,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
           })
         : provider === "messages"
           ? runAdmittedMessagesFileLoop({
-              admitted,
+              admitted: await startAdmitted(observedJournal, admitted),
               selection,
               journal: observedJournal,
               maxModelRequests: 2,
@@ -471,7 +473,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
               fetcher,
             })
           : runAdmittedGenerateContentFileLoop({
-              admitted,
+              admitted: await startAdmitted(observedJournal, admitted),
               selection,
               journal: observedJournal,
               maxModelRequests: 2,

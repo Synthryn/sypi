@@ -7,7 +7,8 @@ import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
@@ -50,11 +51,15 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-function submitFrame(sequenceId: string, text: string): Uint8Array {
+function submitFrame(sequenceId: string, text: string, sessionId = identity.sessionId): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId },
+      clientId: "client-1",
+      execution,
+    }),
   });
 }
 
@@ -167,7 +172,7 @@ it.each([
       let requests = 0;
       const controller = new AbortController();
       const turn = await runAdmittedResponsesFileLoop({
-        admitted: admittedResult.admitted,
+        admitted: await startAdmitted(journal, admittedResult.admitted),
         journal,
         selection: { accountId: "account", apiKey, model: "model" },
         maxModelRequests: 3,
@@ -254,7 +259,7 @@ it.each([
           execution,
         },
       });
-      const next = await safeSubmit(submitFrame("safe", "Continue safely"));
+      const next = await safeSubmit(submitFrame("safe", "Continue safely", "safe-session"));
       if (!next.admitted) throw new Error("continuation fixture was not admitted");
       let safeRequests = 0;
       const safeController = new AbortController();
@@ -266,7 +271,7 @@ it.each([
         arguments: JSON.stringify({ path: "allowed/notes.txt" }),
       };
       const safe = await runAdmittedResponsesFileLoop({
-        admitted: next.admitted,
+        admitted: await startAdmitted(journal, next.admitted),
         journal,
         selection: { accountId: "account", apiKey, model: "model" },
         maxModelRequests: 2,
