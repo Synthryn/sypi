@@ -5,6 +5,9 @@ import { expect, it } from "vitest";
 import {
   PluginEffectLedger,
   PrivateEffectState,
+  EffectFailure,
+  EffectCancellation,
+  EffectRefusal,
   type EffectBackend,
   type EffectOccurrenceInput,
 } from "./effects.ts";
@@ -95,6 +98,65 @@ function setup(port = new DesktopPort(), admitted = input) {
     },
   };
 }
+
+it("backend outcomes preserve failure certainty, pre-dispatch cancellation and existing mappings", async () => {
+  for (const [error, status, effects, reason] of [
+    [
+      new EffectFailure({ effects: "none", reason: "not-delivered" }),
+      "failed",
+      "none",
+      "not-delivered",
+    ],
+    [
+      new EffectFailure({ effects: "known", reason: "partial-delivery" }),
+      "failed",
+      "known",
+      "partial-delivery",
+    ],
+    [
+      new EffectCancellation("cancelled-before-dispatch"),
+      "cancelled",
+      "none",
+      "cancelled-before-dispatch",
+    ],
+    [new EffectRefusal("not-authorized"), "refused", "none", "not-authorized"],
+    [new Error("lost-response"), "unknown", "unknown", "unavailable"],
+    [null, "completed", "known", null],
+  ] as const) {
+    let released = false;
+    const ledger = new PluginEffectLedger(
+      { current: () => ({ epoch: 0, allowed: true }) },
+      {
+        "desktop.submit": {
+          capMs: 5000,
+          async prepare() {
+            return {
+              async dispatch() {
+                if (error) throw error;
+                return { status: "submitted" };
+              },
+              release() {
+                released = true;
+              },
+            };
+          },
+        },
+      },
+      () => 0,
+    );
+    const occurrenceId = ledger.issue(input);
+    const action = ledger.admit({
+      instanceId: input.instance.instanceId,
+      occurrenceId,
+      remainingMs: 1000,
+      effect: desktop,
+    });
+    expect(await ledger.execute(action)).toMatchObject({ status, effects, reason });
+    expect(released).toBe(true);
+    await expect(ledger.execute(action)).rejects.toThrow("already-terminal");
+    ledger.close(occurrenceId);
+  }
+});
 
 it("revocation after callback blocks dispatch beside a permitted effect", async () => {
   const blocked = gate();

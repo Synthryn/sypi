@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
-import { ProcessPluginHost } from "./process-host.ts";
+import { ProcessPluginHost, type PluginInvocationResult } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
 import { PluginEffectLedger } from "./effects.ts";
@@ -37,6 +37,7 @@ const scope: PluginHostScope = {
 
 async function peers(
   run: (start: (mode: string, python?: boolean) => Promise<ProcessPluginHost>) => Promise<void>,
+  handlerValidators = validators,
 ) {
   const root = await mkdtemp(join(tmpdir(), "sypi-live-"));
   const hosts: ProcessPluginHost[] = [];
@@ -77,7 +78,7 @@ async function peers(
                 { handler, validators },
                 { handler, validators },
               ]
-            : [{ handler, validators }],
+            : [{ handler, validators: handlerValidators }],
         ledger,
       });
       hosts.push(host);
@@ -190,6 +191,36 @@ it("byte saturation refuses without stranding admission and the permitted invoca
     });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
   });
+}, 5000);
+
+it("reentrant validation samples capacity after the nested invocation and leaves refused identity reusable", async () => {
+  let host: ProcessPluginHost;
+  let nested: Promise<PluginInvocationResult> | undefined;
+  let validating = false;
+  const input = Array.from({ length: 50 }, () => "x".repeat(1024));
+  const reentrant = {
+    input: () => {
+      if (!validating && !nested) {
+        validating = true;
+        try {
+          nested = host.invoke("nested", scope, handler, input);
+        } finally {
+          validating = false;
+        }
+      }
+      return true;
+    },
+    output: () => true,
+  };
+  await peers(async (start) => {
+    host = await start("echo");
+    expect(() => host.invoke("outer", scope, handler, input)).toThrow("backpressure");
+    expect(await nested).toEqual({ status: "completed", output: input });
+    expect(await host.invoke("outer", scope, handler, "recovered")).toEqual({
+      status: "completed",
+      output: "recovered",
+    });
+  }, reentrant);
 }, 5000);
 
 it("construction failure releases shared admission", async () => {

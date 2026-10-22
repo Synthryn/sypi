@@ -556,7 +556,7 @@ export class PluginHostStateModel {
     waiter: string,
     now: number,
     occurrenceId?: string,
-    outputCapacity = this.limits.frameBytes,
+    outputCapacity = () => this.limits.frameBytes,
   ): PluginHostRequest {
     this.clock(now);
     if (
@@ -613,7 +613,7 @@ export class PluginHostStateModel {
           ...(occurrenceId ? { occurrenceId } : {}),
         },
         now + remainingMs,
-        outputCapacity,
+        outputCapacity(),
       );
     } catch (cause) {
       this.ledger.releaseAllocation(this.instance.instanceId, historyAllocation);

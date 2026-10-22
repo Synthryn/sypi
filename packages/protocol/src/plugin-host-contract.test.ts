@@ -432,6 +432,33 @@ const routeCases: readonly [PluginHostMethod, unknown, unknown][] = [
   ],
 ];
 
+it("routed negotiation refuses bounds below generated UUIDs beside a 64-byte control", () => {
+  const original = handshake();
+  for (const identifierBytes of [16, 35, 36, 64]) {
+    const offer = {
+      ...original,
+      params: {
+        ...original.params,
+        protocols: [{ major: 1, minor: 1 }],
+        requiredFeatures: ["host.supervision.v1", "host.effects.v1"],
+        limits: { ...original.params.limits, identifierBytes },
+      },
+    };
+    const selected = negotiatePluginHost(
+      offer,
+      instance,
+      version,
+      grants,
+      new Set(["host.supervision.v1", "host.effects.v1"]),
+    );
+    expect(selected).toMatchObject(
+      identifierBytes < 36
+        ? { error: { data: { kind: "limit-exceeded" } } }
+        : { result: { limits: { identifierBytes }, features: offer.params.requiredFeatures } },
+    );
+  }
+});
+
 it("generic route negotiates explicitly and refuses unselected methods", () => {
   const original = handshake();
   const offer = {

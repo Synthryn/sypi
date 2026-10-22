@@ -324,10 +324,6 @@ export class ProcessPluginHost {
   ): Promise<PluginInvocationResult> {
     const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
     if (!registered) throw new Error("unknown handler");
-    // Refuse before model admission: markSent's six wire slots must be atomic
-    // with registration, otherwise the refused call retains a live reference.
-    if ([...this.correlations.values()].filter((method) => method === "plugin.invoke").length >= 6)
-      throw new Error("invoke wire slots unavailable");
     let occurrenceId: string | undefined;
     if (this.model.decodeContext.features.some((feature) => feature !== "host.supervision.v1")) {
       if (!this.input.effects || !this.input.captureOccurrence)
@@ -348,7 +344,15 @@ export class ProcessPluginHost {
         invocationId,
         Math.floor(performance.now()),
         occurrenceId,
-        65536 - this.pendingNormalBytes,
+        () => {
+          // Validators can reenter; sample wire and byte capacity only after validation.
+          if (
+            [...this.correlations.values()].filter((method) => method === "plugin.invoke").length >=
+            6
+          )
+            throw new Error("invoke wire slots unavailable");
+          return 65536 - this.pendingNormalBytes;
+        },
       );
     } catch (error) {
       if (occurrenceId) this.input.effects?.close(occurrenceId);

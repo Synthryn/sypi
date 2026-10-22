@@ -1413,6 +1413,13 @@ export function negotiatePluginHost(
     identifierBytes: Math.min(policy.identifierBytes, request.params.limits.identifierBytes),
     collectionEntries: Math.min(policy.collectionEntries, request.params.limits.collectionEntries),
   };
+  const selectedFeatures = [...new Set(offeredFeatures.filter(supports))];
+  // Routed occurrences use UUIDs; refuse unusable bounds before readiness.
+  if (
+    limits.identifierBytes < 36 &&
+    selectedFeatures.some((item) => item !== "host.supervision.v1")
+  )
+    return refuse("limit-exceeded");
   const selected: PluginHostSuccess<"host.handshake"> = {
     jsonrpc: "2.0",
     id: request.id,
@@ -1420,7 +1427,7 @@ export function negotiatePluginHost(
       protocol: selectedProtocol,
       hostVersion,
       instance,
-      features: [...new Set(offeredFeatures.filter(supports))],
+      features: selectedFeatures,
       limits,
       grants,
     },

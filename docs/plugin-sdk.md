@@ -48,6 +48,8 @@ only. The process host supports effects only when both the effect ledger and
 trusted occurrence capture are supplied; it does not offer observation or
 contribution routes. Unselected methods are refused by the codecs. Host 1.0
 feature-list overlap remains accepted and selected features are deduplicated.
+Route feature selection also requires `identifierBytes >= 36` for runtime-issued
+UUID occurrence identities; smaller selected bounds refuse negotiation before readiness.
 Pass `protocol`, `features`, selected `limits` and (for contribution
 messages or presentation effects) `contributionMode` in `PluginHostDecodeContext`.
 Contribution registration requires registry protocol 1.1; portable views also
@@ -102,6 +104,17 @@ destination/revision, resolved-address policy and credential scope, refuse
 redirects and never retry automatically. Credential and Host header overrides are
 refused at effect admission. These ports do not themselves provide native
 desktop/network implementations, contribution registration or live service dispatch.
+
+Backend authors return JSON from `EffectBackendSlot.dispatch()` for
+`completed/known`. Throw `EffectRefusal(kind)` only when no effect occurred
+(`refused/none`). Throw `EffectFailure({ effects: "none" | "known", reason })`
+for an observed failed operation with definite effect certainty, or
+`EffectCancellation(reason)` only when cancellation is confirmed before external
+dispatch (`cancelled/none`). These typed outcomes may also originate in `prepare()`.
+Other dispatch exceptions remain `unknown/unknown`; other acquisition exceptions
+remain `refused/none`. Do not convert an interrupted or unobserved external
+operation into a definite failure or cancellation. Every acquired slot must still
+release its resources; cleanup failure remains incomplete.
 
 Scoped observation uses subscribe/unsubscribe, observe/cancel and events.closed.
 The host observation envelope includes occurrence, stream, canonical decimal

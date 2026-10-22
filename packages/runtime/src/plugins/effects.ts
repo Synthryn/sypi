@@ -79,6 +79,16 @@ export class EffectRefusal extends Error {
     this.kind = kind;
   }
 }
+/** A backend-observed failure with a definite effect state, never an ambiguous interruption. */
+export class EffectFailure extends Error {
+  readonly effects: "none" | "known";
+  constructor(outcome: { effects: "none" | "known"; reason: string }) {
+    super(outcome.reason);
+    this.effects = outcome.effects;
+  }
+}
+/** The backend confirms cancellation before any external dispatch occurred. */
+export class EffectCancellation extends Error {}
 interface Occurrence {
   input: EffectOccurrenceInput;
   actions: Map<string, Action>;
@@ -338,6 +348,10 @@ export class PluginEffectLedger {
         );
         return completed;
       } catch (error) {
+        if (error instanceof EffectFailure)
+          return result("failed", error.effects, null, error.message);
+        if (error instanceof EffectCancellation)
+          return result("cancelled", "none", null, error.message);
         const none = !dispatched || error instanceof EffectRefusal;
         return result(
           none ? "refused" : "unknown",
