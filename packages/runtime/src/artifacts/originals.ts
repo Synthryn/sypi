@@ -9,6 +9,15 @@ import {
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalEffect, JournalScope } from "../storage/journal.ts";
+import {
+  captureOriginalLifetime,
+  expireOriginal,
+  originalCandidates,
+  originalLifetime,
+  pinOriginal,
+  ORIGINAL_DAY_MS,
+  retentionDays,
+} from "./retention.ts";
 
 const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -19,6 +28,13 @@ export interface OriginalStore {
   capture(effect: JournalEffect, result: ControlValue): Promise<void>;
   /** Returns an original only after the same journal effect has a completed receipt. */
   read(effect: JournalEffect): Promise<ControlValue | undefined>;
+  pin(
+    effect: JournalEffect,
+    pinned: boolean,
+  ): Promise<"pinned" | "unpinned" | "expired" | "unavailable">;
+  lifetime(
+    effect: JournalEffect,
+  ): Promise<{ readonly pinned: boolean; readonly expired: boolean } | undefined>;
 }
 
 function checkedScope(value: JournalScope): JournalScope {
@@ -223,6 +239,7 @@ export function createOriginalStore(input: {
   readonly directory: string;
   readonly scope: JournalScope;
   readonly journal: Journal;
+  readonly now?: () => number;
 }): OriginalStore {
   if (
     typeof input.directory !== "string" ||
@@ -295,6 +312,7 @@ export function createOriginalStore(input: {
       const bytes = encode(record).bytes;
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await publish(directory, pathFor(effect.effectId), bytes);
+      captureOriginalLifetime(pathFor(effect.effectId), (input.now ?? Date.now)());
     },
     read: async (unverifiedEffect) => {
       const effect = checkedEffect(unverifiedEffect);
@@ -307,8 +325,22 @@ export function createOriginalStore(input: {
       ) {
         return undefined;
       }
+      try {
+        const lifetime = originalLifetime(pathFor(effect.effectId));
+        if (lifetime.expired) return expiredOriginal(lifetime.operation);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
       const bytes = await readBounded(pathFor(effect.effectId));
-      if (!bytes) return undefined;
+      if (!bytes) {
+        try {
+          const lifetime = originalLifetime(pathFor(effect.effectId));
+          if (lifetime.expired) return expiredOriginal(lifetime.operation);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        return undefined;
+      }
 
       let parsed: ReturnType<typeof parseControlFrame>;
       try {
@@ -354,5 +386,94 @@ export function createOriginalStore(input: {
         ? encodedResult.value
         : undefined;
     },
+    lifetime: async (unverifiedEffect) => {
+      const effect = checkedEffect(unverifiedEffect);
+      const current = await receiptFor(effect);
+      if (current?.receipt.outcome !== "completed") return undefined;
+      try {
+        return originalLifetime(pathFor(effect.effectId));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      }
+    },
+    pin: async (unverifiedEffect, pinned) => {
+      if (typeof pinned !== "boolean") throw new TypeError("pinned must be a boolean");
+      const effect = checkedEffect(unverifiedEffect);
+      const current = await receiptFor(effect);
+      if (current?.receipt.outcome !== "completed") return "unavailable";
+      try {
+        return pinOriginal(pathFor(effect.effectId), pinned);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "unavailable";
+        throw error;
+      }
+    },
+  };
+}
+
+export function isExpiredOriginal(value: ControlValue | undefined): boolean {
+  const object = controlObject(value);
+  const result = controlObject(object?.["result"]);
+  return result?.["status"] === "expired" && exactKeys(result, ["status"]);
+}
+
+function expiredOriginal(operation: ControlValue | undefined): ControlValue {
+  return { operation: operation ?? null, result: { status: "expired" } };
+}
+
+/** The runtime serializes collection with queue admission and pin mutations. */
+export function createOriginalCollector(input: {
+  readonly directory: string;
+  readonly journal: Journal;
+  readonly now?: () => number;
+  readonly retentionDays: () => number;
+  readonly protectedNow: (scope: JournalScope) => boolean;
+}) {
+  const candidates = originalCandidates(input.directory);
+  return {
+    async collect(): Promise<number> {
+      const cutoff =
+        (input.now ?? Date.now)() - retentionDays(input.retentionDays()) * ORIGINAL_DAY_MS;
+      let expired = 0;
+      for (let count = 0; count < 32; count++) {
+        const path = await candidates.next();
+        if (path === undefined) break;
+        if (path === "") continue;
+        const bytes = await readBounded(path);
+        if (!bytes) continue;
+        let record: ControlObject | undefined;
+        try {
+          record = controlObject(parseControlFrame(bytes).value);
+        } catch {
+          continue;
+        }
+        const scope = scopeValue(record?.["scope"]);
+        if (!scope || record?.["format"] !== ORIGINAL_FORMAT || input.protectedNow(scope)) continue;
+        const submission = await input.journal.readSubmission(scope);
+        const effect = submission?.effects.find((item) => item.effectId === record?.["effectId"]);
+        if (
+          !submission ||
+          !effect ||
+          effect.outcome !== "completed" ||
+          effect.operationDigest !== record["operationDigest"] ||
+          effect.intentSequence !== record["intentSequence"] ||
+          submission.payloadDigest !== record["requestDigest"] ||
+          (submission.queue && ["queued", "running", "suspended"].includes(submission.queue.state))
+        )
+          continue;
+        if (
+          expireOriginal(
+            path,
+            cutoff,
+            () => input.protectedNow(scope),
+            controlObject(record["result"])?.["operation"],
+          )
+        )
+          expired++;
+      }
+      return expired;
+    },
+    close: () => candidates.close(),
   };
 }

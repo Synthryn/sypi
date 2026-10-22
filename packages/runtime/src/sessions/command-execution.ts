@@ -29,7 +29,7 @@ import {
   type OwnedCommandInput,
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
-import { createOriginalStore } from "../artifacts/originals.ts";
+import { createOriginalStore, isExpiredOriginal } from "../artifacts/originals.ts";
 import type {
   CommandToolCall,
   CommandToolExecutor,
@@ -786,7 +786,7 @@ export class RuntimeCommandExecutionOwner {
       const operation = value["operation"];
       if (
         !isPlainRecord(operation) ||
-        !originalResult(value["result"]) ||
+        (!isExpiredOriginal(value as ControlObject) && !originalResult(value["result"])) ||
         effect.outcome !== "completed" ||
         effect.resultSequence === null ||
         operation["kind"] !== "direct-command" ||

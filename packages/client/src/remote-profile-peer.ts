@@ -514,6 +514,20 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     cursor?: string,
   ): Promise<RecordedSessionFilterPage>;
   getSessionOriginal?(submissionId: string, effectId: string): Promise<ControlObject>;
+  pinSessionOriginal?(
+    submissionId: string,
+    effectId: string,
+    pinned: boolean,
+  ): Promise<ControlObject>;
+  getSessionOriginalLifetime?(submissionId: string, effectId: string): Promise<ControlObject>;
+  getOriginalRetentionSettings?(): Promise<{
+    readonly revision: number;
+    readonly retentionDays: number;
+  }>;
+  setOriginalRetentionSettings?(
+    expectedRevision: number,
+    retentionDays: number,
+  ): Promise<ControlObject>;
   getSessionOriginalRange?(
     submissionId: string,
     effectId: string,
@@ -3692,7 +3706,11 @@ export function createRemoteProfilePeer(
       const value = wireParams(
         await call("client.session.original.get", { submissionId, effectId }),
       );
-      if (value["status"] === "unavailable" && Object.keys(value).length === 1) return value;
+      if (
+        (value["status"] === "unavailable" || value["status"] === "expired") &&
+        Object.keys(value).length === 1
+      )
+        return value;
       const reference = resultObject(value["reference"]);
       if (
         value["status"] !== "available" ||
@@ -3734,7 +3752,11 @@ export function createRemoteProfilePeer(
           length,
         }),
       );
-      if (value["status"] === "unavailable" && Object.keys(value).length === 1) return value;
+      if (
+        (value["status"] === "unavailable" || value["status"] === "expired") &&
+        Object.keys(value).length === 1
+      )
+        return value;
       const reference = resultObject(value["reference"]);
       const base64 = value["base64"];
       const byteLength = value["byteLength"];
@@ -3772,6 +3794,76 @@ export function createRemoteProfilePeer(
       const bytes = Buffer.from(base64, "base64");
       if (bytes.length !== byteLength || bytes.toString("base64") !== base64)
         throw new Error("private runtime returned invalid retained-original range");
+      return value;
+    },
+    async pinSessionOriginal(
+      submissionId: string,
+      effectId: string,
+      pinned: boolean,
+    ): Promise<ControlObject> {
+      const value = wireParams(
+        await call("client.session.original.pin", { submissionId, effectId, pinned }),
+      );
+      if (
+        Object.keys(value).length !== 1 ||
+        !["pinned", "unpinned", "expired", "unavailable"].includes(String(value["status"]))
+      )
+        throw new Error("private runtime returned invalid original pin state");
+      return value;
+    },
+    async getSessionOriginalLifetime(
+      submissionId: string,
+      effectId: string,
+    ): Promise<ControlObject> {
+      const value = wireParams(
+        await call("client.session.original.lifetime.get", { submissionId, effectId }),
+      );
+      if (
+        (value["status"] === "expired" || value["status"] === "unavailable") &&
+        Object.keys(value).length === 1
+      )
+        return value;
+      if (
+        value["status"] !== "available" ||
+        typeof value["pinned"] !== "boolean" ||
+        Object.keys(value).length !== 2
+      )
+        throw new Error("private runtime returned invalid original lifetime");
+      return value;
+    },
+    async getOriginalRetentionSettings() {
+      const value = resultObject(await call("client.originals.settings.get", {}));
+      if (
+        !Number.isSafeInteger(value["revision"]) ||
+        (value["revision"] as number) < 0 ||
+        !Number.isSafeInteger(value["retentionDays"]) ||
+        (value["retentionDays"] as number) < 1 ||
+        (value["retentionDays"] as number) > 36500 ||
+        Object.keys(value).length !== 2
+      )
+        throw new Error("private runtime returned invalid original retention settings");
+      return {
+        revision: value["revision"] as number,
+        retentionDays: value["retentionDays"] as number,
+      };
+    },
+    async setOriginalRetentionSettings(
+      expectedRevision: number,
+      retentionDays: number,
+    ): Promise<ControlObject> {
+      const value = wireParams(
+        await call("client.originals.settings.set", { expectedRevision, retentionDays }),
+      );
+      if (
+        !["updated", "conflict"].includes(String(value["status"])) ||
+        !Number.isSafeInteger(value["revision"]) ||
+        (value["revision"] as number) < 0 ||
+        !Number.isSafeInteger(value["retentionDays"]) ||
+        (value["retentionDays"] as number) < 1 ||
+        (value["retentionDays"] as number) > 36500 ||
+        Object.keys(value).length !== 3
+      )
+        throw new Error("private runtime returned invalid original retention settings");
       return value;
     },
     async getSessionContributors(

@@ -17,7 +17,16 @@ import {
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
-import { createOriginalStore } from "../artifacts/originals.ts";
+import {
+  createOriginalStore,
+  createOriginalCollector,
+  isExpiredOriginal,
+} from "../artifacts/originals.ts";
+import {
+  originalRetentionSettings,
+  setOriginalRetentionSettings,
+  retentionDays,
+} from "../artifacts/retention.ts";
 import { parseRecordedAdmissionPage } from "../sessions/recorded-admissions.ts";
 import {
   parseRecordedMessagePage,
@@ -318,6 +327,7 @@ export interface PrivateRuntimeApplicationOptions {
   readonly workspaceDirectory: string;
   readonly skillsSettingsRootDirectory?: string;
   readonly mcpSettingsRootDirectory?: string;
+  readonly originalRetentionClock?: () => number;
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
   readonly provider?: PrivateRuntimeProvider;
@@ -1914,6 +1924,25 @@ export async function startPrivateRuntimeApplication(
     await journal.close().catch(() => undefined);
     throw new Error("could not enumerate durable queue admissions", { cause: error });
   }
+  const retentionSettingsPath = join(stateDirectory, "original-retention.json");
+  const originalCollector = createOriginalCollector({
+    directory: join(stateDirectory, "originals"),
+    journal,
+    ...(options.originalRetentionClock ? { now: options.originalRetentionClock } : {}),
+    retentionDays: () => originalRetentionSettings(retentionSettingsPath).retentionDays,
+    // A queued conversation can reference any predecessor, including across a restart.
+    protectedNow: (scope) =>
+      [...visibleQueue.values()].some(
+        (receipt) =>
+          receipt.scope.identity.runtimeId === scope.identity.runtimeId &&
+          receipt.scope.identity.historyId === scope.identity.historyId &&
+          receipt.scope.identity.sessionId === scope.identity.sessionId,
+      ) ||
+      [...activeTurns.values()].some(
+        (turn) => turn.identity.sessionId === scope.identity.sessionId,
+      ),
+  });
+  await originalCollector.collect();
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
   let queuePaused = false;
@@ -3389,6 +3418,10 @@ export async function startPrivateRuntimeApplication(
       "client.queue.resume",
       "client.session.original.get",
       "client.session.original.range.get",
+      "client.session.original.pin",
+      "client.session.original.lifetime.get",
+      "client.originals.settings.get",
+      "client.originals.settings.set",
       "client.session.usage.get",
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
@@ -3522,6 +3555,7 @@ export async function startPrivateRuntimeApplication(
         reference: { submissionId: scope.submissionId, effectId: effect.effectId },
         selected,
         isCurrent,
+        expired: isExpiredOriginal(value),
       };
     };
 
@@ -5774,6 +5808,71 @@ export async function startPrivateRuntimeApplication(
             truncated: page.truncated,
           });
         }
+        case "client.originals.settings.get": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, originalRetentionSettings(retentionSettingsPath));
+        }
+        case "client.originals.settings.set": {
+          const params = objectParams(call.params, ["expectedRevision", "retentionDays"]);
+          if (
+            !params ||
+            !Number.isSafeInteger(params["expectedRevision"]) ||
+            (params["expectedRevision"] as number) < 0
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const days = retentionDays(params["retentionDays"]);
+          return serializeQueue(async () =>
+            response(
+              call,
+              setOriginalRetentionSettings(
+                retentionSettingsPath,
+                params["expectedRevision"] as number,
+                days,
+              ),
+            ),
+          );
+        }
+        case "client.session.original.pin":
+        case "client.session.original.lifetime.get": {
+          const pin = call.method === "client.session.original.pin";
+          const params = objectParams(
+            call.params,
+            pin ? ["submissionId", "effectId", "pinned"] : ["submissionId", "effectId"],
+          );
+          if (
+            !params ||
+            !identifier(params["submissionId"]) ||
+            !identifier(params["effectId"]) ||
+            (pin && typeof params["pinned"] !== "boolean")
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          const submissionId = params["submissionId"];
+          const effectId = params["effectId"];
+          return serializeQueue(async () => {
+            const original = await readRetainedOriginal(submissionId, effectId);
+            if (!original) return response(call, { status: "unavailable" });
+            if (original.expired) return response(call, { status: "expired" });
+            const submission = await journal.readUserSubmission(session.identity, submissionId);
+            const effect = submission?.effects.find((item) => item.effectId === effectId);
+            if (!submission || !effect) return response(call, { status: "unavailable" });
+            const store = createOriginalStore({
+              directory: join(stateDirectory, "originals"),
+              scope: submission.scope,
+              journal,
+            });
+            if (pin)
+              return response(call, {
+                status: await store.pin(effect, params["pinned"] as boolean),
+              });
+            const lifetime = await store.lifetime(effect);
+            return response(
+              call,
+              lifetime
+                ? { status: "available", pinned: lifetime.pinned }
+                : { status: "unavailable" },
+            );
+          });
+        }
         case "client.session.original.range.get": {
           const params = objectParams(call.params, [
             "submissionId",
@@ -5799,6 +5898,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
+          if (original?.expired) return response(call, { status: "expired" });
           if (!original || offset > original.bytes.length) return unavailable();
           const end = Math.min(offset + length, original.bytes.length);
           const bytes = original.bytes.subarray(offset, end);
@@ -5824,6 +5924,7 @@ export async function startPrivateRuntimeApplication(
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
           if (!original) return unavailable();
+          if (original.expired) return response(call, { status: "expired" });
           const { bytes } = original;
           let end = Math.min(bytes.length, 8192);
           while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
@@ -6310,6 +6411,13 @@ export async function startPrivateRuntimeApplication(
     await journal.close().catch(() => undefined);
     throw error;
   }
+  let retentionPending: Promise<unknown> = Promise.resolve();
+  const retentionTimer = setInterval(() => {
+    retentionPending = serializeQueue(() => originalCollector.collect()).catch((error: unknown) => {
+      process.emitWarning(`Original retention failed: ${String(error)}`);
+    });
+  }, 60_000);
+  retentionTimer.unref();
 
   return {
     socketPath: service.socketPath,
@@ -6317,6 +6425,9 @@ export async function startPrivateRuntimeApplication(
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
       for (const controller of modelCatalogueControllers) controller.abort();
+      clearInterval(retentionTimer);
+      await retentionPending;
+      await originalCollector.close();
       clearDetachTimer();
       while (activeDispatches.size > 0) await Promise.all(activeDispatches);
       await service?.waitForActiveDispatches();
@@ -6324,6 +6435,9 @@ export async function startPrivateRuntimeApplication(
     async close(): Promise<void> {
       if (!service) return;
       closing = true;
+      clearInterval(retentionTimer);
+      await retentionPending;
+      await originalCollector.close();
       for (const controller of modelCatalogueControllers) controller.abort();
       clearDetachTimer();
       await service.waitForActiveDispatches("client.provider.models.list");

@@ -103,6 +103,7 @@ import {
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
+import { createOriginalOutputs } from "../sessions/originals.tsx";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -133,6 +134,11 @@ export interface ClientWorkspaceOptions {
         | "subscribeSavedSidebarChanges"
         | "refreshSavedSidebar"
         | "getSelectionRevision"
+        | "getSessionOriginal"
+        | "pinSessionOriginal"
+        | "getSessionOriginalLifetime"
+        | "getOriginalRetentionSettings"
+        | "setOriginalRetentionSettings"
         | "listPlugins"
         | "reviewPlugin"
         | "approvePlugin"
@@ -976,6 +982,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editorClosed = false;
   let unsubscribeEditor: (() => void) | undefined;
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
+  const originals = options.profilePeer.getSessionOriginal
+    ? createOriginalOutputs(options.profilePeer, () =>
+        !disposed && view === "session" && runtimeSnapshot.connection === "connected"
+          ? JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
+          : undefined,
+      )
+    : undefined;
+  const unsubscribeOriginals = originals?.source.subscribe(invalidate);
+  if (originals) Object.assign(actions, originals.actions);
   let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;
   let unsubscribeGlobalSearch: (() => void) | undefined;
   let globalSearchGeneration = 0;
@@ -3527,6 +3542,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             : []),
           control("stop", "Stop"),
           ...(showToolbarUsage ? [control("usage", savedUsageLabel)] : []),
+          ...(showToolbarUsage && originals ? [control("originals", "Original outputs")] : []),
           toolbarText(
             "next",
             displayAppearanceText(nextDestinationLabel(shownDestination), textDisplay),
@@ -3798,6 +3814,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 tone: stopRequest?.status === "unknown" ? ("danger" as const) : ("muted" as const),
               };
           const nodes: Record<string, UIElement | null> = {
+            originals: originals?.entry() ?? null,
             search: (
               <Button
                 id={globalSearchInvokerId}
@@ -3994,6 +4011,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             {renderedSearch ?? null}
             {renderSavedUsageSelector(viewport.columns)}
             {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
+            {originals?.source.render(originals.source.getSnapshot(), context) ?? null}
             {savedUsageActionError ? (
               <Text text="Saved usage action failed; close and reopen to retry." />
             ) : null}
@@ -4064,6 +4082,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       globalSearch?.dispose();
       transientUsage = undefined;
       unsubscribeShell();
+      unsubscribeOriginals?.();
+      originals?.dispose();
       unsubscribeSavedSidebar?.();
       withdrawSavedSidebar();
       stopEditor();

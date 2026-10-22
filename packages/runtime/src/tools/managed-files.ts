@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantClaim, GrantEnforcement } from "../service/grants.ts";
-import type { OriginalStore } from "../artifacts/originals.ts";
+import { isExpiredOriginal, type OriginalStore } from "../artifacts/originals.ts";
 import {
   JournalConflictError,
   matchesJournalOperation,
@@ -167,6 +167,7 @@ export type ManagedFileToolResult = ManagedFileResult & {
 };
 
 type ManagedFileResult =
+  | { readonly status: "expired" }
   | {
       readonly status: "completed";
       readonly operation: "read";
@@ -694,7 +695,10 @@ function storedSearchResult(
 ):
   | {
       readonly operation: ControlObject;
-      readonly result: Extract<ManagedFileToolResult, { readonly operation: "search" }>;
+      readonly result: Extract<
+        ManagedFileToolResult,
+        { readonly operation: "search" } | { readonly status: "expired" }
+      >;
     }
   | undefined {
   const original = controlObject(value);
@@ -729,6 +733,7 @@ function storedSearchResult(
     return undefined;
   }
   const stored = controlObject(original["result"]);
+  if (isExpiredOriginal(value)) return { operation, result: { status: "expired" } };
   if (
     !stored ||
     !hasOnlyKeys(stored, SEARCH_RESULT_KEYS) ||
@@ -887,12 +892,9 @@ export function retainedFileReadOriginal(
       scope: input.scope,
       grantId,
     });
-    if (
-      Object.entries(expected).some(([key, value]) => operation[key] !== value) ||
-      result["status"] !== "completed" ||
-      typeof result["text"] !== "string"
-    )
-      return undefined;
+    if (Object.entries(expected).some(([key, value]) => operation[key] !== value)) return undefined;
+    if (isExpiredOriginal(input.value)) return { operation, grantId: grant.id };
+    if (result["status"] !== "completed" || typeof result["text"] !== "string") return undefined;
     const bytes = Buffer.from(result["text"], "utf8");
     if (
       bytes.length > MAX_FILE_READ_BYTES ||
