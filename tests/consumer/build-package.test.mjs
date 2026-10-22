@@ -510,6 +510,7 @@ test("private pack retrieves retained file reads without reopening the producer"
     const user = await connectPrivateLocalService({
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
+      clientInstanceId: "packed-file-reader",
     });
     connections.push(user);
     const peer = createRemoteProfilePeer(user);
@@ -580,7 +581,7 @@ test("private pack retrieves retained file reads without reopening the producer"
         historyId: packedNonEmptyText(identity["historyId"]),
         sessionId: packedNonEmptyText(identity["sessionId"]),
       },
-      clientId: "private-user",
+      clientId: "packed-file-reader",
       submissionId: "read",
     };
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
