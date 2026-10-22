@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, mkdirSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type {
   ContributionMode,
   ContributionDescriptor,
@@ -729,6 +729,134 @@ it("declared effects require current grants for the original profile and ceiling
     });
     expect(await invoke("profile", "revoked")).toMatchObject({
       output: { error: "not-authorized" },
+    });
+  });
+});
+
+it("production observation publications retain the owner's edited admitted configuration", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    const installed = await management.approve("user", review.reviewId, "profile");
+    const profile = profiles[0];
+    if (!profile) throw new Error("profile missing");
+    profile.configRevision = "edited-config";
+    profile.config = { value: "admitted edit" };
+    runtime.events.publish({
+      origin: {
+        profileId: "profile",
+        configRevision: profile.configRevision,
+        submissionId: "operation",
+      },
+      admittedConfig: profile.config,
+      event: {
+        phase: "run.settled",
+        eventId: "edited-event",
+        revision: "1",
+        outcome: "completed",
+        relatedId: "publish-config",
+        subject: { kind: "none" },
+        context: {
+          kind: "operation",
+          scope: {
+            runtimeId: "runtime",
+            historyId: "history",
+            sessionId: "session",
+            profileId: "profile",
+            configRevision: profile.configRevision,
+            generation: installed.generation,
+            operationId: "operation",
+            runId: "run",
+          },
+        },
+      },
+    });
+    profile.configRevision = "later-config";
+    profile.config = { value: "later edit" };
+    await vi.waitFor(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
+    const [published] = runtime.contributions.presentation.snapshot();
+    expect(published).toMatchObject({
+      occurrence: { configRevision: "edited-config", admittedConfig: { value: "admitted edit" } },
+      delivery: { kind: "panel", view: { execution: { configRevision: "edited-config" } } },
+    });
+  });
+});
+
+it("admitted effects fence an original profile epoch while matching grants remain", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, journal }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId, "profile");
+    const record = runtime.dispatcher
+      .discover("profile")
+      .find(({ descriptor }) => descriptor.kind === "command");
+    if (!record) throw new Error("command missing");
+    let serial = 0;
+    const invoke = (argumentsValue: Parameters<PluginCommandDispatcher["invoke"]>[1]) =>
+      runtime.dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        argumentsValue,
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: `epoch-${++serial}`,
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: ["state.read", "state.write"],
+        },
+      ).completed;
+    const write = (holdEffect: string) =>
+      invoke({
+        request: {
+          method: "host.effect.admit",
+          holdEffect,
+          params: {
+            remainingMs: 10000,
+            effect: {
+              kind: "state.compare-exchange",
+              key: "epoch",
+              expectedRevision: null,
+              value: holdEffect,
+            },
+          },
+        },
+      });
+    const stale = write("stale");
+    expect(await invoke({ effectBarrier: "stale" })).toMatchObject({
+      output: { actionId: expect.any(String) },
+    });
+    const before = await journal.grants.read("profile");
+    const unrelated = before.grants.find(
+      ({ selector }) => selector.family === "plugin" && selector.capability === "state.read",
+    );
+    if (!unrelated) throw new Error("state read grant missing");
+    await journal.grants.revoke({
+      profileId: "profile",
+      incarnation: before.incarnation,
+      expectedEpoch: before.epoch,
+      grantId: unrelated.id,
+      expectedRevision: unrelated.revision,
+      revokedAt: new Date().toISOString(),
+    });
+    const after = await journal.grants.read("profile");
+    expect(after.epoch).toBeGreaterThan(before.epoch);
+    expect(
+      after.grants.find(
+        ({ selector }) => selector.family === "plugin" && selector.capability === "state.write",
+      )?.status,
+    ).toBe("active");
+    await invoke({ releaseEffect: "stale" });
+    expect(await stale).toMatchObject({
+      output: { result: { status: "refused", effects: "none", reason: "not-authorized" } },
+    });
+    const fresh = write("fresh");
+    expect(await invoke({ effectBarrier: "fresh" })).toMatchObject({
+      output: { actionId: expect.any(String) },
+    });
+    await invoke({ releaseEffect: "fresh" });
+    expect(await fresh).toMatchObject({
+      output: {
+        result: { status: "completed", effects: "known", value: { revision: expect.any(String) } },
+      },
     });
   });
 });

@@ -7,6 +7,7 @@ import {
 import type {
   PluginHostInstance,
   PluginHostMethodMap,
+  PluginHostJson,
   PluginHostNotification,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ContributionRecord } from "./contribution-registry.ts";
@@ -16,6 +17,7 @@ type Closed = Extract<PluginHostNotification, { method: "host.events.closed" }>[
 export interface CommittedPluginEvent {
   readonly event: PluginObserverInput;
   readonly origin: PluginObservationOrigin;
+  readonly admittedConfig?: PluginHostJson;
 }
 export interface ObserverConnection {
   readonly instance: PluginHostInstance;
@@ -26,6 +28,7 @@ export interface ObserverConnection {
   retain?(event: CommittedPluginEvent): () => void;
   observe(
     params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
+    admittedConfig?: PluginHostJson,
   ): Promise<PluginHostMethodMap["plugin.observe"]["result"]>;
   cancel(observationId: string, reason: Closed): void;
   fence(subscriptionId: string): void;
@@ -233,17 +236,20 @@ export class PluginEventPublisher {
     subscription.active = observationId;
     subscription.sequence++;
     try {
-      const result = await connection.observe({
-        instanceId: connection.instance.instanceId,
-        observationId,
-        subscriptionId: subscription.id,
-        streamId: subscription.streamId,
-        sequence: String(subscription.sequence),
-        handler: descriptor.handler,
-        remainingMs: 30000,
-        origin: next.value.origin,
-        event: next.value.event,
-      });
+      const result = await connection.observe(
+        {
+          instanceId: connection.instance.instanceId,
+          observationId,
+          subscriptionId: subscription.id,
+          streamId: subscription.streamId,
+          sequence: String(subscription.sequence),
+          handler: descriptor.handler,
+          remainingMs: 30000,
+          origin: next.value.origin,
+          event: next.value.event,
+        },
+        next.value.admittedConfig,
+      );
       if (result.status !== "observed") this.close(subscription, "disposed");
     } catch {
       this.close(subscription, "disposed");

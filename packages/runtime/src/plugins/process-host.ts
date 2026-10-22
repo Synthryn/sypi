@@ -67,6 +67,7 @@ export interface ProcessPluginHostInput {
   readonly captureObservation?: (
     params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
     deadline: number,
+    admittedConfig?: PluginHostJson,
   ) => EffectOccurrenceInput;
   /** Trusted runtime capture; plugin input never supplies permission/configuration snapshots. */
   readonly captureOccurrence?: (scope: PluginHostScope, deadline: number) => EffectOccurrenceInput;
@@ -496,7 +497,7 @@ export class ProcessPluginHost {
               );
               return () => lease?.release();
             },
-            observe: (params) => this.observe(params),
+            observe: (params, admittedConfig) => this.observe(params, admittedConfig),
             cancel: (id, reason) => this.cancelObservation(id, reason),
             fence: (id) => {
               for (const [key, occurrence] of this.occurrences)
@@ -585,7 +586,10 @@ export class ProcessPluginHost {
     }
     return (await waiter.promise) as PluginHostMethodMap[M]["result"];
   }
-  async observe(params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">) {
+  async observe(
+    params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
+    admittedConfig?: PluginHostJson,
+  ) {
     if (this.fenced) throw new EffectRefusal("stale-instance");
     if (!this.input.effects || !this.input.captureObservation)
       throw new EffectRefusal("unavailable");
@@ -597,7 +601,7 @@ export class ProcessPluginHost {
     let occurrenceId: string | undefined;
     try {
       const deadline = performance.now() + params.remainingMs;
-      const captured = this.input.captureObservation(params, deadline);
+      const captured = this.input.captureObservation(params, deadline, admittedConfig);
       if (
         captured.instance.instanceId !== this.input.instance.instanceId ||
         captured.instance.generation !== this.input.instance.generation ||

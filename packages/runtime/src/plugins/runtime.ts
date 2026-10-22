@@ -294,8 +294,13 @@ export function createPluginRuntime(input: {
             },
             captureOccurrence: (scope, deadline) =>
               dispatcher.captureOccurrence(binding.instance, scope, deadline, permissions),
-            captureObservation: (params, deadline) => {
-              const result = capture(deadline);
+            captureObservation: (params, deadline, admittedConfig) => {
+              if (admittedConfig === undefined) throw new EffectRefusal("stale-scope");
+              const result = {
+                ...capture(deadline),
+                admittedConfig,
+                configRevision: params.origin.configRevision,
+              };
               if (params.event.context.kind !== "operation") return result;
               const scope = params.event.context.scope;
               return {

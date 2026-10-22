@@ -123,6 +123,9 @@ notifications in a bounded scroll area. Eligible plugin commands appear under
 `configRevision`; stale configuration is refused without invoking the plugin.
 Replacement, disable, removal, profile/session changes and disconnect detach
 old views and callbacks without deleting session or composer drafts.
+Observer callbacks retain their owner's admitted configuration and revision across
+ordinary edits; publications use that retained scope, while live grant and epoch
+checks still run before effects.
 
 Installation disclosure scrolls with PageUp/PageDown; Home returns to its start.
 Narrow layouts reserve space for the unsigned/full-user-access warning and controls.

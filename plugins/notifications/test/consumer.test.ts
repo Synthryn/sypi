@@ -508,7 +508,11 @@ it("contribution notices outlive the authenticated subscription request", async 
       historyId: scope.historyId,
       sessionId: scope.sessionId,
     };
-    await rpc("client.session.subscribe", { attachmentId: "notifications", identity });
+    await rpc("client.session.subscribe", {
+      attachmentId: "notifications",
+      identity,
+      afterCursor: "0",
+    });
     // This completed round trip proves the subscription request scope has ended.
     await rpc("client.contributions.snapshot", { attachmentId: "notifications" });
     let settleNotice!: () => void;

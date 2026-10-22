@@ -64,11 +64,29 @@ if (mode === "runtime-parent") {
   const contributionMode = JSON.parse(process.argv[5]);
   const pending = new Map();
   const held = new Map();
+  const effectBarriers = new Map();
+  const effectBarrier = (key) => {
+    if (!effectBarriers.has(key)) {
+      let ready, release;
+      effectBarriers.set(key, {
+        admitted: new Promise((resolve) => {
+          ready = resolve;
+        }),
+        released: new Promise((resolve) => {
+          release = resolve;
+        }),
+        ready: (value) => ready(value),
+        release: () => release(),
+      });
+    }
+    return effectBarriers.get(key);
+  };
   const observations = [];
   const closed = [];
   let serial = 0;
   let instanceId;
   let registered = false;
+  let registrations;
   const barriers = [];
   const request = (method, params) =>
     new Promise((resolve, reject) => {
@@ -151,6 +169,7 @@ if (mode === "runtime-parent") {
           mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
         });
         if (described.status !== "described") throw new Error(described.reason);
+        registrations = described.results;
         for (let index = 0; index < declarations.length; index++) {
           if (!["observer", "session-event"].includes(declarations[index].kind)) continue;
           await request("host.events.subscribe", {
@@ -172,17 +191,44 @@ if (mode === "runtime-parent") {
           barriers.push(frame);
           return;
         }
+        if (frame.params.input?.arguments?.effectBarrier) {
+          const result = await effectBarrier(frame.params.input.arguments.effectBarrier).admitted;
+          reply(frame, {
+            instanceId,
+            invocationId: frame.params.invocationId,
+            status: "completed",
+            output: result,
+          });
+          return;
+        }
+        if (frame.params.input?.arguments?.releaseEffect) {
+          effectBarrier(frame.params.input.arguments.releaseEffect).release();
+          completed(frame);
+          return;
+        }
         const requested = frame.params.input?.request ?? frame.params.input?.arguments?.request;
         if (requested) {
           const { method, params } = requested;
           try {
-            const result = await request(method, {
+            let result = await request(method, {
               instanceId,
               ...(method.startsWith("host.effect.")
                 ? { occurrenceId: frame.params.occurrenceId }
                 : {}),
               ...params,
             });
+            if (requested.holdEffect) {
+              const barrier = effectBarrier(requested.holdEffect);
+              barrier.ready(result);
+              await barrier.released;
+              result = await request("host.effect.execute", {
+                instanceId,
+                occurrenceId: frame.params.occurrenceId,
+                actionId: result.actionId,
+                actionRevision: result.actionRevision,
+                remainingMs: 10000,
+              });
+            }
             reply(frame, {
               instanceId,
               invocationId: frame.params.invocationId,
@@ -219,6 +265,59 @@ if (mode === "runtime-parent") {
           event: frame.params.event,
           origin: frame.params.origin,
         });
+        if (frame.params.event.relatedId === "publish-config") {
+          const index = declarations.findIndex((descriptor) => descriptor.kind === "view");
+          const descriptor = declarations[index];
+          const record = registrations[index];
+          const scope = frame.params.event.context.scope;
+          const admitted = await request("host.effect.admit", {
+            instanceId,
+            occurrenceId: frame.params.occurrenceId,
+            remainingMs: 10000,
+            effect: {
+              kind: "presentation.publish",
+              registrationId: record.registrationId,
+              expectedRevision: record.revision,
+              delivery: {
+                kind: "panel",
+                view: {
+                  target: {
+                    identity: {
+                      runtimeId: scope.runtimeId,
+                      historyId: scope.historyId,
+                      sessionId: scope.sessionId,
+                    },
+                    operationId: scope.operationId,
+                  },
+                  execution: {
+                    profileId: scope.profileId,
+                    configRevision: scope.configRevision,
+                    generation: scope.generation,
+                    runId: scope.runId,
+                  },
+                  scope: {
+                    pluginId: "managed",
+                    pluginGeneration: scope.generation,
+                    viewId: descriptor.viewId,
+                    viewRevision: "observed",
+                  },
+                  requiredInteractions: descriptor.requiredInteractions,
+                  fallback: descriptor.fallback,
+                  root: descriptor.root,
+                },
+              },
+            },
+          });
+          await request("host.effect.execute", {
+            instanceId,
+            occurrenceId: frame.params.occurrenceId,
+            actionId: admitted.actionId,
+            actionRevision: admitted.actionRevision,
+            remainingMs: 10000,
+          });
+          observe(frame);
+          return;
+        }
         if (frame.params.event.relatedId === "hold") {
           held.set(frame.params.observationId, frame);
           await effect(frame);

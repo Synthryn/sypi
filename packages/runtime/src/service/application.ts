@@ -1901,12 +1901,13 @@ export async function startPrivateRuntimeApplication(
     string,
     {
       origin: CommittedPluginEvent["origin"];
+      admittedConfig: PluginHostJson;
       context: Extract<PluginObserverInput["context"], { kind: "session" }>;
     }
   >();
   const pluginAttachments = new Map<string, Set<string>>();
-  function pluginConfigRevision(profileId: string): string {
-    const captured = profileCatalog.admit("plugin-contributions", profileId);
+  function pluginConfigRevision(connectionId: string, profileId: string): string {
+    const captured = profileCatalog.admit(connectionId, profileId);
     if (captured.status !== "admitted") throw new Error("profile changed");
     return `sha256:${digest(
       JSON.stringify([
@@ -2007,6 +2008,7 @@ export async function startPrivateRuntimeApplication(
     if (!captured) return;
     committedPluginEvents.push({
       origin: captured.origin,
+      admittedConfig: captured.admittedConfig,
       event: {
         phase,
         eventId: randomUUID(),
@@ -2043,6 +2045,7 @@ export async function startPrivateRuntimeApplication(
     if (!options.pluginRoute) return;
     if (!pluginSessions.has(current.identity.sessionId)) {
       pluginSessions.set(current.identity.sessionId, {
+        admittedConfig: controlValue(current.profile) as PluginHostJson,
         origin: {
           profileId: current.execution.profileId,
           configRevision: current.execution.configRevision,
@@ -2067,6 +2070,7 @@ export async function startPrivateRuntimeApplication(
     if (!options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
     const value: CommittedPluginEvent = {
+      admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
       origin: {
         profileId: admitted.admission.profileId,
         configRevision: admitted.execution.configRevision,
@@ -5713,6 +5717,7 @@ export async function startPrivateRuntimeApplication(
             ]) {
               committedPluginEvents.push({
                 origin,
+                admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
                 event: {
                   phase,
                   eventId: randomUUID(),

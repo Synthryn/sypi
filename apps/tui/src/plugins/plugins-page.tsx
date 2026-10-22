@@ -138,11 +138,7 @@ export function createPluginsPage(options: {
       const manifest = binding?.manifest;
       const detailRows = Math.max(
         1,
-        (context?.viewport.rows ?? 24) -
-          (review ? 17 : item ? 23 : 14) -
-          (binding
-            ? Math.ceil((review?.label ?? item?.label ?? "").length / Math.max(1, columns - 6)) + 1
-            : 0),
+        (context?.viewport.rows ?? 24) - (review ? 17 : item ? 23 : 14),
       );
       const details =
         binding && manifest
@@ -318,7 +314,7 @@ export function createPluginsPage(options: {
             close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
           }}
         >
-          <Text text={status} />
+          <Text text={status} style={{ layout: { height: { kind: "cells", value: 1 } } }} />
           {binding ? (
             <RichText
               columns={Math.max(1, columns - 6)}
@@ -372,14 +368,15 @@ export function createPluginsPage(options: {
                 )
               : null}
             {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
-            {[...details, ...(review ? disclosure(review.impact) : [])].map((text) => (
-              <RichText
-                columns={Math.max(1, columns - 4)}
-                wrap
-                gap={0}
-                blocks={[{ kind: "paragraph", text }]}
-              />
-            ))}
+            <RichText
+              columns={Math.max(1, columns - 6)}
+              wrap
+              gap={0}
+              blocks={[...details, ...(review ? disclosure(review.impact) : [])].map((text) => ({
+                kind: "paragraph" as const,
+                text,
+              }))}
+            />
           </ScrollArea>
           {controls}
         </Dialog>
