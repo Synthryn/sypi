@@ -18,7 +18,11 @@ import { PluginHostReservationModel } from "./host-state.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import { EffectRefusal, type EffectCapability, type EffectOccurrenceInput } from "./effects.ts";
-import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
+import {
+  InstallReceiptStore,
+  type GraphRevision,
+  type ActivationResources,
+} from "./install-receipts.ts";
 import { PluginRemovalController } from "./removal.ts";
 import type { PluginManagementHost } from "../service/plugin-management.ts";
 import { activateLocalGraph } from "./activation.ts";
@@ -109,7 +113,8 @@ export function createPluginRuntime(input: {
     );
     generations.discard(graph.revision);
   };
-  const ready = async (graph: GraphRevision) => {
+  const ready = async (graph: GraphRevision, resources: ActivationResources) => {
+    resources.signal.throwIfAborted();
     const bindings = graph.packages
       .filter(
         ({ review }) =>
@@ -148,6 +153,7 @@ export function createPluginRuntime(input: {
     registry.prepare(graph.revision);
     try {
       for (const binding of bindings) {
+        resources.signal.throwIfAborted();
         const selected = graph.packages.find(
           ({ review }) => review.sha256 === binding.instance.package.digest,
         );
@@ -192,51 +198,54 @@ export function createPluginRuntime(input: {
                   manifest.requestedCapabilities.includes(capability),
                 ),
         });
-        const host = await ProcessPluginHost.start({
-          executable,
-          argv: args,
-          cwd: directory,
-          env: {
-            SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
-            SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
-          },
-          stateRoot: input.stateDirectory,
-          instance: binding.instance,
-          ledger,
-          grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
-          readiness: {
-            packageCompatible: true,
-            currentAuthority: true,
-            registrationValidators: true,
-          },
-          handlers: [],
-          effects,
-          events,
-          generations,
-          contributionMode: portableContributionMode,
-          contributions: {
-            registry,
-            eligible: () => enabled(binding.instance),
-            associated: () => true,
-          },
-          captureOccurrence: (scope, deadline) =>
-            dispatcher.captureOccurrence(binding.instance, scope, deadline, permissions),
-          captureObservation: (params, deadline) => {
-            const result = capture(deadline);
-            if (params.event.context.kind !== "operation") return result;
-            const scope = params.event.context.scope;
-            return {
-              ...result,
-              identity: {
-                runtimeId: scope.runtimeId,
-                historyId: scope.historyId,
-                sessionId: scope.sessionId,
-              },
-              operationId: scope.operationId,
-              runId: scope.runId,
-            };
-          },
-        });
+        const host = await resources.retainHost(
+          ProcessPluginHost.start({
+            executable,
+            argv: args,
+            cwd: directory,
+            env: {
+              SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
+              SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
+            },
+            stateRoot: input.stateDirectory,
+            instance: binding.instance,
+            ledger,
+            grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
+            readiness: {
+              packageCompatible: true,
+              currentAuthority: true,
+              registrationValidators: true,
+            },
+            handlers: [],
+            effects,
+            events,
+            generations,
+            contributionMode: portableContributionMode,
+            contributions: {
+              registry,
+              eligible: () => enabled(binding.instance),
+              associated: () => true,
+            },
+            captureOccurrence: (scope, deadline) =>
+              dispatcher.captureOccurrence(binding.instance, scope, deadline, permissions),
+            captureObservation: (params, deadline) => {
+              const result = capture(deadline);
+              if (params.event.context.kind !== "operation") return result;
+              const scope = params.event.context.scope;
+              return {
+                ...result,
+                identity: {
+                  runtimeId: scope.runtimeId,
+                  historyId: scope.historyId,
+                  sessionId: scope.sessionId,
+                },
+                operationId: scope.operationId,
+                runId: scope.runId,
+              };
+            },
+          }),
+        );
+        resources.signal.throwIfAborted();
         hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
         removal.bind({ host, instance: binding.instance });
         dispatcher.bind({
@@ -345,10 +354,18 @@ export function createPluginRuntime(input: {
       for (const item of disabledPackages) disabled.add(packageKey(item.origin, item.id));
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) return;
-      await ready(graph);
-      generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
-      registry.publish(graph.revision);
-      input.activate();
+      const resources = store.beginActivation(graph.packages.map(({ review }) => review));
+      let committed = false;
+      try {
+        await ready(graph, resources);
+        resources.signal.throwIfAborted();
+        generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
+        committed = true;
+        registry.publish(graph.revision);
+        input.activate();
+      } finally {
+        await resources.release(committed);
+      }
     },
     async close() {
       await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));

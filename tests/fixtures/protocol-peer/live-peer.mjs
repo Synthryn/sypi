@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
-const pkg = JSON.parse(process.argv[3] ?? "null");
+const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? process.argv[3] ?? "null");
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (request, result) => send({ jsonrpc: "2.0", id: request.id, result });
 if (mode === "runtime-parent") {
@@ -147,7 +147,7 @@ if (mode === "runtime-parent") {
         });
         const described = await request("host.contributions.describe", {
           instanceId,
-          expectedRegistryRevision: process.argv[6],
+          expectedRegistryRevision: process.env["SYPI_PLUGIN_REGISTRY_REVISION"] ?? process.argv[6],
           mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
         });
         if (described.status !== "described") throw new Error(described.reason);

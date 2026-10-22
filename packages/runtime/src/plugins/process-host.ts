@@ -102,6 +102,7 @@ export class ProcessPluginHost {
   private readonly registrationGate = deferred<void>();
   readonly registered = this.registrationGate.promise;
   private reviewed: readonly ContributionDescriptor[] = [];
+  private readonly handlerValidators = new Map<string, Validators>();
   private readonly framer = new PluginHostFramer();
   private limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS;
   private readonly correlations = new Map<string, PluginHostMethod>();
@@ -162,8 +163,10 @@ export class ProcessPluginHost {
       Math.floor(performance.now()),
     );
     try {
-      for (const item of input.handlers)
+      for (const item of input.handlers) {
         this.model.registerHandlerModel(item.handler, item.validators);
+        this.handlerValidators.set(item.handler.id, item.validators);
+      }
     } catch (error) {
       this.model.fail(Math.floor(performance.now()));
       this.retire();
@@ -423,6 +426,7 @@ export class ProcessPluginHost {
             return mutation.descriptor;
           });
           this.input.generations.freeze(this.input.instance, descriptors);
+          const handlers = new Map<string, PluginHostHandler>();
           for (const descriptor of descriptors) {
             const handler =
               "handler" in descriptor
@@ -430,11 +434,20 @@ export class ProcessPluginHost {
                 : "actionHandler" in descriptor
                   ? descriptor.actionHandler
                   : null;
-            if (handler)
-              this.model.registerHandlerModel(handler, {
-                input: isPluginHostJson,
-                output: isPluginHostJson,
-              });
+            if (!handler) continue;
+            const previous = handlers.get(handler.id);
+            if (
+              previous &&
+              (previous.inputContract !== handler.inputContract ||
+                previous.outputContract !== handler.outputContract)
+            )
+              throw new EffectRefusal("undeclared-contribution");
+            handlers.set(handler.id, handler);
+          }
+          for (const handler of handlers.values()) {
+            const validators = { input: isPluginHostJson, output: isPluginHostJson };
+            this.model.registerHandlerModel(handler, validators);
+            this.handlerValidators.set(handler.id, validators);
           }
           this.reviewed = structuredClone(descriptors);
         }
@@ -697,8 +710,8 @@ export class ProcessPluginHost {
   ): Promise<PluginInvocationResult> {
     if (this.fenced) throw new EffectRefusal("stale-instance");
     if (this.waiters.has(invocationId)) throw new EffectRefusal("occurrence-conflict");
-    const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
-    if (!registered) throw new Error("unknown handler");
+    const validators = this.handlerValidators.get(handler.id);
+    if (!validators) throw new Error("unknown handler");
     let occurrenceId: string | undefined;
     if (this.model.decodeContext.features.some((feature) => feature !== "host.supervision.v1")) {
       if (!this.input.effects || !this.input.captureOccurrence)
@@ -723,7 +736,7 @@ export class ProcessPluginHost {
         scope,
         handler,
         input,
-        registered.validators,
+        validators,
         remainingMs,
         invocationId,
         Math.floor(performance.now()),

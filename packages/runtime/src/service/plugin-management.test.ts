@@ -1,4 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { c } from "tar";
+import { createPluginRuntime, portableContributionMode } from "../plugins/runtime.ts";
+import { PrivatePluginManagement } from "./plugin-management.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -243,3 +248,117 @@ it("portable action consumes current attachment binding and fences replaced view
     rmSync(root, { recursive: true, force: true });
   }
 }, 10000);
+
+async function managedFixture(
+  check: (fixture: {
+    management: PrivatePluginManagement;
+    runtime: { dispatcher: PluginCommandDispatcher };
+    artifactPath: string;
+    sha256: string;
+  }) => Promise<void>,
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
+  const workspace = join(root, "workspace");
+  const source = join(root, "source");
+  mkdirSync(workspace);
+  mkdirSync(source);
+  const command: ContributionDescriptor = {
+    kind: "command",
+    contributionId: "status",
+    name: "status",
+    description: "Status",
+    placement: { surface: "command-palette", position: 0 },
+    handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+  };
+  const manifest = JSON.parse(
+    readFileSync(
+      new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+      "utf8",
+    ),
+  ) as PluginManifest;
+  const reviewed: PluginManifest = {
+    ...manifest,
+    identity: { ...manifest.identity, origin: "fixture", id: "managed" },
+    entry: {
+      kind: "process",
+      command: "node",
+      args: [
+        "peer.mjs",
+        "route",
+        "null",
+        JSON.stringify([command]),
+        JSON.stringify(portableContributionMode),
+      ],
+    },
+    commands: [{ id: "status", name: "status", description: "Status" }],
+    hooks: [],
+  };
+  writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(reviewed));
+  writeFileSync(
+    join(source, "peer.mjs"),
+    readFileSync(
+      new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+    ),
+  );
+  const artifactPath = join(root, "managed.tgz");
+  c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
+    "plugin-manifest.json",
+    "peer.mjs",
+  ]);
+  const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
+  const runtime = createPluginRuntime({
+    stateDirectory: join(root, "state"),
+    workspaceDirectory: workspace,
+    runtimeId: "runtime",
+    profiles: () => [
+      { profileId: "profile", configRevision: "config", config: {}, permissions: [] },
+    ],
+    activate() {},
+  });
+  const management = new PrivatePluginManagement({
+    stateDirectory: join(root, "state"),
+    workspaceDirectory: workspace,
+    host: runtime.host,
+  });
+  try {
+    await check({ management, runtime, artifactPath, sha256 });
+  } finally {
+    await runtime.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it("install review approval activates once and new admissions use the new generation", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    const review = await management.review("user", artifactPath, sha256);
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    await management.approve("user", review.reviewId);
+    const [record] = runtime.dispatcher.discover("profile");
+    if (!record) throw new Error("installed command missing");
+    const invoke = (submissionId: string) =>
+      runtime.dispatcher.invoke(
+        {
+          registrationId: record.registrationId,
+          expectedRevision: record.revision,
+        },
+        {},
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "config",
+          submissionId,
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: ["state.read"],
+        },
+      );
+    expect(await invoke("first").completed).toMatchObject({
+      status: "completed",
+      output: { scope: { generation: management.list().generation } },
+    });
+    await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
+    expect(runtime.dispatcher.discover("profile")).toHaveLength(1);
+  });
+});

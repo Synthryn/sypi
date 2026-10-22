@@ -29,13 +29,12 @@ not mean publisher authenticated.
 installer; ordinary `npm pack` adds a `package/` prefix and is not installable
 through that route.
 
-The trusted process-host factory supplies `SYPI_NOTIFICATIONS_PACKAGE` as the
-JSON serialized authenticated `instance.package` (including the reviewed archive
-SHA-256), and `SYPI_NOTIFICATIONS_REGISTRY_REVISION` as the registration base
-revision. Execute the staged `dist/main.js` with the prepared Node, stage/register
-`declarations` and `handlers` from the package consumer contract, and associate
-observations with their original profile/session. The peer never derives authority
-from those values: the runtime still checks every managed effect.
+The runtime process-host factory supplies `SYPI_PLUGIN_PACKAGE` as the JSON
+serialized authenticated `instance.package` (including the reviewed archive
+SHA-256), and `SYPI_PLUGIN_REGISTRY_REVISION` as the registration base revision.
+It launches the staged entry during prepared-generation readiness and validates
+the package's registration against its reviewed manifest before publication.
+The runtime still checks every managed effect; bootstrap identity is not a grant.
 
 ## Preferences and status
 

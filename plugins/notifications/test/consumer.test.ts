@@ -170,8 +170,8 @@ async function fixture(
       argv: [join(directory, "dist/main.js")],
       cwd: directory,
       env: {
-        SYPI_NOTIFICATIONS_PACKAGE: JSON.stringify(instance.package),
-        SYPI_NOTIFICATIONS_REGISTRY_REVISION: registry.revision,
+        SYPI_PLUGIN_PACKAGE: JSON.stringify(instance.package),
+        SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
       },
       stateRoot: root,
       instance,
