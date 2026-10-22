@@ -637,7 +637,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           await waitForSourceRenderedText(
             workspace,
             renderer,
-            "Allow Once — this operation only",
+            "Allow Once",
             t.signal,
             renderWaitCleanup.signal,
           );
