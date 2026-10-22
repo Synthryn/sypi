@@ -14,7 +14,7 @@ import { ModernToolCatalogue } from "../mcp/modern-tool-catalogue.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
-import { createClientSubmitHandler } from "./client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import {
   createRuntimeClientPeer,
@@ -48,10 +48,14 @@ const selection = {
   model: "synthetic-model",
 };
 
-function frame(id: string, selectedExecution = execution): Uint8Array {
+function frame(id: string, selectedExecution = execution, selectedIdentity = identity): Uint8Array {
   return encodeRpcRequest("client.session.submit", id, {
     sequenceId: id,
-    execution: selectedExecution,
+    selectionRevision: issueClientSelectionToken({
+      identity: selectedIdentity,
+      clientId: "client-a",
+      execution: selectedExecution,
+    }),
     payload: { text: "Use the selected lookup." },
   });
 }
@@ -417,10 +421,10 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         throw new Error("replaced selector must not run");
       };
       const id = `peer-${mode}`;
-      await peer.sendFrame(frame(id));
-      await peer.sendFrame(frame(id));
+      await peer.sendFrame(frame(id, execution, scenarioIdentity));
+      await peer.sendFrame(frame(id, execution, scenarioIdentity));
       const replayPeer = createRuntimeClientPeer(input);
-      await replayPeer.sendFrame(frame(id));
+      await replayPeer.sendFrame(frame(id, execution, scenarioIdentity));
       replayPeer.dispose();
       expect(selectorCalls).toBe(expected.selections);
       expect(selectedContext && Object.keys(selectedContext).toSorted()).toEqual(
@@ -500,7 +504,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         expect(value.scope).toEqual(scope);
       }
       if (mode === "unknown") {
-        await peer.sendFrame(frame("after-unknown"));
+        await peer.sendFrame(frame("after-unknown", execution, scenarioIdentity));
         unknownFollowups.push({
           status: results.at(-1)?.status,
           providerCalls,
@@ -678,7 +682,9 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
                   maxOutputTokens: 128,
                 })
               : createRuntimeClientPeer({ ...common, provider, maxOutputTokens: 128 });
-      await peer.sendFrame(frame(`family-${provider}`));
+      await peer.sendFrame(
+        frame(`family-${provider}`, execution, { ...identity, sessionId: `family-${provider}` }),
+      );
       expect(requests).toHaveLength(1);
       expect(requests[0]).toContain("selected_lookup");
       peer.dispose();

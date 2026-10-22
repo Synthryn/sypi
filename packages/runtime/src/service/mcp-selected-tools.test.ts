@@ -329,7 +329,7 @@ it("private application forwards admission-bound MCP tools", async () => {
         const submissionId = `private-mcp-${mode}`;
         const params = {
           sequenceId: submissionId,
-          execution: viewExecution,
+          selectionRevision: object(opened)["selectionRevision"],
           payload: { text: "Use the selected lookup." },
         };
         for (const extra of [{ selectMcpTools: [] }, { options: { selectMcpTools: [] } }]) {
@@ -396,6 +396,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           if (mode === "stop") {
             const target = {
               identity: { ...selected.scope.identity },
+              clientId: selected.scope.clientId,
               submissionId,
               execution: { ...selected.execution },
             };
@@ -434,22 +435,20 @@ it("private application forwards admission-bound MCP tools", async () => {
             await client.sendFrame(
               encodeRpcRequest("client.session.submit", "repeat", {
                 ...params,
-                execution: execution(replaySnapshot),
+                selectionRevision: object(replaySnapshot)["selectionRevision"],
               }),
             ),
           );
         }
         expect(stopAcknowledgment?.["status"]).toBe(mode === "stop" ? "pending" : undefined);
-        expect(submissionAcknowledgment).toEqual(
-          mode === "detach" ? undefined : { status: "admitted" },
+        expect(submissionAcknowledgment?.["status"]).toBe(
+          mode === "detach" ? undefined : "admitted",
         );
         expect(disconnectError instanceof Error ? disconnectError.message : disconnectError).toBe(
           mode === "detach" ? "private runtime connection closed" : undefined,
         );
         expect(observedTerminal?.["status"]).toBe(expected.terminal);
-        expect(replayAcknowledgment).toEqual(
-          mode === "detach" ? undefined : { status: "admitted" },
-        );
+        expect(replayAcknowledgment?.["status"]).toBe(mode === "detach" ? undefined : "admitted");
         let survivingSnapshot: ControlObject = {};
         // Saving precedes terminal publication; observe completion through bounded real client reads.
         for (let attempt = 0; attempt < 32; attempt++) {

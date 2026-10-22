@@ -13,9 +13,10 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
@@ -62,7 +63,11 @@ function submitFrame(sequenceId: string, text: string): Uint8Array {
   return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
     sequenceId,
     payload: { text },
-    execution: { ...execution },
+    selectionRevision: issueClientSelectionToken({
+      identity: { ...identity, sessionId: sequenceId },
+      clientId: "client",
+      execution,
+    }),
   });
 }
 
@@ -259,7 +264,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
         },
       })(submitFrame(mode, "Use selected echo"));
       if (!submitted.admitted) throw new Error("missing admission");
-      const admitted = submitted.admitted;
+      const admitted = await startAdmitted(journal, submitted.admitted);
       if (
         mode === "disabled-between-rounds" ||
         mode === "disabled-during-intent" ||
@@ -761,7 +766,7 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
           },
         })(submitFrame(mode, "Use selected echo"));
         if (!submitted.admitted) throw new Error("missing admission");
-        const admitted = submitted.admitted;
+        const admitted = await startAdmitted(journal, submitted.admitted);
         const binding: SelectedMcpTool = {
           alias: "selected_echo",
           catalogue,

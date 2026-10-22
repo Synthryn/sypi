@@ -17,9 +17,10 @@ import {
 } from "../agent/file-turn-core.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import {
   prepareModernHttpGeneration,
   type ModernHttpGenerationOptions,
@@ -375,10 +376,15 @@ it.each([false, true])(
         encodeRpcRequest("client.session.submit", "submit", {
           sequenceId: "submission",
           payload: { text: "Lookup selected data" },
-          execution,
+          selectionRevision: issueClientSelectionToken({
+            identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+            clientId: "client",
+            execution,
+          }),
         }),
       );
       const admitted = submission.admitted;
+      if (admitted) await startAdmitted(journal, admitted);
       if (!admitted) throw new Error("Missing real runtime admission");
       const selected = captureSelectedMcpTools(
         [

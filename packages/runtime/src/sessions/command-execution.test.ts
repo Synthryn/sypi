@@ -20,7 +20,8 @@ import {
 } from "../../../client/src/local-connection.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "./client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import {
   projectRuntimeCommandResult,
@@ -397,13 +398,20 @@ it("revoking an active command grant preserves partial receipts and prevents rep
           execution,
         },
       });
-      return submitted(
-        await submit(
-          encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
-            sequenceId,
-            payload: { text: "Run the requested command and report its output." },
-            execution,
-          }),
+      return startAdmitted(
+        opened,
+        submitted(
+          await submit(
+            encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
+              sequenceId,
+              payload: { text: "Run the requested command and report its output." },
+              selectionRevision: issueClientSelectionToken({
+                identity: { ...identity, sessionId: `session-${sequenceId}` },
+                clientId: "command-test-client",
+                execution,
+              }),
+            }),
+          ),
         ),
       );
     };
@@ -720,10 +728,14 @@ it("admitted command modes bind decisions and execution", async () => {
         encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
           sequenceId,
           payload: { text: "Run the requested command and report its output." },
-          execution,
+          selectionRevision: issueClientSelectionToken({
+            identity: submissionIdentity,
+            clientId: "command-test-client",
+            execution,
+          }),
         }),
       );
-      return submitted(response);
+      return startAdmitted(opened, submitted(response));
     };
     const executorFor = (
       admitted: NonNullable<Awaited<ReturnType<typeof admission>>>,

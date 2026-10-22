@@ -8,9 +8,14 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import { createClientSubmitHandler, type ClientSubmitResult } from "../sessions/client-submit.ts";
+import {
+  createClientSubmitHandler,
+  issueClientSelectionToken,
+  type ClientSubmitResult,
+} from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import {
   createRuntimeClientPeer,
@@ -494,7 +499,11 @@ it("captured tool descriptions preserve native schemas and authority", async () 
         const attempted = encodeRpcRequest("client.session.submit", "rpc-client-override", {
           sequenceId: "client-override",
           payload: { text: "Read this file", toolDescriptions: { read: "client wording" } },
-          execution,
+          selectionRevision: issueClientSelectionToken({
+            identity,
+            clientId: "client-a",
+            execution,
+          }),
         });
         await expect(peer.sendFrame(attempted)).rejects.toThrow(
           "runtime did not admit client submission",
@@ -505,7 +514,11 @@ it("captured tool descriptions preserve native schemas and authority", async () 
           encodeRpcRequest("client.session.submit", `rpc-${input.sequenceId}`, {
             sequenceId: input.sequenceId,
             payload: { text: "Read the approved notes file." },
-            execution,
+            selectionRevision: issueClientSelectionToken({
+              identity,
+              clientId: "client-a",
+              execution,
+            }),
           }),
         );
       } finally {
@@ -841,7 +854,15 @@ it("captured descriptions cover all available tools without changing authority",
           encodeRpcRequest("client.session.submit", `rpc-${input.sequenceId}`, {
             sequenceId: input.sequenceId,
             payload: { text: "Summarize the selected workspace." },
-            execution,
+            selectionRevision: issueClientSelectionToken({
+              identity: {
+                runtimeId: "runtime-descriptions",
+                historyId: "history-descriptions",
+                sessionId: `session-${input.sequenceId}`,
+              },
+              clientId: "client-descriptions",
+              execution,
+            }),
           }),
         );
       } finally {
@@ -954,11 +975,20 @@ it("captured descriptions cover all available tools without changing authority",
       encodeRpcRequest("client.session.submit", "rpc-description-fingerprint", {
         sequenceId: "description-fingerprint",
         payload: { text: "Summarize the selected workspace." },
-        execution,
+        selectionRevision: issueClientSelectionToken({
+          identity: {
+            runtimeId: "runtime-descriptions",
+            historyId: "history-descriptions",
+            sessionId: "session-description-fingerprint",
+          },
+          clientId: "client-descriptions",
+          execution,
+        }),
       }),
     );
     const admitted = fingerprintAdmission.admitted;
     if (!admitted) throw new Error("description fingerprint submission was not admitted");
+    await startAdmitted(openedJournal, admitted);
 
     let releaseProvider: (() => void) | undefined;
     let announceRequest: (() => void) | undefined;

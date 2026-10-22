@@ -317,12 +317,13 @@ it("private runtime CLI Skill selection replaces shared defaults and supports no
         });
         client = connectedClient;
         const opened = await rpc(connectedClient, "client.runtime.open", {});
+        executionOf(opened);
         terminalWait = terminalNotification(connectedClient);
         void terminalWait.promise.catch(() => undefined);
         const admitted = await rpc(connectedClient, "client.session.submit", {
           sequenceId: `cli-skill-${requestIndex}`,
           payload: { text: "Use the selected guidance." },
-          execution: executionOf(opened),
+          selectionRevision: opened["selectionRevision"],
         });
         expect(admitted["status"]).toBe("admitted");
         expect((await terminalWait.promise)["status"]).toBe("completed");

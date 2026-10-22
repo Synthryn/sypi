@@ -7,7 +7,8 @@ import { expect, it } from "vitest";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
-import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type JournalScope } from "./journal.ts";
 
@@ -209,7 +210,11 @@ await new Promise(() => {});
       encodeRpcRequest("client.session.submit", id, {
         sequenceId,
         payload: message,
-        execution,
+        selectionRevision: issueClientSelectionToken({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          execution,
+        }),
       });
     const retry = await submit(request("retry-original", scope.submissionId));
     expect(retry.admitted).toBeUndefined();
@@ -231,6 +236,7 @@ await new Promise(() => {});
       result: { status: "admitted" },
     });
     if (!fresh.admitted) throw new Error("fresh control did not receive runtime tools");
+    await startAdmitted(journal, fresh.admitted);
     expect(fresh.admitted.admission.scope).toEqual({
       ...scope,
       submissionId: "sequence-fresh",
