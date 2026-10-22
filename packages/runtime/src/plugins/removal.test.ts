@@ -219,6 +219,46 @@ async function fixture() {
   };
 }
 
+it("failed startup releases its empty lease and permits uninstall without restart", async () => {
+  const f = await fixture();
+  try {
+    const resources = f.store.beginActivation([f.review]);
+    await expect(
+      resources.retainHost(
+        ProcessPluginHost.start({
+          executable: realpathSync(process.execPath),
+          argv: [],
+          cwd: f.root,
+          env: {},
+          stateRoot: join(f.root, "missing-state-root"),
+          instance: f.instance,
+          ledger: new PluginHostReservationModel(),
+          grants: { revision: "grants", actions: ["handler.invoke"] },
+          readiness: {
+            packageCompatible: true,
+            currentAuthority: true,
+            registrationValidators: true,
+          },
+          handlers: [],
+        }),
+      ),
+    ).rejects.toThrow("ENOENT");
+    await resources.release(false);
+    const permitted = f.store.beginActivation([f.review]);
+    const host = await f.start("normal", f.instance, permitted);
+    await permitted.release(true);
+    expect(await host.invoke("control", f.scope(), handler, "permitted")).toMatchObject({
+      status: "completed",
+    });
+    expect(
+      await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true }),
+    ).toEqual({ status: "removed", remaining: [] });
+    expect(existsSync(f.installedDirectory)).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+}, 10000);
+
 it("remove fences late callback before cleanup and preserves completed history", async () => {
   const f = await fixture();
   try {

@@ -192,7 +192,9 @@ export class InstallReceiptStore {
       signal: entry.controller.signal,
       retainHost: (pending) => {
         const retain = async () => {
-          const host = await pending;
+          // A rejected start acquired no host; only retirement failures retain resources.
+          const host = await pending.catch(() => undefined);
+          if (!host) return;
           entry.hosts.add(host);
           if (entry.controller.signal.aborted) return retireReadinessHost(host);
           entry.controller.signal.addEventListener(
