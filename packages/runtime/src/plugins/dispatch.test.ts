@@ -1,0 +1,208 @@
+import { realpathSync, mkdirSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+import type {
+  ContributionMode,
+  ContributionDescriptor,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
+import { ContributionRegistry } from "./contribution-registry.ts";
+import { PluginGenerationRegistry } from "./generations.ts";
+import { PluginCommandDispatcher } from "./dispatch.ts";
+import { PluginEventPublisher } from "./hooks.ts";
+import { ProcessPluginHost } from "./process-host.ts";
+import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginEffectLedger, PrivateEffectState, type EffectOccurrenceInput } from "./effects.ts";
+
+it("declared command dispatch preserves owner while stale and undeclared calls refuse", async () => {
+  const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-")));
+  mkdirSync(join(root, "workspace"), { mode: 0o700 });
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1"],
+    interactions: [],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  const registry = new ContributionRegistry("dispatch", mode);
+  const generations = new PluginGenerationRegistry();
+  const graph = { revision: "one", packages: [] };
+  generations.commit(graph, [], () => graph);
+  const dispatcher = new PluginCommandDispatcher(registry, generations);
+  const handler = { id: "command", inputContract: "command-v1", outputContract: "json-v1" };
+  const command: ContributionDescriptor = {
+    kind: "command",
+    contributionId: "declared",
+    name: "declared",
+    description: "Declared command",
+    handler,
+    placement: { surface: "command-palette", position: 0 },
+  };
+  const instance = {
+    runtimeId: "runtime",
+    instanceId: "instance",
+    profileId: "original",
+    configRevision: "config",
+    generation: "one",
+    stateNamespace: "state",
+    package: {
+      origin: "fixture",
+      id: "route",
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+  };
+  let selectedProfile = "original";
+  let entered!: (owner: EffectOccurrenceInput) => void;
+  // The project targets ES2022, without Promise.withResolvers.
+  const callbackEntered = new Promise<EffectOccurrenceInput>((resolve) => {
+    entered = resolve;
+  });
+  let effects = 0;
+  const state = new PrivateEffectState(join(root, "private"), join(root, "workspace"));
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    {
+      "state.read": {
+        capMs: 10000,
+        async prepare(effect, context) {
+          const slot = await state.prepare(effect, context);
+          return {
+            async dispatch() {
+              const value = await slot.dispatch();
+              effects++;
+              entered(context.occurrence);
+              return value;
+            },
+            release: () => slot.release(),
+          };
+        },
+      },
+    },
+    undefined,
+    mode,
+  );
+  const scope = {
+    runtimeId: "runtime",
+    historyId: "history",
+    sessionId: "session",
+    profileId: "original",
+    configRevision: "config",
+    generation: "one",
+    runId: "control",
+    operationId: "control",
+  };
+  const capture = (deadline: number): EffectOccurrenceInput => ({
+    instance,
+    operationId: null,
+    runId: null,
+    permissionMode: "declared",
+    requestedCapabilities: [],
+    permissionCeiling: [],
+    deadline,
+    purpose: "initialization",
+    admittedConfig: {},
+    registryLease: "control",
+  });
+  let host: ProcessPluginHost | undefined;
+  try {
+    host = await ProcessPluginHost.start({
+      executable: realpathSync(process.execPath),
+      argv: [
+        fileURLToPath(
+          new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+        ),
+        "route",
+        JSON.stringify(instance.package),
+        JSON.stringify([command]),
+        JSON.stringify(mode),
+        registry.revision,
+      ],
+      cwd: root,
+      env: {},
+      stateRoot: root,
+      instance,
+      grants: { revision: "grants", actions: ["handler.invoke"] },
+      readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
+      handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+      ledger: new PluginHostReservationModel(),
+      effects: ledger,
+      events: new PluginEventPublisher(),
+      contributionMode: mode,
+      generations,
+      contributions: {
+        registry,
+        reviewed: [command],
+        eligible: () => selectedProfile === "original",
+        associated: () => true,
+      },
+      captureOccurrence: (operationScope, deadline) =>
+        operationScope.operationId === "control"
+          ? capture(deadline)
+          : dispatcher.captureOccurrence(instance, operationScope, deadline, {
+              permissionMode: "declared",
+              requestedCapabilities: ["state.read"],
+            }),
+      captureObservation: (_params, deadline) => ({ ...capture(deadline), purpose: "observation" }),
+    });
+    await host.ready;
+    await host.invoke("barrier", scope, handler, "barrier");
+    dispatcher.bind({ host, instance, eligible: () => selectedProfile === "original" });
+    const record = registry.discover()[0];
+    if (!record) throw new Error("declared command did not register");
+    const owner = {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      profileId: "original",
+      configRevision: "config",
+      clientId: "client",
+      submissionId: "submission",
+      admittedConfig: { frozen: true },
+      permissionCeiling: ["state.read" as const],
+    };
+    expect(() =>
+      dispatcher.invoke({ registrationId: "missing", expectedRevision: "missing" }, {}, owner),
+    ).toThrow("undeclared-contribution");
+    expect(() =>
+      dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: "stale" },
+        {},
+        owner,
+      ),
+    ).toThrow("revision-conflict");
+    const admitted = dispatcher.invoke(
+      { registrationId: record.registrationId, expectedRevision: record.revision },
+      { hold: true },
+      owner,
+    );
+    const original = await callbackEntered;
+    expect(original.instance.profileId).toBe("original");
+    expect(original.admittedConfig).toEqual({ frozen: true });
+    selectedProfile = "replacement";
+    const next = { revision: "two", packages: [] };
+    generations.commit(next, [], () => next);
+    expect(generations.drainStatus("one").references["invocation"]).toBeGreaterThan(0);
+    expect(() =>
+      dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        {},
+        { ...owner, submissionId: "next", profileId: selectedProfile },
+      ),
+    ).toThrow("revision-conflict");
+    await host.invoke("release", scope, handler, "release");
+    const result = await admitted.completed;
+    expect(result).toMatchObject({
+      status: "completed",
+      output: {
+        scope: { profileId: "original", generation: "one", operationId: admitted.operationId },
+      },
+    });
+    expect(effects).toBe(1);
+    expect(generations.drainStatus("one").references["invocation"]).toBe(0);
+  } finally {
+    const cleanup = host ? (await host.shutdown("failed")).cleanup.status : "not_started";
+    expect(["complete", "not_started"]).toContain(cleanup);
+    expect(generations.drainStatus("one").drained).toBe(true);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 10000);

@@ -1,0 +1,323 @@
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import type {
+  ContributionMode,
+  ContributionReference,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
+import {
+  captureContributionDelivery,
+  type ContributionDelivery,
+} from "../../../protocol/src/plugin-contribution-snapshot.ts";
+import type {
+  PluginHostJson,
+  PluginHostScope,
+  PluginHostInstance,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
+import type { PluginGenerationRegistry } from "./generations.ts";
+import type { ProcessPluginHost, PluginInvocationResult } from "./process-host.ts";
+import {
+  EffectRefusal,
+  PluginEffectLedger,
+  PrivateEffectState,
+  type EffectAuthority,
+  type EffectBackend,
+  type EffectCapability,
+  type EffectOccurrenceInput,
+} from "./effects.ts";
+import { createDesktopBackend } from "./backends/desktop.ts";
+import { NetworkRequestBackend, type NetworkCredentialResolver } from "./backends/network.ts";
+import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
+
+export interface CommandOwner {
+  readonly identity: {
+    readonly runtimeId: string;
+    readonly historyId: string;
+    readonly sessionId: string;
+  };
+  readonly profileId: string;
+  readonly configRevision: string;
+  readonly submissionId: string;
+  readonly clientId: string;
+  readonly admittedConfig: PluginHostJson;
+  readonly permissionCeiling: readonly EffectCapability[];
+}
+interface BoundHost {
+  readonly host: ProcessPluginHost;
+  readonly instance: PluginHostInstance;
+  eligible(record: ContributionRecord): boolean;
+}
+export interface CommandDispatch {
+  readonly operationId: string;
+  readonly invocationId: string;
+  readonly status: "admitted";
+  readonly completed: Promise<PluginInvocationResult>;
+}
+
+/** Trusted runtime admission, distinct from registry metadata and client-supplied identity. */
+export class PluginCommandDispatcher {
+  private readonly hosts = new Map<string, BoundHost>();
+  private readonly submissions = new Set<string>();
+  private readonly operations = new Map<
+    string,
+    { owner: CommandOwner; scope: PluginHostScope; registryLease: string }
+  >();
+  readonly registry: ContributionRegistry;
+  readonly generations: PluginGenerationRegistry;
+  constructor(registry: ContributionRegistry, generations: PluginGenerationRegistry) {
+    this.registry = registry;
+    this.generations = generations;
+  }
+  bind(binding: BoundHost): void {
+    if (this.hosts.has(binding.instance.instanceId)) throw new Error("plugin host already bound");
+    this.hosts.set(binding.instance.instanceId, binding);
+  }
+  invoke(
+    reference: ContributionReference,
+    input: PluginHostJson,
+    ownerInput: CommandOwner,
+  ): CommandDispatch {
+    const owner = structuredClone(ownerInput);
+    const generation = this.generations.current();
+    const record = this.registry
+      .discover()
+      .find((item) => item.registrationId === reference.registrationId);
+    if (!record || record.descriptor.kind !== "command")
+      throw new EffectRefusal("undeclared-contribution");
+    if (
+      record.revision !== reference.expectedRevision ||
+      record.key.generation !== generation.graph.revision
+    )
+      throw new EffectRefusal("revision-conflict");
+    const descriptor = record.descriptor;
+    const candidates = [...this.hosts.values()].filter(
+      (binding) =>
+        binding.instance.generation === generation.graph.revision &&
+        binding.instance.profileId === owner.profileId &&
+        binding.instance.runtimeId === owner.identity.runtimeId &&
+        binding.instance.package.digest === record.package.digest &&
+        binding.eligible(record),
+    );
+    const binding = candidates.length === 1 ? candidates[0] : undefined;
+    if (!binding) throw new EffectRefusal("not-authorized");
+    if (
+      this.registry
+        .discover()
+        .some(
+          (item) =>
+            item.registrationId !== record.registrationId &&
+            item.key.generation === generation.graph.revision &&
+            item.descriptor.kind === "command" &&
+            item.descriptor.name === descriptor.name,
+        )
+    )
+      throw new EffectRefusal("undeclared-contribution");
+    if (binding.instance.configRevision !== owner.configRevision)
+      throw new EffectRefusal("revision-conflict");
+    const submission = JSON.stringify([owner.identity, owner.clientId, owner.submissionId]);
+    if (this.submissions.has(submission)) throw new EffectRefusal("occurrence-conflict");
+    const contributionOwner = {
+      instanceId: binding.instance.instanceId,
+      generation: binding.instance.generation,
+      package: binding.instance.package,
+    };
+    const metadata = this.registry.retainMetadata(contributionOwner, reference);
+    if (!metadata) throw new EffectRefusal("revision-conflict");
+    const operationId = randomUUID();
+    const invocationId = randomUUID();
+    const lease = this.generations.acquire(generation.graph.revision, "invocation", operationId);
+    const scope: PluginHostScope = {
+      ...owner.identity,
+      profileId: owner.profileId,
+      configRevision: owner.configRevision,
+      generation: generation.graph.revision,
+      runId: randomUUID(),
+      operationId,
+    };
+    this.operations.set(operationId, { owner, scope, registryLease: lease.id });
+    this.submissions.add(submission);
+    let completed: Promise<PluginInvocationResult>;
+    const release = () => {
+      this.operations.delete(operationId);
+      this.registry.releaseMetadata(contributionOwner, metadata);
+      lease.release();
+    };
+    try {
+      completed = binding.host
+        .invoke(invocationId, scope, descriptor.handler, {
+          commandId: descriptor.contributionId,
+          arguments: input,
+        })
+        .finally(release);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return { status: "admitted", operationId, invocationId, completed };
+  }
+  captureOccurrence(
+    instance: PluginHostInstance,
+    scope: PluginHostScope,
+    deadline: number,
+    permissions: Pick<EffectOccurrenceInput, "permissionMode" | "requestedCapabilities">,
+  ): EffectOccurrenceInput {
+    const operation = this.operations.get(scope.operationId);
+    if (
+      !operation ||
+      JSON.stringify(operation.scope) !== JSON.stringify(scope) ||
+      instance.profileId !== scope.profileId ||
+      instance.generation !== scope.generation
+    )
+      throw new EffectRefusal("stale-scope");
+    return {
+      instance,
+      operationId: scope.operationId,
+      runId: scope.runId,
+      deadline,
+      purpose: "invocation",
+      admittedConfig: operation.owner.admittedConfig,
+      permissionCeiling: operation.owner.permissionCeiling,
+      registryLease: operation.registryLease,
+      ...permissions,
+    };
+  }
+}
+
+export interface PresentationDelivery {
+  readonly deliveryId: string;
+  readonly registrationId: string;
+  readonly revision: string;
+  readonly occurrence: EffectOccurrenceInput;
+  readonly delivery: ContributionDelivery;
+}
+/** Runtime delivery records; attachment-local bindings and rendering belong to the client join. */
+export class PluginPresentationBackend implements EffectBackend {
+  readonly capMs = 30000;
+  private readonly records = new Map<string, PresentationDelivery>();
+  private readonly registry: ContributionRegistry;
+  private readonly mode: ContributionMode;
+  private readonly eligible: (
+    record: ContributionRecord,
+    occurrence: EffectOccurrenceInput,
+  ) => boolean;
+  constructor(
+    registry: ContributionRegistry,
+    mode: ContributionMode,
+    eligible: (record: ContributionRecord, occurrence: EffectOccurrenceInput) => boolean,
+  ) {
+    this.registry = registry;
+    this.mode = mode;
+    this.eligible = eligible;
+  }
+  snapshot(): readonly PresentationDelivery[] {
+    return structuredClone([...this.records.values()]);
+  }
+  async prepare(
+    effect: Parameters<EffectBackend["prepare"]>[0],
+    context: Parameters<EffectBackend["prepare"]>[1],
+  ) {
+    if (effect.kind !== "presentation.publish") throw new EffectRefusal("unavailable");
+    const delivery = captureContributionDelivery(effect.delivery, this.mode);
+    if (!delivery) throw new EffectRefusal("not-authorized");
+    const occurrence = context.occurrence;
+    const key = JSON.stringify([
+      occurrence.instance.instanceId,
+      effect.registrationId,
+      occurrence.operationId,
+      occurrence.runId,
+    ]);
+    const check = () => {
+      const record = this.registry
+        .discover()
+        .find(
+          (item) =>
+            item.registrationId === effect.registrationId &&
+            item.key.generation === occurrence.instance.generation &&
+            item.package.digest === occurrence.instance.package.digest,
+        );
+      if (!record || !this.eligible(record, occurrence)) throw new EffectRefusal("not-authorized");
+      const previous = this.records.get(key);
+      if (effect.expectedRevision !== (previous?.revision ?? record.revision))
+        throw new EffectRefusal("revision-conflict");
+      const target = delivery.kind === "notification" ? delivery.target : delivery.view.target;
+      const execution =
+        delivery.kind === "notification" ? delivery.execution : delivery.view.execution;
+      if (
+        target.identity.runtimeId !== occurrence.instance.runtimeId ||
+        target.operationId !== occurrence.operationId ||
+        execution.profileId !== occurrence.instance.profileId ||
+        execution.generation !== occurrence.instance.generation ||
+        execution.configRevision !== occurrence.instance.configRevision ||
+        execution.runId !== occurrence.runId
+      )
+        throw new EffectRefusal("stale-scope");
+      if (delivery.kind === "notification") {
+        if (
+          record.descriptor.kind !== "notification" ||
+          !Object.entries(record.key).every(
+            ([name, value]) => delivery.key[name as keyof typeof delivery.key] === value,
+          )
+        )
+          throw new EffectRefusal("undeclared-contribution");
+      } else if (
+        record.descriptor.kind !== "view" ||
+        delivery.view.scope.pluginId !== record.package.id ||
+        delivery.view.scope.pluginGeneration !== record.key.generation ||
+        delivery.view.scope.viewId !== record.descriptor.viewId
+      )
+        throw new EffectRefusal("undeclared-contribution");
+      if (!previous && this.records.size >= 128) throw new EffectRefusal("limit-exceeded");
+    };
+    check();
+    return {
+      dispatch: async (): Promise<PluginHostJson> => {
+        check();
+        const deliveryId = randomUUID();
+        const revision = randomUUID();
+        const captured: ContributionDelivery =
+          delivery.kind === "notification"
+            ? structuredClone(delivery)
+            : {
+                ...structuredClone(delivery),
+                view: {
+                  ...structuredClone(delivery.view),
+                  scope: { ...delivery.view.scope, viewRevision: revision },
+                },
+              };
+        this.records.set(key, {
+          deliveryId,
+          registrationId: effect.registrationId,
+          revision,
+          occurrence: structuredClone(occurrence),
+          delivery: captured,
+        });
+        return { deliveryId, status: "accepted" };
+      },
+      release() {},
+    };
+  }
+}
+
+export function createPluginEffectLedger(input: {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly authority: EffectAuthority;
+  readonly mode: ContributionMode;
+  readonly presentation: PluginPresentationBackend;
+  readonly destinations: PrivateNetworkDestinations;
+  readonly credentials: NetworkCredentialResolver;
+}): PluginEffectLedger {
+  const state = new PrivateEffectState(input.stateDirectory, input.workspaceDirectory);
+  return new PluginEffectLedger(
+    input.authority,
+    {
+      "state.read": state,
+      "state.compare-exchange": state,
+      "desktop.submit": createDesktopBackend(),
+      "network.request": new NetworkRequestBackend(input.destinations, input.credentials),
+      "presentation.publish": input.presentation,
+    },
+    () => performance.now(),
+    input.mode,
+  );
+}

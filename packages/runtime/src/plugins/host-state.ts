@@ -545,6 +545,29 @@ export class PluginHostStateModel {
     if (!this.initializationWaiters.delete(waiter)) refuse("unknown initialization waiter");
     this.ledger.unreference(this.instance.instanceId);
   }
+  callback<M extends "plugin.observe" | "plugin.observe.cancel" | "plugin.view.action">(
+    method: M,
+    params: PluginHostMethodMap[M]["params"],
+    now: number,
+    outputCapacity: number,
+  ): PluginHostRequest {
+    this.clock(now);
+    if (this.phase !== "active" || this.dispatchFenced || this.shutdownIssued)
+      refuse("callback unavailable");
+    if (params.instanceId !== this.instance.instanceId) refuse("callback instance mismatch");
+    const control = method === "plugin.observe.cancel";
+    if (
+      !control &&
+      [...this.pending.values()].filter(
+        (item) =>
+          item.request.method === "plugin.observe" || item.request.method === "plugin.view.action",
+      ).length >= 6
+    )
+      refuse("callback capacity unavailable");
+    const remaining = "remainingMs" in params ? params.remainingMs : 1000;
+    return this.enqueue(method, params, now + remaining, outputCapacity);
+  }
+
   /** Check current transport output capacity before retaining invocation references or waiters. */
   invoke(
     invocationId: string,
@@ -903,6 +926,19 @@ export class PluginHostStateModel {
           (!("nonce" in result) || result.nonce !== pending.request.params.nonce)
         )
           refuse("ping nonce mismatch");
+        if (
+          (pending.request.method === "plugin.observe" ||
+            pending.request.method === "plugin.observe.cancel") &&
+          (!("observationId" in result) ||
+            result.observationId !== pending.request.params.observationId)
+        )
+          refuse("response observation mismatch");
+        if (
+          pending.request.method === "plugin.view.action" &&
+          (!("invocationId" in result) ||
+            result.invocationId !== pending.request.params.invocationId)
+        )
+          refuse("response action mismatch");
         if (
           pending.request.method === "plugin.invoke" ||
           pending.request.method === "plugin.cancel"

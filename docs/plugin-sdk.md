@@ -239,6 +239,23 @@ directly for these new selected methods. No sixth entrypoint or runtime internal
 are exposed. This slice supplies contracts only: live dispatch, effects,
 subscriptions and portable presentation are not implemented by the SDK.
 
+### Runtime dispatch and observation
+
+The process host can negotiate contributions and observations alongside effects.
+Registration uses the connection's authenticated instance and reviewed descriptors;
+registry discovery remains metadata, not permission. The runtime command dispatcher
+checks the current generation, exact registration revision and live eligibility
+before invoking a declared handler with a runtime-issued operation occurrence.
+Changing the selected profile or generation does not relabel an admitted result.
+
+The runtime event publisher accepts committed transition captures, filters them
+against the connection's profile and authenticated session associations, and runs
+one observer callback per subscription. FIFO sequence numbers are stream-local.
+Queue or reservation overflow closes the stream visibly through `host.events.closed`;
+another subscription is not blocked. There is no historical replay or durable outbox.
+Observer acknowledgements do not continue runs. Effect deadlines are captured
+before callbacks and cannot be renewed by their completion.
+
 ## Build and external consumer qualification
 
 Use prepared Node `>=22.23.2 <23`, the repository's installed TypeScript, and matching

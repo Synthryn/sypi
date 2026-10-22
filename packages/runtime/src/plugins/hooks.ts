@@ -1,0 +1,224 @@
+import { randomUUID } from "node:crypto";
+import {
+  isPluginObserverInput,
+  type PluginObserverInput,
+  type PluginObservationOrigin,
+} from "../../../protocol/src/plugin-hooks-contract.ts";
+import type {
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostNotification,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import type { ContributionRecord } from "./contribution-registry.ts";
+import { EffectRefusal } from "./effects.ts";
+
+type Closed = Extract<PluginHostNotification, { method: "host.events.closed" }>["params"]["reason"];
+export interface CommittedPluginEvent {
+  readonly event: PluginObserverInput;
+  readonly origin: PluginObservationOrigin;
+}
+export interface ObserverConnection {
+  readonly instance: PluginHostInstance;
+  readonly queueEvents: number;
+  eligible(record: ContributionRecord): boolean;
+  associated(historyId: string, sessionId: string): boolean;
+  observe(
+    params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
+  ): Promise<PluginHostMethodMap["plugin.observe"]["result"]>;
+  cancel(observationId: string, reason: Closed): void;
+  closed(params: Extract<PluginHostNotification, { method: "host.events.closed" }>["params"]): void;
+  reserve(id: string, bytes: number): void;
+  release(id: string): void;
+}
+interface Subscription {
+  readonly id: string;
+  readonly streamId: string;
+  readonly connection: ObserverConnection;
+  readonly record: ContributionRecord;
+  readonly queue: { value: CommittedPluginEvent; allocation: string }[];
+  sequence: bigint;
+  active?: string;
+  closed: boolean;
+}
+
+/** Publish only committed transitions, after the owner releases its transition lock. No replay. */
+export class PluginEventPublisher {
+  private readonly subscriptions = new Map<string, Subscription>();
+  subscribe(connection: ObserverConnection, record: ContributionRecord) {
+    if (!connection.eligible(record)) throw new EffectRefusal("not-authorized");
+    if (record.descriptor.kind !== "observer" && record.descriptor.kind !== "session-event")
+      throw new EffectRefusal("undeclared-contribution");
+    if (this.subscriptions.size >= 128) throw new EffectRefusal("limit-exceeded");
+    const id = randomUUID();
+    connection.reserve(id, 256);
+    const subscription: Subscription = {
+      id,
+      streamId: randomUUID(),
+      connection,
+      record,
+      queue: [],
+      sequence: 0n,
+      closed: false,
+    };
+    this.subscriptions.set(id, subscription);
+    return {
+      instanceId: connection.instance.instanceId,
+      subscriptionId: id,
+      streamId: subscription.streamId,
+      sequence: "0" as const,
+    };
+  }
+  unsubscribe(instanceId: string, subscriptionId: string) {
+    const subscription = this.subscriptions.get(subscriptionId);
+    if (subscription && subscription.connection.instance.instanceId !== instanceId)
+      throw new EffectRefusal("not-authorized");
+    if (subscription) this.close(subscription, "disposed", false);
+    return {
+      instanceId,
+      subscriptionId,
+      status: subscription ? ("unsubscribed" as const) : ("already-terminal" as const),
+    };
+  }
+  publish(input: CommittedPluginEvent): void {
+    if (!isPluginObserverInput(input.event))
+      throw new TypeError("invalid committed observer event");
+    const value = structuredClone(input);
+    for (const subscription of this.subscriptions.values()) {
+      const { connection, record } = subscription;
+      if (!connection.eligible(record)) {
+        this.close(subscription, "disabled");
+        continue;
+      }
+      if (
+        !("phase" in record.descriptor) ||
+        record.descriptor.phase !== value.event.phase ||
+        !this.scoped(subscription, value)
+      )
+        continue;
+      if (subscription.queue.length >= connection.queueEvents) {
+        this.close(subscription, "overflow");
+        continue;
+      }
+      const allocation = randomUUID();
+      try {
+        connection.reserve(allocation, Buffer.byteLength(JSON.stringify(value)));
+      } catch {
+        this.close(subscription, "overflow");
+        continue;
+      }
+      subscription.queue.push({ value, allocation });
+      // Do not run plugin code on the committing owner's stack, or await recursive events.
+      queueMicrotask(() => {
+        void this.deliver(subscription);
+      });
+    }
+  }
+  private scoped(subscription: Subscription, value: CommittedPluginEvent): boolean {
+    const { instance } = subscription.connection;
+    if (value.origin.profileId !== instance.profileId) return false;
+    const context = value.event.context;
+    if (context.kind === "operation") {
+      const scope = context.scope;
+      return (
+        scope.runtimeId === instance.runtimeId &&
+        scope.profileId === instance.profileId &&
+        scope.generation === instance.generation &&
+        scope.configRevision === value.origin.configRevision &&
+        subscription.connection.associated(scope.historyId, scope.sessionId)
+      );
+    }
+    if (context.runtimeId !== instance.runtimeId) return false;
+    if (context.kind === "session")
+      return subscription.connection.associated(context.historyId, context.sessionId);
+    return (
+      context.profileId === instance.profileId &&
+      context.configRevision === value.origin.configRevision
+    );
+  }
+  private async deliver(subscription: Subscription): Promise<void> {
+    if (subscription.closed || subscription.active) return;
+    const next = subscription.queue.shift();
+    if (!next) return;
+    const { connection, record } = subscription;
+    if (!connection.eligible(record)) {
+      connection.release(next.allocation);
+      this.close(subscription, "disabled");
+      return;
+    }
+    const descriptor = record.descriptor;
+    if (descriptor.kind !== "observer" && descriptor.kind !== "session-event") return;
+    const observationId = randomUUID();
+    subscription.active = observationId;
+    subscription.sequence++;
+    try {
+      const result = await connection.observe({
+        instanceId: connection.instance.instanceId,
+        observationId,
+        subscriptionId: subscription.id,
+        streamId: subscription.streamId,
+        sequence: String(subscription.sequence),
+        handler: descriptor.handler,
+        remainingMs: 30000,
+        origin: next.value.origin,
+        event: next.value.event,
+      });
+      if (result.status !== "observed") this.close(subscription, "disposed");
+    } catch {
+      this.close(subscription, "disposed");
+    } finally {
+      connection.release(next.allocation);
+      delete subscription.active;
+      if (!subscription.closed) void this.deliver(subscription);
+    }
+  }
+  closeConnection(instanceId: string, reason: Closed): void {
+    for (const subscription of this.subscriptions.values())
+      if (subscription.connection.instance.instanceId === instanceId)
+        this.close(subscription, reason);
+  }
+  private close(subscription: Subscription, reason: Closed, notify = true): void {
+    if (subscription.closed) return;
+    subscription.closed = true;
+    this.subscriptions.delete(subscription.id);
+    for (const pending of subscription.queue) subscription.connection.release(pending.allocation);
+    subscription.queue.length = 0;
+    subscription.connection.release(subscription.id);
+    if (subscription.active) subscription.connection.cancel(subscription.active, reason);
+    if (notify)
+      subscription.connection.closed({
+        instanceId: subscription.connection.instance.instanceId,
+        subscriptionId: subscription.id,
+        streamId: subscription.streamId,
+        lastSequence: String(subscription.sequence),
+        reason,
+      });
+  }
+}
+
+/** A logical transition guard, never held as a mutex across callbacks. */
+export class PluginCallbackGuard {
+  private readonly active = new Set<string>();
+  private readonly settled = new Set<string>();
+  settle(runId: string): void {
+    this.settled.add(runId);
+  }
+  async controller<T>(runId: string, callback: () => Promise<T>): Promise<T> {
+    if (this.settled.has(runId)) throw new EffectRefusal("stale-scope");
+    if (this.active.has(runId)) throw new EffectRefusal("reentry");
+    this.active.add(runId);
+    try {
+      return await callback();
+    } finally {
+      this.active.delete(runId);
+    }
+  }
+  async observer<T>(runId: string, callback: () => Promise<T>): Promise<T> {
+    if (this.active.has(runId)) throw new EffectRefusal("reentry");
+    this.active.add(runId);
+    try {
+      return await callback();
+    } finally {
+      this.active.delete(runId);
+    }
+  }
+}

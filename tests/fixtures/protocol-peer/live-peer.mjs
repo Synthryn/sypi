@@ -59,6 +59,170 @@ if (mode === "runtime-parent") {
   child.once("message", (pid) => {
     process.stdout.write(`descendant-ready:${pid}\n`, () => process.exit(0));
   });
+} else if (mode === "route") {
+  const declarations = JSON.parse(process.argv[4]);
+  const contributionMode = JSON.parse(process.argv[5]);
+  const pending = new Map();
+  const held = new Map();
+  const observations = [];
+  const closed = [];
+  let serial = 0;
+  let instanceId;
+  let registered = false;
+  const barriers = [];
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = `p:route-${++serial}`;
+      pending.set(id, { resolve, reject });
+      send({ jsonrpc: "2.0", id, method, params });
+    });
+  const completed = (frame) =>
+    reply(frame, {
+      instanceId,
+      invocationId: frame.params.invocationId,
+      status: "completed",
+      output: { scope: frame.params.scope, input: frame.params.input, observations, closed },
+    });
+  const observe = (frame) =>
+    reply(frame, {
+      instanceId,
+      observationId: frame.params.observationId,
+      status: "observed",
+    });
+  const effect = async (frame) => {
+    const admitted = await request("host.effect.admit", {
+      instanceId,
+      occurrenceId: frame.params.occurrenceId,
+      remainingMs: 10000,
+      effect: { kind: "state.read", key: frame.params.observationId ?? frame.params.invocationId },
+    });
+    await request("host.effect.execute", {
+      instanceId,
+      occurrenceId: frame.params.occurrenceId,
+      actionId: admitted.actionId,
+      actionRevision: admitted.actionRevision,
+      remainingMs: 10000,
+    });
+  };
+  send({
+    jsonrpc: "2.0",
+    id: "p:handshake",
+    method: "host.handshake",
+    params: {
+      protocols: [{ major: 1, minor: 1 }],
+      applicationVersion: { major: 0, minor: 1, patch: 0 },
+      package: pkg,
+      requiredFeatures: [
+        "host.supervision.v1",
+        "host.effects.v1",
+        "host.observation.v1",
+        "host.contributions.v1",
+      ],
+      optionalFeatures: [],
+      limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
+    },
+  });
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    void (async () => {
+      const frame = JSON.parse(line);
+      if (frame.id === "p:handshake") {
+        instanceId = frame.result.instance.instanceId;
+        await request("host.ready", { instanceId, status: "ready" });
+        await request("host.contributions.negotiate", {
+          instanceId,
+          handshake: {
+            protocols: [contributionMode.protocol],
+            requiredFeatures: contributionMode.features,
+            optionalFeatures: [],
+            requiredInteractions: [],
+            optionalInteractions: contributionMode.interactions,
+            limits: contributionMode.limits,
+          },
+        });
+        const described = await request("host.contributions.describe", {
+          instanceId,
+          expectedRegistryRevision: process.argv[6],
+          mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
+        });
+        if (described.status !== "described") throw new Error(described.reason);
+        for (let index = 0; index < declarations.length; index++) {
+          if (!["observer", "session-event"].includes(declarations[index].kind)) continue;
+          await request("host.events.subscribe", {
+            instanceId,
+            registrationId: described.results[index].registrationId,
+            expectedRevision: described.results[index].revision,
+            remainingMs: 30000,
+          });
+        }
+        registered = true;
+        for (const barrier of barriers) completed(barrier);
+      } else if (!frame.method && pending.has(frame.id)) {
+        const waiter = pending.get(frame.id);
+        pending.delete(frame.id);
+        if (frame.error) waiter.reject(new Error(frame.error.message));
+        else waiter.resolve(frame.result);
+      } else if (frame.method === "plugin.invoke") {
+        if (!registered) {
+          barriers.push(frame);
+          return;
+        }
+        if (frame.params.input === "release") {
+          for (const original of held.values()) {
+            if (original.method === "plugin.observe") observe(original);
+            else completed(original);
+          }
+          held.clear();
+        }
+        if (frame.params.input?.arguments?.hold) {
+          held.set(frame.params.invocationId, frame);
+          await effect(frame);
+        } else completed(frame);
+      } else if (frame.method === "plugin.observe") {
+        observations.push({
+          sequence: frame.params.sequence,
+          event: frame.params.event,
+          origin: frame.params.origin,
+        });
+        if (frame.params.event.relatedId === "hold") {
+          held.set(frame.params.observationId, frame);
+          await effect(frame);
+        } else {
+          await effect(frame);
+          observe(frame);
+        }
+      } else if (frame.method === "plugin.observe.cancel") {
+        const original = held.get(frame.params.observationId);
+        held.delete(frame.params.observationId);
+        reply(frame, {
+          instanceId,
+          observationId: frame.params.observationId,
+          status: original ? "accepted" : "already-terminal",
+        });
+        if (original)
+          reply(original, {
+            instanceId,
+            observationId: frame.params.observationId,
+            status: "cancelled",
+          });
+      } else if (frame.method === "host.events.closed") closed.push(frame.params);
+      else if (frame.method === "plugin.view.action")
+        reply(frame, {
+          instanceId,
+          invocationId: frame.params.invocationId,
+          status: "completed",
+          output: frame.params.value,
+        });
+      else if (frame.method === "plugin.ping")
+        reply(frame, { instanceId, nonce: frame.params.nonce, status: "alive" });
+      else if (frame.method === "plugin.shutdown") {
+        reply(frame, { instanceId, status: "accepted" });
+        process.exit(0);
+      }
+    })().catch((error) => {
+      process.stderr.write(`${error.stack}\n`);
+      process.exit(2);
+    });
+  });
 } else {
   const waiting = new Map();
   let instanceId;

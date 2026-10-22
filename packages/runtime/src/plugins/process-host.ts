@@ -15,9 +15,19 @@ import {
   type PluginHostHandler,
   type PluginHostJson,
   type PluginHostScope,
+  type PluginHostMethodMap,
+  type PluginHostSuccess,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { type PluginEffectLedger, EffectRefusal, type EffectOccurrenceInput } from "./effects.ts";
-import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import {
+  negotiateContributions,
+  fitsContributionEnvelope,
+  type ContributionMode,
+  type ContributionDescriptor,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
+import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
+import type { PluginEventPublisher } from "./hooks.ts";
+import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
   startOwnedSession,
@@ -45,6 +55,18 @@ export interface ProcessPluginHostInput {
   readonly ledger: PluginHostReservationModel;
   readonly effects?: PluginEffectLedger;
   readonly contributionMode?: ContributionMode;
+  readonly generations?: PluginGenerationRegistry;
+  readonly events?: PluginEventPublisher;
+  readonly contributions?: {
+    readonly registry: ContributionRegistry;
+    readonly reviewed: readonly ContributionDescriptor[];
+    eligible(record: ContributionRecord): boolean;
+    associated(historyId: string, sessionId: string): boolean;
+  };
+  readonly captureObservation?: (
+    params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
+    deadline: number,
+  ) => EffectOccurrenceInput;
   /** Trusted runtime capture; plugin input never supplies permission/configuration snapshots. */
   readonly captureOccurrence?: (scope: PluginHostScope, deadline: number) => EffectOccurrenceInput;
 }
@@ -83,7 +105,13 @@ export class ProcessPluginHost {
   private readonly outputs = new Map<string, PluginHostJson>();
   private partial: number[] = [];
   private pendingNormalBytes = 0;
-  private readonly occurrences = new Map<string, { id: string; deadline: number }>();
+  private readonly occurrences = new Map<
+    string,
+    { id: string; deadline: number; lease?: GenerationLease }
+  >();
+  private contributionMode: ContributionMode | undefined;
+  private readonly callbacks = new Map<string, Deferred<PluginHostSuccess["result"]>>();
+  private readonly leases = new Map<string, GenerationLease>();
   private timer: ReturnType<typeof setInterval>;
   private lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
@@ -161,8 +189,7 @@ export class ProcessPluginHost {
         const now = Math.floor(performance.now());
         for (const [invocation, occurrence] of this.occurrences) {
           if (now < occurrence.deadline) continue;
-          this.input.effects?.close(occurrence.id);
-          this.occurrences.delete(invocation);
+          this.closeOccurrence(invocation);
         }
         const before = this.model.phase;
         this.model.tick(now);
@@ -193,13 +220,19 @@ export class ProcessPluginHost {
       direction: "host-to-plugin",
       limits: this.limits,
       ...this.model.decodeContext,
-      ...(this.input.contributionMode ? { contributionMode: this.input.contributionMode } : {}),
+      ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
       ...(responseMethod ? { responseMethod } : {}),
     });
     const control =
       responseMethod === "host.effect.cancel" ||
       ("method" in frame &&
-        ["plugin.cancel", "plugin.ping", "plugin.shutdown"].includes(frame.method));
+        [
+          "plugin.cancel",
+          "plugin.observe.cancel",
+          "host.events.closed",
+          "plugin.ping",
+          "plugin.shutdown",
+        ].includes(frame.method));
     if (!control && this.pendingNormalBytes + bytes.length > 65536)
       throw new Error("plugin output backpressure exceeded normal capacity");
     if (!control) this.pendingNormalBytes += bytes.length;
@@ -227,7 +260,7 @@ export class ProcessPluginHost {
           direction: "plugin-to-host",
           limits: this.limits,
           ...this.model.decodeContext,
-          ...(this.input.contributionMode ? { contributionMode: this.input.contributionMode } : {}),
+          ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
           ...(method ? { responseMethod: method } : {}),
         });
         if (!frame) throw new Error("missing plugin frame");
@@ -242,6 +275,15 @@ export class ProcessPluginHost {
               "host.supervision.v1",
               ...(this.input.effects && this.input.captureOccurrence
                 ? ["host.effects.v1" as const]
+                : []),
+              ...(this.input.events &&
+              this.input.captureObservation &&
+              this.input.effects &&
+              this.input.contributions
+                ? ["host.observation.v1" as const]
+                : []),
+              ...(this.input.contributionMode && this.input.contributions
+                ? ["host.contributions.v1" as const]
                 : []),
             ]),
           );
@@ -260,14 +302,34 @@ export class ProcessPluginHost {
           this.model.activateModel();
           this.readyGate.resolve();
         } else {
-          if ("method" in frame && frame.method.startsWith("host.effect.")) {
+          if (
+            "method" in frame &&
+            (frame.method.startsWith("host.effect.") ||
+              frame.method.startsWith("host.events.") ||
+              frame.method.startsWith("host.contributions."))
+          ) {
             void this.effectRequest(frame as PluginHostRequest).catch((error: unknown) =>
               this.fail(error),
             );
-          } else this.model.receive(raw, now);
+          } else {
+            this.model.receive(raw, now);
+            if (!("method" in frame) && frame.id) {
+              const callback = this.callbacks.get(frame.id);
+              if (callback) {
+                this.callbacks.delete(frame.id);
+                if ("result" in frame) callback.resolve(frame.result);
+                else callback.reject(new EffectRefusal(frame.error.data?.kind ?? "unavailable"));
+              }
+            }
+          }
           if (!("method" in frame) && frame.id) {
             this.correlations.delete(frame.id);
-            if ("result" in frame && "invocationId" in frame.result && "output" in frame.result)
+            if (
+              method === "plugin.invoke" &&
+              "result" in frame &&
+              "invocationId" in frame.result &&
+              "output" in frame.result
+            )
               this.outputs.set(frame.result.invocationId, frame.result.output);
           }
         }
@@ -279,7 +341,8 @@ export class ProcessPluginHost {
     }
   }
   private async effectRequest(request: PluginHostRequest): Promise<void> {
-    const control = request.method === "host.effect.cancel";
+    const control =
+      request.method === "host.effect.cancel" || request.method === "host.events.unsubscribe";
     const admitted = this.model.admitPeerRequest(request.id, control);
     try {
       if (!admitted) throw new EffectRefusal("limit-exceeded");
@@ -289,13 +352,80 @@ export class ProcessPluginHost {
       )
         throw new EffectRefusal("stale-instance");
       const ledger = this.input.effects;
-      if (!ledger) throw new EffectRefusal("unavailable");
       let result;
-      if (request.method === "host.effect.admit") result = ledger.admit(request.params);
-      else if (request.method === "host.effect.execute")
+      if (request.method === "host.effect.admit") {
+        if (!ledger) throw new EffectRefusal("unavailable");
+        result = ledger.admit(request.params);
+      } else if (request.method === "host.effect.execute") {
+        if (!ledger) throw new EffectRefusal("unavailable");
         result = await ledger.execute(request.params);
-      else if (request.method === "host.effect.cancel") result = ledger.cancel(request.params);
-      else throw new EffectRefusal("unavailable");
+      } else if (request.method === "host.effect.cancel") {
+        if (!ledger) throw new EffectRefusal("unavailable");
+        result = ledger.cancel(request.params);
+      } else if (request.method === "host.contributions.negotiate") {
+        if (!this.input.contributionMode || !this.input.contributions || this.contributionMode)
+          throw new EffectRefusal("unavailable");
+        const negotiation = negotiateContributions(
+          request.params.handshake,
+          this.input.contributionMode,
+          "plugin",
+        );
+        if (negotiation.status === "selected") this.contributionMode = negotiation.mode;
+        result = { instanceId: this.input.instance.instanceId, negotiation };
+      } else if (request.method === "host.contributions.describe") {
+        if (!this.contributionMode || !this.input.contributions)
+          throw new EffectRefusal("unavailable");
+        if (!fitsContributionEnvelope(request, this.contributionMode))
+          throw new EffectRefusal("limit-exceeded");
+        const { instanceId, generation, package: pkg } = this.input.instance;
+        result = this.input.contributions.registry.describe(
+          { instanceId, generation, package: pkg },
+          this.input.contributions.reviewed,
+          request.params,
+        );
+      } else if (request.method === "host.events.subscribe") {
+        const contributions = this.input.contributions;
+        if (!contributions || !this.input.events || !this.contributionMode)
+          throw new EffectRefusal("unavailable");
+        const subscriptionRecord = contributions.registry
+          .snapshot()
+          .find(
+            (record) =>
+              record.registrationId === request.params.registrationId &&
+              record.revision === request.params.expectedRevision &&
+              record.key.generation === this.input.instance.generation &&
+              record.package.digest === this.input.instance.package.digest,
+          );
+        if (!subscriptionRecord) throw new EffectRefusal("undeclared-contribution");
+        result = this.input.events.subscribe(
+          {
+            instance: this.input.instance,
+            queueEvents: this.contributionMode.limits.queueEvents,
+            eligible: (record) => contributions.eligible(record),
+            associated: (history, session) => contributions.associated(history, session),
+            observe: (params) => this.observe(params),
+            cancel: (id, reason) => this.cancelObservation(id, reason),
+            closed: (params) =>
+              this.write({ jsonrpc: "2.0", method: "host.events.closed", params }),
+            reserve: (id, bytes) =>
+              this.input.ledger.allocate(
+                this.input.instance.instanceId,
+                `observer:${id}`,
+                "observer",
+                bytes,
+              ),
+            release: (id) =>
+              this.input.ledger.releaseAllocation(this.input.instance.instanceId, `observer:${id}`),
+          },
+          subscriptionRecord,
+        );
+      } else if (request.method === "host.events.unsubscribe") {
+        if (!this.input.events) throw new EffectRefusal("unavailable");
+        result = this.input.events.unsubscribe(
+          this.input.instance.instanceId,
+          request.params.subscriptionId,
+        );
+      } else throw new EffectRefusal("unavailable");
       if (!this.failed) this.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
     } catch (error) {
       if (!this.failed)
@@ -315,6 +445,107 @@ export class ProcessPluginHost {
       if (admitted) this.model.settlePeerRequest(control);
     }
   }
+  private retainOccurrence(key: string, id: string, deadline: number): void {
+    const lease = this.input.generations?.acquire(this.input.instance.generation, "resource", key);
+    this.occurrences.set(key, { id, deadline, ...(lease ? { lease } : {}) });
+  }
+  private closeOccurrence(key: string): void {
+    const occurrence = this.occurrences.get(key);
+    if (!occurrence) return;
+    this.input.effects?.close(occurrence.id);
+    occurrence.lease?.release();
+    this.occurrences.delete(key);
+  }
+  private async callback<
+    M extends "plugin.observe" | "plugin.observe.cancel" | "plugin.view.action",
+  >(
+    method: M,
+    params: PluginHostMethodMap[M]["params"],
+  ): Promise<PluginHostMethodMap[M]["result"]> {
+    const request = this.model.callback(
+      method,
+      params,
+      Math.floor(performance.now()),
+      65536 - this.pendingNormalBytes,
+    );
+    const waiter = deferred<PluginHostSuccess["result"]>();
+    this.callbacks.set(request.id, waiter);
+    try {
+      this.send(request);
+    } catch (error) {
+      this.callbacks.delete(request.id);
+      throw error;
+    }
+    return (await waiter.promise) as PluginHostMethodMap[M]["result"];
+  }
+  async observe(params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">) {
+    if (!this.input.effects || !this.input.captureObservation)
+      throw new EffectRefusal("unavailable");
+    const lease = this.input.generations?.acquire(
+      this.input.instance.generation,
+      "callback",
+      params.observationId,
+    );
+    let occurrenceId: string | undefined;
+    try {
+      const deadline = performance.now() + params.remainingMs;
+      const captured = this.input.captureObservation(params, deadline);
+      if (
+        captured.instance.instanceId !== this.input.instance.instanceId ||
+        captured.instance.generation !== this.input.instance.generation ||
+        captured.purpose !== "observation" ||
+        captured.deadline > deadline
+      )
+        throw new EffectRefusal("occurrence-conflict");
+      occurrenceId = this.input.effects.issue(captured);
+      this.retainOccurrence(params.observationId, occurrenceId, deadline);
+      return await this.callback("plugin.observe", { ...params, occurrenceId });
+    } catch (error) {
+      if (occurrenceId) this.input.effects.close(occurrenceId);
+      this.closeOccurrence(params.observationId);
+      throw error;
+    } finally {
+      lease?.release();
+    }
+  }
+  private cancelObservation(
+    observationId: string,
+    reason: "overflow" | "revoked" | "disabled" | "deadline" | "disposed",
+  ): void {
+    this.closeOccurrence(observationId);
+    if (!this.failed)
+      void this.callback("plugin.observe.cancel", {
+        instanceId: this.input.instance.instanceId,
+        observationId,
+        reason: reason === "overflow" ? "disposed" : reason,
+      }).catch((error: unknown) => this.fail(error));
+  }
+  async viewAction(
+    params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">,
+  ) {
+    if (!this.input.effects || !this.input.captureOccurrence)
+      throw new EffectRefusal("unavailable");
+    const lease = this.input.generations?.acquire(
+      this.input.instance.generation,
+      "callback",
+      params.invocationId,
+    );
+    let occurrenceId: string | undefined;
+    try {
+      const deadline = performance.now() + params.remainingMs;
+      const captured = this.input.captureOccurrence(params.scope, deadline);
+      occurrenceId = this.input.effects.issue({ ...captured, purpose: "client-action" });
+      this.retainOccurrence(params.invocationId, occurrenceId, deadline);
+      return await this.callback("plugin.view.action", { ...params, occurrenceId });
+    } catch (error) {
+      if (occurrenceId) this.input.effects.close(occurrenceId);
+      this.closeOccurrence(params.invocationId);
+      throw error;
+    } finally {
+      lease?.release();
+    }
+  }
+
   invoke(
     invocationId: string,
     scope: PluginHostScope,
@@ -322,6 +553,7 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
+    if (this.waiters.has(invocationId)) throw new EffectRefusal("occurrence-conflict");
     const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
     if (!registered) throw new Error("unknown handler");
     let occurrenceId: string | undefined;
@@ -330,10 +562,16 @@ export class ProcessPluginHost {
         throw new Error("occurrence issuer unavailable");
       const deadline = performance.now() + remainingMs;
       occurrenceId = this.input.effects.issue(this.input.captureOccurrence(scope, deadline));
-      this.occurrences.set(invocationId, { id: occurrenceId, deadline });
+      this.retainOccurrence(invocationId, occurrenceId, deadline);
     }
     let request: PluginHostRequest;
     try {
+      const lease = this.input.generations?.acquire(
+        this.input.instance.generation,
+        "invocation",
+        invocationId,
+      );
+      if (lease) this.leases.set(invocationId, lease);
       request = this.model.invoke(
         invocationId,
         scope,
@@ -355,6 +593,8 @@ export class ProcessPluginHost {
         },
       );
     } catch (error) {
+      this.leases.get(invocationId)?.release();
+      this.leases.delete(invocationId);
       if (occurrenceId) this.input.effects?.close(occurrenceId);
       this.occurrences.delete(invocationId);
       throw error;
@@ -381,6 +621,8 @@ export class ProcessPluginHost {
         ...(status === "completed" && output !== undefined ? { output } : {}),
       });
       this.waiters.delete(id);
+      this.leases.get(id)?.release();
+      this.leases.delete(id);
       this.outputs.delete(id);
     }
   }
@@ -388,8 +630,12 @@ export class ProcessPluginHost {
     if (this.failed) return;
     this.failed = true;
     this.readyGate.reject(error);
+    this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
+    for (const callback of this.callbacks.values()) callback.reject(error);
+    this.callbacks.clear();
     this.model.fail(Math.floor(performance.now()));
     this.input.effects?.closeAll();
+    for (const key of this.occurrences.keys()) this.closeOccurrence(key);
     this.settle();
     const stopped = this.session.stop();
     this.stopping ??= stopped;
@@ -410,6 +656,7 @@ export class ProcessPluginHost {
       if (reason === "failed" && !this.failed) this.fail(new Error("plugin shutdown cancelled"));
       return this.stopping;
     }
+    this.input.events?.closeConnection(this.input.instance.instanceId, "disabled");
     this.model.drain(reason, Math.floor(performance.now()));
     this.stopping = (async () => {
       if (reason === "drained") {
@@ -420,6 +667,7 @@ export class ProcessPluginHost {
         this.settle();
       }
       this.input.effects?.closeAll();
+      for (const key of this.occurrences.keys()) this.closeOccurrence(key);
       const request = this.model.shutdown(reason, Math.floor(performance.now()));
       this.send(request);
       const timeout = deferred<void>();
