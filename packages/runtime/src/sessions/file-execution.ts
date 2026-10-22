@@ -621,6 +621,7 @@ export class RuntimeFileExecutionOwner {
               hasCurrentAuthority: () => {
                 try {
                   if (
+                    frozen.skills.length > 0 &&
                     this.#grants &&
                     (!frozen.grantAuthority ||
                       !this.#grants.current(execution.profileId, frozen.grantAuthority))
@@ -643,6 +644,7 @@ export class RuntimeFileExecutionOwner {
                     if (revoked !== false || revokedNow !== false) return false;
                   }
                   if (
+                    frozen.skills.length > 0 &&
                     this.#grants &&
                     (!frozen.grantAuthority ||
                       !this.#grants.current(execution.profileId, frozen.grantAuthority))

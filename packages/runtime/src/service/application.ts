@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
   createGrantService,
@@ -2539,12 +2540,20 @@ export async function startPrivateRuntimeApplication(
       )
         return undefined;
       const pending = pendingMcpApprovals.get(target.approvalId);
-      return pending && JSON.stringify(pending.target) === JSON.stringify(target)
-        ? pending
+      return pending && isDeepStrictEqual(structuredClone(pending.target), target)
+        ? structuredClone(pending)
         : undefined;
     },
     isPending: (approvalId) => {
       const entry = approvalRecords.get(approvalId);
+      if (
+        entry &&
+        isRecord(entry.target) &&
+        isRecord(entry.target["selector"]) &&
+        entry.target["selector"]["family"] === "mcp" &&
+        !pendingMcpApprovals.has(approvalId)
+      )
+        return false;
       return entry !== undefined && entry.receipt === undefined;
     },
     profileAvailable: (profileId) => profileCatalog.loadProfile(profileId)?.status === "available",

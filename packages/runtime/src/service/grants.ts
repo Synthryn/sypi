@@ -523,11 +523,12 @@ export function createGrantRoutes(options: {
       };
     }
     const command = method.startsWith("client.command.");
-    const admit = method.startsWith("client.mcp.")
-      ? (target: unknown) => options.mcp?.(target)
-      : command
-        ? options.command
-        : options.file;
+    const admit = (target: unknown) =>
+      method.startsWith("client.mcp.")
+        ? options.mcp?.(target)
+        : command
+          ? options.command(target)
+          : options.file(target);
     const targetKey = command ? "target" : "approval";
     const target = input[targetKey];
     if (method.endsWith(".offers.get")) {

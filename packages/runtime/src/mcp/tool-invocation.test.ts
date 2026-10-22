@@ -913,7 +913,8 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
           maxLifetimeMs: 10_000,
         },
         fetch: async (_endpoint, init) => {
-          const call = parseRpcEnvelope(new TextEncoder().encode(String(init.body)));
+          if (typeof init.body !== "string") throw new Error("missing MCP request body");
+          const call = parseRpcEnvelope(new TextEncoder().encode(init.body));
           if (call.kind !== "request") throw new Error("expected MCP request");
           const result =
             call.method === "server/discover"
@@ -1042,14 +1043,50 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
         });
       expect((await invoke()).status).toBe(mode === "permit" ? "completed" : "denied");
       expect((await invoke()).status).toBe("denied");
-      // A reconnect may use the same identity, but not the old once receipt or a new schema.
-      const replacement = new ModernToolCatalogue(generation, {
+      // Reconnect revalidates the same configured identity, never the consumed once receipt.
+      current = true;
+      const replacementGeneration =
+        mode === "schema"
+          ? {
+              ...generation,
+              tools: [{ ...entry.descriptor, description: "Changed reviewed schema" }],
+            }
+          : generation;
+      const replacement = new ModernToolCatalogue(replacementGeneration, {
         ...scope,
         generation: "2",
         serverIdentity:
           mode === "identity" ? "different-endpoint-config-account" : scope.serverIdentity,
       });
-      expect(replacement.entries?.[0]).not.toBe(entry);
+      const replacementEntry = replacement.entries?.[0];
+      if (!replacementEntry) throw new Error("missing reconnected tool");
+      const freshIdentities: string[] = [];
+      const [reconnected] = consentMcpTools(
+        [
+          {
+            alias: "selected_echo",
+            catalogue: replacement,
+            entry: replacementEntry,
+            execution: admittedExecution,
+            authorizeInvocation: () => true,
+          },
+        ],
+        context,
+        grants.enforcement,
+        async (target) => {
+          freshIdentities.push(target.target.selector.serverIdentity);
+          return false;
+        },
+      );
+      if (!reconnected) throw new Error("missing reconnected consent tool");
+      expect(
+        await reconnected.catalogue.invokeTool({
+          entry: replacementEntry,
+          arguments: { text: "reviewed" },
+          authorizeInvocation: () => true,
+        }),
+      ).toEqual({ status: "denied" });
+      expect(freshIdentities).toEqual([replacementEntry.provenance.serverIdentity]);
     }
     expect(effects).toBe(1);
   } finally {

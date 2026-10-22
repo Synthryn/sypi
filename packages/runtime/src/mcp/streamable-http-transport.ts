@@ -323,7 +323,7 @@ function mirrorParameters(
 export function createStatelessHttpTransport(
   options: StatelessHttpTransportOptions,
 ): CurrentMcpTransport {
-  const { protocolVersion, signal, isCurrentAuthority, fetch } = options;
+  const { protocolVersion, signal, isCurrentAuthority, fetch, authorizeSubmission } = options;
   const modern = protocolVersion === MODERN_PROTOCOL_VERSION;
   if (protocolVersion !== PROTOCOL_VERSION && !modern) {
     throw new TypeError("MCP HTTP transport requires an explicit supported protocol selection");
@@ -718,8 +718,10 @@ export function createStatelessHttpTransport(
     let response: Response | undefined;
     try {
       assertCurrent();
-      if (options.authorizeSubmission && options.authorizeSubmission() !== true)
-        throw new Error("MCP submission authority is no longer current");
+      if (authorizeSubmission) {
+        const authorized: unknown = authorizeSubmission();
+        if (authorized !== true) throw new Error("MCP submission authority is no longer current");
+      }
       response = await raceStopped(
         fetch(endpoint, {
           method: "POST",

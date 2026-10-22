@@ -626,6 +626,24 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
   let nextPending = pending;
   let nextTerminal = deferred<ControlObject>();
   let selected: SelectionContext | undefined;
+  const waitNotice = async (promise: Promise<ControlObject>, phase: string) => {
+    const deadline = deferred<never>();
+    // Bound real socket/journal completion; fake time cannot progress this I/O.
+    const timer = setTimeout(
+      () =>
+        deadline.reject(
+          new Error(
+            `${phase}: calls=${calls}, requests=${requests}, approvals=${approvals.length}`,
+          ),
+        ),
+      2_000,
+    );
+    try {
+      return await Promise.race([promise, deadline.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
     const generation = await prepareModernHttpGeneration({
       protocolVersion: "2026-07-28",
@@ -645,7 +663,8 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
         maxLifetimeMs: 10_000,
       },
       fetch: async (_endpoint, init) => {
-        const request = parseRpcEnvelope(new TextEncoder().encode(String(init.body)));
+        if (typeof init.body !== "string") throw new Error("missing MCP request body");
+        const request = parseRpcEnvelope(new TextEncoder().encode(init.body));
         if (request.kind !== "request") throw new Error("missing MCP request");
         let value: ControlObject;
         if (request.method === "server/discover")
@@ -751,7 +770,7 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
         ),
       );
     await submit("first", opened);
-    const approval = await pending.promise;
+    const approval = await waitNotice(pending.promise, "first consent");
     expect(calls).toBe(0); // Enabled discovery is not consent.
     await rpc("client.profile.select", { profileId: otherProfile });
     expect(approval["execution"]).toEqual(selected?.execution);
@@ -776,7 +795,9 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
       expectedEpoch: field(offers, "epoch"),
       highRiskConfirmed: true,
     });
-    await nextTerminal.promise;
+    expect(await waitNotice(nextTerminal.promise, "first completion")).toMatchObject({
+      status: "completed",
+    });
     expect(calls).toBe(1);
     expect(
       (await rpc("client.profile.grants.list", { profileId: otherProfile }))["grants"],
@@ -800,11 +821,12 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
     nextPending = deferred<ControlObject>();
     nextTerminal = deferred<ControlObject>();
     await submit("second", restored);
-    const refused = await nextPending.promise;
+    expect(await rpc("client.queue.snapshot")).toMatchObject({ paused: false });
+    const refused = await waitNotice(nextPending.promise, "second consent");
     expect(calls).toBe(1);
     expect(object(refused["execution"])["profileId"]).toBe(originalProfile);
     await rpc("client.mcp.approval.decide", { approval: refused, decision: "deny" });
-    await nextTerminal.promise;
+    await waitNotice(nextTerminal.promise, "second completion");
     expect(calls).toBe(1);
     expect(approvals).toHaveLength(2);
     expect(requests).toBe(4);

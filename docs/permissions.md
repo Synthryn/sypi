@@ -148,6 +148,10 @@ a current persistent read grant for the original profile and workspace, plus the
 configured read ceiling. Restart or an epoch change does not reconstruct once
 authority from stored bytes; retrieval never reruns the producer.
 
+`client.command.approval.mode.set {mode}` persists the selected profile's mode.
+Queued work keeps its admitted mode; switching profiles does not transfer it.
+Reviewer selection remains separately supplied by trusted runtime configuration.
+
 ## MCP tool consent
 
 Selected MCP tools require original-execution consent even when discovery is
@@ -174,10 +178,10 @@ Revocation fences pending and future dispatches; completed effects are not undon
 A reconnect may reuse a persistent grant only for the same configured identity,
 reviewed schema and exact arguments. It cannot replay an old once receipt. A
 changed schema or arguments requires a fresh decision.
-
-`client.command.approval.mode.set {mode}` persists the selected profile's mode.
-Queued work keeps its admitted mode; switching profiles does not transfer it.
-Reviewer selection remains separately supplied by trusted runtime configuration.
+Provider requests with no selected Skill content do not borrow file authority;
+remembering MCP consent therefore does not invalidate an unrelated empty Skill
+snapshot. Actual file effects and selected Skill content retain their original
+grant guards.
 
 ## Legacy configured command authority
 
