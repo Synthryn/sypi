@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Keep the transport input bound to the same manifest as the local setup loader.
-const MANIFEST_SHA256 = "9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb";
+const MANIFEST_SHA256 = "dbd0b90205f7b03e806ceed091d757be5003719427da20a458241a21b56c1e1e";
 const FORGEJO_ORIGIN = "https://git.jarodschupp.com";
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_ASSET_ORIGIN = "https://release-assets.githubusercontent.com";
@@ -85,7 +85,7 @@ async function resolveGithubAssets(location, token, request) {
     release?.tag_name !== location.tag ||
     release.draft !== false ||
     !Array.isArray(release.assets) ||
-    release.assets.length !== 12
+    release.assets.length !== 13
   ) {
     throw new Error("GitHub SDK release metadata does not match the pinned bundle");
   }
@@ -192,7 +192,7 @@ export async function downloadBundle(
   const entries = JSON.parse(manifest.toString("utf8")).packages;
   if (
     !Array.isArray(entries) ||
-    entries.length !== 11 ||
+    entries.length !== 12 ||
     entries.some(
       (entry) =>
         typeof entry?.archive !== "string" ||

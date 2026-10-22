@@ -13,8 +13,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST_SHA256 = "9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb";
-const SOURCE_REVISION = "1dfb7df5f6714263c79f1a909d2570b2fc2c9f17";
+const MANIFEST_SHA256 = "dbd0b90205f7b03e806ceed091d757be5003719427da20a458241a21b56c1e1e";
+const SOURCE_REVISION = "8d4b4b7f4785fbbbe6b9cc0c55cbe2f7308e47aa";
 const MATERIALIZED = new Set([
   "sytui",
   "@sytui/controllers",
@@ -23,6 +23,7 @@ const MATERIALIZED = new Set([
   "@sytui/extension-sdk",
   "@sytui/host-node",
   "@sytui/jsx",
+  "@sytui/react",
   "@sytui/spec",
   "@sytui/testing",
   "@sytui/ui",
@@ -73,7 +74,7 @@ function verifyBundle(bundle) {
   if (manifest.schemaVersion !== "0.1" || manifest.sourceRevision !== SOURCE_REVISION) {
     fail("SyTUI manifest source revision or schema does not match pin");
   }
-  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 11) {
+  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 12) {
     fail("SyTUI manifest package set does not match pin");
   }
 

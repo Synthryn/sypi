@@ -13,17 +13,20 @@ disposal.
 ## Reproduction prerequisites
 
 - Use the offline package closure pinned to SyTUI source revision
-  `1dfb7df5f6714263c79f1a909d2570b2fc2c9f17` and manifest SHA-256
-  `9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb`, not
+  `8d4b4b7f4785fbbbe6b9cc0c55cbe2f7308e47aa` and manifest SHA-256
+  `dbd0b90205f7b03e806ceed091d757be5003719427da20a458241a21b56c1e1e`, not
   workspace source aliases.
 - Use Node 22.23.2 with the matching darwin-arm64 Node-API 4 artifact
-  (`80b19b02b7cc2bb8852067c7d51f88e34d0cdf5e3cea21922099d35ba483b92d`) and
-  attestation (`98ed4fbac8e15bbfc2bac39977785d04190e5da559fdbd5b0b64c1f93885ae54`)
-  from that same artifact set. The separate Composer qualification covers
-  Submit/Cancel glyphs, caller-theme aliases, unchanged geometry and interaction
-  policy, and native pointer activation only. It does not qualify keyboard
-  eligibility, native authority, Linux or Windows, performance, or release
-  readiness.
+  (`7dec047cad7d44677b5116573394cbeba05c4468785808628c0dbe328bcd697e`) and
+  attestation (`2575641f9efaf98ca978398c0842baa5db42aa56074612864b12a61bf0fc7d9d`)
+  from that same artifact set. The React SDK uses React `19.3.0`,
+  react-reconciler `0.34.0`, scheduler `0.28.0`, @types/react `19.3.0` and
+  csstype `3.2.3`. Runtime React packages are bundled in the SyPi archive;
+  strict-TSX consumers supply the type packages themselves.
+  Set `jsxImportSource` to `@sytui/react` for React-authored trees and import
+  `createRoot` and components from `@sytui/react`; existing `sytui` JSX remains
+  supported. React owns reconciliation; the same native host owns rendering.
+  This pin does not qualify Linux, Windows, performance or release readiness.
 - Compile both fixture files as ESM TSX with the `sytui` JSX runtime and
   `rewriteRelativeImportExtensions`; keep emitted files outside this checkout.
 - Run the emitted built-in Node test from that installed consumer. Do not

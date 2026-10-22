@@ -12,6 +12,7 @@ import {
   StatusBar,
   Text,
   cx,
+  type ButtonProps,
 } from "sytui/ui";
 import type {
   CommandApprovalMode,
@@ -739,7 +740,7 @@ export function createCommandApprovalView(
           {compactStatus}
         </ScrollArea>
       );
-      const decisionProps = compact
+      const decisionProps: Pick<ButtonProps, "style"> = compact
         ? { style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } } }
         : {};
       const decisions =

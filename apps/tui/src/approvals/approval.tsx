@@ -12,6 +12,7 @@ import {
   StatusBar,
   Text,
   cx,
+  type ButtonProps,
 } from "sytui/ui";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -407,7 +408,7 @@ export function createFileApprovalView(
           {compact ? status : null}
         </ScrollArea>
       );
-      const decisionProps = compact
+      const decisionProps: Pick<ButtonProps, "style"> = compact
         ? { style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } } }
         : {};
       const decisionOperationLabel =

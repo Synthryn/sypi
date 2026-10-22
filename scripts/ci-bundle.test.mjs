@@ -16,6 +16,7 @@ const packageNames = [
   "sytui-extension-sdk",
   "sytui-host-node",
   "sytui-jsx",
+  "sytui-react",
   "sytui-spec",
   "sytui-testing",
   "sytui-ui",

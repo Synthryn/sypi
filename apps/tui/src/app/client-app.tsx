@@ -1,7 +1,17 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
-import { Button, Dialog, RichText, Stack, Text, createActionBinding, cx } from "sytui/ui";
+import {
+  Button,
+  Dialog,
+  RichText,
+  Stack,
+  Text,
+  createActionBinding,
+  cx,
+  type ButtonProps,
+  type TextProps,
+} from "sytui/ui";
 import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
@@ -3083,7 +3093,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           const content = (
             <Stack className="col grow overflow-clip" direction="column">
               {usageLines.map((line) => (
-                <Text
+                <Text<TextProps>
                   {...(palette
                     ? {
                         style: {
@@ -3136,7 +3146,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             height: { kind: "cells" as const, value: 1 },
             padding: 0,
           };
-          const buttonProps = (active: boolean) =>
+          const buttonProps = (
+            active: boolean,
+          ): Pick<ButtonProps, "style" | "className" | "semantics"> =>
             applyPalette
               ? {
                   semantics: { role: "button" as const, state: { selected: active } },
@@ -3167,7 +3179,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   style: { layout: toolbarButtonLayout },
                 };
           const selection = (
-            <Text
+            <Text<TextProps>
               {...(applyPalette
                 ? {
                     style: {
@@ -3186,7 +3198,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             />
           );
           const showSelectionMarker = mode === "full" || palette.textDisplay !== undefined;
-          const stopStatusPaint = applyPalette
+          const stopStatusPaint: Pick<TextProps, "style" | "className" | "tone"> = applyPalette
             ? {
                 style: {
                   ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
@@ -3257,7 +3269,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 </Button>
               ) : null,
             stop: (
-              <Button
+              <Button<ButtonProps>
                 id={toolbarControls.button}
                 label="Stop"
                 commandId="workspace.stop"
@@ -3313,7 +3325,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               />
             ) : null,
             next: (
-              <Text
+              <Text<TextProps>
                 text={displayAppearanceText(
                   nextDestinationLabel(shownDestination),
                   palette.textDisplay,

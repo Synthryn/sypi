@@ -28,6 +28,7 @@ import {
   cx,
   createActionBinding,
   dispatchControllerAction,
+  type ButtonProps,
 } from "sytui/ui";
 import type {
   ProfileDraftAuthReferencesDetachResult,
@@ -1336,7 +1337,7 @@ export function createProfileEditor(
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
       // ponytail: compact labels are fixed ASCII; measure cell width if they become variable.
-      const compactButtonProps = (text: string, primary = false) =>
+      const compactButtonProps = (text: string, primary = false): Pick<ButtonProps, "style"> =>
         palette || dense
           ? {
               style: {
@@ -1368,7 +1369,8 @@ export function createProfileEditor(
       const compactInputStyle = dense
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
-      const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
+      const compactInputProps: Pick<ButtonProps, "style"> =
+        compactInputStyle === undefined ? {} : { style: compactInputStyle };
       const compactSectionTitle =
         compactSection === "appearance" && compactAppearanceEditor
           ? "Optional appearance"

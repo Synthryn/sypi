@@ -14,6 +14,8 @@ import {
   TextInputController,
   cx,
   type AgentStreamProps,
+  type TextProps,
+  type PanelProps,
 } from "sytui/ui";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -176,7 +178,7 @@ export function createRuntimeClientShell(
         fallbackClassName: string | undefined,
         fallbackTone: "default" | "muted" | "accent" | undefined,
         fullClassName?: string,
-      ) => {
+      ): Pick<TextProps, "style" | "className" | "tone"> => {
         const visibleForeground = appearanceTextColor(foreground, palette.raised, palette.contrast);
         if (applyPalette) {
           const className =
@@ -191,7 +193,7 @@ export function createRuntimeClientShell(
           ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
         };
       };
-      const fullSurfaceStyle = (background: string) =>
+      const fullSurfaceStyle = (background: string): Pick<PanelProps, "style"> =>
         applyPalette
           ? {
               style: {
