@@ -41,7 +41,10 @@ export function renderReactLayout(
       const slot = typeof element.props["id"] === "string" ? slots[element.props["id"]] : undefined;
       if (slot) return slot;
       if (element.children.length === 0) return element;
-      return createElement(element.kind, element.props, element.children.map(fill), element.key);
+      const children = element.children.map(fill);
+      // Rebuilding untouched catalogue nodes drops native viewport/controller metadata.
+      if (children.every((child, index) => child === element.children[index])) return element;
+      return createElement(element.kind, element.props, children, element.key);
     }
     const element = root.snapshot.element;
     return fill(

@@ -298,15 +298,20 @@ test("private pack imports the client and admits a profile from its runtime clos
           import { register } from "node:module";
           register("data:text/javascript," + encodeURIComponent(\`
             export async function load(url, context, nextLoad) {
-              if (/\\/node_modules\\/(?:@sytui\\/react|react|react-reconciler)\\//u.test(new URL(url).pathname))
+              if (["@sytui/react", "react", "react-reconciler"].some(
+                (name) => new URL(url).pathname.includes("/node_modules/" + name + "/"),
+              ))
                 throw new Error("React entered a headless closure: " + url);
               return nextLoad(url, context);
             }
           \`));
           for (const path of ${JSON.stringify([
             "packages/runtime/src/service/local-service.js",
+            "packages/runtime/src/main.js",
             "packages/client/src/session.js",
             "packages/client/src/remote-profile-peer.js",
+            "packages/client/src/local-connection.js",
+            "packages/client/src/plugin-client.js",
             "packages/plugin-sdk/src/host.js",
             "packages/runtime/src/plugins/process-host.js",
           ])}) await import(${JSON.stringify(pathToFileURL(packageRoot + "/dist/").href)} + path);
