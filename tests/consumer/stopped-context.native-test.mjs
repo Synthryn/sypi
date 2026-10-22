@@ -28,7 +28,7 @@ async function fixture(t, afterResult = async () => {}) {
     { openJournal },
     { ProfileDraftCatalog },
     { RuntimeFileExecutionOwner },
-    { createClientSubmitHandler },
+    { createClientSubmitHandler, issueClientSelectionToken },
     { runAdmittedResponsesFileLoop },
     { encodeRpcRequest, parseRpcEnvelope },
   ] = await Promise.all([
@@ -142,7 +142,11 @@ async function fixture(t, afterResult = async () => {}) {
         encodeRpcRequest("client.session.submit", `rpc-${id}`, {
           sequenceId: id,
           payload: { text },
-          execution,
+          selectionRevision: issueClientSelectionToken({
+            identity: { runtimeId: "runtime-a", historyId, sessionId },
+            clientId,
+            execution,
+          }),
         }),
       );
       const envelope = parseRpcEnvelope(admitted.response);
@@ -150,6 +154,13 @@ async function fixture(t, afterResult = async () => {}) {
       assert.ok(!("error" in envelope));
       assert.equal(envelope.result.status, "admitted");
       assert.ok(admitted.admitted);
+      const queued = await journal.readQueue(admitted.admitted.admission.scope);
+      assert.ok(queued);
+      await journal.transitionQueue({
+        scope: queued.scope,
+        expectedVersion: queued.version,
+        state: "running",
+      });
       return admitted.admitted;
     },
     run(input) {

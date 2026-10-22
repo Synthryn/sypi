@@ -299,7 +299,7 @@ function observeRuntimeTurn(client, rpc, identity, profileId, submissionId) {
 }
 
 async function submitObservedTurn({ client, rpc, workspace, submissionId, requestId, text }) {
-  const offeredExecution = currentReadyExecution(workspace);
+  currentReadyExecution(workspace);
   const observer = observeRuntimeTurn(
     client,
     rpc,
@@ -312,7 +312,7 @@ async function submitObservedTurn({ client, rpc, workspace, submissionId, reques
       rpc.encodeRpcRequest("client.session.submit", requestId, {
         sequenceId: submissionId,
         payload: { text },
-        execution: offeredExecution,
+        selectionRevision: workspace.runtime.selectionRevision,
       }),
     );
     const [responseFrame, observed] = await observer.waitFor(response);
@@ -763,7 +763,7 @@ test(CASE_NAME, { timeout: 20_000 }, async () => {
         rpc.encodeRpcRequest("client.session.submit", "unavailable-provider-replay", {
           sequenceId: unavailableSequenceId,
           payload: { text: "Do not fallback from the unavailable selected adapter." },
-          execution: replayExecution,
+          selectionRevision: failedWorkspace.runtime.selectionRevision,
         }),
       ),
     );

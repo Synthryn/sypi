@@ -284,13 +284,13 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       baseline.rpc.encodeRpcRequest("client.session.submit", `forward-reopen-${submissionId}`, {
         sequenceId: submissionId,
         payload: { text: "Create one deterministic saved session view." },
-        execution: ready.execution,
+        selectionRevision: baselineWorkspace.runtime.selectionRevision,
       }),
     );
     const submissionResponse = baseline.rpc.parseRpcEnvelope(responseFrame);
     assert.equal(submissionResponse.kind, "response");
     assert.ok("result" in submissionResponse);
-    assert.deepEqual(jsonData(submissionResponse.result), { status: "admitted" });
+    assert.equal(submissionResponse.result.status, "admitted");
     assert.equal(
       provider.requests(),
       1,

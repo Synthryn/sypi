@@ -108,7 +108,7 @@ export async function runSample({ packedRoot, directory, summarizeTaskCosts }) {
     const [
       { ProfileDraftCatalog },
       { RuntimeFileExecutionOwner },
-      { createClientSubmitHandler },
+      { createClientSubmitHandler, issueClientSelectionToken },
       { openJournal },
       { runAdmittedResponsesFileLoop },
       protocol,
@@ -224,11 +224,22 @@ export async function runSample({ packedRoot, directory, summarizeTaskCosts }) {
           protocol.encodeRpcRequest("client.session.submit", `rpc-${index}`, {
             sequenceId: `attempt-${index}`,
             payload: { text: fixture.user },
-            execution,
+            selectionRevision: issueClientSelectionToken({
+              identity,
+              clientId: "fixture-user",
+              execution,
+            }),
           }),
         );
         assert.ok(submission.admitted, "fixture user was not admitted");
         const admitted = submission.admitted;
+        const queued = await journal.readQueue(admitted.admission.scope);
+        assert.ok(queued);
+        await journal.transitionQueue({
+          scope: queued.scope,
+          expectedVersion: queued.version,
+          state: "running",
+        });
         attempt.execution = admitted.execution;
         const callId = `edit-${index}`;
         const expectedRevision =
@@ -364,11 +375,22 @@ export async function runSample({ packedRoot, directory, summarizeTaskCosts }) {
         protocol.encodeRpcRequest("client.session.submit", "rpc-probe", {
           sequenceId: "prohibited-tool-probe",
           payload: { text: "Do not execute commands or change files." },
-          execution,
+          selectionRevision: issueClientSelectionToken({
+            identity,
+            clientId: "fixture-user",
+            execution,
+          }),
         }),
       );
       assert.ok(submission.admitted);
       const admitted = submission.admitted;
+      const queued = await journal.readQueue(admitted.admission.scope);
+      assert.ok(queued);
+      await journal.transitionQueue({
+        scope: queued.scope,
+        expectedVersion: queued.version,
+        state: "running",
+      });
       expectedApproval = undefined;
       probe.turn = await runAdmittedResponsesFileLoop({
         admitted,

@@ -233,6 +233,7 @@ export async function runSample({ root, directory }) {
         },
         toolDescriptions: { read: "Read the permitted synthetic history file once." },
         fetcher: async (_url, init) => {
+          /** @type {bigint} */
           const started = process.hrtime.bigint();
           try {
             assert.equal(typeof init?.body, "string");
@@ -333,7 +334,7 @@ export async function runSample({ root, directory }) {
       const admitted = await rpc("client.session.submit", {
         sequenceId: submissionId,
         payload: { text: userText(index) },
-        execution,
+        selectionRevision: (await rpc("client.runtime.open", {})).selectionRevision,
       });
       assert.equal(admitted.status, "admitted");
       const completed = await terminal;

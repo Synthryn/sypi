@@ -330,7 +330,7 @@ async function run(cancelAt) {
       Array.isArray(recent) && recent.length > 0,
       "runtime should expose a ready execution",
     );
-    const execution = recent.at(-1).event.execution;
+    assert.ok(recent.at(-1).event.execution);
     let terminalResolve;
     const terminal = new Promise((resolve, reject) => {
       terminalResolve = resolve;
@@ -351,7 +351,7 @@ async function run(cancelAt) {
     const admitted = await rpc("client.session.submit", {
       sequenceId: SUBMISSION_ID,
       payload: { text: "Read the permitted large output once." },
-      execution,
+      selectionRevision: (await rpc("client.runtime.open", {})).selectionRevision,
     });
     assert.equal(admitted.status, "admitted");
     const completed = await terminal;
