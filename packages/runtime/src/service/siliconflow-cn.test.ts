@@ -130,11 +130,12 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
       grants: [{ id: "read-note", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");
@@ -142,7 +143,7 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
       encodeRpcRequest("client.session.submit", "siliconflow-cn-submit", {
         sequenceId,
         payload: { text: "Read the selected note." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
@@ -247,14 +248,14 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
     if (typeof beforeReplayFrame !== "string")
       throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(beforeReplayFrame)).value;
-    const nextExecution = executionFrom(reopened);
+    executionFrom(reopened);
     const journalSequence = await journal.lastSequence();
     const duplicate = parseRpcEnvelope(
       await client.sendFrame(
         encodeRpcRequest("client.session.submit", "siliconflow-cn-duplicate", {
           sequenceId,
           payload: { text: "Read the selected note." },
-          execution: nextExecution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     );

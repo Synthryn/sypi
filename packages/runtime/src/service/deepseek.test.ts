@@ -130,6 +130,7 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
     Reflect.set(rawProvider, "service", "openai");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -138,12 +139,12 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
       providerLabel: "DeepSeek personal",
       nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
     });
-    const execution = executionFrom(opened);
+    executionFrom(opened);
 
     const attemptedOverride = await rpc(client, "client.session.submit", {
       sequenceId: "deepseek-client-override",
       payload: { text: message },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "responses",
       service: "openai",
       accountId: "untrusted-account",
@@ -159,7 +160,7 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
       encodeRpcRequest("client.session.submit", "deepseek-private-submit", {
         sequenceId: "deepseek-private-sequence",
         payload: { text: message },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const terminal = await terminalPromise;
@@ -191,7 +192,7 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
     const duplicate = await rpc(client, "client.session.submit", {
       sequenceId: "deepseek-private-sequence",
       payload: { text: message },
-      execution: executionFrom(beforeReplay),
+      selectionRevision: beforeReplay["selectionRevision"],
     });
     expect(result(duplicate)).toMatchObject({ status: "admitted" });
     const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));

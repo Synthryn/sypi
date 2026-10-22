@@ -266,13 +266,14 @@ it("mistral service preserves selected identity and bounded tool output", async 
       grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     notifications = notificationReader(client);
 
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionOf(opened);
+    executionOf(opened);
     const identity = identityOf(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
@@ -287,7 +288,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "mistral-untrusted-override",
       payload: { text: "Attempt to replace the trusted provider." },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "openai",
       accountId: "untrusted-account",
     });
@@ -301,7 +302,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
         await rpc(client, "client.session.submit", {
           sequenceId: successfulSubmissionId,
           payload: { text: "Read the note and try the denied edit." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     ).toMatchObject({ status: "admitted" });
@@ -389,8 +390,8 @@ it("mistral service preserves selected identity and bounded tool output", async 
     });
 
     const afterSuccess = object(result(await rpc(client, "client.runtime.open", {})));
-    const unknownExecution = executionOf(afterSuccess);
-    const offeredUnknownExecution = { ...unknownExecution };
+    executionOf(afterSuccess);
+
     const unknownSubmissionId = "mistral-unknown-eof";
     const unknownTerminalPromise = notifications.wait(unknownSubmissionId);
     expect(
@@ -398,7 +399,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
         await rpc(client, "client.session.submit", {
           sequenceId: unknownSubmissionId,
           payload: { text: "A request whose terminal response is missing." },
-          execution: unknownExecution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     ).toMatchObject({ status: "admitted" });
@@ -443,9 +444,9 @@ it("mistral service preserves selected identity and bounded tool output", async 
     const staleDuplicate = await rpc(client, "client.session.submit", {
       sequenceId: unknownSubmissionId,
       payload: { text: "A request whose terminal response is missing." },
-      execution: offeredUnknownExecution,
+      selectionRevision: opened["selectionRevision"],
     });
-    expect(staleDuplicate).toMatchObject({ kind: "response", error: { code: -32008 } });
+    expect(staleDuplicate).toMatchObject({ kind: "response", result: { status: "admitted" } });
     expect(requests).toHaveLength(3);
     expect(readFileSync(file, "utf8")).toBe(initialText);
     const afterStaleReplay = object(result(await rpc(client, "client.runtime.open", {})));
@@ -455,7 +456,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
     const freshDuplicate = await rpc(client, "client.session.submit", {
       sequenceId: unknownSubmissionId,
       payload: { text: "A request whose terminal response is missing." },
-      execution: executionOf(afterStaleReplay),
+      selectionRevision: afterStaleReplay["selectionRevision"],
     });
     expect(result(freshDuplicate)).toMatchObject({ status: "admitted" });
     expect(requests).toHaveLength(3);

@@ -166,15 +166,17 @@ it("private chat completions uses the selected account without replay", async ()
     mutableSelection.apiKey = "later-key";
     mutableSelection.model = "later-model";
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     approvalClient = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");
@@ -183,7 +185,7 @@ it("private chat completions uses the selected account without replay", async ()
       encodeRpcRequest("client.session.submit", "chat-service-submit-1", {
         sequenceId,
         payload: { text: "Edit the selected note." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     await approvalPending;
@@ -294,7 +296,7 @@ it("private chat completions uses the selected account without replay", async ()
         encodeRpcRequest("client.session.submit", "chat-service-submit-2", {
           sequenceId,
           payload: { text: "Edit the selected note." },
-          execution: nextReadyBefore,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     );
@@ -307,7 +309,7 @@ it("private chat completions uses the selected account without replay", async ()
         encodeRpcRequest("client.session.submit", "chat-service-submit-conflict", {
           sequenceId,
           payload: { text: "Change the original submission." },
-          execution: nextReadyBefore,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     );
@@ -317,13 +319,13 @@ it("private chat completions uses the selected account without replay", async ()
         encodeRpcRequest("client.session.submit", "chat-service-submit-stale", {
           sequenceId: "chat-service-stale-execution",
           payload: { text: "Do not submit from a stale run." },
-          execution,
+          selectionRevision: "stale-selection-token",
         }),
       ),
     );
     expect(staleExecution).toMatchObject({
       kind: "response",
-      error: { code: -32008, message: "stale runtime execution" },
+      result: { status: "conflict" },
     });
     const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));
     const afterReplayFrame = afterReplay["frame"];

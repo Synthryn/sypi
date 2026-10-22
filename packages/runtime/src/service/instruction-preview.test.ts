@@ -23,7 +23,8 @@ async function rpc(connection: PrivateLocalConnection, method: string, params: C
   );
 }
 function result(value: ReturnType<typeof parseRpcEnvelope>): ControlObject {
-  if (value.kind !== "response" || "error" in value) throw new Error("request failed");
+  if (value.kind !== "response" || "error" in value)
+    throw new Error(`request failed: ${JSON.stringify(value)}`);
   return object(value.result);
 }
 
@@ -73,6 +74,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
     for (const principal of ["user", "model", "plugin"] as const)
       clients.push(
         await connectPrivateLocalService({
+          clientInstanceId: "private-user",
           socketPath: application.socketPath,
           credentialPath: application.credentialPaths[principal],
         }),
@@ -86,6 +88,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
     const before = opened["frame"];
     if (typeof before !== "string") throw new Error("runtime snapshot frame is not text");
     const otherUser = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -184,7 +187,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
     const frame = object(parseControlFrame(new TextEncoder().encode(before)).value);
     const submissions = object(frame["state"])["submissions"];
     if (!Array.isArray(submissions)) throw new Error("missing submissions");
-    const execution = object(object(submissions.at(-1))["execution"]);
+    object(object(submissions.at(-1))["execution"]);
     editAdmittedProfile = () =>
       rpc(user, "client.profile.instructions.set", { profileId, text: "Later draft." });
     const terminal = new Promise<void>((resolve, reject) => {
@@ -207,7 +210,9 @@ it("instruction preview uses actual permitted sources without admitting work", a
         await rpc(otherUser, "client.session.submit", {
           sequenceId: "preview-control",
           payload: { text: "Use guidance." },
-          execution,
+          selectionRevision: result(await rpc(otherUser, "client.runtime.open", {}))[
+            "selectionRevision"
+          ],
         }),
       ),
     ).toMatchObject({ status: "admitted" });
@@ -226,6 +231,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
       skillCount: 0,
     });
     for (const client of clients.splice(0)) await client.close();
+    await application.waitForActiveDispatches();
     await application.close();
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -233,6 +239,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
       selectedSkillIds: ["reader"],
     });
     const denied = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });

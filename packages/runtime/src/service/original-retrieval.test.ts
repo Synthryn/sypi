@@ -171,6 +171,7 @@ it("private user reads a retained search original under current authority", asyn
   const connections: PrivateLocalConnection[] = [];
   const connect = async (principal: "user" | "model" | "plugin") => {
     const connection = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths[principal],
     });
@@ -213,7 +214,7 @@ it("private user reads a retained search original under current authority", asyn
         await result(user, "client.session.submit", {
           sequenceId: "search",
           payload: { text: "Search the file once." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ).toMatchObject({ status: "admitted" });
       expect(await terminal).toMatchObject({

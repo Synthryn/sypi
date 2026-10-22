@@ -187,6 +187,7 @@ it("public client command approval stores original and reconnects without replay
     const connect = async () => {
       assert.ok(application);
       const connection = await connectPrivateLocalService({
+        clientInstanceId: "private-user",
         socketPath: application.socketPath,
         credentialPath: application.credentialPaths.user,
       });
@@ -212,7 +213,7 @@ it("public client command approval stores original and reconnects without replay
           encodeRpcRequest("client.session.submit", `submit-${sequenceId}`, {
             sequenceId,
             payload: { text: "Run the requested fixture command." },
-            execution: ready.execution,
+            selectionRevision: snapshot.runtime.selectionRevision,
           }),
         ),
       );

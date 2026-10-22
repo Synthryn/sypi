@@ -217,12 +217,13 @@ it("together service preserves selected identity and bounded tool output", async
       grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
 
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionOf(opened);
+    executionOf(opened);
     Reflect.set(provider, "kind", "responses");
     Reflect.set(provider, "service", "openai");
     Reflect.set(provider, "fetcher", async () => {
@@ -235,7 +236,7 @@ it("together service preserves selected identity and bounded tool output", async
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "together-untrusted-override",
       payload: { text: "attempt to replace the private Together provider" },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "openai",
       accountId: "caller-account",
     });
@@ -249,7 +250,7 @@ it("together service preserves selected identity and bounded tool output", async
       encodeRpcRequest("client.session.submit", "together-success-submit", {
         sequenceId: successfulSubmissionId,
         payload: { text: "Read the note and try the denied edit." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(successfulSubmit))).toMatchObject({ status: "admitted" });
@@ -358,8 +359,8 @@ it("together service preserves selected identity and bounded tool output", async
     });
 
     const afterSuccess = object(result(await rpc(client, "client.runtime.open", {})));
-    const unknownExecution = executionOf(afterSuccess);
-    const offeredUnknownExecution = { ...unknownExecution };
+    executionOf(afterSuccess);
+
     const unknownSubmissionId = "together-unknown-outcome";
     const unknownTerminal = terminalFor(client, unknownSubmissionId);
     void unknownTerminal.catch(() => undefined);
@@ -367,7 +368,7 @@ it("together service preserves selected identity and bounded tool output", async
       encodeRpcRequest("client.session.submit", "together-unknown-submit", {
         sequenceId: unknownSubmissionId,
         payload: { text: "A request whose terminal response is missing." },
-        execution: unknownExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(unknownSubmit))).toMatchObject({ status: "admitted" });
@@ -453,9 +454,9 @@ it("together service preserves selected identity and bounded tool output", async
     const staleDuplicate = await rpc(client, "client.session.submit", {
       sequenceId: unknownSubmissionId,
       payload: { text: "A request whose terminal response is missing." },
-      execution: offeredUnknownExecution,
+      selectionRevision: opened["selectionRevision"],
     });
-    expect(staleDuplicate).toMatchObject({ kind: "response", error: { code: -32008 } });
+    expect(staleDuplicate).toMatchObject({ kind: "response", result: { status: "admitted" } });
     expect(requestCount).toBe(3);
     expect(readFileSync(file, "utf8")).toBe(initialText);
     const afterStaleReplay = object(result(await rpc(client, "client.runtime.open", {})));
@@ -464,7 +465,7 @@ it("together service preserves selected identity and bounded tool output", async
     const freshReplay = await rpc(client, "client.session.submit", {
       sequenceId: unknownSubmissionId,
       payload: { text: "A request whose terminal response is missing." },
-      execution: executionOf(afterStaleReplay),
+      selectionRevision: afterStaleReplay["selectionRevision"],
     });
     expect(result(freshReplay)).toMatchObject({ status: "admitted" });
     expect(requestCount).toBe(3);

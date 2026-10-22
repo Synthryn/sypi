@@ -178,6 +178,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
     Reflect.set(rawProvider, "service", "openai");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -186,12 +187,12 @@ it("private Moonshot profile preserves configured history and does not replay", 
       providerLabel: "Moonshot personal",
       nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
     });
-    const execution = executionFrom(opened);
+    executionFrom(opened);
 
     const attemptedOverride = await rpc(client, "client.session.submit", {
       sequenceId: "moonshot-client-override",
       payload: { text: firstMessage },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "responses",
       service: "openai",
       accountId: "untrusted-account",
@@ -207,7 +208,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
       encodeRpcRequest("client.session.submit", "moonshot-private-submit-one", {
         sequenceId: "moonshot-private-sequence-one",
         payload: { text: firstMessage },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const firstTerminal = await terminalPromise;
@@ -224,7 +225,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
       encodeRpcRequest("client.session.submit", "moonshot-private-submit-two", {
         sequenceId: "moonshot-private-sequence-two",
         payload: { text: followupMessage },
-        execution: executionFrom(afterFirst),
+        selectionRevision: afterFirst["selectionRevision"],
       }),
     );
     const secondTerminal = await terminalPromise;
@@ -277,7 +278,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
     const duplicate = await rpc(client, "client.session.submit", {
       sequenceId: "moonshot-private-sequence-two",
       payload: { text: followupMessage },
-      execution: executionFrom(beforeReplay),
+      selectionRevision: beforeReplay["selectionRevision"],
     });
     expect(result(duplicate)).toMatchObject({ status: "admitted" });
     const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));

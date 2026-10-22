@@ -9,7 +9,7 @@ import {
 } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
+import { type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 
@@ -25,32 +25,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `azure-responses-${++rpcId}`, params)),
   );
-}
-
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted the active execution");
-  }
-  const recent = projection["recent"];
-  if (!Array.isArray(recent) || recent.length === 0) {
-    throw new Error("runtime snapshot omitted its latest event");
-  }
-  const accepted = object(object(recent.at(-1))["event"]);
-  if (accepted["kind"] !== "submission.accepted" || accepted["disposition"] !== "started") {
-    throw new Error("runtime snapshot omitted its ready execution");
-  }
-  const submission = submissions
-    .map(object)
-    .find((candidate) => candidate["submissionId"] === accepted["submissionId"]);
-  if (!submission || submission["terminal"] !== null || submission["disposition"] !== "started") {
-    throw new Error("runtime snapshot omitted its current submission");
-  }
-  return object(submission["execution"]);
 }
 
 function terminal(client: PrivateLocalConnection, submissionId: string): Promise<ControlObject> {
@@ -252,6 +226,7 @@ it("configured azure file turn preserves target authority and history", async ()
       grants: [{ id: "fixture-read", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -273,10 +248,13 @@ it("configured azure file turn preserves target authority and history", async ()
       encodeRpcRequest("client.session.submit", "azure-file-turn-rpc", {
         sequenceId: submissionId,
         payload: { text: "Read the permitted fixture file." },
-        execution: executionOf(opened),
+        selectionRevision: opened["selectionRevision"],
       }),
     );
-    expect(result(parseRpcEnvelope(submitted))).toEqual({ status: "admitted" });
+    expect(result(parseRpcEnvelope(submitted))).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     const completed = await finished;
     expect(completed).toMatchObject({ submissionId, status: "completed", text: "Read completed." });
     expect(JSON.stringify(completed)).not.toContain(apiKey);
@@ -340,10 +318,13 @@ it("configured azure file turn preserves target authority and history", async ()
         encodeRpcRequest("client.session.submit", `${staleSubmissionId}-rpc`, {
           sequenceId: staleSubmissionId,
           payload: { text: "Continue the previous Azure conversation." },
-          execution: executionOf(changedProfile),
+          selectionRevision: changedProfile["selectionRevision"],
         }),
       );
-      expect(result(parseRpcEnvelope(staleRequest))).toEqual({ status: "admitted" });
+      expect(result(parseRpcEnvelope(staleRequest))).toMatchObject({
+        status: "admitted",
+        receipt: expect.any(Object),
+      });
       const refusal = await refused;
       const failureEvidence = {
         status: refusal["status"],
@@ -386,10 +367,13 @@ it("configured azure file turn preserves target authority and history", async ()
       encodeRpcRequest("client.session.submit", `${deniedSubmissionId}-rpc`, {
         sequenceId: deniedSubmissionId,
         payload: { text: "Read the ungranted private fixture file." },
-        execution: executionOf(restoredProfile),
+        selectionRevision: restoredProfile["selectionRevision"],
       }),
     );
-    expect(result(parseRpcEnvelope(deniedRequest))).toEqual({ status: "admitted" });
+    expect(result(parseRpcEnvelope(deniedRequest))).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     const deniedCompletion = await deniedFinished;
     expect(deniedCompletion).toMatchObject({
       submissionId: deniedSubmissionId,

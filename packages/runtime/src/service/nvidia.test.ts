@@ -246,6 +246,7 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
     Reflect.set(rawProvider, "service", "openai");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -254,12 +255,12 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
       providerLabel: "NVIDIA hosted",
       nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
     });
-    const execution = executionFrom(opened);
+    executionFrom(opened);
 
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "nvidia-untrusted-override",
       payload: { text: "attempt to replace the private NVIDIA provider" },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "openai",
       accountId: "caller-account",
     });
@@ -272,7 +273,7 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
       encodeRpcRequest("client.session.submit", "nvidia-completed-submit", {
         sequenceId: submissionId,
         payload: { text: userMessage },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const completedTerminal = await completedTerminalPromise;
@@ -379,7 +380,7 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
     const replay = await rpc(client, "client.session.submit", {
       sequenceId: submissionId,
       payload: { text: userMessage },
-      execution: executionFrom(beforeReplay),
+      selectionRevision: beforeReplay["selectionRevision"],
     });
     expect(result(replay)).toMatchObject({ status: "admitted" });
     const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));
@@ -393,7 +394,7 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
       encodeRpcRequest("client.session.submit", "nvidia-unknown-submit", {
         sequenceId: unknownId,
         payload: { text: "Keep this incomplete provider outcome unknown." },
-        execution: executionFrom(afterReplay),
+        selectionRevision: afterReplay["selectionRevision"],
       }),
     );
     const unknownTerminal = await unknownTerminalPromise;

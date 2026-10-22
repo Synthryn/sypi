@@ -282,6 +282,7 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
     mutableSelection.model = "mutated-model";
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -290,14 +291,14 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
       providerLabel: "xAI private",
       nextDestination: { status: "configured", family: "responses", model: selectedModel },
     });
-    const execution = executionFrom(opened);
+    executionFrom(opened);
 
     const terminalPromise = notification(client);
     const submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", "xai-private-submit", {
         sequenceId: "xai-private-sequence",
         payload: { text: message },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const terminal = await terminalPromise;
@@ -381,7 +382,7 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
     const duplicate = await rpc(client, "client.session.submit", {
       sequenceId: submission,
       payload: { text: message },
-      execution: executionFrom(beforeReplay),
+      selectionRevision: beforeReplay["selectionRevision"],
     });
     expect(result(duplicate)).toMatchObject({ status: "admitted" });
     const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));
@@ -394,7 +395,7 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
       encodeRpcRequest("client.session.submit", "xai-unknown-submit", {
         sequenceId: "xai-unknown-sequence",
         payload: { text: "Keep this incomplete provider outcome unknown." },
-        execution: executionFrom(afterReplay),
+        selectionRevision: afterReplay["selectionRevision"],
       }),
     );
     const unknownTerminal = await unknownTerminalPromise;

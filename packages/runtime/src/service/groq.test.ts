@@ -245,6 +245,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     Reflect.set(provider.selection, "model", "mutated-model");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -271,7 +272,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
         await rpc(client, "client.session.submit", {
           sequenceId: "groq-owned-selection",
           payload: { text: "Use the private configured provider." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     ).toMatchObject({ status: "admitted" });
@@ -313,7 +314,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
       await rpc(client, "client.session.submit", {
         sequenceId: "groq-owned-selection",
         payload: { text: "Use the private configured provider." },
-        execution: executionOf(next),
+        selectionRevision: next["selectionRevision"],
       }),
     );
     expect(duplicate).toMatchObject({ status: "admitted" });
@@ -332,7 +333,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
         await rpc(client, "client.session.submit", {
           sequenceId: "groq-later-selection",
           payload: { text: "Continue with the same private Groq account." },
-          execution: executionOf(next),
+          selectionRevision: next["selectionRevision"],
         }),
       ),
     ).toMatchObject({ status: "admitted" });

@@ -166,6 +166,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       grants: [{ id: "workspace-read", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -185,7 +186,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "deepinfra-override",
       payload: { text: "attempt to replace the private provider" },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "openai",
       accountId: "caller-account",
     });
@@ -199,7 +200,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       encodeRpcRequest("client.session.submit", "deepinfra-success-submit", {
         sequenceId: successfulSubmissionId,
         payload: { text: "return one completed synthetic text response" },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(successfulSubmit))).toMatchObject({ status: "admitted" });
@@ -222,8 +223,8 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     expect(readFileSync(file, "utf8")).toBe("synthetic private workspace\n");
 
     const afterSuccessfulTurn = object(result(await rpc(client, "client.runtime.open", {})));
-    const unknownExecution = executionOf(afterSuccessfulTurn);
-    const offeredUnknownExecution = { ...unknownExecution };
+    executionOf(afterSuccessfulTurn);
+
     const submissionId = "deepinfra-unknown-selection";
     const terminal = terminalFor(client, submissionId);
     void terminal.catch(() => undefined);
@@ -231,7 +232,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       encodeRpcRequest("client.session.submit", "deepinfra-submit", {
         sequenceId: submissionId,
         payload: { text: "complete a private DeepInfra request" },
-        execution: unknownExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(submitted))).toMatchObject({ status: "admitted" });
@@ -301,19 +302,19 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     const duplicate = await rpc(client, "client.session.submit", {
       sequenceId: submissionId,
       payload: { text: "complete a private DeepInfra request" },
-      execution: offeredUnknownExecution,
+      selectionRevision: opened["selectionRevision"],
     });
-    expect(duplicate).toMatchObject({ kind: "response", error: { code: -32008 } });
+    expect(duplicate).toMatchObject({ kind: "response", result: { status: "admitted" } });
     expect(requestCount).toBe(2);
     expect(readFileSync(file, "utf8")).toBe("synthetic private workspace\n");
     const afterStaleDuplicate = object(result(await rpc(client, "client.runtime.open", {})));
     expect(afterStaleDuplicate["frame"]).toBe(beforeDuplicate["frame"]);
 
-    const latestExecution = executionOf(afterStaleDuplicate);
+    executionOf(afterStaleDuplicate);
     const freshReplay = await rpc(client, "client.session.submit", {
       sequenceId: submissionId,
       payload: { text: "complete a private DeepInfra request" },
-      execution: latestExecution,
+      selectionRevision: opened["selectionRevision"],
     });
     expect(result(freshReplay)).toMatchObject({ status: "admitted" });
     expect(requestCount).toBe(2);

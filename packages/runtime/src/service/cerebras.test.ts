@@ -233,15 +233,16 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
     Reflect.set(selection, "model", "mutated-model");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = result(await rpc(client, "client.runtime.open", {}));
-    const execution = executionOf(opened);
+    executionOf(opened);
     const submit = {
       sequenceId: "cerebras-private-selection",
       payload: { text: "Read the fixture file." },
-      execution,
+      selectionRevision: opened["selectionRevision"],
     };
     const terminal = waitForTerminal(client, submit.sequenceId);
     expect(result(await rpc(client, "client.session.submit", submit))).toMatchObject({

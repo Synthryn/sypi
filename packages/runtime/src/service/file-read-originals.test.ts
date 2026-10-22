@@ -176,6 +176,7 @@ it("private user retrieves captured file reads without reopening the producer", 
   const connections: PrivateLocalConnection[] = [];
   const connect = async (principal: "user" | "model" | "plugin") => {
     const connection = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths[principal],
     });
@@ -218,7 +219,7 @@ it("private user retrieves captured file reads without reopening the producer", 
         await result(user, "client.session.submit", {
           sequenceId: "read",
           payload: { text: "Read the file once." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ).toMatchObject({ status: "admitted" });
       expect(await terminal).toMatchObject({

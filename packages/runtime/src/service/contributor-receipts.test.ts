@@ -396,6 +396,7 @@ it("trusted contributor readback identifies only included private profile instru
       const connect = async (principal: "user" | "model" | "plugin") => {
         const runtime = required(application, "active runtime");
         const client = await connectPrivateLocalService({
+          clientInstanceId: "private-user",
           socketPath: runtime.socketPath,
           credentialPath: runtime.credentialPaths[principal],
         });
@@ -414,7 +415,7 @@ it("trusted contributor readback identifies only included private profile instru
       );
       const submissions = object(projection["state"])["submissions"];
       if (!Array.isArray(submissions)) throw new Error("missing submissions");
-      const execution = object(object(submissions.at(-1))["execution"]);
+      object(object(submissions.at(-1))["execution"]);
       await rpc(user, "client.profile.instructions.set", {
         profileId,
         text: "synthetic-secret-profile",
@@ -447,7 +448,7 @@ it("trusted contributor readback identifies only included private profile instru
       const submitPromise = rpc(user, "client.session.submit", {
         sequenceId: submissionId,
         payload: { text: "Read then edit the permitted note." },
-        execution,
+        selectionRevision: result(await rpc(user, "client.runtime.open", {}))["selectionRevision"],
       });
       void submitPromise.catch(() => undefined);
       const approval = await approvalPromise;
@@ -636,7 +637,7 @@ it("trusted contributor readback identifies only included private profile instru
             await rpc(client, "client.session.submit", {
               sequenceId,
               payload: { text: "synthetic-secret-fresh-message" },
-              execution: object(object(accepted.at(-1))["execution"]),
+              selectionRevision: selected["selectionRevision"],
             }),
           ),
         ).toMatchObject({ status: "admitted" });
@@ -829,6 +830,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
     for (let index = 0; index < 2; index++)
       clients.push(
         await connectPrivateLocalService({
+          clientInstanceId: "private-user",
           socketPath: application.socketPath,
           credentialPath: application.credentialPaths.user,
         }),
@@ -849,7 +851,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
       );
       const submissions = object(projection["state"])["submissions"];
       if (!Array.isArray(submissions)) throw new Error("missing submissions");
-      const execution = object(object(submissions.at(-1))["execution"]);
+      object(object(submissions.at(-1))["execution"]);
       const terminal = waitNotice(user, "runtime.session.terminal");
       void terminal.catch(() => undefined);
       expect(
@@ -857,7 +859,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
           await rpc(user, "client.session.submit", {
             sequenceId: submissionId,
             payload: { text: "Read the permitted note." },
-            execution,
+            selectionRevision: opened["selectionRevision"],
           }),
         ),
       ).toMatchObject({ status: "admitted" });

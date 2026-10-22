@@ -222,6 +222,7 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       grants: [{ id: "read-only", directory: "allowed", operations: ["read"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -235,16 +236,19 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       model: "meta-model",
     });
 
-    const execution = executionOf(initial);
+    executionOf(initial);
     const terminal = waitForTerminal(client, "meta-profile-turn");
     const frame = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "meta-profile-turn-rpc", {
         sequenceId: "meta-profile-turn",
         payload: { text: "Read notes and attempt a forbidden edit." },
-        execution,
+        selectionRevision: initial["selectionRevision"],
       }),
     );
-    expect(result(parseRpcEnvelope(frame))).toEqual({ status: "admitted" });
+    expect(result(parseRpcEnvelope(frame))).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     expect(await terminal).toMatchObject({
       status: "completed",
       submissionId: "meta-profile-turn",
@@ -303,10 +307,10 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
         await rpc(client, "client.session.submit", {
           sequenceId: "meta-profile-turn",
           payload: { text: "Read notes and attempt a forbidden edit." },
-          execution: executionOf(current),
+          selectionRevision: current["selectionRevision"],
         }),
       ),
-    ).toEqual({ status: "admitted" });
+    ).toMatchObject({ status: "admitted", receipt: expect.any(Object) });
     expect(requests).toHaveLength(2);
     expect(readFileSync(file, "utf8")).toBe("private notes\n");
   } finally {

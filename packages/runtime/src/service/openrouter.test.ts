@@ -166,11 +166,12 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
     mutableSettings.dataCollection = "allow";
     mutableSettings.allowFallbacks = true;
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");
@@ -179,7 +180,7 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
         encodeRpcRequest("client.session.submit", "openrouter-service-first", {
           sequenceId,
           payload: { text: "Use the captured private route." },
-          execution,
+          selectionRevision: opened["selectionRevision"],
         }),
       ),
     );
@@ -263,7 +264,7 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
         encodeRpcRequest("client.session.submit", "openrouter-service-duplicate", {
           sequenceId,
           payload: { text: "Use the captured private route." },
-          execution: executionFrom(beforeReplay),
+          selectionRevision: beforeReplay["selectionRevision"],
         }),
       ),
     );

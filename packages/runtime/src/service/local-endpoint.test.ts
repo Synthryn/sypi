@@ -159,11 +159,11 @@ async function admittedTarget(
     if (typeof frame !== "string") continue;
     const envelope = object(parseControlFrame(new TextEncoder().encode(frame)).value);
     const lifecycle = object(envelope["event"]);
-    if (lifecycle["kind"] !== "submission.accepted" || lifecycle["submissionId"] !== submissionId) {
+    if (lifecycle["kind"] !== "submission.started" || lifecycle["submissionId"] !== submissionId) {
       continue;
     }
-    if (lifecycle["disposition"] !== "started" || lifecycle["execution"] === null) {
-      throw new Error("accepted submission omitted its execution identity");
+    if (lifecycle["execution"] === null) {
+      throw new Error("started submission omitted its execution identity");
     }
     return {
       identity: object(envelope["identity"]),
@@ -212,11 +212,12 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
     selection.model = "mutated-model";
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
 
@@ -225,7 +226,7 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
       encodeRpcRequest("client.session.submit", "anonymous-local-submit", {
         sequenceId,
         payload: { text: prompt },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(submitted))).toMatchObject({ status: "admitted" });
@@ -289,7 +290,7 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
       encodeRpcRequest("client.session.submit", "anonymous-local-follow-up", {
         sequenceId: followupSequenceId,
         payload: { text: followupPrompt },
-        execution: executionFrom(beforeFollowup),
+        selectionRevision: beforeFollowup["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(followupSubmitted))).toMatchObject({ status: "admitted" });
@@ -332,13 +333,13 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
     const frame = reopened["frame"];
     if (typeof frame !== "string") throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(frame)).value;
-    const nextExecution = executionFrom(reopened);
+    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "anonymous-local-duplicate", {
         sequenceId,
         payload: { text: prompt },
-        execution: nextExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(duplicate))).toMatchObject({ status: "admitted" });
@@ -448,16 +449,18 @@ it("private local streaming publishes progress before completion and stops effec
     });
     local.responseMode = "json";
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const controlClient = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     stopClient = controlClient;
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
 
@@ -470,7 +473,7 @@ it("private local streaming publishes progress before completion and stops effec
       encodeRpcRequest("client.session.submit", "anonymous-local-stream-submit", {
         sequenceId: submissionId,
         payload: { text: "Read the note, then answer." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     const target = await targetPromise;
@@ -537,7 +540,7 @@ it("private local streaming publishes progress before completion and stops effec
       encodeRpcRequest("client.session.submit", "anonymous-local-stream-duplicate", {
         sequenceId: submissionId,
         payload: { text: "Read the note, then answer." },
-        execution: executionFrom(reopened),
+        selectionRevision: reopened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(duplicate))).toMatchObject({ status: "admitted" });

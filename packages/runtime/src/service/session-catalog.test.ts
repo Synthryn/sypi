@@ -17,6 +17,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import { result as rpcResult } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 function object(value: unknown): Record<string, unknown> {
@@ -63,6 +64,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
   let requestNumber = 0;
   async function connect(principal: "user" | "model" | "plugin") {
     const client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths[principal],
     });
@@ -92,7 +94,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
       const projection = object(parseControlFrame(selected.snapshotFrame).value);
       const recent = projection["recent"];
       if (!Array.isArray(recent)) throw new Error("missing ready execution");
-      const execution = object(object(object(recent.at(-1))["event"])["execution"]);
+      object(object(object(recent.at(-1))["event"])["execution"]);
       const listener: { unsubscribe?: () => void } = {};
       let timer: ReturnType<typeof setTimeout> | undefined;
       const terminal = new Promise<unknown>((resolve, reject) => {
@@ -107,7 +109,9 @@ it("private recorded-session pages preserve scope without replay", async () => {
         const submitted = await rpc(user, "client.session.submit", {
           sequenceId: `recorded-${index}`,
           payload: { text: "Record this response." },
-          execution: execution as ControlObject,
+          selectionRevision: object(rpcResult(await rpc(user, "client.runtime.open", {})))[
+            "selectionRevision"
+          ],
         });
         expect(submitted.kind === "response" && "result" in submitted).toBe(true);
         expect(object(await terminal)["status"]).toBe("completed");

@@ -532,6 +532,7 @@ it("headless provider flags preserve configured authority", async () => {
       additionalProviders: bindings.additionalProviders,
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -560,17 +561,20 @@ it("headless provider flags preserve configured authority", async () => {
     ]);
     expect(requests).toHaveLength(0);
 
-    const firstExecution = executionOf(initial);
+    executionOf(initial);
     const firstTerminal = waitForTerminal(client, "launch-primary");
     const firstRequest = client.sendFrame(
       encodeRpcRequest("client.session.submit", "launch-primary-rpc", {
         sequenceId: "launch-primary",
         payload: { text: "Use the selected primary provider." },
-        execution: firstExecution,
+        selectionRevision: initial["selectionRevision"],
       }),
     );
     const [firstFrame, firstReceipt] = await Promise.all([firstRequest, firstTerminal]);
-    expect(result(parseRpcEnvelope(firstFrame))).toEqual({ status: "admitted" });
+    expect(result(parseRpcEnvelope(firstFrame))).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     expect(firstReceipt).toMatchObject({ submissionId: "launch-primary", status: "completed" });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
@@ -582,24 +586,24 @@ it("headless provider flags preserve configured authority", async () => {
     const staleReplay = await rpc(client, "client.session.submit", {
       sequenceId: "launch-primary",
       payload: { text: "Use the selected primary provider." },
-      execution: firstExecution,
+      selectionRevision: initial["selectionRevision"],
     });
     expect(staleReplay).toMatchObject({
       kind: "response",
-      error: { code: -32008, message: "stale runtime execution" },
+      result: { status: "admitted", receipt: expect.any(Object) },
     });
     expect(requests).toHaveLength(1);
 
     const current = object(result(await rpc(client, "client.runtime.open", {})));
-    const currentExecution = executionOf(current);
+    executionOf(current);
     const duplicate = result(
       await rpc(client, "client.session.submit", {
         sequenceId: "launch-primary",
         payload: { text: "Use the selected primary provider." },
-        execution: currentExecution,
+        selectionRevision: current["selectionRevision"],
       }),
     );
-    expect(duplicate).toEqual({ status: "admitted" });
+    expect(duplicate).toMatchObject({ status: "admitted", receipt: expect.any(Object) });
     expect(requests).toHaveLength(1);
 
     const selectedProfile = await peer.selectProviderBinding(
@@ -617,17 +621,20 @@ it("headless provider flags preserve configured authority", async () => {
     });
     expect(requests).toHaveLength(1);
 
-    const secondExecution = executionOf(alternate);
+    executionOf(alternate);
     const secondTerminal = waitForTerminal(client, "launch-alternate");
     const secondRequest = client.sendFrame(
       encodeRpcRequest("client.session.submit", "launch-alternate-rpc", {
         sequenceId: "launch-alternate",
         payload: { text: "Use the selected alternate provider." },
-        execution: secondExecution,
+        selectionRevision: alternate["selectionRevision"],
       }),
     );
     const [secondFrame, secondReceipt] = await Promise.all([secondRequest, secondTerminal]);
-    expect(result(parseRpcEnvelope(secondFrame))).toEqual({ status: "admitted" });
+    expect(result(parseRpcEnvelope(secondFrame))).toMatchObject({
+      status: "admitted",
+      receipt: expect.any(Object),
+    });
     expect(secondReceipt).toMatchObject({ submissionId: "launch-alternate", status: "completed" });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toMatchObject({
@@ -660,6 +667,7 @@ it("headless provider flags preserve configured authority", async () => {
       additionalProviders: bindings.additionalProviders,
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });

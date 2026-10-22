@@ -130,6 +130,7 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     Reflect.set(selected, "apiKey", "mutated-key");
     Reflect.set(selected, "model", "mutated-model");
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -137,13 +138,13 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const firstTerminalPromise = notification(client);
     const first = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-first-submit", {
         sequenceId: "novita-first-submission",
         payload: { text: "Remember the first answer." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(first))).toMatchObject({ status: "admitted" });
@@ -151,13 +152,13 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     expect(firstTerminal.params).toMatchObject({ status: "completed", text: "Novita answer 1." });
 
     const followupOpened = object(result(await rpc(client, "client.runtime.open", {})));
-    const followupExecution = executionFrom(followupOpened);
+    executionFrom(followupOpened);
     const secondTerminalPromise = notification(client);
     const second = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-followup-submit", {
         sequenceId: "novita-followup-submission",
         payload: { text: "Use the saved conversation." },
-        execution: followupExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(second))).toMatchObject({ status: "admitted" });
@@ -258,13 +259,13 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     if (typeof replayFrame !== "string")
       throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(replayFrame)).value;
-    const duplicateExecution = executionFrom(reopened);
+    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-duplicate", {
         sequenceId: "novita-followup-submission",
         payload: { text: "Use the saved conversation." },
-        execution: duplicateExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(duplicate))).toMatchObject({ status: "admitted" });

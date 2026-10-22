@@ -358,10 +358,12 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
       grants: [{ id: "bedrock-workspace", directory: "allowed", operations: ["read", "edit"] }],
     });
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     approvalClient = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
@@ -380,14 +382,15 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     const completed = terminal(client, submissionId);
     const approvalPending = notification(client, "runtime.approval.pending");
     const usageNotice = notification(client, "runtime.session.usage");
-    const admittedExecution = executionFrom(opened);
+    executionFrom(opened);
     const submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
         sequenceId: submissionId,
         payload: { text: "Read the note, inspect the denied path, and edit the permitted note." },
-        execution: admittedExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
+    expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
     await approvalPending;
     expect(requests).toHaveLength(2);
     expect(readFileSync(allowedFile, "utf8")).toBe(initialText);
@@ -417,12 +420,12 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     });
     expect(wrongTarget).toMatchObject({
       kind: "response",
-      error: { code: -32007, message: "approval target changed" },
+      error: { code: -32007, message: "approval decision conflicts or could not commit" },
     });
     expect(readFileSync(allowedFile, "utf8")).toBe(initialText);
     await approvalPeer.decideApproval(approval, "approve");
     const submitted = parseRpcEnvelope(await submissionPromise);
-    expect(result(submitted)).toEqual({ status: "admitted" });
+    expect(result(submitted)).toMatchObject({ status: "admitted", receipt: expect.any(Object) });
     const terminalResult = await completed;
     expect(terminalResult).toMatchObject({
       submissionId,
@@ -538,6 +541,11 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     application = undefined;
     expect(containsText(stateDirectory, apiKey)).toBe(false);
   } finally {
+    if (approvalClient) {
+      const snapshot = object(result(await rpc(approvalClient, "client.runtime.open", {})));
+      if (snapshot["activeStop"])
+        await rpc(approvalClient, "client.session.stop", object(snapshot["activeStop"]));
+    }
     await client?.close().catch(() => undefined);
     await approvalClient?.close().catch(() => undefined);
     if (application) {

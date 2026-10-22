@@ -116,11 +116,12 @@ it("private CoreWeave projects preserve receipts and replay", async () => {
     Reflect.set(selected, "model", "mutated-model");
 
     client = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionFrom(opened);
+    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
 
@@ -129,7 +130,7 @@ it("private CoreWeave projects preserve receipts and replay", async () => {
       encodeRpcRequest("client.session.submit", "coreweave-submit", {
         sequenceId,
         payload: { text: prompt },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(submitted))).toMatchObject({ status: "admitted" });
@@ -192,13 +193,13 @@ it("private CoreWeave projects preserve receipts and replay", async () => {
     const frame = reopened["frame"];
     if (typeof frame !== "string") throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(frame)).value;
-    const nextExecution = executionFrom(reopened);
+    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "coreweave-duplicate", {
         sequenceId,
         payload: { text: prompt },
-        execution: nextExecution,
+        selectionRevision: opened["selectionRevision"],
       }),
     );
     expect(result(parseRpcEnvelope(duplicate))).toMatchObject({ status: "admitted" });
