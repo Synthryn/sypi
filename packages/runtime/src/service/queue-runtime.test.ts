@@ -117,11 +117,12 @@ async function fixture() {
       }
     },
   };
-  const start = async () => {
+  const start = async (commandPolicyConfigured = false) => {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory,
       provider,
+      ...(commandPolicyConfigured ? { commandPolicy: { grants: [] } } : {}),
       additionalProviders: [
         { ...provider, credentialReference: "other-credential", modelReference: "other-model" },
       ],
@@ -243,12 +244,12 @@ async function fixture() {
       expectedVersion: entry["version"],
     });
   }
-  async function reopen() {
+  async function reopen(commandPolicyConfigured = false) {
     for (const client of clients) await client.close();
     for (const gate of gates) gate?.resolve();
     await application.waitForActiveDispatches();
     await application.close();
-    await start();
+    await start(commandPolicyConfigured);
   }
   async function close() {
     for (const gate of gates) gate?.resolve();
@@ -598,6 +599,38 @@ it("explicit resume of a suspended row rehydrates its frozen selection", async (
     await f.state(a, "resume", "completed");
     expect(JSON.stringify(f.requests[1])).toContain("Frozen instructions");
     expect(JSON.stringify(f.requests[1])).not.toContain("Later instructions");
+  } finally {
+    await f.close();
+  }
+});
+
+it("enabling command policy after restart never widens a suspended admission", async () => {
+  const f = await fixture();
+  const gate = f.hold(0);
+  try {
+    let client = await f.connect("authority-free");
+    await f.submit(client, "first");
+    await gate.started;
+    await f.submit(client, "frozen-without-command");
+    await f.stop(client);
+    await f.state(client, "first", "cancelled");
+    await f.reopen(true);
+    client = await f.connect("after-policy-enabled");
+    const row = await f.row(client, "frozen-without-command");
+    expect(row["state"]).toBe("suspended");
+    await f.rpc(client, "client.queue.resume", {
+      scope: row["scope"],
+      expectedVersion: row["version"],
+    });
+    await f.state(client, "frozen-without-command", "completed");
+    expect(
+      (object(f.requests[1])["tools"] as ControlObject[]).map((tool) => tool["name"]),
+    ).not.toContain("command");
+    await f.submit(client, "new-with-command");
+    await f.state(client, "new-with-command", "completed");
+    expect(
+      (object(f.requests[2])["tools"] as ControlObject[]).map((tool) => tool["name"]),
+    ).toContain("command");
   } finally {
     await f.close();
   }

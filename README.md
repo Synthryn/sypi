@@ -1121,6 +1121,12 @@ a profile alone grants nothing. General offers file reads of `**` and file
 write/edit of `src/**`; Review offers only file reads of `**`; Planning offers
 none. Starters never grant command, network, MCP, or plugin authority.
 
+Command-tool eligibility is frozen with each durable admission. Enabling command
+policy after a restart does not expose `command` to previously queued work on
+manual Resume; newly admitted work uses the new policy. Older admissions without
+an eligibility snapshot remain command-free. Live grant revocation can still
+narrow admitted authority.
+
 MCP approval controls retire when the runtime reports resolution (including a
 decision from another client) or the owning request terminates. If a decision
 response is lost, the UI reloads runtime consent offers before enabling fresh

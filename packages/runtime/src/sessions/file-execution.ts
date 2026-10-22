@@ -39,6 +39,7 @@ export type RuntimeFileExecutionResult =
       readonly tools: ManagedFileToolPort;
       readonly execution: ManagedFileExecution;
       readonly grantAuthority?: AuthoritySnapshot;
+      readonly commandAuthorityAvailable?: boolean;
       readonly skillInstructions: RuntimeSkillInstructions;
       readonly skillResources?: ManagedFileToolPort["skillResources"];
     }
@@ -281,6 +282,8 @@ interface FrozenFileSelection {
   readonly pluginPackages?: readonly string[];
   readonly workspaceIdentity: string | null;
   readonly grantAuthority?: AuthoritySnapshot;
+  // Absent in older v5 records: never infer authority from restart configuration.
+  readonly commandAuthorityAvailable?: boolean;
   readonly policy: ManagedFileUserPolicy;
   readonly selection: {
     readonly selectedSkillIds: readonly string[];
@@ -336,6 +339,7 @@ export class RuntimeFileExecutionOwner {
     readonly skillSettings?: SkillSettingsStore;
     readonly workspaceIdentity?: string;
     readonly grants?: GrantEnforcement;
+    readonly commandPolicyConfigured?: boolean;
     /** Checks credential/provider/model references against current availability, never resolves replacements. */
     readonly checkResumeBindings?: (profile: ProfileAdmissionSnapshot) => Promise<boolean>;
   }) {
@@ -406,6 +410,16 @@ export class RuntimeFileExecutionOwner {
           workspaceRoot: this.#workspaceRoot,
           workspaceIdentity: this.#workspaceIdentity ?? null,
           ...(authority ? { grantAuthority: authority } : {}),
+          commandAuthorityAvailable:
+            input.commandPolicyConfigured === true ||
+            authority?.grants.some(
+              (grant) =>
+                grant.profileId === profile.profile.profileId &&
+                grant.status === "active" &&
+                grant.selector.family === "command" &&
+                (grant.scope.kind === "all-workspaces" ||
+                  grant.scope.workspaceId === this.#workspaceIdentity),
+            ) === true,
           executionIdentity: Object.freeze({
             profileId: profile.profile.profileId,
             runId: randomUUID(),
@@ -700,6 +714,7 @@ export class RuntimeFileExecutionOwner {
           tools,
           execution,
           ...(frozen?.grantAuthority ? { grantAuthority: frozen.grantAuthority } : {}),
+          commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
           skillInstructions,
           ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
         });
