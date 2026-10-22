@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { downloadBundle } from "./ci-bundle.mjs";
 
@@ -190,12 +191,146 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
       false,
     );
   }
+  const selections = forgejo.jobs.package.steps.filter((step) =>
+    step.run?.startsWith("node scripts/test.mjs "),
+  );
+  assert.equal(selections.length, 4);
+  for (const step of selections) {
+    assert.match(step.run, /--process-scope group/u);
+    assert.match(step.run, /--deadline-ms 120000/u);
+    assert.match(step.run, /--external-inputs "\$RUNNER_TEMP\/sypi-vitest-inputs.json"/u);
+  }
   assert.ok(findNamed(forgejo, "package", "prepare clean pinned dependencies").run);
   assert.equal(
     findNamed(forgejo, "package", "hold master pending approved staging identity and smoke inputs")
       .if,
     "needs.check.outputs.tier == 'master'",
   );
+});
+
+test("prepared ordinary closure excludes bundled dependencies and native artifacts", async () => {
+  const workflow = createRequire(import.meta.url)("yaml").parse(
+    readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  );
+  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-inputs-"));
+  async function file(path, content = "export {};") {
+    await mkdir(dirname(join(directory, path)), { recursive: true });
+    await writeFile(join(directory, path), content);
+  }
+  try {
+    await file("node_modules/vitest/dist/index.js");
+    for (const name of [
+      "yaml",
+      "eventsource-parser",
+      "tar",
+      "@isaacs/fs-minipass",
+      "chownr",
+      "minipass",
+      "minizlib",
+      "yallist",
+    ]) {
+      await file(`node_modules/${name}/index.js`);
+      await file(`node_modules/${name}/package.json`, "{}");
+      await file(`node_modules/${name}/unused.node`, "native");
+    }
+    const installed = "plugins/notifications/node_modules/sypi";
+    await file(`${installed}/package.json`, "{}");
+    for (const name of ["protocol", "host", "contributions"])
+      await file(`${installed}/dist/packages/plugin-sdk/src/${name}.js`);
+    for (const name of [
+      "session-contract",
+      "public-session-contract",
+      "rpc-envelope",
+      "plugin-host-contract",
+      "plugin-hooks-contract",
+      "plugin-contribution-contract",
+      "plugin-contribution-snapshot",
+    ])
+      await file(`${installed}/dist/packages/protocol/src/${name}.js`);
+    await file(`${installed}/node_modules/@sytui/host-node/dist/native/sytui-napi.node`, "native");
+    for (let index = 0; index < 5001; index++)
+      await file(`${installed}/node_modules/unrelated/${index}.js`);
+    await file("plugins/notifications/dist/main.js");
+    await file("plugins/notifications/dist/main.js.map", "{}");
+    const result = spawnSync(
+      "bash",
+      ["-euc", findNamed(workflow, "package", "prepare the selected runner input").run],
+      {
+        cwd: directory,
+        env: { ...process.env, RUNNER_TEMP: directory },
+        encoding: "utf8",
+        timeout: 30000,
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const inputs = JSON.parse(await readFile(join(directory, "sypi-vitest-inputs.json"), "utf8"));
+    assert.ok(inputs.length > 0 && inputs.length <= 5000);
+    assert.equal(new Set(inputs.map(({ id }) => id)).size, inputs.length);
+    assert.ok(inputs.some(({ id }) => id.endsWith("/plugin-sdk/src/protocol.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/notifications/dist/main.js")));
+    for (const input of inputs) {
+      assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
+      assert.equal(
+        input.sha256,
+        createHash("sha256")
+          .update(await readFile(input.id))
+          .digest("hex"),
+      );
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("native shard checker requires one passing case and rejects empty or skipped selection", () => {
+  const workflow = createRequire(import.meta.url)("yaml").parse(
+    readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  );
+  const run = findNamed(workflow, "package", "run emitted plugin and grants native cases").run;
+  assert.match(run, /set -euo pipefail/u);
+  assert.match(run, /--test-reporter=tap/u);
+  const checker = run.match(/\| node -e '([\s\S]*?)'/u)[1];
+  const summary = { tests: 1, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+  const namedCase = "# Subtest: selected case\nok 1 - selected case\n";
+  for (const [changes, expected] of [
+    [{}, 0],
+    [{ tests: 0, pass: 0 }, 1],
+    [{ tests: 1, pass: 0, skipped: 1 }, 1],
+    [{ tests: 2, pass: 2 }, 1],
+    [{ pass: 0, fail: 1 }, 1],
+    [{ pass: 0, cancelled: 1 }, 1],
+    [{ pass: 0, todo: 1 }, 1],
+  ]) {
+    const output =
+      namedCase +
+      Object.entries({ ...summary, ...changes })
+        .map(([key, value]) => `# ${key} ${value}\n`)
+        .join("");
+    const result = spawnSync(process.execPath, ["-e", checker, "selected case"], {
+      input: output,
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(result.status, expected, result.stderr);
+    assert.equal(result.stdout, output);
+  }
+  const passingSummary = Object.entries(summary)
+    .map(([key, value]) => `# ${key} ${value}\n`)
+    .join("");
+  for (const output of [
+    "",
+    "# tests 1\n# pass 1\n",
+    "# tests 0\n# tests 1\n",
+    "1..0\n# Subtest: fixture.js\nok 1 - fixture.js\n" + passingSummary,
+    namedCase + passingSummary + "# tests 1\n",
+  ]) {
+    const result = spawnSync(process.execPath, ["-e", checker, "selected case"], {
+      input: output,
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(result.status, 1);
+  }
 });
 
 test("Forgejo PR concurrency groups do not collide after a cross-base retarget", () => {

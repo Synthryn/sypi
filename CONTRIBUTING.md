@@ -45,6 +45,13 @@ literal selection or broaden a failed/unavailable selection into a suite run.
 Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
 unselected neighbouring files are not discovered.
 
+Linux qualification prepares an ordinary JS/JSON closure for the selected tests,
+including only the notifications SDK's required generated modules, not the installed
+application's bundled dependencies or native addons. Keep this closure within the
+runner's 5000-input bound; native artifacts remain on the named direct runner route.
+Each emitted native shard must report exactly one passing case with no failures,
+cancellations, skips or todos; a zero-exit unmatched name pattern is not a pass.
+
 Runtime child-process tests import checkout `.ts` sources using
 `new URL(relativePath, import.meta.url)` and Node's `--experimental-strip-types`,
 as in `packages/runtime/src/main.test.ts`. FIFO originals regressions use this
