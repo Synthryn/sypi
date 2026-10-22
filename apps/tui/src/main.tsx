@@ -36,6 +36,7 @@ import { createClientWorkspace, stopContinueKeymap } from "./app/client-app.tsx"
 import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
   parsePresentationArguments,
+  prepareMinimalPresentation,
   selectPresentation,
   type PresentationMode,
 } from "./presentation/select.ts";
@@ -647,6 +648,7 @@ export async function runPrivateNativeApplication(
   options: PrivateNativeApplicationOptions,
 ): Promise<unknown> {
   const presentationMode = options.presentation ?? "full";
+  if (presentationMode === "minimal") await prepareMinimalPresentation();
   const presentation = selectPresentation(presentationMode);
   let runtime: PrivateRuntimeApplication | undefined;
   let socketPath: string;

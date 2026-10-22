@@ -1073,6 +1073,23 @@ test("one private package launches either selected SyTUI presentation", async ()
     async function launchInstalledPresentation(mode, submitKey) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
+      const moduleLog = join(scratch, `modules-${mode}-${submitKey ?? "enter"}.jsonl`);
+      const moduleHook = join(scratch, "record-react-loads.mjs");
+      writeFileSync(
+        moduleHook,
+        `import { register } from "node:module";
+register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
+  import { appendFileSync } from "node:fs";
+  export async function load(url, context, nextLoad) {
+    const dependency = new URL(url).pathname.split("/node_modules/").at(-1);
+    const name = ["@sytui/react", "react", "react-reconciler"].find(
+      (name) => dependency.startsWith(name + "/"),
+    );
+    if (name) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(name) + "\\n");
+    return nextLoad(url, context);
+  }
+`)}));`,
+      );
       const command = [
         join(binDirectory, "sypi"),
         "--socket-path",
@@ -1084,7 +1101,10 @@ test("one private package launches either selected SyTUI presentation", async ()
       ];
       const uiProcess = spawn("python3", ["-c", ptySupervisor, ...command], {
         cwd: physicalWorkspaceDirectory,
-        env: installEnvironment,
+        env: {
+          ...installEnvironment,
+          NODE_OPTIONS: `${installEnvironment.NODE_OPTIONS} --import=${pathToFileURL(moduleHook).href}`,
+        },
         stdio: ["pipe", "pipe", "pipe"],
       });
       const ptyLineReader = createInterface({ input: uiProcess.stderr });
@@ -1252,6 +1272,16 @@ test("one private package launches either selected SyTUI presentation", async ()
         cleanupIncomplete,
         false,
         `owned client processes remain; preserving ${scratch}`,
+      );
+      const loadedReactPackages = existsSync(moduleLog)
+        ? [
+            ...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse)),
+          ].toSorted()
+        : [];
+      assert.deepEqual(
+        loadedReactPackages,
+        mode === "minimal" ? ["@sytui/react", "react", "react-reconciler"] : [],
+        `${mode} must load only its selected presentation runtime`,
       );
     }
 

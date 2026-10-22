@@ -8,6 +8,14 @@ import { createRoot } from "@sytui/react";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
+import { prepareMinimalPresentation, selectPresentation } from "../presentation/select.ts";
+
+assert.throws(() => selectPresentation("minimal"), /await prepareMinimalPresentation/u);
+assert.throws(
+  () => createRuntimeClientShell(snapshot(), async () => {}, false, undefined, "minimal"),
+  /await prepareMinimalPresentation/u,
+);
+await prepareMinimalPresentation();
 
 function snapshot(content = "Runtime-owned answer"): RuntimeClientSnapshot {
   const result = replayEventProjection(

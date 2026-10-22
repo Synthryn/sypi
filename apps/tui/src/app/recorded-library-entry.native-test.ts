@@ -16,6 +16,9 @@ import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 function capture(profileId = "work") {
   const identity = {

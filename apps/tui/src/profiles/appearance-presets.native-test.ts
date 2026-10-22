@@ -21,7 +21,13 @@ import {
 } from "../../../../packages/runtime/src/service/application.ts";
 import { FULL_PALETTE, LIGHT_PALETTE } from "../presentation/full.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
-import { selectPresentation, type PresentationMode } from "../presentation/select.ts";
+import {
+  prepareMinimalPresentation,
+  selectPresentation,
+  type PresentationMode,
+} from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

@@ -1,6 +1,9 @@
 import type { UIElement, UIViewport } from "sytui";
 import { renderFullPresentation } from "./full.tsx";
-import { renderMinimalPresentation } from "./minimal.tsx";
+import type * as MinimalPresentation from "./minimal.tsx";
+import type * as MinimalComposer from "../composer/minimal-composer.tsx";
+import type * as MinimalNavigation from "../transcript/minimal-navigation.tsx";
+import type * as MinimalShell from "../shell/minimal-shell.tsx";
 
 export type PresentationMode = "full" | "minimal";
 export type WorkspaceView = "session" | "profiles" | "approval";
@@ -101,6 +104,35 @@ export interface WorkspacePresentationFrame {
 
 export type WorkspacePresentation = (frame: WorkspacePresentationFrame) => UIElement;
 
+type MinimalModules = typeof MinimalPresentation &
+  typeof MinimalComposer &
+  typeof MinimalNavigation &
+  typeof MinimalShell;
+
+let minimalModules: MinimalModules | undefined;
+let minimalPreparation: Promise<void> | undefined;
+
+/** Prepare the optional React runtime before creating a synchronous Minimal workspace. */
+export function prepareMinimalPresentation(): Promise<void> {
+  return (minimalPreparation ??= Promise.all([
+    import("./minimal.tsx"),
+    import("../composer/minimal-composer.tsx"),
+    import("../transcript/minimal-navigation.tsx"),
+    import("../shell/minimal-shell.tsx"),
+  ]).then(([presentation, composer, transcript, shell]) => {
+    minimalModules = { ...presentation, ...composer, ...transcript, ...shell };
+    return undefined;
+  }));
+}
+
+export function preparedMinimalPresentation(): MinimalModules {
+  if (!minimalModules)
+    throw new Error(
+      "Minimal presentation is not prepared; await prepareMinimalPresentation() first",
+    );
+  return minimalModules;
+}
+
 export function parsePresentationArguments(args: readonly string[]): PresentationMode {
   let selected: PresentationMode | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -122,7 +154,7 @@ export function selectPresentation(mode: PresentationMode): WorkspacePresentatio
     case "full":
       return renderFullPresentation;
     case "minimal":
-      return renderMinimalPresentation;
+      return preparedMinimalPresentation().renderMinimalPresentation;
     default:
       throw new Error(`unsupported SyPi presentation: ${String(mode)}`);
   }

@@ -6,6 +6,9 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 const identity = {
   runtimeId: "search-runtime",

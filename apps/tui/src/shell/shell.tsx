@@ -28,13 +28,11 @@ import { selectSidebarModules } from "./sidebar-layout.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
 import { createTranscriptNavigation } from "../transcript/navigation.tsx";
-import { createMinimalComposer } from "../composer/minimal-composer.tsx";
-import { createMinimalTranscriptNavigation } from "../transcript/minimal-navigation.tsx";
-import { createMinimalShell } from "./minimal-shell.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
   appearanceTextColor,
   displayAppearanceText,
+  preparedMinimalPresentation,
   type PresentationPalette,
 } from "../presentation/select.ts";
 
@@ -126,6 +124,7 @@ export function createRuntimeClientShell(
     row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
   ) => Promise<void>,
 ) {
+  const minimalModules = presentation === "minimal" ? preparedMinimalPresentation() : undefined;
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
   let lastDraftValue = draft.snapshot.value;
@@ -136,10 +135,9 @@ export function createRuntimeClientShell(
     }
   });
   let snapshot = initial;
-  const transcript =
-    presentation === "minimal"
-      ? createMinimalTranscriptNavigation(initial)
-      : createTranscriptNavigation(initial);
+  const transcript = minimalModules
+    ? minimalModules.createMinimalTranscriptNavigation(initial)
+    : createTranscriptNavigation(initial);
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
@@ -167,8 +165,7 @@ export function createRuntimeClientShell(
   let pendingAdmission:
     | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
     | undefined;
-  const composerFactory =
-    presentation === "minimal" ? createMinimalComposer : createMultilineComposer;
+  const composerFactory = minimalModules?.createMinimalComposer ?? createMultilineComposer;
   const composer = composerFactory({
     controller: draft,
     height: 3,
@@ -220,8 +217,8 @@ export function createRuntimeClientShell(
   }
 
   const minimal =
-    "Component" in composer && "Component" in transcript
-      ? createMinimalShell(
+    minimalModules && "Component" in composer && "Component" in transcript
+      ? minimalModules.createMinimalShell(
           () => {
             const selectedPalette = getPalette();
             const execution = activeExecution(snapshot.projection);

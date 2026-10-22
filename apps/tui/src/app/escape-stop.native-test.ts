@@ -12,8 +12,10 @@ import type {
   PrivateRuntimeCommandApproval,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
-import type { PresentationMode } from "../presentation/select.ts";
+import { prepareMinimalPresentation, type PresentationMode } from "../presentation/select.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+
+await prepareMinimalPresentation();
 
 const identity = {
   runtimeId: "runtime-escape",

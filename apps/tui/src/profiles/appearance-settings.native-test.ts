@@ -23,7 +23,13 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
-import { selectPresentation, type PresentationMode } from "../presentation/select.ts";
+import {
+  prepareMinimalPresentation,
+  selectPresentation,
+  type PresentationMode,
+} from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 function createProfileLoadReadiness(peer: RemoteProfilePeer) {
   const loaded = new Set<string>();

@@ -17,6 +17,9 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { SidebarLayoutV1 } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 const viewports = [
   { columns: 120, rows: 40 },

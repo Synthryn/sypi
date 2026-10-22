@@ -6,6 +6,7 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
 import {
   encodeRpcNotification,
   parseRpcEnvelope,
@@ -15,6 +16,8 @@ import {
   type RuntimeClientSnapshot,
   type RuntimeClientAdmissionUncertain,
 } from "../shell/shell.tsx";
+
+await prepareMinimalPresentation();
 
 const execution = {
   profileId: "profile-work",

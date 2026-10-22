@@ -55,6 +55,10 @@ the same submission and transcript-navigation state logic. Native controllers
 still own focus, editing and scrolling. React commits and navigation preserve
 the draft and the selected captured-entry anchor. Escape keeps its existing
 modal-first, targeted Stop behavior.
+The React runtime is loaded only when Minimal is selected; Full does not load
+React. Programmatic Minimal workspace callers must await
+`prepareMinimalPresentation()` before calling the synchronous presentation or
+shell factories; unprepared Minimal construction throws.
 
 The legacy workspace toolbar and non-session destinations remain outside the
 React tree through an isolated presentation compatibility boundary; this does

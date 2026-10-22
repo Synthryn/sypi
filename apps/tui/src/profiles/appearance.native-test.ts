@@ -21,9 +21,11 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { FULL_PALETTE, LIGHT_PALETTE } from "../presentation/full.tsx";
-import { selectPresentation } from "../presentation/select.ts";
+import { selectPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createProfileEditor } from "./editor.tsx";
+
+await prepareMinimalPresentation();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

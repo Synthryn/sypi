@@ -32,8 +32,11 @@ import {
 } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application.ts";
+
+await prepareMinimalPresentation();
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
