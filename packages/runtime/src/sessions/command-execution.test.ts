@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import { createGrantService, commandConsentSelectors } from "../service/grants.ts";
+import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -1401,3 +1405,196 @@ it("admitted command modes bind decisions and execution", async () => {
     }
   }
 }, 30_000);
+
+it("revocation fences queued command and changed argv beside an allowed exact command", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-consent-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(workspace);
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const service = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
+  });
+  const execution = { profileId, runId: "seed", generation: "g", configRevision: "config" };
+  const argv = ["-e", "require('node:fs').appendFileSync('effect.txt','allowed\\n')"];
+  const selector = commandConsentSelectors(
+    { executable: node, argv, cwd: workspace, environment: {} },
+    workspace,
+  )[0];
+  try {
+    assert.ok(selector, "exact selector missing");
+    await grantConsent(service, execution, { binding: "seed" }, selector);
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      profiles: catalog(),
+      journal,
+      grants: service.enforcement,
+      policy: { grants: [] },
+      owner: privateToolOwner(),
+    });
+    const admit = async (id: string) => {
+      const result = await runtime.submit({
+        scope: { identity, clientId: "client", submissionId: id },
+        profileId,
+        message: { text: "run exact command" },
+      });
+      if (result.status !== "admitted") throw new Error("command admission failed");
+      return startAdmitted(journal, result);
+    };
+    const allowed = await admit("allowed");
+    const queued = await admit("queued");
+    const owner = new RuntimeCommandExecutionOwner({
+      workspaceRoot: workspace,
+      originalsDirectory: join(temporary, "originals"),
+    });
+    let prompts = 0;
+    const executor = owner.createTurnExecutor({
+      admitted: allowed,
+      journal,
+      approval: { mode: "always-ask" },
+      grants: service.enforcement,
+      requestUserApproval: (request) => {
+        prompts++;
+        return { status: "denied", binding: request.bindings.decision };
+      },
+    });
+    assert.equal(
+      (
+        await executor.execute({
+          call: {
+            ...argsFor({ executable: node, argv, why: "Exact permitted command" }),
+            callId: "allowed",
+          },
+          requestId: "r1",
+        })
+      ).status,
+      "completed",
+    );
+    assert.equal(prompts, 0);
+    assert.equal(
+      (
+        await executor.execute({
+          call: {
+            ...argsFor({ executable: node, argv: [...argv, "changed"], why: "Changed argv" }),
+            callId: "changed",
+          },
+          requestId: "r2",
+        })
+      ).status,
+      "denied",
+    );
+    assert.equal(prompts, 1);
+    const queuedExecutor = owner.createTurnExecutor({
+      admitted: queued,
+      journal,
+      approval: { mode: "approve-all" },
+      grants: service.enforcement,
+      requestUserApproval: () => {
+        throw new Error("revoked queued work cannot ask");
+      },
+    });
+    const authority = await service.read(profileId);
+    const grant = authority.grants[0];
+    assert.ok(grant, "persistent command grant missing");
+    const revoking = service.revoke({
+      profileId,
+      incarnation: authority.incarnation,
+      expectedEpoch: authority.epoch,
+      grantId: grant.id,
+      expectedRevision: grant.revision,
+      revokedAt: "2026-10-22",
+    });
+    assert.equal(
+      (
+        await queuedExecutor.execute({
+          call: {
+            ...argsFor({ executable: node, argv, why: "Queued exact command" }),
+            callId: "queued",
+          },
+          requestId: "r3",
+        })
+      ).status,
+      "denied",
+    );
+    await revoking;
+    assert.equal(readFileSync(join(workspace, "effect.txt"), "utf8"), "allowed\n");
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("legacy configured grant requires explicit profile migration and stays revoked after restart", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-legacy-grant-"));
+  const workspace = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "state");
+  mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const options = {
+    stateDirectory,
+    workspaceDirectory: workspace,
+    commandPolicy: { grants: [{ id: "legacy-node", executable: node, directory: "." }] },
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  let connection: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication(options);
+    connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    let peer = createRemoteProfilePeer(connection);
+    await peer.openWorkspace();
+    const profile = await peer.createProfile("Migration owner");
+    assert.equal(profile.status, "created");
+    if (profile.status !== "created") throw new Error("profile creation failed");
+    const destination = profile.profile.id;
+    const before = await peer.listProfileGrants(destination);
+    assert.equal(before.grants.length, 0);
+    assert.equal(before.legacySources[0]?.status, "configured");
+    const selector = {
+      family: "command" as const,
+      executable: node,
+      cwd: { kind: "exact" as const, path: "." },
+      environmentDigest: createHash("sha256").update(JSON.stringify([])).digest("hex"),
+      mode: "exact" as const,
+      argv: ["--version"],
+    };
+    const migrated = await peer.migrateLegacyCommandGrant(
+      before,
+      "legacy-node",
+      selector,
+      { kind: "workspace", workspaceId: realpathSync(workspace) },
+      false,
+    );
+    assert.equal(migrated.grants.length, 1);
+    assert.equal(migrated.legacySources[0]?.status, "migrated");
+    await peer.selectProfile(destination);
+    await peer.setCommandApprovalMode("auto-approve");
+    const active = migrated.grants[0];
+    assert.ok(active, "migrated grant missing");
+    const revoked = await peer.revokeProfileGrant(migrated, active);
+    assert.equal(revoked.grants[0]?.status, "revoked");
+    await connection.close();
+    connection = undefined;
+    await application.close();
+    application = await startPrivateRuntimeApplication(options);
+    connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    peer = createRemoteProfilePeer(connection);
+    await peer.openWorkspace();
+    const reopened = await peer.listProfileGrants(destination);
+    assert.equal(reopened.grants[0]?.status, "revoked");
+    assert.equal(reopened.legacySources[0]?.status, "migrated");
+    await peer.selectProfile(destination);
+    assert.equal((await peer.getCommandState()).settings.mode, "auto-approve");
+    assert.equal((await peer.getCommandState()).settings.grants[0]?.revoked, true);
+  } finally {
+    await connection?.close();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

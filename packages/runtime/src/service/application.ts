@@ -6,6 +6,11 @@ import {
   GRANT_ROUTES,
 } from "./grants.ts";
 import type { CommandAction } from "../commands/command-review.ts";
+import {
+  validateGrantSelector,
+  type GrantSelector,
+  type GrantScope,
+} from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
@@ -2464,11 +2469,15 @@ export async function startPrivateRuntimeApplication(
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
+  const legacyProfileId = `legacy-command:${digest(workspaceIdentity)}`;
   const grantService = createGrantService({
     store: journal.grants,
     workspaceId: workspaceIdentity,
+    legacyProfileId,
     notify: (method, value) => notify(fanout, method, value),
     fence: (profileId) => {
+      for (const active of activeTurns.values())
+        if (active.execution.profileId === profileId) active.controller.abort();
       for (const entry of approvalRecords.values()) {
         if (!entry.receipt && entry.execution.profileId === profileId) entry.settle("denied");
       }
@@ -2540,6 +2549,25 @@ export async function startPrivateRuntimeApplication(
     originalsDirectory: join(stateDirectory, "originals"),
     ...(options.commandPolicy === undefined ? {} : { policy: options.commandPolicy }),
   });
+  const legacySources = (await journal.grants.read(legacyProfileId)).legacySources;
+  for (const grant of commandExecution.settingsSummary({}).grants) {
+    const old = legacySources.find((source) => source.sourceId === grant.id);
+    if (!old)
+      await journal.grants.recordLegacy(legacyProfileId, {
+        sourceId: grant.id,
+        executable: grant.executable,
+        directory: grant.directory,
+        requireUserApproval: grant.requireUserApproval,
+        status: "configured",
+      });
+    else if (
+      old.executable !== grant.executable ||
+      old.directory !== grant.directory ||
+      old.requireUserApproval !== grant.requireUserApproval
+    )
+      throw new Error("legacy configured command source changed; choose a new source id");
+    else if (old.status !== "configured") commandExecution.revokeGrant(grant.id);
+  }
   const commandModes = new Map<string, RuntimeCommandApprovalOptions["mode"]>();
   for (const profile of profileCatalog.listProfiles()) {
     const authority = await journal.grants.read(profile.id);
@@ -3103,6 +3131,7 @@ export async function startPrivateRuntimeApplication(
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
       "client.runtime.open",
+      "client.command.grant.migrate",
       "client.command.invoke",
       "client.contributions.snapshot",
       "client.session.subscribe",
@@ -4992,6 +5021,74 @@ export async function startPrivateRuntimeApplication(
           notify(sendFrame, "runtime.command.settings.changed", { settings });
           return response(call, { settings });
         }
+        case "client.command.grant.migrate": {
+          const params = objectParams(call.params, [
+            "profileId",
+            "sourceId",
+            "selector",
+            "scope",
+            "incarnation",
+            "expectedEpoch",
+            "highRiskConfirmed",
+          ]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["sourceId"]) ||
+            !identifier(params["incarnation"]) ||
+            !Number.isSafeInteger(params["expectedEpoch"]) ||
+            typeof params["highRiskConfirmed"] !== "boolean"
+          )
+            return rpcError(call, -32602, "invalid legacy migration selection");
+          const profile = profileCatalog.loadProfile(params["profileId"]);
+          if (profile?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const selector = params["selector"] as unknown as GrantSelector;
+          const scope = params["scope"] as unknown as GrantScope;
+          try {
+            validateGrantSelector(selector, scope);
+            if (
+              selector.family !== "command" ||
+              (scope.kind === "workspace" && scope.workspaceId !== workspaceIdentity) ||
+              ((scope.kind === "all-workspaces" || selector.mode !== "exact") &&
+                !params["highRiskConfirmed"])
+            )
+              throw new Error("migration selector or risk changed");
+            const approvalId = randomUUID();
+            await journal.grants.migrate({
+              legacyProfileId,
+              sourceId: params["sourceId"],
+              choice: scope.kind,
+              createdAt: new Date().toISOString(),
+              offer: {
+                approvalId,
+                consentId: randomUUID(),
+                profileId: params["profileId"],
+                workspaceId: workspaceIdentity,
+                incarnation: params["incarnation"],
+                expectedEpoch: params["expectedEpoch"] as number,
+                userOrigin: "private-local-user-settings",
+                executionId: approvalId,
+                configRevision: profile.definition.revision,
+                operationDigest: digest(JSON.stringify(selector)),
+                riskRevision: approvalId,
+                scope,
+                selector,
+                grantId: randomUUID(),
+                highRiskConfirmed: params["highRiskConfirmed"],
+              },
+            });
+            commandExecution.revokeGrant(params["sourceId"]);
+            const authority = await grantService.read(params["profileId"]);
+            notify(fanout, "runtime.grants.changed", {
+              profileId: params["profileId"],
+              ...authority,
+            });
+            return response(call, { profileId: params["profileId"], ...authority });
+          } catch {
+            return rpcError(call, -32007, "legacy migration changed or could not commit");
+          }
+        }
         case "client.command.grant.revoke": {
           const params = objectParams(call.params, ["grantId"]);
           const grantId = params?.["grantId"];
@@ -5002,6 +5099,11 @@ export async function startPrivateRuntimeApplication(
           const grant = before.grants.find((candidate) => candidate.id === grantId);
           if (!grant) return rpcError(call, -32004, "command grant is unavailable");
           if (!grant.revoked) commandExecution.revokeGrant(grantId);
+          const source = (await journal.grants.read(legacyProfileId)).legacySources.find(
+            (candidate) => candidate.sourceId === grantId,
+          );
+          if (source?.status === "configured")
+            await journal.grants.recordLegacy(legacyProfileId, { ...source, status: "revoked" });
           await serializeQueue(async () => {
             for (const [approvalId, pending] of pendingCommandApprovals) {
               if (pending.request.grantId !== grantId) continue;

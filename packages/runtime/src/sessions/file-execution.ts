@@ -127,6 +127,7 @@ async function captureSkillInstructions(input: {
   readonly selectedSkillIds: readonly string[];
   readonly policy: ManagedFileUserPolicy;
   readonly owner: ManagedFileOwnerPort;
+  readonly canRead?: (path: string) => boolean;
 }): Promise<CapturedSkillInstructions> {
   const ids = [...new Set(input.selectedSkillIds)];
   if (ids.length === 0) {
@@ -170,6 +171,7 @@ async function captureSkillInstructions(input: {
       readonly inspection: Extract<SkillDocumentInspection, { status: "available" }>;
     }[] = [];
     for (const grant of readGrants) {
+      if (input.canRead && !input.canRead(skillPath(grant.directory, skillId))) continue;
       const inspection = await inspectSkillDocument(join(workspaceRoot, grant.directory), skillId);
       if (inspection.status === "unsafe") return unavailableSkillInstructions();
       if (inspection.status === "available") candidates.push({ grant, inspection });
@@ -378,6 +380,7 @@ export class RuntimeFileExecutionOwner {
           profile,
           ...(skillSettingsSnapshot === undefined ? {} : { skillSettingsSnapshot }),
         });
+        const authority = await this.#grants?.capture(profile.profile.profileId);
         const captured =
           selection.disabledSkillIds.length > 0
             ? unavailableSkillInstructions()
@@ -386,13 +389,23 @@ export class RuntimeFileExecutionOwner {
                 selectedSkillIds: selection.selectedSkillIds,
                 policy: this.#policy,
                 owner: this.#owner,
+                ...(this.#grants && authority
+                  ? {
+                      canRead: (path: string) =>
+                        this.#grants?.match(profile.profile.profileId, authority, {
+                          family: "file",
+                          operation: "read",
+                          path,
+                        }) !== undefined,
+                    }
+                  : {}),
               });
+        if (authority && !this.#grants?.current(profile.profile.profileId, authority))
+          throw new Error("profile authority changed during file admission");
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#workspaceRoot,
           workspaceIdentity: this.#workspaceIdentity ?? null,
-          ...(this.#grants
-            ? { grantAuthority: await this.#grants.capture(profile.profile.profileId) }
-            : {}),
+          ...(authority ? { grantAuthority: authority } : {}),
           executionIdentity: Object.freeze({
             profileId: profile.profile.profileId,
             runId: randomUUID(),
@@ -524,6 +537,13 @@ export class RuntimeFileExecutionOwner {
     const frozen = admission.frozenSelection?.execution as unknown as
       | FrozenFileSelection
       | undefined;
+    if (this.#grants && !frozen?.grantAuthority) {
+      admission.generationLease?.release();
+      return Promise.resolve({
+        status: "invalid",
+        error: "admitted grant authority is unavailable",
+      });
+    }
     const retained = admission.generationLease?.generation;
     const generations =
       typeof this.#generations === "function" ? this.#generations() : this.#generations;
@@ -599,6 +619,12 @@ export class RuntimeFileExecutionOwner {
               skills: frozen.skills,
               hasCurrentAuthority: () => {
                 try {
+                  if (
+                    this.#grants &&
+                    (!frozen.grantAuthority ||
+                      !this.#grants.current(execution.profileId, frozen.grantAuthority))
+                  )
+                    return false;
                   for (const skill of frozen.skills) {
                     const revoked: unknown = this.#owner.isRevokedNow(skill.source.grantId);
                     if (revoked !== false) return false;
@@ -615,6 +641,12 @@ export class RuntimeFileExecutionOwner {
                     const revokedNow: unknown = this.#owner.isRevokedNow(skill.source.grantId);
                     if (revoked !== false || revokedNow !== false) return false;
                   }
+                  if (
+                    this.#grants &&
+                    (!frozen.grantAuthority ||
+                      !this.#grants.current(execution.profileId, frozen.grantAuthority))
+                  )
+                    return false;
                   return frozen.skillStatus === "ready";
                 } catch {
                   return false;

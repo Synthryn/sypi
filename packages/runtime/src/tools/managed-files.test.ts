@@ -17,6 +17,8 @@ import {
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
 } from "./managed-files.ts";
+import { createGrantService } from "../service/grants.ts";
+import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
 
 it("runtime file tools enforce user grants and preserve stale edits", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-managed-files-"));
@@ -561,6 +563,161 @@ it("managed read ranges preserve whole-read and edit authority", async () => {
       }),
     ).resolves.toMatchObject({ status: "completed", text: "r" });
     expect(readFileSync(join(workspace, "private.txt"), "utf8")).toBe("private sentinel");
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("once and persistent file consent preserve revision and path boundaries after revocation", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-file-consent-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, "notes.txt"), "original");
+  writeFileSync(join(temporary, "outside.txt"), "private");
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const scope: JournalScope = {
+    identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
+    clientId: "c",
+    submissionId: "files",
+  };
+  const execution = {
+    profileId: "original-profile",
+    runId: "run",
+    generation: "g",
+    configRevision: "config",
+  };
+  const service = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
+  });
+  let reads = 0;
+  let writes = 0;
+  const owner: ManagedFileOwnerPort = {
+    isRevoked: () => false,
+    isRevokedNow: () => false,
+    requestEdit: async () => undefined,
+    requestRead: async (request) => {
+      reads++;
+      if (reads > 1) return undefined;
+      return {
+        approvalId: await grantConsent(
+          service,
+          execution,
+          request,
+          {
+            family: "file",
+            operations: ["read"],
+            resource: { kind: "exact", path: request.path },
+          },
+          "allow-once",
+        ),
+      };
+    },
+    requestWrite: async (request) => {
+      writes++;
+      return {
+        approvalBinding: request.approvalBinding,
+        approvalId: await grantConsent(service, execution, request, {
+          family: "file",
+          operations: ["write"],
+          resource: { kind: "exact", path: request.path },
+        }),
+      };
+    },
+  };
+  const make = async () =>
+    createManagedFileTools({
+      root: workspace,
+      execution,
+      scope,
+      journal,
+      owner,
+      policy: {
+        grants: [{ id: "ceiling", directory: ".", operations: ["read", "write", "edit"] }],
+      },
+      consent: {
+        enforcement: service.enforcement,
+        authority: await service.enforcement.capture(execution.profileId),
+      },
+    });
+  try {
+    await journal.admit({ scope, payload: { text: "files" } });
+    const once = await make();
+    const read = await once.read({ callId: "once", path: "notes.txt" });
+    expect(read).toMatchObject({ status: "completed", text: "original" });
+    if (read.status !== "completed" || read.operation !== "read")
+      throw new Error("read control failed");
+    expect(
+      await once.read({
+        callId: "changed-range",
+        path: "notes.txt",
+        range: { offset: 1, length: 2 },
+      }),
+    ).toMatchObject({ status: "denied" });
+    if (!once.write) throw new Error("write control unavailable");
+    expect(
+      await once.write({
+        callId: "remember",
+        path: "notes.txt",
+        mode: "replace",
+        expectedRevision: read.revision,
+        content: "remembered",
+      }),
+    ).toMatchObject({ status: "completed" });
+    const remembered = await make();
+    if (!remembered.write) throw new Error("persistent write control unavailable");
+    expect(
+      await remembered.write({
+        callId: "stale",
+        path: "notes.txt",
+        mode: "replace",
+        expectedRevision: read.revision,
+        content: "must not replace",
+      }),
+    ).toMatchObject({ status: "stale" });
+    const revision = `sha256:${createHash("sha256").update("remembered").digest("hex")}`;
+    expect(
+      await remembered.write({
+        callId: "persistent",
+        path: "notes.txt",
+        mode: "replace",
+        expectedRevision: revision,
+        content: "permitted",
+      }),
+    ).toMatchObject({ status: "completed" });
+    expect(writes).toBe(1);
+    symlinkSync(join(temporary, "outside.txt"), join(workspace, "link.txt"));
+    await expect(remembered.read({ callId: "symlink", path: "link.txt" })).rejects.toThrow(
+      "managed file tools do not follow symlinks",
+    );
+    await expect(remembered.read({ callId: "escape", path: "../outside.txt" })).rejects.toThrow(
+      "file path must not contain empty, dot, or parent segments",
+    );
+    const authority = await service.read(execution.profileId);
+    const grant = authority.grants.find((item) => item.status === "active");
+    if (!grant) throw new Error("write grant missing");
+    const revoking = service.revoke({
+      profileId: execution.profileId,
+      incarnation: authority.incarnation,
+      expectedEpoch: authority.epoch,
+      grantId: grant.id,
+      expectedRevision: grant.revision,
+      revokedAt: "2026-10-22",
+    });
+    expect(
+      await remembered.write({
+        callId: "queued-revoked",
+        path: "notes.txt",
+        mode: "replace",
+        expectedRevision: `sha256:${createHash("sha256").update("permitted").digest("hex")}`,
+        content: "forbidden",
+      }),
+    ).toMatchObject({ status: "denied" });
+    await revoking;
+    expect(readFileSync(join(workspace, "notes.txt"), "utf8")).toBe("permitted");
+    expect(readFileSync(join(temporary, "outside.txt"), "utf8")).toBe("private");
   } finally {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });

@@ -583,6 +583,13 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<void>;
   listProfileGrants(profileId: string): Promise<ProfileGrants>;
   revokeProfileGrant(displayed: ProfileGrants, grant: GrantRecord): Promise<ProfileGrants>;
+  migrateLegacyCommandGrant(
+    displayed: ProfileGrants,
+    sourceId: string,
+    selector: Extract<GrantSelector, { family: "command" }>,
+    scope: GrantScope,
+    highRiskConfirmed: boolean,
+  ): Promise<ProfileGrants>;
   setCommandApprovalMode(mode: CommandApprovalMode): Promise<RuntimeCommandSettingsSummary>;
   revokeCommandGrant(grantId: string): Promise<RuntimeCommandSettingsSummary>;
   getCommandState(): Promise<PrivateRuntimeCommandState>;
@@ -3411,6 +3418,43 @@ export function createRemoteProfilePeer(
         !isDeepStrictEqual(revoked.scope, grant.scope)
       )
         throw new Error("revocation identity changed");
+      return result;
+    },
+    async migrateLegacyCommandGrant(displayed, sourceId, selector, scope, highRiskConfirmed) {
+      if (
+        !displayed.legacySources.some(
+          (source) => source.sourceId === sourceId && source.status === "configured",
+        )
+      )
+        throw new Error("displayed legacy authority changed");
+      validateGrantSelector(selector, scope);
+      const expected = wireParams({ selector, scope });
+      const result = parseProfileGrants(
+        await call("client.command.grant.migrate", {
+          profileId: displayed.profileId,
+          sourceId,
+          selector: selector as unknown as ControlObject,
+          scope: scope as unknown as ControlObject,
+          highRiskConfirmed,
+          incarnation: displayed.incarnation,
+          expectedEpoch: displayed.epoch,
+        }),
+        displayed.profileId,
+      );
+      if (
+        result.incarnation !== displayed.incarnation ||
+        result.epoch !== displayed.epoch + 1 ||
+        !result.legacySources.some(
+          (source) => source.sourceId === sourceId && source.status === "migrated",
+        ) ||
+        !result.grants.some(
+          (grant) =>
+            grant.status === "active" &&
+            isDeepStrictEqual(grant.selector, expected["selector"]) &&
+            isDeepStrictEqual(grant.scope, expected["scope"]),
+        )
+      )
+        throw new Error("migration identity changed");
       return result;
     },
     async setCommandApprovalMode(

@@ -12,6 +12,8 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { createGrantService } from "../service/grants.ts";
+import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
 const schemas: SectionSchemas = {
   authReferences: {
     kind: "object",
@@ -484,5 +486,83 @@ it("queued generation leases release on admission failure and resume against com
     for (const lease of leases) lease.release();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("profile switch and name reuse cannot retarget admitted file consent", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-profile-file-consent-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, "notes.txt"), "original owner data");
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const service = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
+  });
+  const catalog = profiles();
+  let entered!: (request: ManagedFileApprovalRequest) => void;
+  const waiting = new Promise<ManagedFileApprovalRequest>((resolve) => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const decision = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: workspace,
+    journal,
+    profiles: catalog,
+    grants: service.enforcement,
+    policy: { grants: [{ id: "ceiling", directory: ".", operations: ["read"] }] },
+    owner: {
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+      requestEdit: async () => undefined,
+      requestRead: async (request) => {
+        if (request.execution.profileId !== "profile-a") return undefined;
+        entered(request);
+        await decision;
+        return {
+          approvalId: await grantConsent(service, request.execution, request, {
+            family: "file",
+            operations: ["read"],
+            resource: { kind: "exact", path: request.path },
+          }),
+        };
+      },
+    },
+  });
+  try {
+    const admitted = await runtime.submit({
+      scope: scope("original"),
+      profileId: "profile-a",
+      message: { text: "read" },
+    });
+    if (admitted.status !== "admitted") throw new Error("original profile admission failed");
+    const reading = admitted.tools.read({ callId: "pending", path: "notes.txt" });
+    const request = await waiting;
+    catalog.openDraft("client-1", "profile-b");
+    catalog.deleteProfile("profile-a");
+    expect(catalog.createProfile("profile-new", "Profile A").status).toBe("created");
+    release();
+    expect(await reading).toMatchObject({ status: "completed", text: "original owner data" });
+    expect(request.execution.profileId).toBe("profile-a");
+    expect(admitted.execution.profileId).toBe("profile-a");
+    const replacement = await runtime.submit({
+      scope: scope("replacement"),
+      profileId: "profile-new",
+      message: { text: "read" },
+    });
+    if (replacement.status !== "admitted") throw new Error("replacement profile admission failed");
+    expect(await replacement.tools.read({ callId: "new-name", path: "notes.txt" })).toMatchObject({
+      status: "denied",
+    });
+    expect((await service.read("profile-new")).grants).toHaveLength(0);
+    expect((await service.read("profile-a")).grants[0]?.profileId).toBe("profile-a");
+  } finally {
+    release();
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

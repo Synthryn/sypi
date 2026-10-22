@@ -923,8 +923,7 @@ export class RuntimeCommandExecutionOwner {
           }
         : legacy;
       if (!grant) return { status: "denied", reason: "policy" };
-      if (this.#revoked.has(grant.id) || matches.some((entry) => this.#revoked.has(entry.id)))
-        return { status: "denied", reason: "revoked" };
+      if (this.#revoked.has(grant.id)) return { status: "denied", reason: "revoked" };
       return {
         status: "allowed",
         authorization: {
@@ -1008,6 +1007,8 @@ export class RuntimeCommandExecutionOwner {
         return { status: "reconcile", operation: "command", reason: "prior-effect" };
       }
       const stored = await originalStore.read(prior);
+      if (consent && !claims.get(call.callId)?.claim?.current())
+        return { status: "denied", reason: "revoked" };
       if (!isRecord(stored) || !isRecord(stored["operation"]) || !isRecord(stored["result"])) {
         return { status: "reconcile", operation: "command", reason: "result-unavailable" };
       }
@@ -1201,7 +1202,10 @@ export class RuntimeCommandExecutionOwner {
             value: { status: "reconcile", operation: "command", reason: "result-unavailable" },
           };
         }
-        if (this.#revoked.has(grantId)) {
+        if (
+          this.#revoked.has(grantId) ||
+          (consent && !claims.get(inputCommand.callId)?.claim?.current())
+        ) {
           return {
             kind: "command-result",
             value: { status: "reconcile", operation: "command", reason: "prior-effect" },

@@ -1,8 +1,9 @@
 # Runtime permission records
 
-The private runtime journal owns profile permission records. Journal format v4
-(`journal-candidate-v4-authority`) upgrades v1–v3 transactionally. Older binaries
-refuse the new schema; unknown/newer formats refuse rather than reset authority.
+The private runtime journal owns profile permission records. Journal format v5
+(`journal-candidate-v5-profile-settings`) upgrades v1–v4 transactionally and stores
+profile-owned command approval modes. Older binaries refuse the new schema;
+unknown/newer formats refuse rather than reset authority.
 The private `openJournal(...).grants` API is runtime-only, not an SDK authority API.
 Use the canonical runtime-home journal for every workspace, not separate workspace
 copies. Profile ids are durable principals: copying/importing a profile must issue
@@ -61,8 +62,8 @@ failure must retain the live denial. Notify clients only after committed success
 Every dispatch must recheck current epoch/revision after awaits and before effects;
 a successful selector match does not bypass hard denials or manual-only gates.
 Persistent human consent is an explicit exception to Always ask for matching
-commands; Auto-approve still independently reviews them. These mode/enforcement
-joins are not implemented by the record store.
+commands; Auto-approve still independently reviews them. Manual-only requirements,
+hard denials and unavailable enforcement override every mode and remembered grant.
 
 Legacy configured command sources are recorded by stable source id, executable,
 directory, manual-approval flag and configured/revoked/migrated status. Recording
@@ -75,8 +76,8 @@ backup also restores its incarnation: backup detection/reconciliation must be do
 by the runtime owner before using a restored store; this module cannot detect an
 out-of-band rollback. Never use an old receipt or backup to resume/replay an effect.
 Corrupt/unreadable storage errors propagate, not permissive defaults. This record
-layer connects the private file/command consent routes, but not persistent-grant
-enforcement in execution, plugin/MCP consent, the four-choice UI or starter setup.
+layer connects private file/command consent routes and their actual effect owners.
+Plugin/MCP consent, four-choice presentation and starter setup have separate owners.
 
 ## Private service and client APIs
 
@@ -121,6 +122,38 @@ not resume an old operation or turn a receipt into a dispatch token.
 Consent/grant creation has one journal transaction. The existing operation
 approval receipt is subsequently committed through its existing owner before
 settling the effect; failure there remains fail-closed and a retry reconciles
-the already committed consent. No execution path matches remembered grants yet:
-file/command hard gates, legacy authority and exact once approval behavior remain
-unchanged until the enforcement leaf.
+the already committed consent. File/command consumers retain the original profile,
+workspace and authority epoch at admission. A matching persistent file grant skips
+only the consent prompt, never symlink/resource, parent or expected revision guards.
+An otherwise eligible read without consent uses the same four-choice channel.
+Configured file policy remains an admission ceiling; consent cannot expand it.
+Selected Skill reads also require matching read consent before model consumption.
+Persistent commands skip the prompt in Always ask, still use the independent
+reviewer in Auto-approve, and remain permission-bound in Approve all.
+
+Revocation fences pending decisions and queued claims synchronously, before its
+SQLite acknowledgement. Failed persistence retains the fence. Dispatch checks the
+retained epoch immediately before spawn/publication, and a changed epoch requires
+fresh admission; it cannot silently borrow another grant. Already dispatched
+effects retain truthful completed/unknown outcomes rather than claiming rollback.
+Once approvals bind the exact execution and action/revision digest, are claimed
+once in the live runtime, and cannot be resumed from an old receipt after restart.
+
+`client.command.approval.mode.set {mode}` persists the selected profile's mode.
+Queued work keeps its admitted mode; switching profiles does not transfer it.
+Reviewer selection remains separately supplied by trusted runtime configuration.
+
+## Legacy configured command authority
+
+The grants list discloses **legacy configured authority** separately in
+`legacySources`, with executable, directory, manual gate and status. Configuration
+is not silently converted to remembered consent or attributed to the active profile.
+`client.command.grant.migrate` is an explicit authenticated settings action taking
+`profileId`, `sourceId`, `selector`, `scope`, `incarnation`, `expectedEpoch` and
+`highRiskConfirmed`. Select an explicit destination profile/workspace and review the
+selector's argv/environment breadth. `RemoteProfilePeer.migrateLegacyCommandGrant`
+retains that displayed identity. The grant and legacy migrated tombstone commit
+together. `client.command.grant.revoke` also persists a legacy source tombstone;
+unchanged startup configuration cannot resurrect a revoked/migrated source.
+Changing a legacy source's definition requires a new source id, not reuse of its
+old tombstone. This is managed enforcement, not an OS sandbox.

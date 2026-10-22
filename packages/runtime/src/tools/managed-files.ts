@@ -1493,14 +1493,15 @@ export async function createManagedFileTools(input: {
     const range = ranged ? validateManagedFileReadRange(args["range"]) : undefined;
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
-    const grant = source
+    const sourceGrant = source
       ? grants.find(
           (candidate) =>
             candidate.id === source.grantId &&
             candidate.operations.has("read") &&
             inside(candidate.directory, resource.path),
         )
-      : grantFor("read", resource.path, callId);
+      : undefined;
+    const grant = source && !sourceGrant ? undefined : grantFor("read", resource.path, callId);
     const sourceCurrent = async (): Promise<boolean> => {
       if (!source) return true;
       try {
@@ -1525,7 +1526,7 @@ export async function createManagedFileTools(input: {
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
-    if (consent && !source) {
+    if (consent) {
       const approvalBinding = digest(
         Buffer.from(
           JSON.stringify({

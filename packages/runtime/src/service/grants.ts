@@ -185,6 +185,9 @@ export function createGrantService(options: {
     const snapshot = await options.store.read(profileId);
     if (fenced.has(profileId) || version !== (fences.get(profileId) ?? 0))
       throw new Error("authority changed during capture");
+    const known = live.get(profileId);
+    if (known && (known.incarnation !== snapshot.incarnation || known.epoch > snapshot.epoch))
+      throw new Error("authority snapshot is stale");
     live.set(profileId, snapshot);
     return structuredClone(snapshot);
   };
@@ -387,8 +390,7 @@ export function createGrantService(options: {
         target: structuredClone(target),
         result,
       });
-      const refreshed = await options.store.read(offer.profileId);
-      if (!fenced.has(offer.profileId)) live.set(offer.profileId, refreshed);
+      await capture(offer.profileId);
       options.notify("runtime.grants.changed", {
         profileId: offer.profileId,
         incarnation: offer.incarnation,

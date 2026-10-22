@@ -74,6 +74,9 @@ function makeHarness(overrides: Partial<CommandApprovalBoundaryPorts<string>> = 
   const ports: CommandApprovalBoundaryPorts<string> = {
     resolveSettings: overrides.resolveSettings ?? (() => undefined),
     currentAuthorization: overrides.currentAuthorization ?? (() => allowedAuthorization()),
+    ...(overrides.hasPersistentConsent
+      ? { hasPersistentConsent: overrides.hasPersistentConsent }
+      : {}),
     readReviewContext: overrides.readReviewContext ?? (() => context()),
     requestUserApproval: async (request) => {
       approvals.push(request);
@@ -847,4 +850,60 @@ describe("command approval modes preserve hard gates and independent review", ()
     expect(harness.effects).toHaveLength(0);
     expect(harness.approvals).toHaveLength(0);
   });
+});
+
+it("persistent consent composes with all three modes without bypassing hard or manual gates", async () => {
+  const reviewer: ChatReviewerSelection = {
+    backend: "chat-judge",
+    providerReference: "openai-responses",
+    credentialReference: "separate-reviewer",
+    modelReference: "separate-review-model",
+  };
+  for (const mode of ["always-ask", "auto-approve", "approve-all"] as const) {
+    let reviews = 0;
+    const ports: Partial<CommandApprovalBoundaryPorts<string>> = {
+      resolveSettings: () => settings(mode, { reviewer, criteria: { maximumRisk: "low" } }),
+      hasPersistentConsent: () => true,
+      reviewBackends: {
+        chat: async (_selection, request) => {
+          reviews++;
+          return JSON.stringify({
+            bindings: request.bindings,
+            risk: "low",
+            authorization: "within-scope",
+            decision: "allow",
+            rationale: "Exact admitted read.",
+          });
+        },
+      },
+    };
+    const allowed = makeHarness(ports);
+    const call = { callId: `persistent-${mode}`, execution, action: action() };
+    expect((await allowed.boundary.execute(call)).status).toBe("executed");
+    expect(allowed.approvals).toHaveLength(0);
+    expect(allowed.effects).toHaveLength(1);
+    expect(reviews).toBe(mode === "auto-approve" ? 1 : 0);
+    const denied = makeHarness({
+      ...ports,
+      currentAuthorization: () => ({ status: "denied", reason: "hard denial" }),
+    });
+    expect((await denied.boundary.execute(call)).status).toBe("denied");
+    expect(denied.effects).toHaveLength(0);
+    expect(denied.approvals).toHaveLength(0);
+    const manual = makeHarness({
+      ...ports,
+      currentAuthorization: () => allowedAuthorization(true),
+    });
+    expect((await manual.boundary.execute(call)).status).toBe("denied");
+    expect(manual.approvals).toHaveLength(1);
+    expect(manual.effects).toHaveLength(0);
+    const unavailable = makeHarness({
+      ...ports,
+      currentAuthorization: () => {
+        throw new Error("enforcement unavailable");
+      },
+    });
+    expect((await unavailable.boundary.execute(call)).status).toBe("denied");
+    expect(unavailable.effects).toHaveLength(0);
+  }
 });
