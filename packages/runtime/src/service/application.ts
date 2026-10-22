@@ -3275,6 +3275,8 @@ export async function startPrivateRuntimeApplication(
       "client.profile.import.preview",
       "client.profile.import",
       "client.profile.create",
+      "client.profile.starter.offer",
+      "client.profile.starter.confirm",
       "client.profile.copy",
       "client.profile.delete",
       "client.profile.select",

@@ -87,6 +87,65 @@ const progress = "Checking the selected file.";
 const finalText = "Updated the approved file.";
 const maxOutputTokens = 41;
 
+it("starter authority requires explicit confirmation by the authenticated user", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-starter-user-"));
+  mkdirSync(join(temporary, "state"), { mode: 0o700 });
+  mkdirSync(join(temporary, "workspace"), { mode: 0o700 });
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory: join(temporary, "state"),
+    workspaceDirectory: join(temporary, "workspace"),
+  });
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    const user = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(user);
+    const created = object(
+      object(
+        result(
+          await rpc(user, "client.profile.create", { displayName: "General", starter: "General" }),
+        ),
+      )["result"],
+    );
+    expect(created["status"]).toBe("created");
+    const profileId = object(created["profile"])["id"];
+    const offer = object(result(await rpc(user, "client.profile.starter.offer", { profileId })));
+    for (const principal of ["plugin", "model"] as const) {
+      const client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths[principal],
+      });
+      clients.push(client);
+      for (const [method, params] of [
+        ["client.profile.starter.offer", { profileId }],
+        ["client.profile.starter.confirm", { offer, confirmed: true }],
+      ] as const) {
+        expect(await rpc(client, method, params)).toMatchObject({
+          kind: "response",
+          error: { code: -32001, message: "user principal required" },
+        });
+      }
+    }
+    expect(
+      await rpc(user, "client.profile.starter.confirm", { offer, confirmed: false }),
+    ).toMatchObject({
+      kind: "response",
+      error: { code: -32602 },
+    });
+    const confirmed = object(
+      result(await rpc(user, "client.profile.starter.confirm", { offer, confirmed: true })),
+    );
+    expect(confirmed["profileId"]).toBe(profileId);
+    expect(confirmed["grants"]).toHaveLength(2);
+  } finally {
+    for (const client of clients) await client.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("saved sidebar workspace projection preserves invalid bytes and private user authority", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-private-"));
   const stateDirectory = join(temporary, "state");

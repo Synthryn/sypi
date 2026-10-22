@@ -1100,6 +1100,12 @@ socket separates user, model, and plugin principals, but is not a boundary
 against malicious software running as the same OS account. Native local sockets
 currently require POSIX support.
 
+General, Review, and Planning profiles offer optional workspace starter grants.
+Only the authenticated user can fetch or explicitly confirm an offer; creating
+a profile alone grants nothing. General offers file reads of `**` and file
+write/edit of `src/**`; Review offers only file reads of `**`; Planning offers
+none. Starters never grant command, network, MCP, or plugin authority.
+
 Stopping after the last-user grace period aborts the existing active request
 and denies its pending approvals; it does not roll back completed external
 effects or replay unknown outcomes. Explicit runtime shutdown remains a

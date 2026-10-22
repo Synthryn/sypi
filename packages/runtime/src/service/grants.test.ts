@@ -300,8 +300,21 @@ it("starter setup requires exact confirmation and creates only workspace starter
         "stale or forged starter offer",
       );
       const result = await service.confirmStarter(offer);
-      expect(result.grants.map((grant) => grant.selector)).toEqual(offer.selectors);
-      expect(result.grants).toHaveLength(starter === "General" ? 2 : starter === "Review" ? 1 : 0);
+      const expectedSelectors =
+        starter === "General"
+          ? [
+              { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+              {
+                family: "file",
+                operations: ["write", "edit"],
+                resource: { kind: "glob", path: "src/**" },
+              },
+            ]
+          : starter === "Review"
+            ? [{ family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } }]
+            : [];
+      expect(result.grants.map((grant) => grant.selector)).toEqual(expectedSelectors);
+      expect((await service.read(starter)).grants).toEqual(result.grants);
       for (const grant of result.grants) {
         expect(grant.source).toBe("starter");
         expect(grant.scope).toEqual({ kind: "workspace", workspaceId: "workspace" });
