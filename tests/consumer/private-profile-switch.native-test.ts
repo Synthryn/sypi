@@ -634,6 +634,13 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           assert.ok(renderer.screen.captureText().includes("Review the requested file change"));
           assert.ok(renderer.screen.captureText().includes(`File: ${file}`));
           assert.ok(renderer.screen.captureText().includes("Workspace path: allowed/notes.txt"));
+          await waitForSourceRenderedText(
+            workspace,
+            renderer,
+            "Allow Once — this operation only",
+            t.signal,
+            renderWaitCleanup.signal,
+          );
 
           const approve = await renderer.user.clickTarget(
             renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }),
