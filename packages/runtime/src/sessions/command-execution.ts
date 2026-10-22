@@ -1,3 +1,8 @@
+import {
+  commandConsentSelectors,
+  type GrantClaim,
+  type GrantEnforcement,
+} from "../service/grants.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import {
@@ -846,6 +851,7 @@ export class RuntimeCommandExecutionOwner {
     readonly journal: OpenJournal;
     readonly approval: RuntimeCommandApprovalOptions;
     readonly reviewBackends?: CommandReviewBackends;
+    readonly grants?: GrantEnforcement;
     readonly usageReceipts?: UsageReceiptStore;
     readonly requestUserApproval: (
       request: RuntimeCommandApprovalPrompt,
@@ -865,6 +871,9 @@ export class RuntimeCommandExecutionOwner {
     const settings = Object.freeze({
       revision: execution.configRevision,
       ...captureApprovalOptions(input.approval),
+      ...(admitted.grantAuthority?.commandApprovalMode
+        ? { mode: admitted.grantAuthority.commandApprovalMode }
+        : {}),
     }) satisfies TrustedCommandApprovalSettings;
     const originalStore = createOriginalStore({
       directory: this.#originalsDirectory,
@@ -872,7 +881,11 @@ export class RuntimeCommandExecutionOwner {
       journal: input.journal,
     });
 
+    const consent = input.grants;
+    const authority = admitted.grantAuthority;
+    const claims = new Map<string, { claim?: GrantClaim; readonly remembered: boolean }>();
     const authorize = (call: {
+      readonly callId: string;
       readonly execution: AdmittedSubmission["execution"];
       readonly action: CommandAction;
     }): AuthorizationResult => {
@@ -883,6 +896,15 @@ export class RuntimeCommandExecutionOwner {
       if (PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(call.action.executable).toLowerCase())) {
         return { status: "denied", reason: "hard-policy" };
       }
+      if (consent) {
+        if (!authority) return { status: "denied", reason: "hard-policy" };
+        const state = claims.get(call.callId);
+        if (
+          !state ||
+          (state.claim ? !state.claim.current() : !consent.current(execution.profileId, authority))
+        )
+          return { status: "denied", reason: "revoked" };
+      }
       const matches = this.#grants
         .filter(
           (grant) =>
@@ -890,15 +912,27 @@ export class RuntimeCommandExecutionOwner {
             relativeWithin(grant.resolvedDirectory, call.action.cwd),
         )
         .toSorted((left, right) => right.resolvedDirectory.length - left.resolvedDirectory.length);
-      const grant = matches[0];
+      const legacy = matches[0];
+      const grant = consent
+        ? {
+            id: `consent:${call.callId}`,
+            executable: call.action.executable,
+            directory: relative(this.#workspaceRoot, call.action.cwd) || ".",
+            resolvedDirectory: call.action.cwd,
+            requireUserApproval: false,
+          }
+        : legacy;
       if (!grant) return { status: "denied", reason: "policy" };
-      if (this.#revoked.has(grant.id)) return { status: "denied", reason: "revoked" };
+      if (this.#revoked.has(grant.id) || matches.some((entry) => this.#revoked.has(entry.id)))
+        return { status: "denied", reason: "revoked" };
       return {
         status: "allowed",
         authorization: {
           grant,
           action: call.action,
-          userApprovalRequired: matches.some((candidate) => candidate.requireUserApproval),
+          userApprovalRequired:
+            matches.some((candidate) => candidate.requireUserApproval) ||
+            (consent !== undefined && claims.get(call.callId)?.remembered !== true),
         },
       };
     };
@@ -1012,6 +1046,8 @@ export class RuntimeCommandExecutionOwner {
       readonly signal?: AbortSignal;
     }): Promise<ExecutionOutcome> => {
       const initial = authorize(inputCommand);
+      if (consent && !claims.get(inputCommand.callId)?.claim?.current())
+        return { kind: "command-result", value: { status: "denied", reason: "revoked" } };
       const approvedGrantId = inputCommand.authorization.evidence.find(
         (entry) => entry.label === "Command grant",
       )?.value;
@@ -1104,6 +1140,10 @@ export class RuntimeCommandExecutionOwner {
       try {
         // Recheck on the effect owner's turn after the journal await; spawn follows synchronously.
         const atSpawn = authorize(inputCommand);
+        if (consent && !claims.get(inputCommand.callId)?.claim?.current()) {
+          await input.journal.recordResult(scope, inputCommand.callId, "cancelled");
+          return { kind: "command-result", value: { status: "denied", reason: "revoked" } };
+        }
         if (
           atSpawn.status !== "allowed" ||
           atSpawn.authorization.grant.id !== grantId ||
@@ -1232,7 +1272,21 @@ export class RuntimeCommandExecutionOwner {
       }: Parameters<CommandToolExecutor["execute"]>[0]): Promise<CommandToolResult> => {
         const action = actionForCall(call, this.#workspaceRoot);
         if (!action) return { status: "denied", reason: "policy" };
-        const initialAuthorization = authorize({ execution, action });
+        if (consent) {
+          if (!authority) return { status: "denied", reason: "policy" };
+          const selector = commandConsentSelectors(action, this.#workspaceRoot)[0];
+          if (!selector || selector.family !== "command" || selector.mode !== "exact")
+            return { status: "denied", reason: "policy" };
+          const claim = consent.match(execution.profileId, authority, {
+            family: "command",
+            executable: selector.executable,
+            cwd: selector.cwd.path,
+            environmentDigest: selector.environmentDigest,
+            argv: action.argv,
+          });
+          claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
+        }
+        const initialAuthorization = authorize({ callId: call.callId, execution, action });
         if (initialAuthorization.status !== "allowed") {
           return {
             status: "denied",
@@ -1271,6 +1325,9 @@ export class RuntimeCommandExecutionOwner {
             }
           : selectedBackends;
         const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
+          hasPersistentConsent: (current) =>
+            claims.get(current.callId)?.remembered === true &&
+            claims.get(current.callId)?.claim?.current() === true,
           resolveSettings: (identity) =>
             sameExecution(execution, identity) ? settings : undefined,
           currentAuthorization: (current) => {
@@ -1297,15 +1354,38 @@ export class RuntimeCommandExecutionOwner {
             if (!context) throw new Error("command review context is unavailable");
             return context;
           },
-          requestUserApproval: (approval) =>
-            input.requestUserApproval(
+          requestUserApproval: async (approval) => {
+            const response = await input.requestUserApproval(
               {
                 ...approval,
                 rationale,
                 grantId: initialAuthorization.authorization.grant.id,
               },
               initialAuthorization.authorization.action,
-            ),
+            );
+            if (!consent) return response;
+            if (
+              !isRecord(response) ||
+              response["status"] !== "approved" ||
+              typeof response["approvalId"] !== "string" ||
+              !authority
+            )
+              return {
+                status: "denied",
+                binding: approval.bindings.decision,
+              };
+            const claim = await consent.approved(
+              execution.profileId,
+              authority,
+              response["approvalId"],
+              execution,
+              approval.bindings.decision,
+            );
+            const state = claims.get(call.callId);
+            if (!claim || !state) return { status: "denied", binding: approval.bindings.decision };
+            state.claim = claim;
+            return { status: "approved", binding: response["binding"] };
+          },
           ...(reviewBackends === undefined ? {} : { reviewBackends }),
           executeAuthorized: executeEffect,
         });

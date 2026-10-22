@@ -3,6 +3,8 @@ import { constants } from "node:fs";
 import { link, lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { AuthoritySnapshot } from "../permissions/grants.ts";
+import type { GrantClaim, GrantEnforcement } from "../service/grants.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
 import {
   JournalConflictError,
@@ -89,6 +91,9 @@ export interface ManagedFileResourceIdentity {
 
 /** Retained by trusted runtime bootstrap; never expose this port to a model or plugin. */
 export interface ManagedFileOwnerPort {
+  requestRead?(
+    request: ManagedFileApprovalRequest,
+  ): Promise<{ readonly approvalId: string } | undefined>;
   requestEdit(
     request: ManagedFileApprovalRequest,
   ): Promise<{ readonly approvalId: string } | undefined>;
@@ -971,6 +976,10 @@ export async function createManagedFileTools(input: {
   readonly journal: Journal;
   readonly originalStore?: OriginalStore;
   readonly skillSources?: readonly ManagedSkillSource[];
+  readonly consent?: {
+    readonly enforcement: GrantEnforcement;
+    readonly authority: AuthoritySnapshot;
+  };
 }): Promise<ManagedFileToolPort> {
   const options = input;
   const root = await realpath(options.root);
@@ -981,6 +990,16 @@ export async function createManagedFileTools(input: {
   const execution = executionSnapshot(options.execution);
   const scope = journalScopeSnapshot(options.scope);
   const grants = permissionGrants(root, options.policy);
+  const consent = options.consent;
+  const claims = new Map<string, GrantClaim>();
+  const consentGrants = new Map<
+    string,
+    {
+      readonly base: PermissionGrant;
+      readonly operation: "read" | "write" | "edit";
+      readonly path: string;
+    }
+  >();
   const activeCalls = new Map<
     string,
     { readonly signature: string; readonly promise: Promise<ManagedFileToolResult> }
@@ -988,18 +1007,76 @@ export async function createManagedFileTools(input: {
   const grantFor = (
     operation: "read" | "edit" | "write",
     path: string,
-  ): PermissionGrant | undefined =>
-    grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
+    callId: string,
+  ): PermissionGrant | undefined => {
+    const base = grants.find(
+      (grant) => grant.operations.has(operation) && inside(grant.directory, path),
+    );
+    if (!base || !consent) return base;
+    const id = `consent:${digest(Buffer.from(JSON.stringify([operation, callId, path])))}`;
+    consentGrants.set(id, { base, operation, path: relative(root, path).split(sep).join("/") });
+    return { ...base, id };
+  };
+  const consentCurrent = (id: string): boolean => {
+    if (!consent || !consentGrants.has(id)) return true;
+    return (
+      claims.get(id)?.current() ??
+      consent.enforcement.current(execution.profileId, consent.authority)
+    );
+  };
+  const approve = async <T extends { readonly approvalId: string }>(
+    id: string,
+    request: () => Promise<T | undefined>,
+    remembered: () => T,
+    binding: string,
+  ): Promise<T | undefined> => {
+    if (!consent) return request();
+    const resource = consentGrants.get(id);
+    if (!resource || !consentCurrent(id)) return undefined;
+    const persistent = consent.enforcement.match(execution.profileId, consent.authority, {
+      family: "file",
+      operation: resource.operation,
+      path: resource.path,
+    });
+    if (persistent) {
+      claims.set(id, persistent);
+      return remembered();
+    }
+    const response = await request();
+    if (!response) return undefined;
+    const claim = await consent.enforcement.approved(
+      execution.profileId,
+      consent.authority,
+      response.approvalId,
+      execution,
+      binding,
+    );
+    if (!claim) return undefined;
+    claims.set(id, claim);
+    return response;
+  };
   const writeEnabled =
     options.owner.requestWrite !== undefined &&
     grants.some((grant) => grant.operations.has("write"));
 
   const revoked = async (...ids: readonly string[]): Promise<boolean> => {
-    return ownerIsRevoked(options.owner, ...ids);
+    return (
+      ids.some((id) => !consentCurrent(id)) ||
+      (await ownerIsRevoked(
+        options.owner,
+        ...ids.map((id) => consentGrants.get(id)?.base.id ?? id),
+      ))
+    );
   };
 
   const hasCurrentAuthority = (...ids: readonly string[]): boolean => {
-    return ownerHasCurrentAuthority(options.owner, ...ids);
+    return (
+      ids.every(consentCurrent) &&
+      ownerHasCurrentAuthority(
+        options.owner,
+        ...ids.map((id) => consentGrants.get(id)?.base.id ?? id),
+      )
+    );
   };
 
   const cancelWrite = async (
@@ -1177,7 +1254,7 @@ export async function createManagedFileTools(input: {
       throw new TypeError("file write mode and expected revision do not match");
     }
     const content = checkText(args["content"]);
-    const grant = grantFor("write", resource.path);
+    const grant = grantFor("write", resource.path, callId);
     if (!grant) return { status: "denied", reason: "policy" } as const;
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     const requestWrite = options.owner.requestWrite?.bind(options.owner);
@@ -1308,7 +1385,15 @@ export async function createManagedFileTools(input: {
         }
         let approval: ManagedFileWriteApproval | undefined;
         try {
-          approval = await requestWrite(approvalRequest);
+          approval = await approve(
+            grant.id,
+            () => requestWrite(approvalRequest),
+            () => ({
+              approvalId: grant.id,
+              approvalBinding,
+            }),
+            approvalBinding,
+          );
         } catch {
           return cancelWrite(callId, { status: "denied", reason: "approval" });
         }
@@ -1415,7 +1500,7 @@ export async function createManagedFileTools(input: {
             candidate.operations.has("read") &&
             inside(candidate.directory, resource.path),
         )
-      : grantFor("read", resource.path);
+      : grantFor("read", resource.path, callId);
     const sourceCurrent = async (): Promise<boolean> => {
       if (!source) return true;
       try {
@@ -1440,6 +1525,39 @@ export async function createManagedFileTools(input: {
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    if (consent && !source) {
+      const approvalBinding = digest(
+        Buffer.from(
+          JSON.stringify({
+            execution,
+            callId,
+            path: resource.relativePath,
+            identity,
+            range: range ?? null,
+          }),
+        ),
+      );
+      const approved = await approve(
+        grant.id,
+        () =>
+          options.owner.requestRead?.({
+            approvalBinding,
+            callId,
+            execution,
+            grantId: grant.id,
+            path: resource.relativePath,
+            workspaceRoot: root,
+            resourcePath: resource.path,
+            resourceIdentity: identity,
+            journalScope: scope,
+            expectedRevision: `identity:${identity.device}:${identity.inode}`,
+            replacement: "",
+          }) ?? Promise.resolve(undefined),
+        () => ({ approvalId: grant.id }),
+        approvalBinding,
+      );
+      if (!approved) return { status: "denied", reason: "approval" } as const;
+    }
     const operation = {
       kind: range ? "managed-file-read-range" : "managed-file-read",
       ...(range ? { offset: range.offset, length: range.length } : {}),
@@ -1692,7 +1810,7 @@ export async function createManagedFileTools(input: {
       const maxResults = validateFileSearchResultLimit(args["maxResults"]);
       if (typeof query !== "string") throw new TypeError("file search query must be a string");
 
-      const grant = grantFor("read", resource.path);
+      const grant = grantFor("read", resource.path, callId);
       if (!grant) return { status: "denied", reason: "policy" } as const;
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
       const originalStore = options.originalStore;
@@ -1739,6 +1857,41 @@ export async function createManagedFileTools(input: {
 
       const identity = await identifyResource(root, resource.path);
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      if (consent) {
+        const approvalBinding = digest(
+          Buffer.from(
+            JSON.stringify({
+              execution,
+              callId,
+              path: resource.relativePath,
+              identity,
+              query,
+              range,
+              maxResults,
+            }),
+          ),
+        );
+        const approved = await approve(
+          grant.id,
+          () =>
+            options.owner.requestRead?.({
+              approvalBinding,
+              callId,
+              execution,
+              grantId: grant.id,
+              path: resource.relativePath,
+              workspaceRoot: root,
+              resourcePath: resource.path,
+              resourceIdentity: identity,
+              journalScope: scope,
+              expectedRevision: `identity:${identity.device}:${identity.inode}`,
+              replacement: "",
+            }) ?? Promise.resolve(undefined),
+          () => ({ approvalId: grant.id }),
+          approvalBinding,
+        );
+        if (!approved) return { status: "denied", reason: "approval" } as const;
+      }
       const operation = {
         kind: "managed-file-search",
         ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
@@ -1882,7 +2035,7 @@ export async function createManagedFileTools(input: {
         throw new TypeError("expected revision must be a SHA-256 file revision");
       }
       const replacement = checkText(args["replacement"]);
-      const grant = grantFor("edit", resource.path);
+      const grant = grantFor("edit", resource.path, callId);
       if (!grant) return { status: "denied", reason: "policy" } as const;
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
       const identity = await identifyResource(root, resource.path);
@@ -1980,7 +2133,12 @@ export async function createManagedFileTools(input: {
           });
           let approval: { readonly approvalId: string } | undefined;
           try {
-            approval = await options.owner.requestEdit(approvalRequest);
+            approval = await approve(
+              grant.id,
+              () => options.owner.requestEdit(approvalRequest),
+              () => ({ approvalId: grant.id }),
+              approvalBinding,
+            );
           } catch {
             return (
               (await cancelIntent(options.journal, scope, callId)) ?? {

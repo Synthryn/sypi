@@ -1106,6 +1106,10 @@ export async function openJournal(databasePath: string): Promise<
         request<AuthoritySnapshot>({ type: "grant-store", command: { kind: "revoke", ...input } }),
       recordLegacy: (profileId, source) =>
         request<void>({ type: "grant-store", command: { kind: "legacy", profileId, source } }),
+      setMode: (profileId, mode) =>
+        request<void>({ type: "grant-store", command: { kind: "mode", profileId, mode } }),
+      migrate: (input) =>
+        request<ConsentReceipt>({ type: "grant-store", command: { kind: "migrate", ...input } }),
     },
     build,
     conversation,

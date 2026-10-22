@@ -6,6 +6,8 @@ import { registerSelectedSkillSnapshot } from "../usage/contributors.ts";
 import type { Journal, JournalScope, JournalFrozenSelection } from "../storage/journal.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { PluginGenerationRegistry } from "../plugins/generations.ts";
+import type { AuthoritySnapshot } from "../permissions/grants.ts";
+import type { GrantEnforcement } from "../service/grants.ts";
 import {
   captureManagedFileSnapshotForAdmission,
   createManagedFileTools,
@@ -36,6 +38,7 @@ export type RuntimeFileExecutionResult =
       readonly admission: AcceptedRuntimeSubmission;
       readonly tools: ManagedFileToolPort;
       readonly execution: ManagedFileExecution;
+      readonly grantAuthority?: AuthoritySnapshot;
       readonly skillInstructions: RuntimeSkillInstructions;
       readonly skillResources?: ManagedFileToolPort["skillResources"];
     }
@@ -275,6 +278,7 @@ interface FrozenFileSelection {
   readonly executionIdentity: ManagedFileExecution;
   readonly pluginPackages?: readonly string[];
   readonly workspaceIdentity: string | null;
+  readonly grantAuthority?: AuthoritySnapshot;
   readonly policy: ManagedFileUserPolicy;
   readonly selection: {
     readonly selectedSkillIds: readonly string[];
@@ -296,6 +300,7 @@ export class RuntimeFileExecutionOwner {
   readonly #selectedSkillIds: readonly string[] | undefined;
   readonly #skillSettings: SkillSettingsStore | undefined;
   readonly #workspaceIdentity: string | undefined;
+  readonly #grants: GrantEnforcement | undefined;
   readonly #checkResumeBindings:
     | ((profile: ProfileAdmissionSnapshot) => Promise<boolean>)
     | undefined;
@@ -328,6 +333,7 @@ export class RuntimeFileExecutionOwner {
     readonly selectedSkillIds?: readonly string[];
     readonly skillSettings?: SkillSettingsStore;
     readonly workspaceIdentity?: string;
+    readonly grants?: GrantEnforcement;
     /** Checks credential/provider/model references against current availability, never resolves replacements. */
     readonly checkResumeBindings?: (profile: ProfileAdmissionSnapshot) => Promise<boolean>;
   }) {
@@ -347,6 +353,7 @@ export class RuntimeFileExecutionOwner {
     this.#journal = input.journal;
     this.#skillSettings = input.skillSettings;
     this.#workspaceIdentity = input.workspaceIdentity;
+    this.#grants = input.grants;
     this.#checkResumeBindings = input.checkResumeBindings;
     this.#generations = input.generations;
     if (input.skillSettings && (!input.workspaceIdentity || !isAbsolute(input.workspaceIdentity)))
@@ -383,6 +390,9 @@ export class RuntimeFileExecutionOwner {
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#workspaceRoot,
           workspaceIdentity: this.#workspaceIdentity ?? null,
+          ...(this.#grants
+            ? { grantAuthority: await this.#grants.capture(profile.profile.profileId) }
+            : {}),
           executionIdentity: Object.freeze({
             profileId: profile.profile.profileId,
             runId: randomUUID(),
@@ -479,6 +489,12 @@ export class RuntimeFileExecutionOwner {
     if (context.skillStatus !== "ready") return "admitted Skill snapshot is unavailable";
     if (context.executionIdentity.profileId !== frozen.profile.profile.profileId)
       return "admitted execution identity is unavailable";
+    if (
+      this.#grants &&
+      (!context.grantAuthority ||
+        !this.#grants.current(context.executionIdentity.profileId, context.grantAuthority))
+    )
+      return "admitted persistent authority is unavailable";
     for (const grant of context.policy.grants) {
       const current = this.#policy.grants.find((candidate) => candidate.id === grant.id);
       const revoked: unknown = await this.#owner.isRevoked(grant.id);
@@ -628,6 +644,9 @@ export class RuntimeFileExecutionOwner {
           policy: frozen?.policy ?? this.#policy,
           owner: this.#owner,
           journal: this.#journal,
+          ...(this.#grants && frozen?.grantAuthority
+            ? { consent: { enforcement: this.#grants, authority: frozen.grantAuthority } }
+            : {}),
           skillSources:
             skillInstructions.status === "ready"
               ? skillInstructions.skills.map((skill) => ({
@@ -645,6 +664,7 @@ export class RuntimeFileExecutionOwner {
           admission,
           tools,
           execution,
+          ...(frozen?.grantAuthority ? { grantAuthority: frozen.grantAuthority } : {}),
           skillInstructions,
           ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
         });

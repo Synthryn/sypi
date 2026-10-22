@@ -123,6 +123,8 @@ export interface CommandApprovalBoundaryPorts<T> {
     call: CommandApprovalCall,
     stage: CommandApprovalStage,
   ) => CurrentCommandAuthorization | Promise<CurrentCommandAuthorization>;
+  /** Remembered human consent never overrides a manual gate or independent review. */
+  readonly hasPersistentConsent?: (call: CommandApprovalCall) => boolean;
   /** Returns current causal context; changed content invalidates a pending decision. */
   readonly readReviewContext: (
     call: CommandApprovalCall,
@@ -761,9 +763,10 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
       return askFor(call, settings, "user-approval-required");
     }
     if (settings.invalid) return askFor(call, settings, "trusted-settings-unavailable");
-    if (settings.mode === "always-ask") return askFor(call, settings, "always-ask");
+    if (settings.mode === "always-ask" && !ports.hasPersistentConsent?.(call))
+      return askFor(call, settings, "always-ask");
 
-    if (settings.mode === "approve-all") {
+    if (settings.mode === "approve-all" || settings.mode === "always-ask") {
       // This omits only per-command review; invoke still refreshes live authorization before effect.
       const context = contextSnapshot(undefined);
       const bindings = bindingsFor({

@@ -2,6 +2,8 @@ import {
   applyGrantCommand,
   createGrantSchema,
   GRANT_TABLES,
+  GRANT_SETTINGS_TABLE,
+  createGrantSettingsSchema,
   type GrantStoreCommand,
 } from "../permissions/grants.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts.ts";
@@ -35,10 +37,11 @@ const FORMAT = "journal-candidate-v1";
 const INDEXED_FORMAT = "journal-candidate-v2-indexed";
 const QUEUE_FORMAT = "journal-candidate-v3-queue";
 const AUTHORITY_FORMAT = "journal-candidate-v4-authority";
+const SETTINGS_FORMAT = "journal-candidate-v5-profile-settings";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 4;
+const JOURNAL_SCHEMA_VERSION = 5;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -55,7 +58,9 @@ export function assertJournalSchemaVersion(
           ? 3
           : format === AUTHORITY_FORMAT
             ? 4
-            : undefined;
+            : format === SETTINGS_FORMAT
+              ? 5
+              : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -69,7 +74,7 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 4) return;
+    if (version === 5) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
@@ -102,8 +107,9 @@ export function upgradeJournalSchema(database: Database): void {
       ) STRICT;
     `);
     }
-    createGrantSchema(database);
-    database.exec(`UPDATE journal_meta SET value = '${AUTHORITY_FORMAT}' WHERE key = 'format'`);
+    if (version < 4) createGrantSchema(database);
+    createGrantSettingsSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${SETTINGS_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -2562,6 +2568,15 @@ async function openDatabase(
       "journal_approvals_v3",
       ...GRANT_TABLES,
     ]);
+    const settingsSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+      ...GRANT_TABLES,
+      GRANT_SETTINGS_TABLE,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2622,7 +2637,8 @@ async function openDatabase(
         !currentConversationSchema &&
         !indexedSchema &&
         !queueSchema &&
-        !authoritySchema
+        !authoritySchema &&
+        !settingsSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2637,7 +2653,8 @@ async function openDatabase(
       if (
         (schemaVersion === 2) !== indexedSchema ||
         (schemaVersion === 3) !== queueSchema ||
-        (schemaVersion === 4) !== authoritySchema
+        (schemaVersion === 4) !== authoritySchema ||
+        (schemaVersion === 5) !== settingsSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");

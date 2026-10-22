@@ -104,6 +104,7 @@ export interface AuthoritySnapshot {
   epoch: number;
   grants: GrantRecord[];
   legacySources: LegacyCommandSource[];
+  commandApprovalMode?: "always-ask" | "auto-approve" | "approve-all";
 }
 export interface LegacyCommandSource {
   sourceId: string;
@@ -125,7 +126,16 @@ export type GrantStoreCommand =
       expectedRevision: number;
       revokedAt: string;
     }
-  | { kind: "legacy"; profileId: string; source: LegacyCommandSource };
+  | { kind: "legacy"; profileId: string; source: LegacyCommandSource }
+  | { kind: "mode"; profileId: string; mode: NonNullable<AuthoritySnapshot["commandApprovalMode"]> }
+  | {
+      kind: "migrate";
+      legacyProfileId: string;
+      sourceId: string;
+      offer: ConsentOffer;
+      choice: "workspace" | "all-workspaces";
+      createdAt: string;
+    };
 export interface GrantStore {
   read(profileId: string): Promise<AuthoritySnapshot>;
   offer(offer: ConsentOffer): Promise<void>;
@@ -134,6 +144,13 @@ export interface GrantStore {
     input: Omit<Extract<GrantStoreCommand, { kind: "revoke" }>, "kind">,
   ): Promise<AuthoritySnapshot>;
   recordLegacy(profileId: string, source: LegacyCommandSource): Promise<void>;
+  setMode(
+    profileId: string,
+    mode: NonNullable<AuthoritySnapshot["commandApprovalMode"]>,
+  ): Promise<void>;
+  migrate(
+    input: Omit<Extract<GrantStoreCommand, { kind: "migrate" }>, "kind">,
+  ): Promise<ConsentReceipt>;
 }
 function check(condition: unknown): asserts condition {
   if (!condition) throw new TypeError("invalid grant authority record");
@@ -348,6 +365,12 @@ export function matchesGrant(
     return false;
   }
 }
+export const GRANT_SETTINGS_TABLE = "authority_settings_v5";
+export function createGrantSettingsSchema(database: DatabaseSync): void {
+  database.exec(
+    `CREATE TABLE ${GRANT_SETTINGS_TABLE} (profile_id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('always-ask','auto-approve','approve-all'))) STRICT`,
+  );
+}
 export const GRANT_TABLES = [
   "authority_meta_v4",
   "authority_profiles_v4",
@@ -403,10 +426,14 @@ function snapshot(database: DatabaseSync, profileId: string): AuthoritySnapshot 
           (grant.status === "revoked" && text(grant.revokedAt))),
     );
   }
+  const settings = database
+    .prepare(`SELECT mode FROM ${GRANT_SETTINGS_TABLE} WHERE profile_id = ?`)
+    .get(profileId) as { mode: NonNullable<AuthoritySnapshot["commandApprovalMode"]> } | undefined;
   return {
     incarnation,
     epoch: profile?.epoch ?? 0,
     grants,
+    ...(settings ? { commandApprovalMode: settings.mode } : {}),
     legacySources: database
       .prepare("SELECT source_json FROM authority_legacy_v4 WHERE profile_id = ?")
       .all(profileId)
@@ -460,6 +487,42 @@ function validateOffer(offer: ConsentOffer) {
 }
 /** Called only inside the owning journal worker transaction; never dispatches effects. */
 export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCommand): unknown {
+  if (command.kind === "mode") {
+    check(
+      text(command.profileId) &&
+        ["always-ask", "auto-approve", "approve-all"].includes(command.mode),
+    );
+    database
+      .prepare(
+        `INSERT INTO ${GRANT_SETTINGS_TABLE} VALUES (?, ?) ON CONFLICT(profile_id) DO UPDATE SET mode = excluded.mode`,
+      )
+      .run(command.profileId, command.mode);
+    return undefined;
+  }
+  if (command.kind === "migrate") {
+    const source = snapshot(database, command.legacyProfileId).legacySources.find(
+      (candidate) => candidate.sourceId === command.sourceId,
+    );
+    const selector = command.offer.selector;
+    if (
+      !source ||
+      source.status !== "configured" ||
+      selector.family !== "command" ||
+      selector.executable !== source.executable ||
+      (source.directory !== "." &&
+        selector.cwd.path !== source.directory &&
+        !selector.cwd.path.startsWith(`${source.directory}/`))
+    )
+      conflict();
+    applyGrantCommand(database, { kind: "offer", offer: command.offer });
+    const receipt = applyGrantCommand(database, { ...command, kind: "resolve" });
+    applyGrantCommand(database, {
+      kind: "legacy",
+      profileId: command.legacyProfileId,
+      source: { ...source, status: "migrated" },
+    });
+    return receipt;
+  }
   if (command.kind === "read") return snapshot(database, command.profileId);
   if (command.kind === "offer" || command.kind === "resolve") {
     const offer = command.offer;

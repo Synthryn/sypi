@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  matchesGrant,
   validateGrantSelector,
   type AuthoritySnapshot,
   type ConsentChoice,
@@ -10,6 +11,7 @@ import {
   type GrantScope,
   type GrantSelector,
   type GrantStore,
+  type GrantOperation,
 } from "../permissions/grants.ts";
 import { approvalDisplayAction, type CommandAction } from "../commands/command-review.ts";
 
@@ -63,13 +65,13 @@ const choices: Record<GrantDecision, ConsentChoice> = {
   "always-all": "all-workspaces",
 };
 export function fileConsentSelectors(
-  operation: "edit" | "create" | "replace",
+  operation: "read" | "edit" | "create" | "replace",
   path: string,
 ): GrantSelector[] {
   return [
     {
       family: "file",
-      operations: [operation === "edit" ? "edit" : "write"],
+      operations: [operation === "read" ? "read" : operation === "edit" ? "edit" : "write"],
       resource: { kind: "exact", path },
     },
   ];
@@ -131,6 +133,27 @@ export function commandConsentSelectors(
   return selectors;
 }
 
+export interface GrantClaim {
+  readonly id: string;
+  readonly current: () => boolean;
+}
+export interface GrantEnforcement {
+  capture(profileId: string): Promise<AuthoritySnapshot>;
+  current(profileId: string, snapshot: AuthoritySnapshot): boolean;
+  match(
+    profileId: string,
+    snapshot: AuthoritySnapshot,
+    operation: GrantOperation,
+  ): GrantClaim | undefined;
+  approved(
+    profileId: string,
+    snapshot: AuthoritySnapshot,
+    approvalId: string,
+    execution: ApprovalConsentTarget["execution"],
+    binding: string,
+  ): Promise<GrantClaim | undefined>;
+}
+
 export interface GrantService {
   offers(target: ApprovalConsentTarget): Promise<ApprovalOffers>;
   decide(
@@ -141,6 +164,7 @@ export interface GrantService {
   ): Promise<GrantDecisionReceipt>;
   read(profileId: string): Promise<AuthoritySnapshot>;
   revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot>;
+  readonly enforcement: GrantEnforcement;
 }
 
 /** Trusted adapters supply original admitted identity; clients may only select issued ids. */
@@ -148,9 +172,30 @@ export function createGrantService(options: {
   store: GrantStore;
   workspaceId: string;
   notify(method: string, value: unknown): void;
+  legacyProfileId?: string;
   fence?(profileId: string, grantId: string): void;
 }): GrantService {
   const fenced = new Set<string>();
+  const live = new Map<string, AuthoritySnapshot>();
+  const fences = new Map<string, number>();
+  const claimed = new Set<string>();
+  const capture = async (profileId: string): Promise<AuthoritySnapshot> => {
+    if (fenced.has(profileId)) throw new Error("authority reconciliation required");
+    const version = fences.get(profileId) ?? 0;
+    const snapshot = await options.store.read(profileId);
+    if (fenced.has(profileId) || version !== (fences.get(profileId) ?? 0))
+      throw new Error("authority changed during capture");
+    live.set(profileId, snapshot);
+    return structuredClone(snapshot);
+  };
+  const current = (profileId: string, snapshot: AuthoritySnapshot): boolean => {
+    const now = live.get(profileId);
+    return (
+      !fenced.has(profileId) &&
+      now?.incarnation === snapshot.incarnation &&
+      now.epoch === snapshot.epoch
+    );
+  };
   const pending = new Map<
     string,
     {
@@ -164,6 +209,48 @@ export function createGrantService(options: {
     { reply: GrantDecisionReply; result: GrantDecisionReceipt; target: unknown }
   >();
   return {
+    enforcement: {
+      capture,
+      current,
+      match(profileId, snapshot, operation) {
+        if (!current(profileId, snapshot)) return undefined;
+        const grant = snapshot.grants.find((candidate) =>
+          matchesGrant(candidate, profileId, options.workspaceId, operation),
+        );
+        if (!grant) return undefined;
+        return { id: grant.id, current: () => current(profileId, snapshot) };
+      },
+      async approved(profileId, snapshot, approvalId, execution, binding) {
+        if (claimed.has(approvalId)) return undefined;
+        claimed.add(approvalId);
+        const result = resolved.get(approvalId);
+        if (!result) {
+          return current(profileId, snapshot)
+            ? { id: approvalId, current: () => current(profileId, snapshot) }
+            : undefined;
+        }
+        const receipt = result.result.receipt;
+        const target = result.target;
+        if (
+          !target ||
+          typeof target !== "object" ||
+          (!("approvalBinding" in target && target.approvalBinding === binding) &&
+            !("binding" in target && target.binding === binding)) ||
+          hash(execution) !== receipt.offer.executionId
+        )
+          return undefined;
+        if (
+          receipt.offer.profileId !== profileId ||
+          receipt.offer.incarnation !== snapshot.incarnation ||
+          receipt.offer.expectedEpoch !== snapshot.epoch ||
+          receipt.choice === "deny"
+        )
+          return undefined;
+        const fresh = await capture(profileId);
+        if (fresh.epoch !== receipt.epoch) return undefined;
+        return { id: approvalId, current: () => current(profileId, fresh) };
+      },
+    },
     async offers(target: ApprovalConsentTarget): Promise<ApprovalOffers> {
       target = structuredClone(target);
       if (fenced.has(target.execution.profileId))
@@ -300,6 +387,8 @@ export function createGrantService(options: {
         target: structuredClone(target),
         result,
       });
+      const refreshed = await options.store.read(offer.profileId);
+      if (!fenced.has(offer.profileId)) live.set(offer.profileId, refreshed);
       options.notify("runtime.grants.changed", {
         profileId: offer.profileId,
         incarnation: offer.incarnation,
@@ -309,24 +398,31 @@ export function createGrantService(options: {
       options.notify("runtime.consent.resolved", result);
       return structuredClone(result);
     },
-    read(profileId: string): Promise<AuthoritySnapshot> {
-      return options.store.read(profileId);
+    async read(profileId) {
+      const authority = await capture(profileId);
+      if (options.legacyProfileId)
+        authority.legacySources = (await options.store.read(options.legacyProfileId)).legacySources;
+      return authority;
     },
     async revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot> {
-      const current = await options.store.read(input.profileId);
-      const grant = current.grants.find((item) => item.id === input.grantId);
+      const authorityBefore = live.get(input.profileId);
+      if (!authorityBefore) throw new Error("grant authority must be read before revocation");
+      const grant = authorityBefore.grants.find((item) => item.id === input.grantId);
       if (
-        current.incarnation !== input.incarnation ||
-        current.epoch !== input.expectedEpoch ||
+        authorityBefore.incarnation !== input.incarnation ||
+        authorityBefore.epoch !== input.expectedEpoch ||
         !grant ||
         grant.status !== "active" ||
         grant.revision !== input.expectedRevision
       )
         throw new Error("stale grant revocation");
       fenced.add(input.profileId);
+      fences.set(input.profileId, (fences.get(input.profileId) ?? 0) + 1);
+      live.delete(input.profileId);
       options.fence?.(input.profileId, input.grantId);
       const authority = await options.store.revoke(input);
       fenced.delete(input.profileId);
+      live.set(input.profileId, authority);
       options.notify("runtime.grants.changed", { profileId: input.profileId, ...authority });
       return authority;
     },

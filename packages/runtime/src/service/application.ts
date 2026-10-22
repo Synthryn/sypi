@@ -447,7 +447,7 @@ interface ManagedFileApprovalDecision {
   readonly approvalBinding: string;
 }
 
-export type PrivateRuntimeApprovalOperation = "edit" | "create" | "replace";
+export type PrivateRuntimeApprovalOperation = "read" | "edit" | "create" | "replace";
 
 export interface PrivateRuntimeApprovalPrincipal {
   readonly kind: "model";
@@ -1133,7 +1133,10 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
   const principal = value["principal"];
   const operation = value["operation"];
   if (
-    (operation !== "edit" && operation !== "create" && operation !== "replace") ||
+    (operation !== "read" &&
+      operation !== "edit" &&
+      operation !== "create" &&
+      operation !== "replace") ||
     !identifier(value["approvalId"]) ||
     !identifier(value["approvalBinding"]) ||
     !identifier(value["grantId"]) ||
@@ -2312,7 +2315,7 @@ export async function startPrivateRuntimeApplication(
       selectionReferences: {
         workspace: workspaceIdentity,
         skills: String(skillSettingsGeneration),
-        commandApproval: digest(JSON.stringify(commandApprovalOptions)),
+        commandApproval: digest(JSON.stringify(commandApprovalOptionsFor(current.profile.id))),
         providerBinding: providerBindingIdentity(
           providerBindingFor(profileCatalog.resolve(connectionId, current.profile.id), providers),
         ),
@@ -2465,6 +2468,11 @@ export async function startPrivateRuntimeApplication(
     store: journal.grants,
     workspaceId: workspaceIdentity,
     notify: (method, value) => notify(fanout, method, value),
+    fence: (profileId) => {
+      for (const entry of approvalRecords.values()) {
+        if (!entry.receipt && entry.execution.profileId === profileId) entry.settle("denied");
+      }
+    },
   });
   const grantRoutes = createGrantRoutes({
     service: grantService,
@@ -2532,9 +2540,21 @@ export async function startPrivateRuntimeApplication(
     originalsDirectory: join(stateDirectory, "originals"),
     ...(options.commandPolicy === undefined ? {} : { policy: options.commandPolicy }),
   });
-  let commandApprovalOptions = commandExecution.approvalOptions(options.commandPolicy?.approval);
+  const commandModes = new Map<string, RuntimeCommandApprovalOptions["mode"]>();
+  for (const profile of profileCatalog.listProfiles()) {
+    const authority = await journal.grants.read(profile.id);
+    commandModes.set(
+      profile.id,
+      authority.commandApprovalMode ?? options.commandPolicy?.approval?.mode ?? "always-ask",
+    );
+  }
+  const commandApprovalOptionsFor = (profileId: string): RuntimeCommandApprovalOptions =>
+    commandExecution.approvalOptions({
+      ...options.commandPolicy?.approval,
+      mode: commandModes.get(profileId) ?? "always-ask",
+    });
   const commandApprovalSettingsSnapshot = (): RuntimeCommandSettingsSummary =>
-    commandExecution.settingsSummary(commandApprovalOptions);
+    commandExecution.settingsSummary(commandApprovalOptionsFor(session.profile.id));
   const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
     for (const [approvalId, pending] of pendingApprovals) {
       return publicApproval(approvalId, pending.request);
@@ -2613,7 +2633,11 @@ export async function startPrivateRuntimeApplication(
   const requestCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
-  ): Promise<{ readonly status: "approved" | "denied"; readonly binding: string }> =>
+  ): Promise<{
+    readonly status: "approved" | "denied";
+    readonly binding: string;
+    readonly approvalId?: string;
+  }> =>
     new Promise((resolveDecision) => {
       const channel = commandApprovalChannels.get(prompt.execution.runId);
       const denied = { status: "denied" as const, binding: prompt.bindings.decision };
@@ -2658,6 +2682,7 @@ export async function startPrivateRuntimeApplication(
           resolveDecision({
             status: decision === "approved" ? "approved" : "denied",
             binding: prompt.bindings.decision,
+            approvalId: request.approvalId,
           });
         },
       });
@@ -2783,11 +2808,16 @@ export async function startPrivateRuntimeApplication(
     journal,
     skillSettings: skillSettingsStore,
     workspaceIdentity,
+    grants: grantService.enforcement,
     generations: () => options.pluginRoute?.dispatcher.generations,
     checkResumeBindings: async (snapshot) =>
       providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
     owner: {
+      requestRead: async (request) => {
+        const approval = await requestApproval(request, "read");
+        return approval ? { approvalId: approval.approvalId } : undefined;
+      },
       requestEdit: async (request) => {
         const approval = await requestApproval(request, "edit");
         return approval ? { approvalId: approval.approvalId } : undefined;
@@ -2826,42 +2856,38 @@ export async function startPrivateRuntimeApplication(
     ) {
       return;
     }
-    const commandGrantAvailable = commandApprovalSettingsSnapshot().grants.some(
-      (grant) => !grant.revoked,
-    );
-    const commandExecutor = commandGrantAvailable
-      ? (() => {
-          const owned = commandExecution.createTurnExecutor({
-            admitted,
-            journal,
-            approval: approvalSettingsForRequest,
-            ...(usageReceipts === undefined ? {} : { usageReceipts }),
-            requestUserApproval: requestCommandApproval,
-          });
-          return Object.freeze({
-            execute: async (input: Parameters<typeof owned.execute>[0]) => {
-              const result = await owned.execute(input);
-              try {
-                notify(
-                  sendFrame,
-                  "runtime.command.result",
-                  projectRuntimeCommandResult({
-                    identity: current.identity,
-                    submissionId: admitted.admission.scope.submissionId,
-                    call: input.call,
-                    execution: actualExecution,
-                    result,
-                    workspaceRoot: workspaceDirectory,
-                  }),
-                );
-              } catch {
-                // A result presentation failure cannot change the recorded command outcome.
-              }
-              return result;
-            },
-          });
-        })()
-      : undefined;
+    const commandExecutor = (() => {
+      const owned = commandExecution.createTurnExecutor({
+        admitted,
+        journal,
+        approval: approvalSettingsForRequest,
+        ...(usageReceipts === undefined ? {} : { usageReceipts }),
+        requestUserApproval: requestCommandApproval,
+        grants: grantService.enforcement,
+      });
+      return Object.freeze({
+        execute: async (input: Parameters<typeof owned.execute>[0]) => {
+          const result = await owned.execute(input);
+          try {
+            notify(
+              sendFrame,
+              "runtime.command.result",
+              projectRuntimeCommandResult({
+                identity: current.identity,
+                submissionId: admitted.admission.scope.submissionId,
+                call: input.call,
+                execution: actualExecution,
+                result,
+                workspaceRoot: workspaceDirectory,
+              }),
+            );
+          } catch {
+            // A result presentation failure cannot change the recorded command outcome.
+          }
+          return result;
+        },
+      });
+    })();
     if (
       current.projection.submissions.some(
         (entry) => entry.submissionId === current.readyId && entry.terminal === null,
@@ -3766,7 +3792,7 @@ export async function startPrivateRuntimeApplication(
                   providerBindingIdentity(providerBindingFor(frozenProfile, providers)) ||
                 selectMcpTools ||
                 entry.receipt.enqueue.references["commandApproval"] !==
-                  digest(JSON.stringify(commandApprovalOptions))
+                  digest(JSON.stringify(commandApprovalOptionsFor(entry.receipt.enqueue.profileId)))
               )
                 return rpcError(call, -32004, "frozen selection bindings unavailable");
               const admitted = await runtime.rehydrate(scope);
@@ -3807,7 +3833,7 @@ export async function startPrivateRuntimeApplication(
                 );
               }
               const retained = current;
-              const approvalSettings = commandExecution.approvalOptions(commandApprovalOptions);
+              const approvalSettings = commandApprovalOptionsFor(current.profile.id);
               entry.run = () =>
                 executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
               if (admitted.admission.generationLease)
@@ -4960,10 +4986,8 @@ export async function startPrivateRuntimeApplication(
           ) {
             return rpcError(call, -32602, "invalid command approval mode");
           }
-          commandApprovalOptions = commandExecution.approvalOptions({
-            ...commandApprovalOptions,
-            mode,
-          });
+          await journal.grants.setMode(session.profile.id, mode);
+          commandModes.set(session.profile.id, mode);
           const settings = commandApprovalSettingsSnapshot();
           notify(sendFrame, "runtime.command.settings.changed", { settings });
           return response(call, { settings });
@@ -5595,8 +5619,7 @@ export async function startPrivateRuntimeApplication(
                   })
                 : undefined;
             const trusted = trustedSelection(current, connectionId);
-            const approvalSettingsForRequest =
-              commandExecution.approvalOptions(commandApprovalOptions);
+            const approvalSettingsForRequest = commandApprovalOptionsFor(current.profile.id);
             if (!prior) {
               if (queueMode === "single-controller" && queueController !== trusted.clientId)
                 return rpcError(call, -32006, "only the selected queue controller may enqueue");

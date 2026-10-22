@@ -203,7 +203,11 @@ function parseApprovalOffers(
 function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
   if (
     !record(value) ||
-    Object.keys(value).length !== 5 ||
+    Object.keys(value).length !== (Object.hasOwn(value, "commandApprovalMode") ? 6 : 5) ||
+    (Object.hasOwn(value, "commandApprovalMode") &&
+      !["always-ask", "auto-approve", "approve-all"].includes(
+        String(value["commandApprovalMode"]),
+      )) ||
     value["profileId"] !== profileId ||
     !text(value["incarnation"]) ||
     !Number.isSafeInteger(value["epoch"]) ||
@@ -897,7 +901,8 @@ function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefi
   if (Object.hasOwn(value, "operation")) {
     const principal = value["principal"];
     if (
-      (value["operation"] !== "edit" &&
+      (value["operation"] !== "read" &&
+        value["operation"] !== "edit" &&
         value["operation"] !== "create" &&
         value["operation"] !== "replace") ||
       !record(principal) ||
