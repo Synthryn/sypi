@@ -345,7 +345,7 @@ it("admitted model tools require per-tool consent, persist Always across restart
   }
 }, 20000);
 
-it.each(["core", "fallback", "provider"] as const)(
+it.each(["core", "fallback", "provider", "stale-core", "reselect", "inherited-reselect"] as const)(
   "missing customization %s preserves the provider boundary and visible fallback",
   async (selection) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-missing-customization-")));
@@ -354,6 +354,18 @@ it.each(["core", "fallback", "provider"] as const)(
     mkdirSync(workspaceDirectory);
     const selector = { origin: "fixture", packageId: "missing", contributionId: "custom" };
     const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+    const staleChoice = { kind: "core", bindingId: "stale-core-binding" };
+    expect(
+      store.create(
+        {
+          id: "z-parent",
+          displayName: "Z Parent",
+          revision: "saved-parent",
+          sections: { authReferences: { local: { providerChoice: staleChoice } } },
+        },
+        [],
+      ),
+    ).toEqual([]);
     expect(
       store.create(
         {
@@ -379,9 +391,21 @@ it.each(["core", "fallback", "provider"] as const)(
               },
             },
             authReferences: {
+              ...(selection === "inherited-reselect"
+                ? {
+                    source: {
+                      kind: "follow" as const,
+                      profileId: "z-parent",
+                      section: "authReferences" as const,
+                    },
+                  }
+                : {}),
               local: {
                 credentialReference: "credential",
                 modelReference: "model",
+                ...(["stale-core", "reselect"].includes(selection)
+                  ? { providerChoice: staleChoice }
+                  : {}),
                 ...(selection === "provider"
                   ? { providerChoice: { kind: "extension", selector, bindingId: "account" } }
                   : {}),
@@ -427,8 +451,15 @@ it.each(["core", "fallback", "provider"] as const)(
         await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
       );
       if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
-      const terminal =
-        selection === "provider" ? undefined : notification(client, "runtime.session.terminal");
+      if (selection === "reselect" || selection === "inherited-reselect") {
+        await createRemoteProfilePeer(client).selectProviderBinding(
+          "profile",
+          "credential",
+          "model",
+        );
+      }
+      const refused = selection === "provider" || selection === "stale-core";
+      const terminal = refused ? undefined : notification(client, "runtime.session.terminal");
       const submitted = parseRpcEnvelope(
         await client.sendFrame(
           encodeRpcRequest("client.session.submit", "submit", {
@@ -439,15 +470,18 @@ it.each(["core", "fallback", "provider"] as const)(
         ),
       );
       await terminal;
-      expect("error" in submitted).toBe(selection === "provider");
-      expect(providerCalls).toBe(selection === "provider" ? 0 : 1);
+      expect("error" in submitted).toBe(refused);
+      expect("error" in submitted ? submitted.error.code : undefined).toBe(
+        refused ? -32012 : undefined,
+      );
+      expect(providerCalls).toBe(refused ? 0 : 1);
       const persisted = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
         readOnly: true,
       });
       try {
         expect(
           persisted.prepare("SELECT count(*) AS count FROM journal_submissions").get()?.["count"],
-        ).toBe(selection === "provider" ? 0 : 1);
+        ).toBe(refused ? 0 : 1);
       } finally {
         persisted.close();
       }

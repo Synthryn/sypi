@@ -22,7 +22,25 @@ export interface PluginHostSelections {
   readonly loop: PluginLoopChoice;
   readonly tools: readonly PluginSelector[];
 }
+type ToolSchemaType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
 export type ToolSchema =
+  | ToolSchemaSingle
+  | {
+      readonly type: readonly ToolSchemaType[];
+      readonly properties?: Readonly<Record<string, ToolSchema>>;
+      readonly required?: readonly string[];
+      readonly additionalProperties?: false;
+      readonly items?: ToolSchema;
+      readonly maxItems?: number;
+      readonly minLength?: number;
+      readonly maxLength?: number;
+      readonly pattern?: string;
+      readonly minimum?: number;
+      readonly maximum?: number;
+      readonly enum?: readonly (string | number | boolean | null)[];
+      readonly description?: string;
+    };
+type ToolSchemaSingle =
   | {
       readonly type: "object";
       readonly properties: Readonly<Record<string, ToolSchema>>;
@@ -38,7 +56,9 @@ export type ToolSchema =
     }
   | {
       readonly type: "string";
-      readonly maxLength: number;
+      readonly minLength?: number;
+      readonly maxLength?: number;
+      readonly pattern?: string;
       readonly enum?: readonly string[];
       readonly description?: string;
     }
@@ -150,6 +170,22 @@ export function isToolSchema(value: unknown, root = true, depth = 0): value is T
   const common = ["type", "description"];
   const exact = (...allowed: string[]) =>
     Object.keys(value).every((key) => [...common, ...allowed].includes(key));
+  if (Array.isArray(value["type"])) {
+    const types: unknown[] = value["type"];
+    return (
+      !root &&
+      types.length > 0 &&
+      types.length <= 7 &&
+      new Set(types).size === types.length &&
+      types.every((type) =>
+        isToolSchema(
+          type === "null" && types.length > 1 ? { type } : { ...value, type },
+          false,
+          depth,
+        ),
+      )
+    );
+  }
   switch (value["type"]) {
     case "object": {
       const properties = value["properties"],
@@ -180,14 +216,25 @@ export function isToolSchema(value: unknown, root = true, depth = 0): value is T
       );
     case "string":
       return (
-        exact("maxLength", "enum") &&
-        bound(value["maxLength"], 65536) &&
+        exact("minLength", "maxLength", "pattern", "enum") &&
+        (value["minLength"] === undefined || bound(value["minLength"], Number.MAX_SAFE_INTEGER)) &&
+        (value["maxLength"] === undefined || bound(value["maxLength"], Number.MAX_SAFE_INTEGER)) &&
+        !(
+          typeof value["minLength"] === "number" &&
+          typeof value["maxLength"] === "number" &&
+          value["minLength"] > value["maxLength"]
+        ) &&
+        (value["pattern"] === undefined || validPattern(value["pattern"])) &&
         (value["enum"] === undefined ||
           (Array.isArray(value["enum"]) &&
             value["enum"].length > 0 &&
             value["enum"].length <= 128 &&
             value["enum"].every(
-              (item) => typeof item === "string" && item.length <= (value["maxLength"] as number),
+              (item) =>
+                typeof item === "string" &&
+                (value["minLength"] === undefined ||
+                  item.length >= (value["minLength"] as number)) &&
+                (value["maxLength"] === undefined || item.length <= (value["maxLength"] as number)),
             )))
       );
     case "integer":
@@ -229,43 +276,58 @@ export function isToolSchema(value: unknown, root = true, depth = 0): value is T
       return false;
   }
 }
+function validPattern(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 4096) return false;
+  try {
+    return new RegExp(value).source.length >= 0;
+  } catch {
+    return false;
+  }
+}
 export function matchesToolSchema(schema: ToolSchema, value: unknown): boolean {
-  switch (schema.type) {
+  if (Array.isArray(schema.type))
+    return schema.type.some((type) =>
+      matchesToolSchema({ ...schema, type } as ToolSchemaSingle, value),
+    );
+  const single = schema as ToolSchemaSingle;
+  switch (single.type) {
     case "object":
       return (
         object(value) &&
-        schema.required.every((key) => Object.hasOwn(value, key)) &&
+        single.required.every((key) => Object.hasOwn(value, key)) &&
         Object.entries(value).every(
           ([key, child]) =>
-            Object.hasOwn(schema.properties, key) &&
-            schema.properties[key] !== undefined &&
-            matchesToolSchema(schema.properties[key], child),
+            Object.hasOwn(single.properties, key) &&
+            single.properties[key] !== undefined &&
+            matchesToolSchema(single.properties[key], child),
         )
       );
     case "array":
       return (
         Array.isArray(value) &&
-        value.length <= schema.maxItems &&
-        value.every((child) => matchesToolSchema(schema.items, child))
+        value.length <= single.maxItems &&
+        value.every((child) => matchesToolSchema(single.items, child))
       );
     case "string":
       return (
         typeof value === "string" &&
-        value.length <= schema.maxLength &&
-        (!schema.enum || schema.enum.includes(value))
+        (single.minLength === undefined || value.length >= single.minLength) &&
+        (single.maxLength === undefined || value.length <= single.maxLength) &&
+        (single.pattern === undefined || new RegExp(single.pattern).test(value)) &&
+        (!single.enum || single.enum.includes(value))
       );
     case "number":
     case "integer":
       return (
         typeof value === "number" &&
         Number.isFinite(value) &&
-        (schema.type !== "integer" || Number.isSafeInteger(value)) &&
-        (schema.minimum === undefined || value >= schema.minimum) &&
-        (schema.maximum === undefined || value <= schema.maximum) &&
-        (!schema.enum || schema.enum.includes(value))
+        (single.type !== "integer" || Number.isSafeInteger(value)) &&
+        (single.minimum === undefined || value >= single.minimum) &&
+        (single.maximum === undefined || value <= single.maximum) &&
+        (!single.enum || single.enum.includes(value))
       );
     case "boolean":
-      return typeof value === "boolean" && (!schema.enum || schema.enum.includes(value));
+      return typeof value === "boolean" && (!single.enum || single.enum.includes(value));
     case "null":
       return value === null;
   }
@@ -360,7 +422,7 @@ export type PluginTurnEffectSpec =
       readonly turnId: string;
       readonly contextRevision: string;
       readonly messages: readonly TurnMessage[];
-      readonly tools: readonly ContributionReference[];
+      readonly tools: readonly ToolTarget[];
       readonly options: ModelOptions;
     }
   | {

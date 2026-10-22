@@ -258,7 +258,7 @@ it("composition references cannot cross owners and target withdrawal leaves iner
     contributionId: "layout",
     placement: { slot: "main-replacement", position: 1 },
     style: { direction: "column", gap: 1 },
-    components: [{ registrationId: target.registrationId, expectedRevision: target.revision }],
+    components: ["component"],
     fallback: { kind: "text", text: "Complete layout fallback" },
   };
   const before = registry.snapshot();

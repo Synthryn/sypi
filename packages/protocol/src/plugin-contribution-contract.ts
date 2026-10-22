@@ -200,7 +200,7 @@ export type ContributionDescriptor = NamedContribution &
         readonly kind: "layout";
         readonly placement: ContributionUIPlacement;
         readonly style: { readonly direction: "row" | "column"; readonly gap: number };
-        readonly components: readonly ContributionReference[];
+        readonly components: readonly PluginHostId[];
         readonly fallback: ContributionFallback;
       }
     | {
@@ -898,8 +898,8 @@ export function isContributionDescriptor(
         integer(value["style"]["gap"], 0, 8) &&
         list(value["components"], 16) &&
         value["components"].length > 0 &&
-        value["components"].every(reference) &&
-        unique(value["components"].map((item) => item.registrationId))
+        value["components"].every(isPluginHostId) &&
+        unique(value["components"])
       );
     case "navigation":
       return (

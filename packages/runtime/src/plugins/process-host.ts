@@ -429,21 +429,24 @@ export class ProcessPluginHost {
           this.input.generations.freeze(this.input.instance, descriptors);
           const handlers = new Map<string, PluginHostHandler>();
           for (const descriptor of descriptors) {
-            const handler =
-              "handler" in descriptor
-                ? descriptor.handler
-                : "actionHandler" in descriptor
-                  ? descriptor.actionHandler
-                  : null;
-            if (!handler) continue;
-            const previous = handlers.get(handler.id);
-            if (
-              previous &&
-              (previous.inputContract !== handler.inputContract ||
-                previous.outputContract !== handler.outputContract)
-            )
-              throw new EffectRefusal("undeclared-contribution");
-            handlers.set(handler.id, handler);
+            const discovered =
+              descriptor.kind === "provider"
+                ? [descriptor.prepare, descriptor.complete]
+                : "handler" in descriptor
+                  ? [descriptor.handler]
+                  : "actionHandler" in descriptor && descriptor.actionHandler
+                    ? [descriptor.actionHandler]
+                    : [];
+            for (const handler of discovered) {
+              const previous = handlers.get(handler.id);
+              if (
+                previous &&
+                (previous.inputContract !== handler.inputContract ||
+                  previous.outputContract !== handler.outputContract)
+              )
+                throw new EffectRefusal("undeclared-contribution");
+              handlers.set(handler.id, handler);
+            }
           }
           for (const handler of handlers.values()) {
             const validators = { input: isPluginHostJson, output: isPluginHostJson };

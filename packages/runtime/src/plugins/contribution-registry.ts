@@ -132,7 +132,6 @@ function mutation(value: unknown, mode: ContributionMode): value is Contribution
   );
 }
 function references(descriptor: ContributionDescriptor): readonly ContributionReference[] {
-  if (descriptor.kind === "layout") return descriptor.components;
   if (descriptor.kind === "navigation") return [descriptor.target];
   if (descriptor.kind === "workflow") return [descriptor.route];
   return [];
@@ -147,6 +146,7 @@ export class ContributionRegistry {
   #serial = 0;
   #records = new Map<string, ContributionRecord>();
   #owners = new Map<string, string>();
+  #layoutReferences = new Map<string, readonly ContributionReference[]>();
   #revoked = new Set<string>();
   #retained = new Map<string, ContributionRecord>();
   readonly #listeners = new Set<() => void>();
@@ -213,7 +213,11 @@ export class ContributionRegistry {
     record: ContributionRecord,
     records: ReadonlyMap<string, ContributionRecord>,
   ): boolean {
-    return references(record.descriptor).every((ref) => {
+    const refs =
+      record.descriptor.kind === "layout"
+        ? (this.#layoutReferences.get(record.registrationId) ?? [])
+        : references(record.descriptor);
+    return refs.every((ref) => {
       const target = records.get(ref.registrationId);
       return (
         target !== undefined &&
@@ -262,6 +266,7 @@ export class ContributionRegistry {
     if (declarations.size !== reviewed.length) return rejected("invalid-descriptor");
     const draft = new Map(this.#records);
     const owners = new Map(this.#owners);
+    const layoutReferences = new Map(this.#layoutReferences);
     const touched = new Set<string>();
     const results: ContributionMutationResult[] = [];
     const changed = new Set<string>();
@@ -396,7 +401,22 @@ export class ContributionRegistry {
     for (const id of changed) {
       const record = draft.get(id);
       if (record === undefined || record.state !== "described") continue;
-      for (const ref of references(record.descriptor)) {
+      if (record.descriptor.kind === "layout") {
+        const refs: ContributionReference[] = [];
+        for (const contributionId of record.descriptor.components) {
+          const target = ownRecords.find(
+            (candidate) => candidate.key.contributionId === contributionId,
+          );
+          if (!target) return rejected("invalid-descriptor");
+          refs.push({ registrationId: target.registrationId, expectedRevision: target.revision });
+        }
+        layoutReferences.set(record.registrationId, refs);
+      }
+      const refs =
+        record.descriptor.kind === "layout"
+          ? (layoutReferences.get(id) ?? [])
+          : references(record.descriptor);
+      for (const ref of refs) {
         const target = draft.get(ref.registrationId);
         if (
           target === undefined ||
@@ -424,6 +444,7 @@ export class ContributionRegistry {
       return rejected("limit-exceeded");
     this.#records = draft;
     this.#owners = owners;
+    this.#layoutReferences = layoutReferences;
     this.#revision = registryRevision;
     this.#serial = serial;
     if (changed.size) this.#changed();

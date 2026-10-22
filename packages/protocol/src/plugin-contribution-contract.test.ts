@@ -318,7 +318,7 @@ it("portable declarations validate the complete inert tree and exact composition
     contributionId: "layout",
     placement: { slot: "right", position: 1 },
     style: { direction: "column", gap: 2 },
-    components: [{ registrationId: "editor-record", expectedRevision: "editor-v1" }],
+    components: ["editor"],
     fallback: { kind: "text", text: "Layout unavailable" },
   };
   expect(isContributionDescriptor(layout, mode)).toBe(true);

@@ -4582,14 +4582,12 @@ export async function startPrivateRuntimeApplication(
             !identifier(params["modelReference"])
           )
             return rpcError(call, -32602, "invalid provider binding selection");
-          if (
-            !providerBindingForReferences(
-              params["credentialReference"],
-              params["modelReference"],
-              providers,
-            )
-          )
-            return rpcError(call, -32004, "provider binding is unavailable");
+          const binding = providerBindingForReferences(
+            params["credentialReference"],
+            params["modelReference"],
+            providers,
+          );
+          if (!binding) return rpcError(call, -32004, "provider binding is unavailable");
           const profileId = params["profileId"];
           if (profileCatalog.loadProfile(profileId)?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
@@ -4605,6 +4603,7 @@ export async function startPrivateRuntimeApplication(
                 ...authReferences.local,
                 credentialReference: params["credentialReference"],
                 modelReference: params["modelReference"],
+                providerChoice: { kind: "core", bindingId: providerBindingIdentity(binding) },
               },
             },
           });
@@ -6298,10 +6297,13 @@ export async function startPrivateRuntimeApplication(
             try {
               if (!prior) {
                 try {
-                  resolvePluginCustomization(
-                    profileCatalog.resolve(connectionId, current.profile.id),
+                  const profile = profileCatalog.resolve(connectionId, current.profile.id);
+                  const customization = resolvePluginCustomization(
+                    profile,
                     options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],
                   );
+                  if (customization.provider && !providerBindingFor(profile, providers))
+                    throw new TypeError("selected provider binding is unavailable");
                 } catch {
                   return rpcError(
                     call,
