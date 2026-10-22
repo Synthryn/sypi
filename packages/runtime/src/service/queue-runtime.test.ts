@@ -312,6 +312,13 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     expect(f.requests).toHaveLength(1);
     gate.release();
     await pendingGate.started;
+    const latestTerminal = await f.rpc(client, "client.queue.snapshot");
+    expect(rows(latestTerminal)).toContainEqual(
+      expect.objectContaining({
+        scope: expect.objectContaining({ submissionId: "running" }),
+        state: "completed",
+      }),
+    );
     for (let index = 0; index < 65; index++) {
       await f.submit(client, `late-removed-${index}`);
       await f.remove(client, `late-removed-${index}`);

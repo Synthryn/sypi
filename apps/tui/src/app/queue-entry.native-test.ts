@@ -10,6 +10,7 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 import {
   encodeRpcRequest,
   encodeRpcNotification,
+  encodeRpcResponse,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
@@ -208,6 +209,81 @@ function fixture(
     },
   };
 }
+
+void test("queue readback merges terminal receipts after concurrent workspace notifications", async () => {
+  const initial = queued();
+  const active = initial.rows[0];
+  const pending = initial.rows[1];
+  assert.ok(active && pending);
+  const f = fixture("minimal", 110, initial);
+  const terminal = { ...active, state: "completed" as const, version: "3" };
+  const cut: Queue = { ...initial, cursor: "200", rows: [pending] };
+  const newer: Queue = {
+    ...cut,
+    cursor: "201",
+    paused: true,
+    rows: [{ ...pending, state: "running", version: "2" }],
+  };
+  let following = false;
+  let read = false;
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      assert.equal(request.kind, "request");
+      if (request.kind !== "request") throw new Error("Expected request");
+      if (request.method === "client.queue.read") {
+        assert.deepEqual(JSON.parse(JSON.stringify(request.params)), { scope: active.scope });
+        read = true;
+        // A publication lands while targeted receipt readback is in flight.
+        f.workspace.receiveNotification(
+          encodeRpcNotification("runtime.queue.changed", newer as never),
+        );
+        return encodeRpcResponse(request.id, { result: terminal as never });
+      }
+      assert.equal(request.method, "client.queue.follow");
+      if (!following) {
+        following = true;
+        return encodeRpcResponse(request.id, {
+          result: { status: "resync-required", snapshot: cut } as never,
+        });
+      }
+      assert.ok(read);
+      f.workspace.receiveNotification(
+        encodeRpcNotification("runtime.queue.changed", newer as never),
+      );
+      return encodeRpcResponse(request.id, { result: { status: "following" } });
+    },
+    onFrame: () => () => {},
+    async close() {},
+  });
+  try {
+    if (!peer.followQueue) throw new Error("Queue following unavailable");
+    f.workspace.updateQueue(await peer.followQueue(initial));
+    const recovered = f.workspace.session.snapshot?.queue;
+    assert.equal(recovered?.cursor, "201");
+    assert.equal(recovered?.paused, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(recovered?.rows)), [newer.rows[0], terminal]);
+    // An older receipt for the same identity cannot roll its terminal version back.
+    f.workspace.updateQueue({
+      ...initial,
+      rows: [{ ...terminal, state: "cancelled", version: "2" }],
+    });
+    assert.deepEqual(f.workspace.session.snapshot?.queue, recovered);
+    // The same submission string in another history is a different identity.
+    const other = {
+      ...terminal,
+      scope: { ...terminal.scope, identity: { ...terminal.scope.identity, historyId: "other" } },
+    };
+    f.workspace.updateQueue({ ...initial, rows: [other] });
+    assert.deepEqual(JSON.parse(JSON.stringify(f.workspace.session.snapshot?.queue?.rows)), [
+      newer.rows[0],
+      terminal,
+      other,
+    ]);
+  } finally {
+    f.dispose();
+  }
+});
 
 void test("both clients show queued order and targeted remove by keyboard and pointer", async () => {
   for (const mode of ["full", "minimal"] as const) {

@@ -68,6 +68,9 @@ client reconciles previously known rows missing from the snapshot through the
 user-only `client.queue.read` RPC with the full `{scope}` (history identity,
 client ID and submission ID). It reads the journal receipt, even after restart
 or expiry of both snapshot and replay windows; it never resubmits work.
+Terminal readback receipts merge by full submission identity and increasing row
+version even when concurrent notifications have advanced the queue cursor.
+They do not replace newer queue order, pause state, or approval state.
 Single-profile selection checks read and validate that profile's current private
 file, not the whole catalog. Reads are uncached: external edits and deletion are
 visible on the next read, while corrupt or unreadable selected files still fail

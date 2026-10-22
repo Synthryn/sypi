@@ -3816,13 +3816,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function applyQueue(queue: NonNullable<RuntimeClientSnapshot["queue"]>): void {
     if (disposed || !transportAvailable) return;
     const previous = runtimeSnapshot.queue;
-    if (
-      previous &&
-      previous.epoch === queue.epoch &&
-      BigInt(previous.cursor) > BigInt(queue.cursor)
-    )
-      return;
-    session.updateRuntimeSnapshot({ ...runtimeSnapshot, queue });
+    const stale =
+      previous && previous.epoch === queue.epoch && BigInt(previous.cursor) > BigInt(queue.cursor);
+    const next = stale ? previous : queue;
+    const older = stale ? queue : previous;
+    const rows = [...next.rows];
+    for (const row of older?.rows ?? []) {
+      if (
+        row.state !== "removed" &&
+        row.state !== "completed" &&
+        row.state !== "failed" &&
+        row.state !== "cancelled"
+      )
+        continue;
+      const index = rows.findIndex(
+        (current) =>
+          current.scope.clientId === row.scope.clientId &&
+          current.scope.submissionId === row.scope.submissionId &&
+          matchesHistoryIdentity(current.scope.identity, row.scope.identity),
+      );
+      const current = rows[index];
+      if (current && BigInt(current.version) < BigInt(row.version)) rows[index] = row;
+      // Readback receipts can outlive the snapshot's bounded terminal tail.
+      else if (!current && stale) rows.push(row);
+    }
+    session.updateRuntimeSnapshot({ ...runtimeSnapshot, queue: { ...next, rows } });
   }
   return {
     actions,
