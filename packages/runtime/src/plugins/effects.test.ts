@@ -16,6 +16,11 @@ import type {
   PluginHostEffectSpec,
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import { DatabaseSync } from "node:sqlite";
+import { openJournal } from "../storage/journal.ts";
+import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
+import { createGrantService, type GrantDecision } from "../service/grants.ts";
+import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch.ts";
 
 const input: EffectOccurrenceInput = {
   instance: {
@@ -603,4 +608,146 @@ it("detached submitted work retains original late settlement without replaying o
   ]);
   expect(port.submitted).toEqual([desktop]);
   await expect(ledger.execute(action)).rejects.toThrow("stale-instance");
+});
+
+it("inherit profile effect waits for original profile consent and revocation fences prepared dispatch", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-plugin-consent-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  const database = new DatabaseSync(join(root, "journal.sqlite"), { readOnly: true });
+  let pending: { target: PluginConsentTarget; resolve(value: boolean): void } | undefined;
+  let requested = gate();
+  let selectedProfile = "original";
+  const grants = createGrantService({
+    store: journal.grants,
+    workspaceId: root,
+    notify() {},
+    fence(profileId) {
+      if (pending?.target.execution.profileId === profileId) pending.resolve(false);
+    },
+  });
+  const port = new DesktopPort();
+  const ledger = new PluginEffectLedger(
+    {
+      current(occurrence) {
+        const snapshot = applyGrantCommand(database, {
+          kind: "read",
+          profileId: occurrence.instance.profileId,
+        }) as AuthoritySnapshot;
+        return { epoch: snapshot.epoch, allowed: true };
+      },
+      prepare: pluginConsentPreparation(grants.enforcement, async (target) => {
+        return await new Promise<boolean>((resolve) => {
+          pending = { target, resolve };
+          requested.resolve();
+        });
+      }),
+    },
+    { "desktop.submit": port, "state.read": port },
+    () => 0,
+  );
+  const action = (profileId = selectedProfile, effect: PluginHostEffectSpec = desktop) => {
+    const occurrenceId = ledger.issue({
+      ...input,
+      instance: { ...input.instance, profileId },
+      permissionMode: "inherit-profile",
+      requestedCapabilities: [],
+    });
+    return ledger.admit({
+      instanceId: input.instance.instanceId,
+      occurrenceId,
+      remainingMs: 5000,
+      effect,
+    });
+  };
+  const decide = async (decision: GrantDecision) => {
+    if (!pending) throw new Error("no consent request");
+    const { target, resolve } = pending;
+    const offers = await grants.offers(target);
+    const offer = offers.offers.find((candidate) =>
+      decision === "always-workspace"
+        ? candidate.scope.kind === "workspace"
+        : candidate.id === offers.defaultOfferId,
+    );
+    if (!offer) throw new Error("no selector offer");
+    await grants.decide(
+      target.approvalId,
+      target.target,
+      {
+        decision,
+        offerId: offer.id,
+        expectedEpoch: offers.epoch,
+        revision: offers.revision,
+        highRiskConfirmed: true,
+      },
+      () => true,
+    );
+    pending = undefined;
+    resolve(decision !== "deny");
+    requested = gate();
+  };
+  try {
+    const denied = ledger.execute(action());
+    await requested.promise;
+    selectedProfile = "other";
+    expect(pending?.target.execution.profileId).toBe("original");
+    expect(port.submitted).toEqual([]);
+    await decide("deny");
+    expect(await denied).toMatchObject({ status: "refused", effects: "none" });
+    expect(port.submitted).toEqual([]);
+
+    const allowed = ledger.execute(action("original"));
+    await requested.promise;
+    await decide("always-workspace");
+    expect(await allowed).toMatchObject({ status: "completed", effects: "known" });
+    expect(port.submitted).toEqual([desktop]);
+    const revoke = async () => {
+      const snapshot = await grants.read("original");
+      const grant = snapshot.grants.find((candidate) => candidate.status === "active");
+      if (!grant) throw new Error("no active grant");
+      await grants.revoke({
+        profileId: "original",
+        incarnation: snapshot.incarnation,
+        expectedEpoch: snapshot.epoch,
+        grantId: grant.id,
+        expectedRevision: grant.revision,
+        revokedAt: new Date().toISOString(),
+      });
+    };
+    const waiting = ledger.execute(action("original", { kind: "state.read", key: "another-key" }));
+    await requested.promise;
+    await revoke();
+    expect(await waiting).toMatchObject({ status: "refused", effects: "none" });
+    pending = undefined;
+    requested = gate();
+    expect(port.submitted).toEqual([desktop]);
+
+    const sibling = ledger.execute(action("sibling"));
+    await requested.promise;
+    expect(pending).toMatchObject({ target: { execution: { profileId: "sibling" } } });
+    await decide("allow-once");
+    expect(await sibling).toMatchObject({ status: "completed", effects: "known" });
+
+    const regrant = ledger.execute(action("original"));
+    await requested.promise;
+    await decide("always-workspace");
+    expect(await regrant).toMatchObject({ status: "completed" });
+    const prepared = gate();
+    const acquired = gate();
+    port.before = prepared.promise;
+    const originalPrepare = port.prepare.bind(port);
+    port.prepare = async (effect) => {
+      acquired.resolve();
+      return await originalPrepare(effect);
+    };
+    const fenced = ledger.execute(action("original"));
+    await acquired.promise;
+    await revoke();
+    prepared.resolve();
+    expect(await fenced).toMatchObject({ status: "refused", effects: "none" });
+    expect(port.submitted).toEqual([desktop, desktop, desktop]);
+  } finally {
+    database.close();
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

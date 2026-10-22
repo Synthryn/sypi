@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type {
   ContributionMode,
@@ -29,6 +29,101 @@ import { createDesktopBackend } from "./backends/desktop.ts";
 import { NetworkRequestBackend, type NetworkCredentialResolver } from "./backends/network.ts";
 import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
+import type { GrantSelector } from "../permissions/grants.ts";
+import type { ApprovalConsentTarget, GrantEnforcement } from "../service/grants.ts";
+
+export interface PluginConsentTarget extends ApprovalConsentTarget {
+  target: {
+    approvalId: string;
+    binding: string;
+    execution: ApprovalConsentTarget["execution"];
+    occurrenceId: string;
+    actionId: string;
+    actionRevision: string;
+    selector: Extract<GrantSelector, { family: "plugin" }>;
+  };
+}
+
+/** Selectors describe future authority; the binding also fixes the exact single-use effect. */
+export function pluginConsentPreparation(
+  grants: GrantEnforcement,
+  request: (
+    target: PluginConsentTarget,
+    context: Parameters<NonNullable<EffectAuthority["prepare"]>>[1],
+  ) => Promise<boolean>,
+): NonNullable<EffectAuthority["prepare"]> {
+  return async (effect, context, epoch) => {
+    const { occurrence } = context;
+    const profileId = occurrence.instance.profileId;
+    const snapshot = await grants.capture(profileId);
+    if (snapshot.epoch !== epoch || context.signal.aborted)
+      throw new EffectRefusal("not-authorized");
+    if (occurrence.permissionMode === "declared")
+      return { epoch, current: () => grants.current(profileId, snapshot) };
+    if (!occurrence.runId) throw new EffectRefusal("not-authorized");
+    const execution = {
+      profileId,
+      runId: occurrence.runId,
+      generation: occurrence.instance.generation,
+      configRevision: occurrence.configRevision ?? occurrence.instance.configRevision,
+    };
+    const selector: PluginConsentTarget["target"]["selector"] = {
+      family: "plugin",
+      origin: occurrence.instance.package.origin,
+      packageId: occurrence.instance.package.id,
+      digest: occurrence.instance.package.digest,
+      capability: effect.kind === "state.compare-exchange" ? "state.write" : effect.kind,
+      namespace: occurrence.instance.stateNamespace,
+      targetId:
+        "key" in effect
+          ? effect.key
+          : effect.kind === "presentation.publish"
+            ? effect.registrationId
+            : effect.kind,
+      destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
+      revision:
+        effect.kind === "network.request"
+          ? `${effect.destinationRevision}:${effect.method}`
+          : effect.kind === "presentation.publish"
+            ? effect.expectedRevision
+            : occurrence.instance.package.digest,
+    };
+    let claim = grants.match(profileId, snapshot, selector);
+    if (!claim) {
+      const approvalId = randomUUID();
+      const binding = createHash("sha256")
+        .update(
+          JSON.stringify([
+            execution,
+            context.occurrenceId,
+            context.actionId,
+            context.actionRevision,
+            effect,
+          ]),
+        )
+        .digest("hex");
+      const target: PluginConsentTarget = {
+        approvalId,
+        execution,
+        selectors: [selector],
+        target: {
+          approvalId,
+          binding,
+          execution,
+          occurrenceId: context.occurrenceId,
+          actionId: context.actionId,
+          actionRevision: context.actionRevision,
+          selector,
+        },
+      };
+      if (!(await request(target, context))) throw new EffectRefusal("not-authorized");
+      claim = await grants.approved(profileId, snapshot, approvalId, execution, binding);
+    }
+    const fresh = await grants.capture(profileId);
+    if (!claim?.current() || context.signal.aborted) throw new EffectRefusal("not-authorized");
+    return { epoch: fresh.epoch, current: claim.current };
+  };
+}
 
 export interface CommandOwner {
   readonly identity: {

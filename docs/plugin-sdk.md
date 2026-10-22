@@ -97,13 +97,24 @@ cleanup retains capacity even after occurrence close. Restart never restores
 executable handles. Declared capabilities and the captured profile ceiling both
 apply; inherit-profile removes only the manifest ceiling, never current checks.
 
-The application bootstrap currently refuses all inherit-profile managed effects
-with `not-authorized` and the explicit reason `approval support pending`.
-The existing pending/decision routes bind file edits or commands, not arbitrary
-plugin effect arguments and original profile ownership; they cannot safely grant
-an inherited effect. No profile permissions or persistent grants are invented.
-Until the G2 approval/store join exists, this mode is inspection/installable but
-not effect-capable. Declared-capability packages use the existing managed route.
+Inherit-profile effects use the original admitted profile's persistent consent
+store, not the profile currently selected in a client. Admission can return an
+eligible action before consent; side-effect-free preparation raises a generic
+`runtime.plugin.approval.pending` notice when no exact grant matches. Only trusted
+user clients can choose Deny, Allow Once, Always allow for this Workspace, or
+Always Allow through `client.plugin.approval.offers.get` and
+`client.plugin.approval.decide`. Packages cannot call these as trusted users or
+issue their own receipts. There is no package-specific consent bridge.
+
+Selectors fix origin, package id, reviewed digest, capability, state namespace/key,
+presentation registration/revision, desktop target class, or network destination
+id/revision/method as applicable. All-workspaces is exact-selector-only and requires
+high-risk confirmation. Changed package bytes or destinations need new consent.
+The receipt additionally binds the immutable effect, occurrence, action/revision,
+original run/configuration and deadline. A committed grant that advances the epoch
+produces a fresh validated execution claim; it never relaxes epoch equality.
+Revocation fences pending consent and prepared dispatch, including once claims.
+Declared mode retains its install-time manifest ∩ grant ∩ current-epoch checks.
 
 Backend acquisition receives actionId/actionRevision and the original ownership
 snapshot for trusted approval. The evaluator distinguishes admission, resource

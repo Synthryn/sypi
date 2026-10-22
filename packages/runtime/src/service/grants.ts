@@ -546,6 +546,8 @@ export const GRANT_ROUTES: Record<string, true> = {
   "client.command.approval.offers.get": true,
   "client.mcp.approval.offers.get": true,
   "client.mcp.approval.decide": true,
+  "client.plugin.approval.offers.get": true,
+  "client.plugin.approval.decide": true,
   "client.approval.decide": true,
   "client.command.approval.decide": true,
   "client.profile.grants.list": true,
@@ -557,6 +559,7 @@ export function createGrantRoutes(options: {
   file(target: unknown): ApprovalConsentTarget | undefined;
   command(target: unknown): ApprovalConsentTarget | undefined;
   mcp?(target: unknown): ApprovalConsentTarget | undefined;
+  plugin?(target: unknown): ApprovalConsentTarget | undefined;
   isPending(approvalId: string): boolean;
   profileAvailable(profileId: string): boolean;
   commit(approvalId: string, target: unknown, decision: "approved" | "denied"): Promise<unknown>;
@@ -602,11 +605,13 @@ export function createGrantRoutes(options: {
     }
     const command = method.startsWith("client.command.");
     const admit = (target: unknown) =>
-      method.startsWith("client.mcp.")
-        ? options.mcp?.(target)
-        : command
-          ? options.command(target)
-          : options.file(target);
+      method.startsWith("client.plugin.")
+        ? options.plugin?.(target)
+        : method.startsWith("client.mcp.")
+          ? options.mcp?.(target)
+          : command
+            ? options.command(target)
+            : options.file(target);
     const targetKey = command ? "target" : "approval";
     const target = input[targetKey];
     if (method.endsWith(".offers.get")) {

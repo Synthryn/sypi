@@ -80,8 +80,8 @@ backup also restores its incarnation: backup detection/reconciliation must be do
 by the runtime owner before using a restored store; this module cannot detect an
 out-of-band rollback. Never use an old receipt or backup to resume/replay an effect.
 Corrupt/unreadable storage errors propagate, not permissive defaults. This record
-layer connects private file/command consent routes and their actual effect owners.
-Plugin consent, four-choice presentation and starter setup have separate owners.
+layer connects private file/command, MCP and plugin consent routes and their actual
+effect owners. Four-choice presentation and starter setup have separate owners.
 
 ## Private service and client APIs
 
@@ -200,6 +200,30 @@ Provider requests with no selected Skill content do not borrow file authority;
 remembering MCP consent therefore does not invalidate an unrelated empty Skill
 snapshot. Actual file effects and selected Skill content retain their original
 grant guards.
+
+## Plugin effect consent
+
+Inherit-profile effects use the same original-profile grant store and four choices.
+Admission is eligibility, not permission to dispatch. Side-effect-free preparation
+asks through `runtime.plugin.approval.pending` with the exact action identity,
+original execution, selector and operation binding. Trusted user clients fetch
+`client.plugin.approval.offers.get {approval}` and answer
+`client.plugin.approval.decide` with the same displayed offer fields as file/MCP
+consent. `RemoteProfilePeer` parses these notices through `onPluginApproval`,
+fetches `getPluginApprovalOffers`, and validates `decidePluginApproval` receipts.
+Plugin/model connections cannot create consent; installation is not inherited
+profile consent and no package gets a default grant.
+
+Selectors include the authenticated origin/package/digest/capability and exact
+namespace/key, registration/target, or destination/revision/method. All-workspace
+offers require exact selectors and explicit high-risk confirmation. Each execution
+claim also fixes the effect arguments, action revision, original run/configuration
+and monotonic deadline. A persistent consent transaction advances the epoch; only
+its validated receipt can issue a fresh claim for that epoch. Other epoch changes
+still refuse. Revocation synchronously invalidates pending and prepared claims
+before persistence, without undoing already dispatched effects. Profile switching
+does not retarget a request. Declared-mode packages retain their install-time
+manifest ∩ grant ∩ current-epoch boundary.
 
 ## Legacy configured command authority
 

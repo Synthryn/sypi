@@ -6,6 +6,7 @@ import {
   fileConsentSelectors,
   GRANT_ROUTES,
   type StarterOffer,
+  type GrantEnforcement,
 } from "./grants.ts";
 import type { CommandAction } from "../commands/command-review.ts";
 import {
@@ -210,10 +211,14 @@ import {
   type ChatCompletionsSelection,
 } from "../providers/chat-completions-request.ts";
 
-import type { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
+import type {
+  PluginCommandDispatcher,
+  PluginPresentationBackend,
+  PluginConsentTarget,
+} from "../plugins/dispatch.ts";
 import type { PluginEventPublisher, CommittedPluginEvent } from "../plugins/hooks.ts";
 import type { GenerationLease } from "../plugins/generations.ts";
-import type { EffectCapability } from "../plugins/effects.ts";
+import type { EffectCapability, EffectBackendContext } from "../plugins/effects.ts";
 import type {
   PluginObserverPhase,
   PluginObserverInput,
@@ -326,6 +331,10 @@ export interface PrivateRuntimeApplicationOptions {
   readonly pluginRoute?: {
     readonly dispatcher: PluginCommandDispatcher;
     readonly events: PluginEventPublisher;
+    bindConsent?(
+      grants: GrantEnforcement,
+      request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>,
+    ): void;
     readonly contributions?: {
       readonly presentation: PluginPresentationBackend;
       readonly mode: ContributionMode;
@@ -1954,6 +1963,12 @@ export async function startPrivateRuntimeApplication(
           workspaceDirectory,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
           grants: journal.grants,
+          consent: {
+            get enforcement() {
+              return grantService.enforcement;
+            },
+            request: requestPluginConsent,
+          },
           profiles: () =>
             profileCatalog.listProfiles().flatMap(({ id }) => {
               const captured = profileCatalog.admit("plugin-runtime", id);
@@ -2473,6 +2488,30 @@ export async function startPrivateRuntimeApplication(
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
   const pendingMcpApprovals = new Map<string, McpConsentTarget>();
+  const pendingPluginApprovals = new Map<
+    string,
+    {
+      target: PluginConsentTarget;
+      settle(approved: boolean): void;
+    }
+  >();
+  async function requestPluginConsent(
+    target: PluginConsentTarget,
+    context: EffectBackendContext,
+  ): Promise<boolean> {
+    if (context.signal.aborted) return false;
+    return await new Promise<boolean>((resolveConsent) => {
+      const settle = (approved: boolean) => {
+        context.signal.removeEventListener("abort", abort);
+        pendingPluginApprovals.delete(target.approvalId);
+        resolveConsent(approved);
+      };
+      const abort = () => settle(false);
+      context.signal.addEventListener("abort", abort, { once: true });
+      pendingPluginApprovals.set(target.approvalId, { target: structuredClone(target), settle });
+      notify(fanout, "runtime.plugin.approval.pending", target.target);
+    });
+  }
   const legacyProfileId = `legacy-command:${digest(workspaceIdentity)}`;
   const grantService = createGrantService({
     store: journal.grants,
@@ -2480,6 +2519,8 @@ export async function startPrivateRuntimeApplication(
     legacyProfileId,
     notify: (method, value) => notify(fanout, method, value),
     fence: (profileId) => {
+      for (const pending of pendingPluginApprovals.values())
+        if (pending.target.execution.profileId === profileId) pending.settle(false);
       for (const active of activeTurns.values())
         if (active.execution.profileId === profileId) active.controller.abort();
       for (const entry of approvalRecords.values()) {
@@ -2533,6 +2574,13 @@ export async function startPrivateRuntimeApplication(
           : {}),
       };
     },
+    plugin: (target) => {
+      if (!isRecord(target) || typeof target["approvalId"] !== "string") return undefined;
+      const pending = pendingPluginApprovals.get(target["approvalId"]);
+      return pending && isDeepStrictEqual(pending.target.target, structuredClone(target))
+        ? structuredClone(pending.target)
+        : undefined;
+    },
     mcp: (target) => {
       if (
         !target ||
@@ -2547,6 +2595,7 @@ export async function startPrivateRuntimeApplication(
         : undefined;
     },
     isPending: (approvalId) => {
+      if (pendingPluginApprovals.has(approvalId)) return true;
       const entry = approvalRecords.get(approvalId);
       if (
         entry &&
@@ -2559,9 +2608,22 @@ export async function startPrivateRuntimeApplication(
       return entry !== undefined && entry.receipt === undefined;
     },
     profileAvailable: (profileId) => profileCatalog.loadProfile(profileId)?.status === "available",
-    commit: (approvalId, target, decision) =>
-      commitApproval(approvalId, controlValue(target), decision),
+    commit: (approvalId, target, decision) => {
+      const pending = pendingPluginApprovals.get(approvalId);
+      // The grant service has already committed and verified this exact receipt, including retries.
+      if (
+        isRecord(target) &&
+        isRecord(target["selector"]) &&
+        target["selector"]["family"] === "plugin"
+      ) {
+        if (pending && isDeepStrictEqual(pending.target.target, structuredClone(target)))
+          pending.settle(decision === "approved");
+        return Promise.resolve();
+      }
+      return commitApproval(approvalId, controlValue(target), decision);
+    },
   });
+  options.pluginRoute?.bindConsent?.(grantService.enforcement, requestPluginConsent);
   const approvalChannels = new Map<
     string,
     { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }

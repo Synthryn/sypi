@@ -53,6 +53,12 @@ export interface EffectAuthorityCheck {
   readonly actionRevision: string | null;
 }
 export interface EffectAuthority {
+  /** Side-effect-free consent acquisition; only a validated receipt can refresh the epoch. */
+  prepare?(
+    effect: PluginHostEffectSpec,
+    context: EffectBackendContext,
+    epoch: number,
+  ): Promise<{ epoch: number; current(): boolean }>;
   /** Check installation, original profile, exact resource/approval and retained lease;
    * epoch fences stop, revocation and eligibility changes before their acknowledgement. */
   current(
@@ -108,6 +114,7 @@ interface Action {
   epoch: number;
   controller: AbortController;
   state: "admitted" | "waiting" | "dispatched" | "terminal";
+  claim?: { epoch: number; current(): boolean };
   running?: boolean;
   result?: Execute["result"];
 }
@@ -325,7 +332,18 @@ export class PluginEffectLedger {
         this.allowed(record, action.effect, { ...binding, phase: "acquire" }, action.epoch);
         if (this.now() >= action.deadline || action.controller.signal.aborted)
           return result("cancelled", "none");
+        if (this.authority.prepare) {
+          const claim = await this.authority.prepare(
+            structuredClone(action.effect),
+            context,
+            action.epoch,
+          );
+          if (!claim.current()) throw new EffectRefusal("not-authorized");
+          action.epoch = claim.epoch;
+          action.claim = claim;
+        }
         slot = await backend.prepare(structuredClone(action.effect), context);
+        if (action.claim && !action.claim.current()) throw new EffectRefusal("not-authorized");
         this.allowed(record, action.effect, { ...binding, phase: "dispatch" }, action.epoch);
         if (this.now() >= action.deadline || action.controller.signal.aborted)
           return result("cancelled", "none");
@@ -343,6 +361,7 @@ export class PluginEffectLedger {
           );
         try {
           this.allowed(record, action.effect, { ...binding, phase: "release" }, action.epoch);
+          if (action.claim && !action.claim.current()) throw new EffectRefusal("not-authorized");
         } catch {
           return result("completed", "known", null, "not-authorized");
         }

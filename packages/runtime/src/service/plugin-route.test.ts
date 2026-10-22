@@ -14,10 +14,15 @@ import {
   PluginEffectLedger,
   PrivateEffectState,
   type EffectOccurrenceInput,
+  type EffectAuthority,
 } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
-import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
+import {
+  PluginCommandDispatcher,
+  PluginPresentationBackend,
+  pluginConsentPreparation,
+} from "../plugins/dispatch.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import {
   connectPrivateLocalService,
@@ -33,6 +38,203 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
+import { DatabaseSync } from "node:sqlite";
+import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
+import {
+  createRemoteProfilePeer,
+  type PluginApproval,
+} from "../../../client/src/remote-profile-peer.ts";
+
+it("plugin cannot mint consent and changed package destination cannot reuse a grant", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-route-consent-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1"],
+    interactions: [],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  let prepare!: NonNullable<EffectAuthority["prepare"]>;
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    pluginRoute: {
+      dispatcher: new PluginCommandDispatcher(
+        new ContributionRegistry("consent", mode),
+        new PluginGenerationRegistry(),
+      ),
+      events: new PluginEventPublisher(),
+      authenticateAttachment: () => false,
+      permissions: () => [],
+      bindConsent(grants, request) {
+        prepare = pluginConsentPreparation(grants, request);
+      },
+    },
+  });
+  const database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), { readOnly: true });
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  const plugin = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.plugin,
+  });
+  const peer = createRemoteProfilePeer(client);
+  let serial = 0;
+  const rpc = async (method: string, params: ControlObject = {}) => {
+    const reply = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, ++serial, params)),
+    );
+    if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+    return reply.result as ControlObject;
+  };
+  let notice!: (approval: PluginApproval) => void;
+  const nextNotice = () =>
+    new Promise<PluginApproval>((resolve) => {
+      notice = resolve;
+    });
+  const detach = peer.onPluginApproval((approval) => notice(approval));
+  let dispatched = 0;
+  const ledger = new PluginEffectLedger(
+    {
+      prepare,
+      current(occurrence) {
+        const snapshot = applyGrantCommand(database, {
+          kind: "read",
+          profileId: occurrence.instance.profileId,
+        }) as AuthoritySnapshot;
+        return { epoch: snapshot.epoch, allowed: true };
+      },
+    },
+    {
+      "network.request": {
+        capMs: 10000,
+        async prepare() {
+          return {
+            async dispatch() {
+              dispatched++;
+              return { statusCode: 200, body: "controlled" };
+            },
+            release() {},
+          };
+        },
+      },
+    },
+  );
+  try {
+    const opened = await rpc("client.runtime.open");
+    const profileId = (opened["profile"] as ControlObject)["id"] as string;
+    const action = (
+      destinationId = "reviewed",
+      digest = "reviewed-digest",
+      revision = "destination:1",
+    ) => {
+      const occurrenceId = ledger.issue({
+        instance: {
+          runtimeId: "runtime",
+          instanceId: "instance",
+          profileId,
+          configRevision: "config",
+          generation: "generation",
+          stateNamespace: "private",
+          package: {
+            origin: "local",
+            id: "controlled",
+            digest,
+            version: { major: 1, minor: 0, patch: 0 },
+          },
+        },
+        operationId: "operation",
+        runId: "run",
+        permissionMode: "inherit-profile",
+        requestedCapabilities: [],
+        permissionCeiling: ["network.request"],
+        deadline: performance.now() + 10000,
+        purpose: "invocation",
+        admittedConfig: {},
+        registryLease: "lease",
+      });
+      return ledger.admit({
+        instanceId: "instance",
+        occurrenceId,
+        remainingMs: 10000,
+        effect: {
+          kind: "network.request",
+          destinationId,
+          destinationRevision: revision,
+          method: "POST",
+          headers: {},
+          body: "exact body",
+        },
+      });
+    };
+    const firstNotice = nextNotice();
+    const first = ledger.execute(action());
+    const approval = await firstNotice;
+    const offers = await peer.getPluginApprovalOffers(approval);
+    expect(offers.profileId).toBe(profileId);
+    const forged = parseRpcEnvelope(
+      await plugin.sendFrame(
+        encodeRpcRequest("client.plugin.approval.decide", "self-grant", {
+          approval: approval as unknown as ControlObject,
+          decision: "allow-once",
+        }),
+      ),
+    );
+    expect(forged).toMatchObject({ error: { message: "user principal required" } });
+    const expansion = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.plugin.approval.decide", "expanded", {
+          approval: {
+            ...approval,
+            selector: { ...approval.selector, destinationId: "unreviewed" },
+          } as unknown as ControlObject,
+          decision: "allow-once",
+        }),
+      ),
+    );
+    expect(expansion).toHaveProperty("error");
+    expect(dispatched).toBe(0);
+    const created = await rpc("client.profile.create", { displayName: "Other" });
+    const otherId = ((created["result"] as ControlObject)["profile"] as ControlObject)["id"];
+    await rpc("client.profile.select", { profileId: otherId });
+    const all = offers.offers.find((offer) => offer.scope.kind === "all-workspaces");
+    if (!all) throw new Error("missing all-workspace offer");
+    await peer.decidePluginApproval(approval, "always-all", {
+      displayed: offers,
+      offerId: all.id,
+      highRiskConfirmed: true,
+    });
+    expect(await first).toMatchObject({ status: "completed", effects: "known" });
+    expect((await peer.listProfileGrants(profileId)).grants).toHaveLength(1);
+    expect((await peer.listProfileGrants(otherId as string)).grants).toEqual([]);
+    expect(await ledger.execute(action())).toMatchObject({ status: "completed" });
+    expect(dispatched).toBe(2);
+    for (const changed of [
+      action("other"),
+      action("reviewed", "changed-digest"),
+      action("reviewed", "reviewed-digest", "destination:2"),
+    ]) {
+      const changedNotice = nextNotice();
+      const pending = ledger.execute(changed);
+      const target = await changedNotice;
+      await peer.decidePluginApproval(target, "deny");
+      expect(await pending).toMatchObject({ status: "refused", effects: "none" });
+      expect(dispatched).toBe(2);
+    }
+  } finally {
+    detach();
+    await plugin.close();
+    await client.close();
+    database.close();
+    await application.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it("generation one callbacks retain their lease while generation two owns new admissions", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-generations-")));

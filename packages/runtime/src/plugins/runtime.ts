@@ -20,12 +20,21 @@ import {
   PluginCommandDispatcher,
   PluginPresentationBackend,
   createPluginEffectLedger,
+  pluginConsentPreparation,
+  type PluginConsentTarget,
 } from "./dispatch.ts";
 import { PluginEventPublisher } from "./hooks.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PrivateNetworkDestinations } from "./backends/destinations.ts";
-import { EffectRefusal, type EffectCapability, type EffectOccurrenceInput } from "./effects.ts";
+import {
+  EffectRefusal,
+  type EffectAuthority,
+  type EffectBackendContext,
+  type EffectCapability,
+  type EffectOccurrenceInput,
+} from "./effects.ts";
+import type { GrantEnforcement } from "../service/grants.ts";
 import {
   InstallReceiptStore,
   type GraphRevision,
@@ -84,6 +93,10 @@ export function createPluginRuntime(input: {
   runtimeId: string;
   profiles(): readonly PluginRuntimeProfile[];
   grants?: GrantStore;
+  consent?: {
+    enforcement: GrantEnforcement;
+    request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;
+  };
   activate(): void;
 }) {
   const store = new InstallReceiptStore(input);
@@ -143,9 +156,18 @@ export function createPluginRuntime(input: {
       throw new EffectRefusal("unavailable");
     },
     authority: {
+      ...(input.consent
+        ? {
+            prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
+              const consent = input.consent;
+              if (!consent) throw new EffectRefusal("not-authorized");
+              return pluginConsentPreparation(consent.enforcement, consent.request)(...args);
+            },
+          }
+        : {}),
       current: (occurrence, effect) => {
-        if (occurrence.permissionMode === "inherit-profile")
-          throw new EffectRefusal("not-authorized", "approval support pending");
+        if (occurrence.permissionMode === "inherit-profile" && !input.consent)
+          throw new EffectRefusal("not-authorized");
         const snapshot = authority(occurrence.instance.profileId);
         const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
         const profile = input
@@ -158,7 +180,8 @@ export function createPluginRuntime(input: {
             hosts.has(occurrence.instance.instanceId) &&
             profile !== undefined &&
             (profile.permissions === undefined || profile.permissions.includes(capability)) &&
-            granted(occurrence.instance, capability, snapshot),
+            (occurrence.permissionMode === "inherit-profile" ||
+              granted(occurrence.instance, capability, snapshot)),
         };
       },
     },

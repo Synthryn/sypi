@@ -13,6 +13,7 @@ import type {
   Starter,
   StarterOffer,
 } from "../../runtime/src/service/grants.ts";
+import type { PluginConsentTarget } from "../../runtime/src/plugins/dispatch.ts";
 
 import type { McpConsentTarget } from "../../runtime/src/mcp/tool-consent.ts";
 
@@ -157,6 +158,26 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
     throw new Error("invalid MCP approval selector");
   return structuredClone(value) as unknown as McpApproval;
 }
+export type PluginApproval = PluginConsentTarget["target"];
+export function parsePluginApproval(value: unknown): PluginApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 7 ||
+    !["approvalId", "binding", "occurrenceId", "actionId", "actionRevision"].every((key) =>
+      text(value[key]),
+    ) ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !record(value["selector"]) ||
+    value["selector"]["family"] !== "plugin"
+  )
+    throw new Error("invalid plugin approval");
+  const execution = value["execution"];
+  if (!["profileId", "runId", "generation", "configRevision"].every((key) => text(execution[key])))
+    throw new Error("invalid plugin execution");
+  validateGrantSelector(value["selector"] as unknown as GrantSelector, { kind: "all-workspaces" });
+  return structuredClone(value) as unknown as PluginApproval;
+}
 export interface DisplayedGrantChoice {
   displayed: ApprovalOffers;
   offerId: string;
@@ -170,7 +191,7 @@ function parseApprovalOffers(
   value: unknown,
   approvalId: string,
   profileId: string,
-  family: "file" | "command" | "mcp",
+  family: GrantSelector["family"],
 ): ApprovalOffers {
   if (
     !record(value) ||
@@ -607,6 +628,13 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   getMcpApprovalOffers(approval: McpApproval): Promise<ApprovalOffers>;
   decideMcpApproval(
     approval: McpApproval,
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
+  ): Promise<void>;
+  onPluginApproval(listener: (approval: PluginApproval) => void): () => void;
+  getPluginApprovalOffers(approval: PluginApproval): Promise<ApprovalOffers>;
+  decidePluginApproval(
+    approval: PluginApproval,
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
   ): Promise<void>;
@@ -3440,6 +3468,59 @@ export function createRemoteProfilePeer(
         throw new Error("displayed approval changed");
       parseGrantDecision(
         await call("client.mcp.approval.decide", {
+          approval,
+          decision,
+          offerId: choice.offerId,
+          revision: choice.displayed.revision,
+          expectedEpoch: choice.displayed.epoch,
+          highRiskConfirmed: choice.highRiskConfirmed,
+        }),
+        decision,
+        choice,
+      );
+    },
+    onPluginApproval(listener) {
+      return connection.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (
+          envelope.kind !== "notification" ||
+          envelope.method !== "runtime.plugin.approval.pending"
+        )
+          return;
+        listener(parsePluginApproval(envelope.params));
+      });
+    },
+    async getPluginApprovalOffers(approval) {
+      approval = parsePluginApproval(approval);
+      return parseApprovalOffers(
+        await call("client.plugin.approval.offers.get", { approval }),
+        approval.approvalId,
+        approval.execution.profileId,
+        "plugin",
+      );
+    },
+    async decidePluginApproval(approval, decision, choice) {
+      approval = parsePluginApproval(approval);
+      if (!["deny", "allow-once", "always-workspace", "always-all"].includes(decision))
+        throw new Error("invalid consent decision");
+      if (!choice) {
+        if (decision !== "deny" && decision !== "allow-once")
+          throw new Error("persistent consent requires displayed offers");
+        const displayed = parseApprovalOffers(
+          await call("client.plugin.approval.offers.get", { approval }),
+          approval.approvalId,
+          approval.execution.profileId,
+          "plugin",
+        );
+        choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+      }
+      if (
+        choice.displayed.approvalId !== approval.approvalId ||
+        choice.displayed.profileId !== approval.execution.profileId
+      )
+        throw new Error("displayed approval changed");
+      parseGrantDecision(
+        await call("client.plugin.approval.decide", {
           approval,
           decision,
           offerId: choice.offerId,
