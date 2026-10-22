@@ -367,10 +367,11 @@ reconnect during the grace period cancels the pending stop. Callers of
 `--allow-files <relative-dir>` grants workspace-relative reads and edits;
 `--allow-file-writes <relative-dir>` grants writes separately. Omit either flag
 to leave that grant absent. Passing both for the same directory keeps them as
-separate grants; attach mode cannot add runtime grants. Each edit, create, or
-replace still needs its own explicit approval. Creation refuses an existing
-target. Replacement requires explicit overwrite approval for the exact target
-and unchanged expected contents or revision; a stale replacement is refused.
+separate grants; attach mode cannot add runtime grants. Managed reads, edits,
+creation and replacement also require consent unless a matching remembered
+grant you chose covers the operation. Creation refuses an existing target.
+Replacement retains explicit overwrite and unchanged-content/revision guards;
+a stale replacement is refused. Remembered consent never bypasses those guards.
 The model-facing `read` accepts a byte `range` with a non-negative safe-integer
 `offset` and a `length` of 1–65,536 bytes, including windows of larger files.
 Native tool declarations require `range: null` for a whole-file read; legacy
@@ -461,19 +462,24 @@ provide `PATH`, inherited credentials, environment overrides, an OS sandbox,
 or filesystem rollback. Commands can still modify external state, so treat each
 grant as authority to run that executable with arbitrary arguments.
 
-The default mode is `always-ask`, which requires a human decision for every
-command. The native **Commands** view lets the trusted user select a mode for
-future submissions:
+The default mode is `always-ask`. The native **Commands** view lets the trusted
+user select a mode for future submissions:
 
-- `always-ask` — per-command human approval.
+- `always-ask` — per-command human approval, except for matching remembered
+  grants you explicitly chose.
 - `auto-approve` — a separately selected, tool-less reviewer checks the exact
   action and bounded task context. A missing/unavailable backend, malformed or
   uncertain result, reviewer failure/timeout, or hard human gate falls back to
   approval of that exact command. Caller Stop/cancellation cancels the command
   and cannot resume execution through human fallback.
+  A remembered grant does not bypass this independent review.
 - `approve-all (danger)` — skips only per-command human/model review; it does
   not override command grants, revocation, resource bounds, per-grant human
   gates, or hard denials (including known privilege-elevation executables).
+
+Hard denials, manual-only approval requirements and unavailable enforcement win
+over every mode and remembered grant. See [permission records](docs/permissions.md)
+for the four consent choices, command granularity and persistent grant revocation.
 
 The selected reviewer provider, credential reference, model, and maximum risk
 are configured independently of the coding model. For command-mode and

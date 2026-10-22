@@ -45,11 +45,19 @@ Updating requires reviewing and approving the **new digest**; new admissions sel
 the next committed generation while admitted work retains its original leases.
 
 Declared-mode installation consent creates exact capability grants for the approving
-session's original profile in the workspace journal. Effects require both a manifest
-declaration and a current grant, within any explicit profile ceiling; epoch changes
-invalidate already admitted actions. Another profile does not inherit install consent.
-Inherit-profile installation creates no grants and effects refuse with
-`approval support pending`. Revoking an install grant blocks subsequent effects.
+session's original profile in the canonical runtime-home journal. Effects require
+both a manifest declaration and a current grant, within any explicit profile
+ceiling; epoch changes invalidate already admitted actions. Another profile does
+not inherit install consent.
+Inherit-profile installation creates no grants. Eligible effects without a matching
+remembered grant prepare without side effects and raise
+`runtime.plugin.approval.pending` for the original admitted profile. Only a trusted
+user client can fetch `client.plugin.approval.offers.get` and decide through
+`client.plugin.approval.decide`: Deny, Allow Once, Always allow for this Workspace,
+or Always Allow. All-workspaces requires an exact selector and explicit high-risk
+confirmation. Packages cannot approve themselves. Revocation fences pending consent
+and prepared effects, including once claims; hard/current-authority checks still
+apply. See [SDK consent and selectors](plugin-sdk.md#generic-route-contracts-hostpublic-11).
 
 Project enablement overrides global enablement, including false. Clearing an override
 resumes inheritance. Enablement is a preference, not installation approval or an
@@ -139,6 +147,6 @@ the selected runner's `--external-inputs` closure; undeclared or changed generat
 inputs remain refused.
 Executable local archives use the prepared process runtime; no runtime downloads
 or lifecycle scripts are supported.
-Inherit-profile managed effects explicitly refuse with `approval support pending`
-until grant/approval integration is available. Strong same-account OS sandboxing and
-automatic restart/replay are not promised.
+Inherit-profile consent does not broaden the captured profile ceiling, installation
+or live generation lease. Changed package bytes or destinations need new consent.
+Strong same-account OS sandboxing and automatic restart/replay are not promised.
