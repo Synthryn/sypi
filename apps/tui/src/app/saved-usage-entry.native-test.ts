@@ -400,11 +400,12 @@ const execution = {
 };
 const wire = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 
-void test(
-  "workspace explicitly reopens failed and cancelled submissions and inspects saved contributors",
-  { timeout: 15_000 },
-  async (t) => {
-    for (const outcome of ["failed", "cancelled"] as const) {
+// Each outcome owns and retires its native renderer within the per-case deadline.
+for (const outcome of ["failed", "cancelled"] as const) {
+  void test(
+    `workspace explicitly reopens ${outcome} submissions and inspects saved contributors`,
+    { timeout: 15_000 },
+    async (t) => {
       const f = fixture(outcome);
       t.after(() => f.dispose());
       await f.renderer.user.idle();
@@ -479,9 +480,9 @@ void test(
       await settleRead(f.renderer, held);
       assert.ok(!f.capture().includes("late-host-structure"));
       assert.equal(f.submitted, 0);
-    }
-  },
-);
+    },
+  );
+}
 function fixture(
   completed: boolean | "failed" | "cancelled" = true,
   supported = true,
@@ -1442,11 +1443,11 @@ void test(
   },
 );
 
-void test(
-  "saved usage pages reach older retained requests without replay",
-  { timeout: 20_000 },
-  async (t) => {
-    for (const minimal of [false, true]) {
+for (const minimal of [false, true]) {
+  void test(
+    `saved usage pages reach older retained requests without replay in ${minimal ? "Minimal" : "Full"}`,
+    { timeout: 20_000 },
+    async (t) => {
       const f = fixture(true, true, { paged: true, minimal });
       t.after(() => f.dispose());
       f.event({
@@ -1574,9 +1575,9 @@ void test(
       assert.deepEqual(f.requests.at(-1), { profileId: "work", submissionId: "older-no-view" });
       assert.equal(f.submitted + f.decisions, 0);
       t.diagnostic("older missing evidence settled");
-    }
-  },
-);
+    },
+  );
+}
 
 void test(
   "saved usage paging fences stale owners and preserves current task controls",
@@ -1719,11 +1720,11 @@ function paintedUsageButton(renderer: ReturnType<typeof testRender>, name: strin
   return target;
 }
 
-void test(
-  "workspace saved request catalog fences pending metadata and retains current task controls",
-  { timeout: 20_000 },
-  async (t) => {
-    for (const boundary of ["Close", "Escape", "history"] as const) {
+for (const boundary of ["Close", "Escape", "history"] as const) {
+  void test(
+    `workspace saved request catalog fences ${boundary} and retains current task controls`,
+    { timeout: 20_000 },
+    async (t) => {
       const f = fixture(false, true, { active: true, savedRequests: true });
       t.after(() => f.dispose());
       assert.ok((await f.renderer.user.idle()).ok);
@@ -1855,8 +1856,14 @@ void test(
       assert.equal(JSON.stringify(f.workspace.session.snapshot?.projection), history);
       assert.equal(f.stops.length, 1);
       assert.equal(f.decisions + f.submitted, 0);
-    }
+    },
+  );
+}
 
+void test(
+  "workspace saved request catalog refuses foreign metadata with a current permitted control",
+  { timeout: 20_000 },
+  async (t) => {
     const f = fixture(true, true, { savedRequests: true });
     t.after(() => f.dispose());
     assert.ok((await f.renderer.user.idle()).ok);

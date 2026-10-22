@@ -124,7 +124,7 @@ export interface Journal {
   readSubmission(scope: JournalScope): Promise<JournalSubmission | undefined>;
   discoverSubmissions(
     identity: EventHistoryIdentity,
-    clientId: string,
+    clientId: string | null,
   ): Promise<JournalDiscoveryBatch>;
   lastSequence(): Promise<string>;
   /**
@@ -281,7 +281,7 @@ function checkedSessionDiscoveryScope(value: unknown): JournalSessionDiscoverySc
     !exactKeys(value, ["runtimeId", "historyId", "clientId"]) ||
     !validIdentifier(value["runtimeId"]) ||
     !validIdentifier(value["historyId"]) ||
-    !validIdentifier(value["clientId"])
+    (value["clientId"] !== null && !validIdentifier(value["clientId"]))
   ) {
     throw new TypeError("journal session discovery scope is invalid");
   }
@@ -596,15 +596,15 @@ function sameSessionDiscoveryScope(
 
 function checkedDiscoveryTarget(
   identity: EventHistoryIdentity,
-  clientId: string,
-): { readonly identity: EventHistoryIdentity; readonly clientId: string } {
+  clientId: string | null,
+): { readonly identity: EventHistoryIdentity; readonly clientId: string | null } {
   if (
     !isRecord(identity) ||
     !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
     !validIdentifier(identity["runtimeId"]) ||
     !validIdentifier(identity["historyId"]) ||
     !validIdentifier(identity["sessionId"]) ||
-    !validIdentifier(clientId)
+    (clientId !== null && !validIdentifier(clientId))
   ) {
     throw new TypeError("journal discovery identity is invalid");
   }
@@ -623,7 +623,7 @@ interface JournalSubmissionPageCursor {
     readonly runtimeId: string;
     readonly historyId: string;
     readonly sessionId: string;
-    readonly clientId: string;
+    readonly clientId: string | null;
   };
   readonly sequenceCut: string;
   readonly afterSequence: string | null;
@@ -710,7 +710,8 @@ function checkedJournalSubmissionPageCursor(
     !validFaithfulIdentifier(decoded["scope"]["runtimeId"]) ||
     !validFaithfulIdentifier(decoded["scope"]["historyId"]) ||
     !validFaithfulIdentifier(decoded["scope"]["sessionId"]) ||
-    !validFaithfulIdentifier(decoded["scope"]["clientId"]) ||
+    (decoded["scope"]["clientId"] !== null &&
+      !validFaithfulIdentifier(decoded["scope"]["clientId"])) ||
     !validSequenceCut(decoded["sequenceCut"]) ||
     (decoded["afterSequence"] !== null &&
       (!validSequence(decoded["afterSequence"]) ||
@@ -735,7 +736,7 @@ function checkedJournalSubmissionPageCursor(
 
 function checkedDiscoveryBatch(
   value: unknown,
-  target: { readonly identity: EventHistoryIdentity; readonly clientId: string },
+  target: { readonly identity: EventHistoryIdentity; readonly clientId: string | null },
 ): JournalDiscoveryBatch {
   if (
     !isRecord(value) ||
@@ -770,7 +771,8 @@ function checkedDiscoveryBatch(
       scopeIdentity["runtimeId"] !== target.identity.runtimeId ||
       scopeIdentity["historyId"] !== target.identity.historyId ||
       scopeIdentity["sessionId"] !== target.identity.sessionId ||
-      scope["clientId"] !== target.clientId ||
+      !validIdentifier(scope["clientId"]) ||
+      (target.clientId !== null && scope["clientId"] !== target.clientId) ||
       !validIdentifier(submissionId) ||
       !validSequence(admissionSequence) ||
       !["pending", "outcome-unknown", "completed", "terminal"].includes(recovery as string) ||
@@ -787,7 +789,7 @@ function checkedDiscoveryBatch(
     submissions.push({
       scope: {
         identity: { ...target.identity },
-        clientId: target.clientId,
+        clientId: scope["clientId"],
         submissionId,
       },
       admissionSequence,
@@ -800,13 +802,13 @@ function checkedDiscoveryBatch(
 interface CheckedJournalSubmissionPageRead {
   readonly sequenceCut: string;
   readonly afterSequence: string | null;
-  readonly submissions: readonly JournalSubmissionPageRow[];
+  readonly submissions: readonly (JournalSubmissionPageRow & { readonly clientId: string })[];
   readonly more: boolean;
 }
 
 function checkedJournalSubmissionPageRead(
   value: unknown,
-  target: { readonly identity: EventHistoryIdentity; readonly clientId: string },
+  target: { readonly identity: EventHistoryIdentity; readonly clientId: string | null },
   requestedCut: string | null,
   afterSequence: string | null,
 ): CheckedJournalSubmissionPageRead {
@@ -828,12 +830,25 @@ function checkedJournalSubmissionPageRead(
     throw new Error("journal worker returned an invalid submission page");
   }
   const candidates = value["submissions"];
+  const rows = candidates.map((candidate) => {
+    if (
+      !isRecord(candidate) ||
+      !exactKeys(candidate, ["clientId", "submissionId", "admissionSequence", "recovery"]) ||
+      !validIdentifier(candidate["clientId"]) ||
+      (target.clientId !== null && candidate["clientId"] !== target.clientId)
+    )
+      throw new Error("journal worker returned submission metadata outside its requested identity");
+    const { clientId, ...row } = candidate;
+    return { clientId: clientId as string, row };
+  });
   const submissions = parseJournalSubmissionPageRows(
-    candidates.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS),
+    rows.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS).map(({ row }) => row),
   );
   const lookahead =
     candidates.length > MAX_JOURNAL_DISCOVERY_RESULTS
-      ? parseJournalSubmissionPageRows(candidates.slice(MAX_JOURNAL_DISCOVERY_RESULTS))
+      ? parseJournalSubmissionPageRows(
+          rows.slice(MAX_JOURNAL_DISCOVERY_RESULTS).map(({ row }) => row),
+        )
       : undefined;
   if (
     submissions === undefined ||
@@ -863,7 +878,11 @@ function checkedJournalSubmissionPageRead(
   return {
     sequenceCut: value["sequenceCut"],
     afterSequence,
-    submissions,
+    submissions: submissions.map((row, index) => {
+      const source = rows[index];
+      if (!source) throw new Error("missing submission owner");
+      return { ...row, clientId: source.clientId };
+    }),
     more: next !== undefined,
   };
 }
@@ -874,9 +893,14 @@ function checkedJournalSubmissionPageRead(
  */
 export async function openJournal(databasePath: string): Promise<
   QueueJournal & {
+    /** Owner-only read across client instances within the exact runtime/history/session. */
+    readUserSubmission(
+      identity: EventHistoryIdentity,
+      submissionId: string,
+    ): Promise<JournalSubmission | undefined>;
     pageConversationAdmissions(
       identity: EventHistoryIdentity,
-      clientId: string,
+      clientId: string | null,
       cursor?: string,
     ): Promise<ConversationAdmissionPage>;
     pageConversationText(
@@ -886,7 +910,7 @@ export async function openJournal(databasePath: string): Promise<
     readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
     readLatestAdmission(
       identity: EventHistoryIdentity,
-      clientId: string,
+      clientId: string | null,
     ): Promise<RecordedSessionSummary | undefined>;
     discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
     pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
@@ -902,7 +926,7 @@ export async function openJournal(databasePath: string): Promise<
     ): Promise<ConversationSearchPage>;
     pageSubmissions(
       identity: EventHistoryIdentity,
-      clientId: string,
+      clientId: string | null,
       cursor?: string,
     ): Promise<JournalSubmissionPage>;
   }
@@ -1078,7 +1102,10 @@ export async function openJournal(databasePath: string): Promise<
           target.identity.historyId,
           target.identity.sessionId,
           target.clientId,
-        ].some((id) => !validIdentifier(id) || decoder.decode(encoder.encode(id)) !== id)
+        ].some(
+          (id) =>
+            id !== null && (!validIdentifier(id) || decoder.decode(encoder.encode(id)) !== id),
+        )
       )
         throw new TypeError("invalid conversation admission identity");
       const scopeKey = JSON.stringify([
@@ -1405,6 +1432,10 @@ export async function openJournal(databasePath: string): Promise<
       const scope = checkedScope(unverifiedScope);
       return request<JournalSubmission | undefined>({ type: "read", scope });
     },
+    readUserSubmission: async (identity, submissionId) => {
+      checkedScope({ identity, clientId: "validation", submissionId });
+      return request<JournalSubmission | undefined>({ type: "user-read", identity, submissionId });
+    },
     readAdmissionMetadata: async (unverifiedScope) => {
       const scope = checkedScope(unverifiedScope);
       if (
@@ -1427,7 +1458,7 @@ export async function openJournal(databasePath: string): Promise<
     pageFilteredSessions: async (unverifiedScope, unverifiedFilter, cursor) => {
       if (phase !== "open") throw failure ?? new Error("journal worker is not open");
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
-      if (Object.values(scope).some((id) => !filterIdentifier(id)))
+      if (Object.values(scope).some((id) => id !== null && !filterIdentifier(id)))
         throw new TypeError("invalid session filter scope");
       const filter = prepareSessionFilter(unverifiedFilter);
       const position =
@@ -1485,7 +1516,7 @@ export async function openJournal(databasePath: string): Promise<
       });
     },
     readLatestAdmission: async (identity, clientId) => {
-      checkedScope({ identity, clientId, submissionId: "metadata" });
+      checkedDiscoveryTarget(identity, clientId);
       return request<RecordedSessionSummary | undefined>({
         type: "latest-admission",
         identity,
@@ -1542,7 +1573,7 @@ export async function openJournal(databasePath: string): Promise<
       if (
         !validFaithfulIdentifier(scope.runtimeId) ||
         !validFaithfulIdentifier(scope.historyId) ||
-        !validFaithfulIdentifier(scope.clientId)
+        (scope.clientId !== null && !validFaithfulIdentifier(scope.clientId))
       )
         throw new TypeError("conversation message search scope is invalid");
       if (!isConversationSearchQuery(query))
@@ -1605,7 +1636,7 @@ export async function openJournal(databasePath: string): Promise<
         sessionId: target.identity.sessionId,
         clientId: target.clientId,
       };
-      if (Object.values(scope).some((id) => !validFaithfulIdentifier(id))) {
+      if (Object.values(scope).some((id) => id !== null && !validFaithfulIdentifier(id))) {
         throw new TypeError("journal submission page identity is invalid");
       }
       let sequenceCut: string | null = null;
@@ -1645,7 +1676,7 @@ export async function openJournal(databasePath: string): Promise<
       const submissions = page.submissions.map((row) => ({
         scope: {
           identity: { ...target.identity },
-          clientId: target.clientId,
+          clientId: row.clientId,
           submissionId: row.submissionId,
         },
         admissionSequence: row.admissionSequence,

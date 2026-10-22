@@ -1142,9 +1142,7 @@ function visibleTranscriptEntries(
   recovery?: JournalDiscoveryBatch,
   assistantText?: ReadonlyMap<string, string>,
 ) {
-  const savedSubmissionIds = new Set(
-    views.filter((view) => view.clientId === CLIENT_ID).map((view) => view.submissionId),
-  );
+  const savedSubmissionIds = new Set(views.map((view) => view.submissionId));
   const entries: {
     readonly sequence: string;
     readonly submissionId: string;
@@ -1715,7 +1713,7 @@ export async function startPrivateRuntimeApplication(
   try {
     for (const profile of profileCatalog.listProfiles()) {
       const identity = sessionIdentity(stateDirectory, profile.id);
-      const discovery = await journal.discoverSubmissions(identity, CLIENT_ID);
+      const discovery = await journal.discoverSubmissions(identity, null);
       startupRecovery.set(profile.id, {
         submissions: discovery.submissions,
         truncated: discovery.truncated,
@@ -2651,12 +2649,9 @@ export async function startPrivateRuntimeApplication(
 
     const readRetainedOriginal = async (submissionId: string, effectId: string) => {
       const selected = session;
-      const scope = {
-        identity: selected.identity,
-        clientId: CLIENT_ID,
-        submissionId,
-      };
-      const submission = await journal.readSubmission(scope);
+      const submission = await journal.readUserSubmission(selected.identity, submissionId);
+      if (!submission) return undefined;
+      const scope = submission.scope;
       const effect = submission?.effects.find((item) => item.effectId === effectId);
       if (
         session !== selected ||
@@ -4426,12 +4421,16 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid admission identity");
           const selected = session;
           const profileId = selected.profile.id;
-          const metadata = await journal.readAdmissionMetadata({
-            identity: selected.identity,
-            clientId: CLIENT_ID,
-            submissionId: params["submissionId"],
-            profileId,
-          });
+          const submission = await journal.readUserSubmission(
+            selected.identity,
+            params["submissionId"],
+          );
+          const metadata =
+            submission &&
+            (await journal.readAdmissionMetadata({
+              ...submission.scope,
+              profileId,
+            }));
           if (session !== selected || selectedId !== profileId || !metadata)
             return response(call, { status: "unavailable" });
           return response(call, {
@@ -4460,7 +4459,7 @@ export async function startPrivateRuntimeApplication(
           try {
             const page = await journal.pageConversationAdmissions(
               identity,
-              CLIENT_ID,
+              null,
               typeof cursor === "string" ? cursor : undefined,
             );
             const parsed = parseRecordedAdmissionPage({
@@ -4510,26 +4509,25 @@ export async function startPrivateRuntimeApplication(
           try {
             const latest =
               submissionId === undefined
-                ? (await journal.discoverSubmissions(identity, CLIENT_ID)).submissions.at(-1)
+                ? (await journal.discoverSubmissions(identity, null)).submissions.at(-1)
                 : undefined;
             const selected =
               typeof submissionId === "string" ? submissionId : latest?.scope.submissionId;
             if (!selected) return response(call, unavailable);
-            const scope = { identity, clientId: CLIENT_ID, submissionId: selected };
-            const admission = await journal.readSubmission(scope);
+            const admission = await journal.readUserSubmission(identity, selected);
             if (
               !admission ||
               (latest && latest.admissionSequence !== admission.admissionSequence) ||
-              admission.scope.clientId !== CLIENT_ID ||
               admission.scope.submissionId !== selected ||
               !sameHistoryIdentity(admission.scope.identity, identity)
             )
               return response(call, unavailable);
-            const view = views.readSessionView(identity, CLIENT_ID, selected);
+            const scope = admission.scope;
+            const view = views.readSessionView(identity, scope.clientId, selected);
             if (
               !view ||
               view.sequence !== admission.admissionSequence ||
-              view.clientId !== CLIENT_ID ||
+              view.clientId !== scope.clientId ||
               view.submissionId !== selected ||
               !sameHistoryIdentity(view.identity, identity)
             )
@@ -4571,7 +4569,7 @@ export async function startPrivateRuntimeApplication(
           const selectedCursor = typeof cursor === "string" ? cursor : undefined;
           const selected = session;
           const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
-          const scope = { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID };
+          const scope = { runtimeId, historyId: HISTORY_ID, clientId: null };
           try {
             const page = await journal.searchConversationMessages(scope, query, selectedCursor);
             if (
@@ -4617,7 +4615,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const selected = session;
           const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
-          const scope = { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID };
+          const scope = { runtimeId, historyId: HISTORY_ID, clientId: null };
           const selectedCursor = typeof cursor === "string" ? cursor : undefined;
           try {
             const page = await journal.pageFilteredSessions(scope, filter, selectedCursor);
@@ -4667,20 +4665,14 @@ export async function startPrivateRuntimeApplication(
           };
           try {
             // Discovery returns the bounded newest set in ascending admission order.
-            const latest = (await journal.discoverSubmissions(identity, CLIENT_ID)).submissions.at(
-              -1,
-            );
+            const latest = (await journal.discoverSubmissions(identity, null)).submissions.at(-1);
             if (latest) {
-              const scope = {
-                identity,
-                clientId: CLIENT_ID,
-                submissionId: latest.scope.submissionId,
-              };
+              const scope = latest.scope;
               const admission = await journal.readSubmission(scope);
               if (
                 admission &&
                 admission.admissionSequence === latest.admissionSequence &&
-                admission.scope.clientId === CLIENT_ID &&
+                admission.scope.clientId === scope.clientId &&
                 admission.scope.submissionId === scope.submissionId &&
                 admission.scope.identity.runtimeId === identity.runtimeId &&
                 admission.scope.identity.historyId === identity.historyId &&
@@ -4691,7 +4683,7 @@ export async function startPrivateRuntimeApplication(
                   submissionId: scope.submissionId,
                   admissionSequence: admission.admissionSequence,
                 };
-                const view = views.readSessionView(identity, CLIENT_ID, scope.submissionId);
+                const view = views.readSessionView(identity, scope.clientId, scope.submissionId);
                 if (view && view.sequence === admission.admissionSequence) {
                   preview = { ...preview, profileId: view.profileId };
                   const canonical = await journal.conversation.readLatestAssistantText({
@@ -4734,12 +4726,12 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
           const page = await journal.pageSessions(
-            { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID },
+            { runtimeId, historyId: HISTORY_ID, clientId: null },
             typeof cursor === "string" ? cursor : undefined,
           );
           const summaries = [];
           for (const identity of page.sessions) {
-            const summary = await journal.readLatestAdmission(identity, CLIENT_ID);
+            const summary = await journal.readLatestAdmission(identity, null);
             if (!summary) throw new Error("recorded summary admission unavailable");
             summaries.push({ ...summary, identity: { ...summary.identity } });
           }
@@ -4761,7 +4753,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
           const page = await journal.pageSessions(
-            { runtimeId, historyId: HISTORY_ID, clientId: CLIENT_ID },
+            { runtimeId, historyId: HISTORY_ID, clientId: null },
             typeof cursor === "string" ? cursor : undefined,
           );
           return response(call, {
@@ -4846,7 +4838,7 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid parameters");
           const identity = sessionIdentity(stateDirectory, profileId);
-          const clientId = CLIENT_ID;
+          const clientId = null;
           try {
             const page = await journal.pageSubmissions(
               identity,
@@ -4884,13 +4876,13 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const profileId = params["profileId"];
           const identity = sessionIdentity(stateDirectory, profileId);
-          const discovery = await journal.discoverSubmissions(identity, CLIENT_ID);
+          const discovery = await journal.discoverSubmissions(identity, null);
           return response(
             call,
             savedSessionRequests(
               identity,
               profileId,
-              CLIENT_ID,
+              null,
               discovery,
               views.loadSessionView(identity),
             ),
@@ -4906,11 +4898,11 @@ export async function startPrivateRuntimeApplication(
             clientId: CLIENT_ID,
             submissionId: params["submissionId"],
           };
-          const submission = await journal.readSubmission(scope);
+          const submission = await journal.readUserSubmission(scope.identity, scope.submissionId);
           return response(
             call,
             readSubmissionUsage({
-              scope,
+              scope: submission?.scope ?? scope,
               profileId,
               submission,
               store: usageReceipts,
@@ -4928,11 +4920,11 @@ export async function startPrivateRuntimeApplication(
             clientId: CLIENT_ID,
             submissionId: params["submissionId"],
           };
-          const submission = await journal.readSubmission(scope);
+          const submission = await journal.readUserSubmission(scope.identity, scope.submissionId);
           return response(
             call,
             readSubmissionContributors({
-              scope,
+              scope: submission?.scope ?? scope,
               profileId,
               submission,
               store: contributorReceipts,

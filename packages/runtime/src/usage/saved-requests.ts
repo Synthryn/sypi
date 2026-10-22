@@ -149,18 +149,21 @@ export function parseSavedSessionRequests(value: unknown): SavedSessionRequests 
 export function savedSessionRequests(
   identity: EventHistoryIdentity,
   profileId: string,
-  clientId: string,
+  clientId: string | null,
   discovery: JournalDiscoveryBatch,
   views: readonly SavedSessionView[],
 ): SavedSessionRequests {
   const requests = discovery.submissions.map(({ scope, admissionSequence, recovery }) => {
-    if (!sameIdentity(scope.identity, identity) || scope.clientId !== clientId)
+    if (
+      !sameIdentity(scope.identity, identity) ||
+      (clientId !== null && scope.clientId !== clientId)
+    )
       throw new Error("saved request discovery belongs to another identity");
     const matching = views.filter(
       (view) =>
         sameIdentity(view.identity, identity) &&
         view.profileId === profileId &&
-        view.clientId === clientId &&
+        view.clientId === scope.clientId &&
         view.submissionId === scope.submissionId,
     );
     if (matching.length > 1) throw new Error("duplicate saved request view");

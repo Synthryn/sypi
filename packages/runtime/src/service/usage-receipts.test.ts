@@ -18,8 +18,9 @@ import {
 } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { parseUsageReadback, type UsageProvider } from "../usage/reported.ts";
+import { openJournal } from "../storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -382,12 +383,6 @@ it("trusted usage readback binds all native request receipts without replay", as
       const opened = result(await rpc(user, "client.runtime.open", {}));
       const profileId = object(opened["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("missing profile");
-      const projection = object(
-        parseControlFrame(new TextEncoder().encode(opened["frame"] as string)).value,
-      );
-      const submissions = object(projection["state"])["submissions"];
-      if (!Array.isArray(submissions)) throw new Error("missing submissions");
-      const execution = object(object(submissions.at(-1))["execution"]);
       const submissionId = "usage-native-submission";
       for (const denied of [model, plugin])
         expect(
@@ -409,7 +404,7 @@ it("trusted usage readback binds all native request receipts without replay", as
       const submitPromise = rpc(user, "client.session.submit", {
         sequenceId: submissionId,
         payload: { text: "Read then edit the permitted note." },
-        execution,
+        selectionRevision: opened["selectionRevision"],
       });
       void submitPromise.catch(() => undefined);
       const approval = await approvalPromise;
@@ -481,3 +476,192 @@ it("trusted usage readback binds all native request receipts without replay", as
     }
   }
 }, 20_000);
+
+it("saved usage and history reopen across client instances of the same user", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-owner-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let requests = 0;
+  const provider: PrivateRuntimeProvider = {
+    label: "Saved owner provider",
+    credentialReference: "owner-credential",
+    modelReference: "owner-model",
+    selection: { accountId: "owner-account", apiKey: "synthetic-key", model: "owner-model" },
+    fetcher: async () => {
+      requests++;
+      return providerResponse("responses", 2);
+    },
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    let profileId = "";
+    for (const clientInstanceId of ["private-user", "owner-instance-a", "owner-instance-b"]) {
+      const client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+        clientInstanceId,
+      });
+      clients.push(client);
+      const opened = result(await rpc(client, "client.runtime.open", {}));
+      profileId = object(opened["profile"])["id"] as string;
+      const terminal = waitNotice(client, "runtime.session.terminal");
+      void terminal.catch(() => undefined);
+      expect(
+        result(
+          await rpc(client, "client.session.submit", {
+            sequenceId: clientInstanceId,
+            payload: { text: `Question from ${clientInstanceId}` },
+            selectionRevision: opened["selectionRevision"],
+          }),
+        ),
+      ).toMatchObject({ status: "admitted" });
+      expect(await terminal).toMatchObject({ status: "completed" });
+    }
+    for (const client of clients.splice(0)) await client.close();
+    await application.close();
+    application = undefined;
+    const identity = {
+      runtimeId: `private-${createHash("sha256").update(realpathSync(stateDirectory)).digest("hex").slice(0, 32)}`,
+      historyId: "private-history-v1",
+      sessionId: profileId,
+    };
+    const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    try {
+      for (const foreignIdentity of [
+        { ...identity, runtimeId: "foreign-user-runtime" },
+        { ...identity, historyId: "foreign-user-history" },
+      ]) {
+        await journal.admit({
+          scope: {
+            identity: foreignIdentity,
+            clientId: "owner-instance-a",
+            submissionId: "foreign-request",
+          },
+          payload: { text: "Foreign private content" },
+        });
+      }
+      expect(await journal.readUserSubmission(identity, "foreign-request")).toBeUndefined();
+      expect(
+        (await journal.discoverSubmissions(identity, null)).submissions.map(
+          (entry) => entry.scope.clientId,
+        ),
+      ).toEqual(["private-user", "owner-instance-a", "owner-instance-b"]);
+    } finally {
+      await journal.close();
+    }
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    const reopened = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "owner-instance-c",
+    });
+    clients.push(reopened);
+    await rpc(reopened, "client.runtime.open", {});
+    const expected = ["private-user", "owner-instance-a", "owner-instance-b"];
+    for (const method of [
+      "client.session.usage.requests.list",
+      "client.session.usage.requests.page",
+    ]) {
+      const catalog = result(await rpc(reopened, method, { profileId }));
+      expect(
+        (catalog["requests"] as ControlObject[])
+          .map((entry) => entry["submissionId"] as string)
+          .toSorted((left, right) => left.localeCompare(right)),
+      ).toEqual(expected.toSorted((left, right) => left.localeCompare(right)));
+    }
+    for (const submissionId of expected) {
+      expect(
+        result(await rpc(reopened, "client.session.usage.get", { profileId, submissionId })),
+      ).toMatchObject({ status: "available", calls: [{ outcome: "completed" }] });
+      expect(
+        result(
+          await rpc(reopened, "client.session.recorded.messages.page", {
+            sessionId: profileId,
+            submissionId,
+          }),
+        ),
+      ).toMatchObject({ status: "available", submissionId });
+    }
+    expect(
+      result(
+        await rpc(reopened, "client.session.recorded.admissions.page", { sessionId: profileId }),
+      )["admissions"],
+    ).toHaveLength(3);
+    expect(
+      result(await rpc(reopened, "client.session.recorded.preview", { sessionId: profileId })),
+    ).toMatchObject({ submissionId: "owner-instance-b", status: "available" });
+    expect(
+      result(
+        await rpc(reopened, "client.session.recorded.filtered.page", {
+          filter: { profileId, recovery: null },
+        }),
+      )["sessions"],
+    ).toMatchObject([{ submissionId: "owner-instance-b" }]);
+    expect(
+      result(await rpc(reopened, "client.session.recorded.summaries.page", {}))["summaries"],
+    ).toMatchObject([{ submissionId: "owner-instance-b" }]);
+    const search = result(
+      await rpc(reopened, "client.session.recorded.messages.search", { query: "Question" }),
+    );
+    expect(
+      (search["hits"] as ControlObject[])
+        .map((hit) => hit["submissionId"] as string)
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toEqual(expected.toSorted((left, right) => left.localeCompare(right)));
+    for (const principal of ["model", "plugin"] as const) {
+      const denied = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths[principal],
+      });
+      clients.push(denied);
+      expect(await rpc(denied, "client.session.usage.requests.page", { profileId })).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+      expect(
+        await rpc(denied, "client.session.recorded.admissions.page", { sessionId: profileId }),
+      ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    }
+    expect(
+      result(
+        await rpc(reopened, "client.session.usage.get", {
+          profileId,
+          submissionId: "foreign-request",
+        }),
+      ),
+    ).toMatchObject({ status: "unknown", calls: [] });
+    expect(
+      result(
+        await rpc(reopened, "client.session.recorded.messages.page", {
+          sessionId: profileId,
+          submissionId: "foreign-request",
+        }),
+      ),
+    ).toMatchObject({ status: "unavailable" });
+    expect(
+      await rpc(reopened, "client.session.usage.get", {
+        profileId,
+        submissionId: "foreign-request",
+        identity: { ...identity, runtimeId: "foreign-user-runtime" },
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+    expect(requests).toBe(3);
+  } finally {
+    for (const client of clients) await client.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 15_000);

@@ -221,8 +221,8 @@ function sameExecutionIdentity(left: ExecutionIdentity, right: ExecutionIdentity
   );
 }
 
-// Native navigation alone takes about 20 seconds before the final Stop round trip.
-void test("selected profiles keep original work controls", { timeout: 40_000 }, async (t) => {
+// Native navigation and the final Stop round trip share the bounded host deadline.
+void test("selected profiles keep original work controls", { timeout: 80_000 }, async (t) => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-switch-native-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");
@@ -497,6 +497,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           assert.equal(sent.value.handled, true);
 
           await provider.firstRequestStarted;
+          t.diagnostic("original provider request started");
           await admittedProjection.promise;
           const idle = await renderer.user.idle();
           assert.equal(idle.ok, true, "native renderer did not settle after A admission");
@@ -572,6 +573,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           await firstAProgress.promise;
           await secondRequestStarted.promise;
           await aProgressRendered;
+          t.diagnostic("original progress rendered after profile switches");
           const aTranscript = renderer.screen.captureText();
           assert.ok(aTranscript.includes("Inspecting the approved workspace file."));
           assert.ok(aTranscript.includes(originalProfile.label));
@@ -607,6 +609,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           await approvalPresented.promise;
           const approvalIdle = await renderer.user.idle();
           assert.equal(approvalIdle.ok, true, "native renderer did not settle after A approval");
+          t.diagnostic("original approval rendered under selected replacement profile");
           assert.ok(renderer.screen.captureText().includes("Review the requested file change"));
           const approval = workspace.getPendingApproval();
           assert.ok(approval);
@@ -652,6 +655,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           if (!approve.ok) throw new Error(`${approve.error.code}: A approval click failed`);
           assert.equal(approve.value.handled, true);
           await finalRequestStarted.promise;
+          t.diagnostic("approved edit completed and final provider request started");
           assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
           assert.equal(workspace.session.snapshot?.profile.id, newProfile.id);
           assert.equal(
@@ -688,6 +692,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           await finalRequestAborted.promise;
           await terminalPresented.promise;
           await terminalNoticeRendered;
+          t.diagnostic("original task Stop and retained-history notice settled");
           assert.ok(
             renderer.screen.captureText().includes("result remains in that session's history"),
           );

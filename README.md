@@ -1196,6 +1196,13 @@ Journal results and usage files are not one atomic transaction; restart gaps rem
 unknown, and receipt-file publication does not promise power-loss durability.
 An observed conflicting write makes usage unavailable in that running store instance;
 a restart reads the unchanged first receipt. No persistent conflict flag is recorded.
+Saved history, request catalogs, usage and contributors belong to the authenticated
+owner of the private runtime, not one client instance. Reopening from another
+instance includes that owner's legacy `private-user` records, within the same
+runtime and history. Existing page limits and cursors still apply. Model/plugin
+principals cannot read these user-only records, and callers cannot select another
+runtime/history. Ambiguous submission keys across instances are unavailable rather
+than selecting an arbitrary owner's record.
 
 Request contributor receipts are separate, immutable, observational sidecars for the
 first journal intent of each provider request. They describe that captured request

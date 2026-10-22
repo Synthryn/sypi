@@ -89,7 +89,8 @@ export function upgradeJournalSchema(database: Database): void {
   });
 }
 
-export const LATEST_ADMISSION_QUERY = `
+function latestAdmissionQuery(allClients: boolean): string {
+  return `
   SELECT admission.submission_id, admission.admission_sequence,
     conversation.admission_sequence AS conversation_sequence, conversation.completed
   FROM journal_submissions AS admission
@@ -100,8 +101,12 @@ export const LATEST_ADMISSION_QUERY = `
     AND conversation.session_id = admission.session_id
     AND conversation.submission_id = admission.submission_id
   WHERE admission.runtime_id = ? AND admission.history_id = ?
-    AND admission.client_id = ? AND admission.session_id = ?
+    AND ${allClients ? "? IS NULL" : "admission.client_id = ?"} AND admission.session_id = ?
   ORDER BY length(admission.admission_sequence) DESC, admission.admission_sequence DESC LIMIT 1`;
+}
+
+export const LATEST_ADMISSION_QUERY = latestAdmissionQuery(false);
+const USER_LATEST_ADMISSION_QUERY = latestAdmissionQuery(true);
 
 export interface RecordedSessionSummary {
   readonly identity: EventHistoryIdentity;
@@ -137,6 +142,7 @@ export interface JournalDiscoveryBatch {
 }
 
 interface JournalSubmissionPageRowRead {
+  readonly clientId: string;
   readonly submissionId: string;
   readonly admissionSequence: string;
   readonly recovery: RecoveryState;
@@ -144,7 +150,7 @@ interface JournalSubmissionPageRowRead {
 
 interface JournalSubmissionPageRead {
   readonly identity: EventHistoryIdentity;
-  readonly clientId: string;
+  readonly clientId: string | null;
   readonly sequenceCut: string;
   readonly afterSequence: string | null;
   readonly submissions: readonly JournalSubmissionPageRowRead[];
@@ -153,7 +159,8 @@ interface JournalSubmissionPageRead {
 export interface JournalSessionDiscoveryScope {
   readonly runtimeId: string;
   readonly historyId: string;
-  readonly clientId: string;
+  /** null reads this private runtime owner's history across client instances. */
+  readonly clientId: string | null;
 }
 
 export interface JournalSessionDiscoveryBatch {
@@ -264,7 +271,7 @@ export type JournalCommand =
   | {
       readonly type: "latest-admission";
       readonly identity: EventHistoryIdentity;
-      readonly clientId: string;
+      readonly clientId: string | null;
     }
   | {
       readonly type: "session-filter-page";
@@ -276,7 +283,7 @@ export type JournalCommand =
   | {
       readonly type: "conversation-admissions-page";
       readonly identity: EventHistoryIdentity;
-      readonly clientId: string;
+      readonly clientId: string | null;
       readonly sequenceCut: string | null;
       readonly afterSequence: string | null;
     }
@@ -333,17 +340,22 @@ export type JournalCommand =
       readonly effectId: string;
       readonly outcome: EffectOutcome;
     }
+  | {
+      readonly type: "user-read";
+      readonly identity: EventHistoryIdentity;
+      readonly submissionId: string;
+    }
   | { readonly type: "read"; readonly scope: JournalScope }
   | { readonly type: "admission-metadata"; readonly scope: ConversationScope }
   | {
       readonly type: "discover";
       readonly identity: EventHistoryIdentity;
-      readonly clientId: string;
+      readonly clientId: string | null;
     }
   | {
       readonly type: "journal-submission-page";
       readonly identity: EventHistoryIdentity;
-      readonly clientId: string;
+      readonly clientId: string | null;
       readonly sequenceCut: string | null;
       readonly afterSequence: string | null;
     }
@@ -398,6 +410,7 @@ interface RawEffect {
 }
 
 interface RawDiscoverySubmission {
+  readonly client_id: string;
   readonly submission_id: string;
   readonly admission_sequence: string;
   readonly recovery: RecoveryState;
@@ -594,10 +607,10 @@ function findSubmission(database: Database, scope: JournalScope): RawSubmission 
 function readLatestAdmission(
   database: Database,
   identity: EventHistoryIdentity,
-  clientId: string,
+  clientId: string | null,
 ): RecordedSessionSummary | undefined {
   const row = database
-    .prepare(LATEST_ADMISSION_QUERY)
+    .prepare(clientId === null ? USER_LATEST_ADMISSION_QUERY : LATEST_ADMISSION_QUERY)
     .get(identity.runtimeId, identity.historyId, clientId, identity.sessionId) as
     | {
         submission_id: string;
@@ -717,7 +730,7 @@ function discoverSessions(
   const rows = database
     .prepare(
       `SELECT DISTINCT session_id FROM journal_submissions
-     WHERE runtime_id = ? AND history_id = ? AND client_id = ?
+     WHERE runtime_id = ? AND history_id = ? AND client_id = coalesce(?, client_id)
      ORDER BY session_id COLLATE BINARY LIMIT ?`,
     )
     .all(
@@ -743,7 +756,8 @@ function checkSessionDiscoveryScope(scope: JournalSessionDiscoveryScope): void {
     Array.isArray(scope) ||
     Object.keys(scope).length !== 3 ||
     !["runtimeId", "historyId", "clientId"].every((key) => Object.hasOwn(scope, key)) ||
-    [scope.runtimeId, scope.historyId, scope.clientId].some((value) => !validSessionId(value))
+    [scope.runtimeId, scope.historyId].some((value) => !validSessionId(value)) ||
+    (scope.clientId !== null && !validSessionId(scope.clientId))
   ) {
     throw new TypeError("journal session discovery scope is invalid");
   }
@@ -776,7 +790,7 @@ function pageSessions(
   const rows = database
     .prepare(
       `SELECT session_id FROM journal_submissions
-       WHERE runtime_id = ? AND history_id = ? AND client_id = ?
+       WHERE runtime_id = ? AND history_id = ? AND client_id = coalesce(?, client_id)
          AND (length(admission_sequence) < length(?)
            OR (length(admission_sequence) = length(?)
              AND admission_sequence COLLATE BINARY <= ? COLLATE BINARY))
@@ -817,7 +831,7 @@ function pageFilteredSessions(
   afterSessionId: string | null,
 ) {
   checkSessionDiscoveryScope(scope);
-  if (Object.values(scope).some((id) => !filterIdentifier(id)))
+  if (Object.values(scope).some((id) => id !== null && !filterIdentifier(id)))
     throw new TypeError("invalid session filter scope");
   const filter = prepareSessionFilter(unverifiedFilter);
   const cut = sequenceCut ?? sequenceValue(database);
@@ -843,7 +857,7 @@ function pageFilteredSessions(
   );
   const malformed = database
     .prepare(`SELECT 1 FROM journal_submissions
-    WHERE runtime_id = ? AND history_id = ? AND client_id = ? AND
+    WHERE runtime_id = ? AND history_id = ? AND client_id = coalesce(?, client_id) AND
       (typeof(admission_sequence) <> 'text' OR sypi_session_filter_sequence_v1(CAST(admission_sequence AS BLOB)) <> 1) LIMIT 1`)
     .get(scope.runtimeId, scope.historyId, scope.clientId);
   if (malformed) throw new Error("invalid filtered session metadata");
@@ -870,11 +884,11 @@ function pageFilteredSessions(
   const latest = `WITH latest AS (
     SELECT submission.*, ${SUBMISSION_RECOVERY_SQL} AS recovery
     FROM journal_submissions AS submission
-    WHERE submission.runtime_id = ? AND submission.history_id = ? AND submission.client_id = ?
+    WHERE submission.runtime_id = ? AND submission.history_id = ? AND submission.client_id = coalesce(?, submission.client_id)
       AND (length(submission.admission_sequence), submission.admission_sequence COLLATE BINARY) <= (?, ?)
       AND NOT EXISTS (SELECT 1 FROM journal_submissions AS newer
         WHERE newer.runtime_id = submission.runtime_id AND newer.history_id = submission.history_id
-          AND newer.client_id = submission.client_id AND newer.session_id = submission.session_id
+          AND (submission.client_id = newer.client_id OR ? IS NULL) AND newer.session_id = submission.session_id
           AND (length(newer.admission_sequence), newer.admission_sequence COLLATE BINARY) <= (?, ?)
           AND (length(newer.admission_sequence), newer.admission_sequence COLLATE BINARY) >
             (length(submission.admission_sequence), submission.admission_sequence COLLATE BINARY))
@@ -897,7 +911,7 @@ function pageFilteredSessions(
     .prepare(`${latest} SELECT 1 FROM metadata WHERE
     ${invalidFilteredSessionIdentifierSQL("session_id")} OR ${invalidFilteredSessionIdentifierSQL("submission_id")}
     OR (canonical_id IS NOT NULL AND (canonical_sequence IS NOT admission_sequence OR ${invalidFilteredSessionIdentifierSQL("profile_id")})) LIMIT 1`)
-    .get(...args, cut.length, cut);
+    .get(...args, scope.clientId, cut.length, cut);
   if (invalid) throw new Error("invalid filtered session metadata");
   const rows = database
     .prepare(`${latest}
@@ -908,6 +922,7 @@ function pageFilteredSessions(
     ORDER BY session_id COLLATE BINARY DESC LIMIT 33`)
     .all(
       ...args,
+      scope.clientId,
       cut.length,
       cut,
       filter.profileId,
@@ -923,9 +938,14 @@ function pageFilteredSessions(
 function discoverSubmissions(
   database: Database,
   identity: EventHistoryIdentity,
-  clientId: string,
+  clientId: string | null,
 ): JournalDiscoveryBatch {
-  const fields = [identity.runtimeId, identity.historyId, identity.sessionId, clientId];
+  const fields = [
+    identity.runtimeId,
+    identity.historyId,
+    identity.sessionId,
+    ...(clientId === null ? [] : [clientId]),
+  ];
   if (
     fields.some(
       (value) =>
@@ -939,11 +959,11 @@ function discoverSubmissions(
   }
   const rows = database
     .prepare(
-      `SELECT submission.submission_id, submission.admission_sequence,
+      `SELECT submission.client_id, submission.submission_id, submission.admission_sequence,
          ${SUBMISSION_RECOVERY_SQL} AS recovery
        FROM journal_submissions AS submission
        WHERE submission.runtime_id = ? AND submission.history_id = ?
-         AND submission.session_id = ? AND submission.client_id = ?
+         AND submission.session_id = ? AND submission.client_id = coalesce(?, submission.client_id)
        ORDER BY length(submission.admission_sequence) DESC,
          submission.admission_sequence DESC, submission.submission_id DESC
        LIMIT ?`,
@@ -963,7 +983,7 @@ function discoverSubmissions(
       .map((row) => ({
         scope: {
           identity: { ...identity },
-          clientId,
+          clientId: row.client_id,
           submissionId: row.submission_id,
         },
         admissionSequence: row.admission_sequence,
@@ -976,11 +996,16 @@ function discoverSubmissions(
 function pageSubmissions(
   database: Database,
   identity: EventHistoryIdentity,
-  clientId: string,
+  clientId: string | null,
   sequenceCut: string | null,
   afterSequence: string | null,
 ): JournalSubmissionPageRead {
-  const fields = [identity.runtimeId, identity.historyId, identity.sessionId, clientId];
+  const fields = [
+    identity.runtimeId,
+    identity.historyId,
+    identity.sessionId,
+    ...(clientId === null ? [] : [clientId]),
+  ];
   if (
     fields.some(
       (value) =>
@@ -1008,11 +1033,11 @@ function pageSubmissions(
 
   const rows = database
     .prepare(
-      `SELECT submission.submission_id, submission.admission_sequence,
+      `SELECT submission.client_id, submission.submission_id, submission.admission_sequence,
          ${SUBMISSION_RECOVERY_SQL} AS recovery
        FROM journal_submissions AS submission
        WHERE submission.runtime_id = ? AND submission.history_id = ?
-         AND submission.session_id = ? AND submission.client_id = ?
+         AND submission.session_id = ? AND submission.client_id = coalesce(?, submission.client_id)
          AND (length(submission.admission_sequence) < length(?)
            OR (length(submission.admission_sequence) = length(?)
              AND submission.admission_sequence COLLATE BINARY <= ? COLLATE BINARY))
@@ -1038,6 +1063,7 @@ function pageSubmissions(
       afterSequence,
       MAX_JOURNAL_DISCOVERY_RESULTS + 1,
     ) as unknown as {
+    readonly client_id: string;
     readonly submission_id: string;
     readonly admission_sequence: string;
     readonly recovery: RecoveryState;
@@ -1048,6 +1074,7 @@ function pageSubmissions(
     sequenceCut: cut,
     afterSequence,
     submissions: rows.map((row) => ({
+      clientId: row.client_id,
       submissionId: row.submission_id,
       admissionSequence: row.admission_sequence,
       recovery: row.recovery,
@@ -1540,7 +1567,7 @@ function readConversationAdmissionsPage(
        AND admission.session_id = canonical.session_id AND admission.client_id = canonical.client_id
        AND admission.submission_id = canonical.submission_id
      WHERE canonical.runtime_id = ? AND canonical.history_id = ? AND canonical.session_id = ?
-       AND canonical.client_id = ? AND (length(canonical.admission_sequence), canonical.admission_sequence) <= (?, ?)
+       AND canonical.client_id = coalesce(?, canonical.client_id) AND (length(canonical.admission_sequence), canonical.admission_sequence) <= (?, ?)
        AND (? IS NULL OR (length(canonical.admission_sequence), canonical.admission_sequence) < (?, ?))
      ORDER BY length(canonical.admission_sequence) DESC, canonical.admission_sequence DESC LIMIT 33`,
           )
@@ -1734,7 +1761,7 @@ function readConversationMessageSearchPage(
          AND admission.session_id = message.session_id
          AND admission.client_id = message.client_id
          AND admission.submission_id = message.submission_id
-       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = ?
+       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = coalesce(?, message.client_id)
          AND message.kind IN ('user-message', 'assistant-message')
          AND (length(message.sequence) < length(?)
            OR (length(message.sequence) = length(?)
@@ -1792,7 +1819,7 @@ function readConversationMessageSearchPage(
          AND admission.submission_id = message.submission_id
          AND admission.admission_sequence = canonical.admission_sequence
        CROSS JOIN search_term
-       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = ?
+       WHERE message.runtime_id = ? AND message.history_id = ? AND message.client_id = coalesce(?, message.client_id)
          AND message.kind IN ('user-message', 'assistant-message')
          AND (length(message.sequence) < length(?)
            OR (length(message.sequence) = length(?)
@@ -2731,6 +2758,28 @@ async function startWorker(databasePath: string): Promise<void> {
           case "read":
             value = readSubmission(database, message.scope);
             break;
+          case "user-read": {
+            const rows = database
+              .prepare(`SELECT client_id FROM journal_submissions
+              WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND submission_id = ? LIMIT 2`)
+              .all(
+                message.identity.runtimeId,
+                message.identity.historyId,
+                message.identity.sessionId,
+                message.submissionId,
+              ) as { client_id: string }[];
+            const row = rows[0];
+            // Public saved-record keys omit the client instance: refuse ambiguous keys.
+            value =
+              rows.length === 1 && row
+                ? readSubmission(database, {
+                    identity: message.identity,
+                    clientId: row.client_id,
+                    submissionId: message.submissionId,
+                  })
+                : undefined;
+            break;
+          }
           case "discover-sessions":
             value = discoverSessions(database, message.scope);
             break;
