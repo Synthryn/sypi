@@ -32,6 +32,7 @@ import {
 } from "../../../../tests/helpers/plugin-activation.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
 import { openJournal, type QueueJournal } from "../storage/journal.ts";
+import * as journalStorage from "../storage/journal.ts";
 import type { GrantStore } from "../permissions/grants.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
@@ -1093,9 +1094,63 @@ it("removing the final installed package preserves ordinary core admission", asy
 it("empty authenticated runtime streams first installation and fresh configuration without replay", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
     mkdirSync(join(workspace, "..", "application-state"), { mode: 0o700 });
+    let openedJournal!: QueueJournal;
+    let originalMethods!: readonly unknown[];
+    const originalOpen = openJournal;
+    const open = vi.spyOn(journalStorage, "openJournal").mockImplementation(async (...args) => {
+      const result = await originalOpen(...args);
+      openedJournal = result;
+      originalMethods = [
+        openedJournal.recordIntent,
+        openedJournal.recordResult,
+        openedJournal.conversation.appendRecord,
+      ];
+      return result;
+    });
+    const consumers = vi
+      .spyOn(PluginEventPublisher.prototype, "hasConsumers", "get")
+      .mockReturnValue(true);
+    const publish = vi.spyOn(PluginEventPublisher.prototype, "publish");
+    const response = [
+      {
+        type: "message_start",
+        message: {
+          id: "message",
+          type: "message",
+          role: "assistant",
+          model: "synthetic-model",
+          content: [],
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "core-answer" },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 1 },
+      },
+      { type: "message_stop" },
+    ]
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join("");
     const application = await startPrivateRuntimeApplication({
       stateDirectory: join(workspace, "..", "application-state"),
       workspaceDirectory: workspace,
+      provider: {
+        kind: "messages",
+        label: "Offline core",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        fetcher: async () =>
+          new Response(response, { headers: { "content-type": "text/event-stream" } }),
+      },
     });
     const client = await connectPrivateLocalService({
       socketPath: application.socketPath,
@@ -1113,6 +1168,56 @@ it("empty authenticated runtime streams first installation and fresh configurati
       const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
       if (replay.status !== "applied") throw new Error("snapshot invalid");
       const identity = replay.projection.identity;
+      const assertLifecycle = (active: boolean) => {
+        const methods = [
+          openedJournal.recordIntent,
+          openedJournal.recordResult,
+          openedJournal.conversation.appendRecord,
+        ];
+        expect(methods.map((method, index) => method === originalMethods[index])).toEqual([
+          !active,
+          !active,
+          !active,
+        ]);
+      };
+      let submission = 0;
+      const submitCore = async () => {
+        const current = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest("client.runtime.open", `open-${++submission}`, {}),
+          ),
+        );
+        if (current.kind !== "response" || !("result" in current)) throw new Error("open failed");
+        const selected = current.result as unknown as PrivateRuntimeSnapshot;
+        let detach!: () => void;
+        const terminal = new Promise<void>((resolve) => {
+          detach = client.onFrame((frame) => {
+            const notice = parseRpcEnvelope(frame);
+            if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
+              resolve();
+          });
+        });
+        const result = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest("client.session.submit", `submit-${submission}`, {
+              sequenceId: `core-${submission}`,
+              selectionRevision: selected.selectionRevision,
+              payload: { text: "ordinary core submission" },
+            }),
+          ),
+        );
+        expect(result, JSON.stringify(result)).toMatchObject({
+          kind: "response",
+          result: { status: "admitted" },
+        });
+        await terminal;
+        detach();
+      };
+      assertLifecycle(false);
+      await submitCore();
+      expect(publish.mock.calls.some(([value]) => value.event.context.kind === "session")).toBe(
+        false,
+      );
       const peer = createPluginClient(client, portableContributionMode);
       const replacements: PublicResult<"client.contributions.snapshot">[] = [];
       unsubscribe = await peer.subscribeContributions(
@@ -1125,6 +1230,11 @@ it("empty authenticated runtime streams first installation and fresh configurati
       expect(replacements[0]?.snapshot.records).toEqual([]);
       const review = await peer.reviewPlugin(artifactPath, sha256);
       await peer.approvePlugin(review.reviewId);
+      assertLifecycle(true);
+      expect(publish.mock.calls.some(([value]) => value.event.phase === "session.opened")).toBe(
+        true,
+      );
+      await submitCore();
       await vi.waitFor(() =>
         expect(
           replacements
@@ -1170,11 +1280,21 @@ it("empty authenticated runtime streams first installation and fresh configurati
         }),
       ).toMatchObject({ status: "admitted" });
       expect(invoke).toHaveBeenCalledTimes(1);
+      expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
+        status: "removed",
+      });
+      assertLifecycle(false);
+      publish.mockClear();
+      await submitCore();
+      expect(publish).not.toHaveBeenCalled();
     } finally {
       invoke.mockRestore();
       await unsubscribe?.();
       await client.close();
       await application.close();
+      open.mockRestore();
+      consumers.mockRestore();
+      publish.mockRestore();
     }
   });
 });

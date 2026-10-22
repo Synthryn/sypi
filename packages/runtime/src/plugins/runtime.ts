@@ -97,7 +97,7 @@ export function createPluginRuntime(input: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;
   };
-  activate(): void;
+  activate(active: boolean): void;
 }) {
   const store = new InstallReceiptStore(input);
   const authorityDatabase = new DatabaseSync(join(input.stateDirectory, "journal.sqlite"), {
@@ -135,6 +135,15 @@ export function createPluginRuntime(input: {
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
     !disabled.has(packageKey(instance.package.origin, instance.package.id));
+  const activate = () =>
+    input.activate(
+      store
+        .currentGraphRevisionForAdmission()
+        .packages.some(
+          ({ review }) =>
+            !disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)),
+        ),
+    );
   const presentation = new PluginPresentationBackend(
     registry,
     portableContributionMode,
@@ -418,7 +427,7 @@ export function createPluginRuntime(input: {
       },
       committed: (graph) => {
         registry.publish(graph.revision);
-        input.activate();
+        activate();
       },
       events,
     },
@@ -445,6 +454,7 @@ export function createPluginRuntime(input: {
       for (const target of hosts.values())
         if (target.instance.package.origin === origin && target.instance.package.id === id)
           target.host.fence();
+      activate();
     },
     async enable(origin, id) {
       disabled.delete(packageKey(origin, id));
@@ -479,6 +489,7 @@ export function createPluginRuntime(input: {
       removing.set(key, selected);
       const result = await removal.remove({ review: selected.review, mode, uninstall });
       if (result.status === "removed" && uninstall) removing.delete(key);
+      activate();
       return result;
     },
   };
@@ -519,7 +530,7 @@ export function createPluginRuntime(input: {
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) {
         generations.commit(graph, [], () => graph);
-        input.activate();
+        activate();
         return;
       }
       const resources = store.beginActivation(graph.packages.map(({ review }) => review));
@@ -530,7 +541,7 @@ export function createPluginRuntime(input: {
         generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
         committed = true;
         registry.publish(graph.revision);
-        input.activate();
+        activate();
       } finally {
         await resources.release(committed);
       }

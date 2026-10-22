@@ -39,7 +39,10 @@ projection and history helpers are not exported. Root imports and undocumented d
 imports (including `sypi/dist/...`) are now rejected by package exports. Declaration
 support modules in the archive are not supported entrypoints.
 
-Core-only sessions do not capture or track plugin lifecycle state. A configured
+Core-only sessions do not capture or track plugin lifecycle state. The empty
+authenticated contribution route remains available for first installation, but
+lifecycle capture and journal/message interception start only with an active
+package and stop again when the last package is removed or disabled. A configured
 route without observers or commit-time listeners skips event construction; an
 unsubscribed publisher skips delivery cloning while retaining synchronous safety
 listeners for committed transitions.

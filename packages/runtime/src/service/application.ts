@@ -1955,6 +1955,8 @@ export async function startPrivateRuntimeApplication(
         pluginConfigRevision,
       )
     : undefined;
+  const durableJournal = { ...journal, conversation: { ...journal.conversation } };
+  let pluginLifecycleActive = false;
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -1989,7 +1991,7 @@ export async function startPrivateRuntimeApplication(
                 },
               ];
             }),
-          activate: () => {
+          activate: (active) => {
             if (!managedPlugins) return;
             options = {
               ...options,
@@ -2011,7 +2013,9 @@ export async function startPrivateRuntimeApplication(
               managedPlugins.contributions.mode,
               pluginConfigRevision,
             );
-            for (const current of sessions.values()) rememberSession(current.profile.id, current);
+            setPluginLifecycle(active);
+            if (active)
+              for (const current of sessions.values()) rememberSession(current.profile.id, current);
           },
         });
   if (managedPlugins)
@@ -2033,11 +2037,12 @@ export async function startPrivateRuntimeApplication(
           id: binding.manifest.identity.id,
         })),
     );
+  if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
   function sessionPluginEvent(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
   ): void {
-    if (!options.pluginRoute?.events.hasConsumers) return;
+    if (!pluginLifecycleActive || !options.pluginRoute?.events.hasConsumers) return;
     const captured = pluginSessions.get(sessionId);
     if (!captured) return;
     committedPluginEvents.push({
@@ -2060,7 +2065,7 @@ export async function startPrivateRuntimeApplication(
     sessionId: string,
     encoded: RpcEnvelope,
   ): void {
-    if (!options.pluginRoute || encoded.kind !== "response" || !("result" in encoded)) return;
+    if (!pluginLifecycleActive || encoded.kind !== "response" || !("result" in encoded)) return;
     let attached = pluginAttachments.get(connectionId);
     if (!attached) pluginAttachments.set(connectionId, (attached = new Set()));
     // A returned session replaces this connection's view, not another connection's attachment.
@@ -2076,7 +2081,7 @@ export async function startPrivateRuntimeApplication(
   }
   function rememberSession(profileId: string, current: SessionContext): void {
     sessions.set(profileId, current);
-    if (!options.pluginRoute) return;
+    if (!pluginLifecycleActive) return;
     if (!pluginSessions.has(current.identity.sessionId)) {
       pluginSessions.set(current.identity.sessionId, {
         admittedConfig: controlValue(current.profile) as PluginHostJson,
@@ -2101,7 +2106,7 @@ export async function startPrivateRuntimeApplication(
     relatedId: string | null = null,
     revision = admitted.admission.sequence,
   ): void {
-    if (!options.pluginRoute?.events.hasConsumers) return;
+    if (!pluginLifecycleActive || !options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
     const value: CommittedPluginEvent = {
       admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
@@ -2143,10 +2148,22 @@ export async function startPrivateRuntimeApplication(
     committedPluginEvents.push(value);
     publishPluginEvents();
   }
-  if (options.pluginRoute) {
-    const durable = journal;
+  function setPluginLifecycle(active: boolean): void {
+    if (active === pluginLifecycleActive) return;
+    pluginLifecycleActive = active;
+    if (!active) {
+      journal.recordIntent = durableJournal.recordIntent;
+      journal.recordResult = durableJournal.recordResult;
+      journal.conversation.appendRecord = durableJournal.conversation.appendRecord;
+      pluginSessions.clear();
+      pluginAttachments.clear();
+      pluginOwners.clear();
+      committedPluginEvents.length = 0;
+      return;
+    }
+    const durable = durableJournal;
     const messages = new WeakMap<Admitted, Set<string>>();
-    journal = {
+    const wrapped: typeof journal = {
       ...durable,
       async recordIntent(scope, effectId, operation) {
         const receipt = await durable.recordIntent(scope, effectId, operation);
@@ -2208,6 +2225,9 @@ export async function startPrivateRuntimeApplication(
         },
       },
     };
+    journal.recordIntent = wrapped.recordIntent;
+    journal.recordResult = wrapped.recordResult;
+    journal.conversation.appendRecord = wrapped.conversation.appendRecord;
   }
   const queueFollowers = new Set<string>();
   const committedApprovals = new Map<string, JournalApprovalReceipt>();
@@ -4068,7 +4088,7 @@ export async function startPrivateRuntimeApplication(
                 executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
               if (admitted.admission.generationLease)
                 entry.lease = admitted.admission.generationLease;
-              if (options.pluginRoute) pluginOwners.set(JSON.stringify(scope), admitted);
+              if (pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
             }
             try {
               entry.receipt = await journal.transitionQueue({
@@ -6042,7 +6062,7 @@ export async function startPrivateRuntimeApplication(
                     ),
                 });
                 untransferredLease = undefined;
-                if (options.pluginRoute) pluginOwners.set(key, admitted);
+                if (pluginLifecycleActive) pluginOwners.set(key, admitted);
                 pluginEvent(admitted, "run.admitted", "pending");
                 pluginEvent(
                   admitted,
@@ -6094,7 +6114,7 @@ export async function startPrivateRuntimeApplication(
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
     let configuration: { profileId: string; before: string; project: string } | undefined;
-    if (portable || options.pluginRoute?.events.hasConsumers) {
+    if (pluginLifecycleActive && (portable || options.pluginRoute?.events.hasConsumers)) {
       try {
         const call = parseRpcEnvelope(frame);
         if (call.kind === "request" && /^client\.(profile|skills|mcp)\./u.test(call.method)) {
