@@ -255,6 +255,13 @@ Queue or reservation overflow closes the stream visibly through `host.events.clo
 another subscription is not blocked. There is no historical replay or durable outbox.
 Observer acknowledgements do not continue runs. Effect deadlines are captured
 before callbacks and cannot be renewed by their completion.
+Controllers are refused while an observer for that run is active, and terminal
+observations fence later controller calls for the settled run. Independent
+permission-checked effects remain available during the observer callback.
+
+These runtime components are not yet connected to application transition
+publication or queued-submission admission. The public command/client and
+generation-admission service joins are not qualified by the process-host tests.
 
 ## Build and external consumer qualification
 

@@ -26,7 +26,7 @@ import {
   type ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
-import type { PluginEventPublisher } from "./hooks.ts";
+import { PluginCallbackGuard, type PluginEventPublisher } from "./hooks.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
@@ -116,6 +116,7 @@ export class ProcessPluginHost {
   private lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
   private failed = false;
+  private readonly callbackGuard = new PluginCallbackGuard();
   readonly stateDirectory: string;
   readonly completed: Promise<OwnedCommandResult>;
 
@@ -499,7 +500,13 @@ export class ProcessPluginHost {
         throw new EffectRefusal("occurrence-conflict");
       occurrenceId = this.input.effects.issue(captured);
       this.retainOccurrence(params.observationId, occurrenceId, deadline);
-      return await this.callback("plugin.observe", { ...params, occurrenceId });
+      const capturedId = occurrenceId;
+      const invoke = () => this.callback("plugin.observe", { ...params, occurrenceId: capturedId });
+      if (params.event.context.kind !== "operation") return await invoke();
+      const runId = params.event.context.scope.runId;
+      if (params.event.phase === "run.settled" || params.event.phase === "run.stopped")
+        this.callbackGuard.settle(runId);
+      return await this.callbackGuard.observer(runId, invoke);
     } catch (error) {
       if (occurrenceId) this.input.effects.close(occurrenceId);
       this.closeOccurrence(params.observationId);
@@ -553,6 +560,22 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
+    const controller = this.input.contributions?.reviewed.some(
+      (descriptor) => descriptor.kind === "controller" && descriptor.handler.id === handler.id,
+    );
+    if (controller)
+      return this.callbackGuard.controller(scope.runId, () =>
+        this.invokeHandler(invocationId, scope, handler, input, remainingMs),
+      );
+    return this.invokeHandler(invocationId, scope, handler, input, remainingMs);
+  }
+  private invokeHandler(
+    invocationId: string,
+    scope: PluginHostScope,
+    handler: PluginHostHandler,
+    input: PluginHostJson,
+    remainingMs = 10000,
+  ): Promise<PluginInvocationResult> {
     if (this.waiters.has(invocationId)) throw new EffectRefusal("occurrence-conflict");
     const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
     if (!registered) throw new Error("unknown handler");
@@ -596,7 +619,7 @@ export class ProcessPluginHost {
       this.leases.get(invocationId)?.release();
       this.leases.delete(invocationId);
       if (occurrenceId) this.input.effects?.close(occurrenceId);
-      this.occurrences.delete(invocationId);
+      this.closeOccurrence(invocationId);
       throw error;
     }
     const waiter = deferred<PluginInvocationResult>();
@@ -606,8 +629,7 @@ export class ProcessPluginHost {
   }
   cancel(invocationId: string, scope: PluginHostScope): void {
     const request = this.model.cancel(invocationId, scope, "user", Math.floor(performance.now()));
-    const occurrence = this.occurrences.get(invocationId);
-    if (occurrence) this.input.effects?.close(occurrence.id);
+    this.closeOccurrence(invocationId);
     if (request) this.send(request);
     this.settle();
   }

@@ -199,12 +199,13 @@ export class PluginEventPublisher {
 export class PluginCallbackGuard {
   private readonly active = new Set<string>();
   private readonly settled = new Set<string>();
+  private readonly observers = new Map<string, number>();
   settle(runId: string): void {
     this.settled.add(runId);
   }
   async controller<T>(runId: string, callback: () => Promise<T>): Promise<T> {
     if (this.settled.has(runId)) throw new EffectRefusal("stale-scope");
-    if (this.active.has(runId)) throw new EffectRefusal("reentry");
+    if (this.active.has(runId) || this.observers.has(runId)) throw new EffectRefusal("reentry");
     this.active.add(runId);
     try {
       return await callback();
@@ -214,11 +215,13 @@ export class PluginCallbackGuard {
   }
   async observer<T>(runId: string, callback: () => Promise<T>): Promise<T> {
     if (this.active.has(runId)) throw new EffectRefusal("reentry");
-    this.active.add(runId);
+    this.observers.set(runId, (this.observers.get(runId) ?? 0) + 1);
     try {
       return await callback();
     } finally {
-      this.active.delete(runId);
+      const remaining = (this.observers.get(runId) ?? 1) - 1;
+      if (remaining) this.observers.set(runId, remaining);
+      else this.observers.delete(runId);
     }
   }
 }
