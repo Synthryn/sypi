@@ -1100,6 +1100,7 @@ it("grant decisions and revocations preserve displayed offer identity", async ()
     revision: 1,
     createdByConsentId: "consent",
     createdAt: "created",
+    source: "manual" as const,
   };
   const receipt = {
     approvalId: "approval",
