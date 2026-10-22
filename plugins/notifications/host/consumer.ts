@@ -196,6 +196,7 @@ export class NotificationConsumer {
       !result ||
       typeof result !== "object" ||
       Array.isArray(result) ||
+      !("revision" in result) ||
       typeof result["revision"] !== "string"
     )
       throw new Error("Invalid presentation revision");
@@ -266,6 +267,12 @@ export class NotificationConsumer {
     )
       return;
     const scope = event.context.scope;
+    if (
+      event.phase === "approval.waiting" &&
+      event.relatedId &&
+      this.pendingApprovals.has(event.relatedId)
+    )
+      return;
     if (event.phase === "approval.resolved") {
       if (event.relatedId) {
         this.pendingApprovals.delete(event.relatedId);

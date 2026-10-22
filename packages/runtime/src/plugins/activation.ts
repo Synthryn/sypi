@@ -22,7 +22,7 @@ export interface LocalActivationInput {
   readonly qualification: PluginManifestQualificationInput;
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
   readonly ready: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
-  readonly refused?: (graph: GraphRevision) => void;
+  readonly refused?: (graph: GraphRevision) => void | Promise<void>;
   readonly committed?: (graph: GraphRevision) => void;
   /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
   readonly generations?: {
@@ -117,7 +117,7 @@ export async function activateLocalGraph(
         return { transactionId, graph: selected };
       });
     } catch (error) {
-      if (!didPublish) input.refused?.(structuredClone(graph));
+      if (!didPublish) await input.refused?.(structuredClone(graph));
       throw error;
     } finally {
       for (const { instance } of activated) input.events?.lifecycle(instance, "activated");

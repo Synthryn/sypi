@@ -89,13 +89,17 @@ export function createPluginRuntime(input: {
       throw new EffectRefusal("unavailable");
     },
     authority: {
-      current: (occurrence) => ({
-        epoch: 0,
-        allowed:
-          enabled(occurrence.instance) &&
-          hosts.has(occurrence.instance.instanceId) &&
-          input.profiles().some((profile) => profile.profileId === occurrence.instance.profileId),
-      }),
+      current: (occurrence) => {
+        if (occurrence.permissionMode === "inherit-profile")
+          throw new EffectRefusal("not-authorized", "approval support pending");
+        return {
+          epoch: 0,
+          allowed:
+            enabled(occurrence.instance) &&
+            hosts.has(occurrence.instance.instanceId) &&
+            input.profiles().some((profile) => profile.profileId === occurrence.instance.profileId),
+        };
+      },
     },
   });
   const removal = new PluginRemovalController(store, generations);

@@ -172,10 +172,17 @@ if (mode === "runtime-parent") {
           barriers.push(frame);
           return;
         }
-        if (frame.params.input?.request) {
-          const { method, params } = frame.params.input.request;
+        const requested = frame.params.input?.request ?? frame.params.input?.arguments?.request;
+        if (requested) {
+          const { method, params } = requested;
           try {
-            const result = await request(method, { instanceId, ...params });
+            const result = await request(method, {
+              instanceId,
+              ...(method.startsWith("host.effect.")
+                ? { occurrenceId: frame.params.occurrenceId }
+                : {}),
+              ...params,
+            });
             reply(frame, {
               instanceId,
               invocationId: frame.params.invocationId,

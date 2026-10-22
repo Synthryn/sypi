@@ -79,8 +79,8 @@ export interface EffectBackend {
 }
 export class EffectRefusal extends Error {
   readonly kind: PluginHostErrorKind;
-  constructor(kind: PluginHostErrorKind) {
-    super(kind);
+  constructor(kind: PluginHostErrorKind, message: string = kind) {
+    super(message);
     this.kind = kind;
   }
 }

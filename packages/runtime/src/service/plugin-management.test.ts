@@ -252,10 +252,15 @@ it("portable action consumes current attachment binding and fences replaced view
 async function managedFixture(
   check: (fixture: {
     management: PrivatePluginManagement;
-    runtime: { dispatcher: PluginCommandDispatcher };
+    runtime: {
+      dispatcher: PluginCommandDispatcher;
+      events: PluginEventPublisher;
+      contributions: { presentation: PluginPresentationBackend };
+    };
     artifactPath: string;
     sha256: string;
   }) => Promise<void>,
+  inheritProfile = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -270,6 +275,25 @@ async function managedFixture(
     placement: { surface: "command-palette", position: 0 },
     handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
   };
+  const contributions: ContributionDescriptor[] = [
+    command,
+    {
+      kind: "view",
+      contributionId: "status-view",
+      viewId: "status",
+      placement: { surface: "session-panel", position: 0 },
+      requiredInteractions: ["text"],
+      fallback: { kind: "text", text: "Status" },
+      root: { kind: "text", nodeId: "status", text: "Status" },
+      actionHandler: null,
+    },
+    {
+      kind: "observer",
+      contributionId: "settled",
+      phase: "run.settled",
+      handler: { id: "settled", inputContract: "observer-v1", outputContract: "observed-v1" },
+    },
+  ];
   const manifest = JSON.parse(
     readFileSync(
       new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
@@ -278,6 +302,9 @@ async function managedFixture(
   ) as PluginManifest;
   const reviewed: PluginManifest = {
     ...manifest,
+    ...(inheritProfile
+      ? { permissionMode: "inherit-profile" as const, requestedCapabilities: [] }
+      : {}),
     identity: { ...manifest.identity, origin: "fixture", id: "managed" },
     entry: {
       kind: "process",
@@ -286,12 +313,12 @@ async function managedFixture(
         "peer.mjs",
         "route",
         "null",
-        JSON.stringify([command]),
+        JSON.stringify(contributions),
         JSON.stringify(portableContributionMode),
       ],
     },
     commands: [{ id: "status", name: "status", description: "Status" }],
-    hooks: [],
+    hooks: [{ event: "run.settled", activation: "on-demand" }],
   };
   writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(reviewed));
   writeFileSync(
@@ -335,7 +362,9 @@ it("install review approval activates once and new admissions use the new genera
     const review = await management.review("user", artifactPath, sha256);
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
     await management.approve("user", review.reviewId);
-    const [record] = runtime.dispatcher.discover("profile");
+    const record = runtime.dispatcher
+      .discover("profile")
+      .find(({ descriptor }) => descriptor.kind === "command");
     if (!record) throw new Error("installed command missing");
     const invoke = (submissionId: string) =>
       runtime.dispatcher.invoke(
@@ -359,6 +388,106 @@ it("install review approval activates once and new admissions use the new genera
       output: { scope: { generation: management.list().generation } },
     });
     await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
-    expect(runtime.dispatcher.discover("profile")).toHaveLength(1);
+    expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
   });
+});
+
+async function commandBarrier(dispatcher: PluginCommandDispatcher) {
+  const record = dispatcher
+    .discover("profile")
+    .find(({ descriptor }) => descriptor.kind === "command");
+  if (!record) throw new Error("command missing");
+  expect(
+    await dispatcher.invoke(
+      { registrationId: record.registrationId, expectedRevision: record.revision },
+      {},
+      {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        profileId: "profile",
+        configRevision: "config",
+        submissionId: "barrier",
+        clientId: "user",
+        admittedConfig: {},
+        permissionCeiling: [],
+      },
+    ).completed,
+  ).toMatchObject({ status: "completed" });
+}
+
+it("disable withdraws commands views and observers before acknowledgement", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId);
+    await commandBarrier(runtime.dispatcher);
+    expect(runtime.dispatcher.discover("profile").map(({ descriptor }) => descriptor.kind)).toEqual(
+      ["observer", "command", "view"],
+    );
+    expect(runtime.events.hasConsumers).toBe(true);
+    const acknowledgement = management.setEnabled("fixture", "managed", "project", false);
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.registry.discover()).toEqual([]);
+    expect(runtime.contributions.presentation.snapshot()).toEqual([]);
+    expect(runtime.events.hasConsumers).toBe(false);
+    expect((await acknowledgement).packages[0]?.enabled).toBe(false);
+  });
+});
+
+it.each(["drain", "cancel"] as const)(
+  "remove through management drains or cancels and reports removed (%s)",
+  async (mode) => {
+    await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+      const review = await management.review("user", artifactPath, sha256);
+      await management.approve("user", review.reviewId);
+      await commandBarrier(runtime.dispatcher);
+      expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
+      const result = management.remove("fixture", "managed", mode);
+      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      expect(runtime.events.hasConsumers, JSON.stringify(await result)).toBe(false);
+      expect(await result).toEqual({ status: "removed", remaining: [] });
+      expect(management.list().packages).toEqual([]);
+      expect(runtime.dispatcher.registry.discover()).toEqual([]);
+    });
+  },
+);
+
+it("inherit-profile effects explicitly report approval support pending beside a declared control", async () => {
+  for (const inheritProfile of [false, true]) {
+    await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+      const review = await management.review("user", artifactPath, sha256);
+      await management.approve("user", review.reviewId);
+      await commandBarrier(runtime.dispatcher);
+      const record = runtime.dispatcher
+        .discover("profile")
+        .find(({ descriptor }) => descriptor.kind === "command");
+      if (!record) throw new Error("command missing");
+      const invocation = runtime.dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        {
+          request: {
+            method: "host.effect.admit",
+            params: { remainingMs: 1000, effect: { kind: "state.read", key: "control" } },
+          },
+        },
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: "effect",
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: ["state.read"],
+        },
+      );
+      const result = await invocation.completed;
+      const issued = { instanceId: expect.any(String), actionId: expect.any(String) };
+      expect(result, JSON.stringify(result)).toMatchObject(
+        inheritProfile
+          ? { status: "completed", output: { error: "approval support pending" } }
+          : {
+              status: "completed",
+              output: { result: issued },
+            },
+      );
+    }, inheritProfile);
+  }
 });

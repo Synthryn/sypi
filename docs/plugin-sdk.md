@@ -97,6 +97,14 @@ cleanup retains capacity even after occurrence close. Restart never restores
 executable handles. Declared capabilities and the captured profile ceiling both
 apply; inherit-profile removes only the manifest ceiling, never current checks.
 
+The application bootstrap currently refuses all inherit-profile managed effects
+with `not-authorized` and the explicit reason `approval support pending`.
+The existing pending/decision routes bind file edits or commands, not arbitrary
+plugin effect arguments and original profile ownership; they cannot safely grant
+an inherited effect. No profile permissions or persistent grants are invented.
+Until the G2 approval/store join exists, this mode is inspection/installable but
+not effect-capable. Declared-capability packages use the existing managed route.
+
 Backend acquisition receives actionId/actionRevision and the original ownership
 snapshot for trusted approval. The evaluator distinguishes admission, resource
 acquisition, final dispatch and result release; plugin callbacks cannot approve

@@ -787,7 +787,6 @@ export class ProcessPluginHost {
   private fail(error: unknown): void {
     this.fence();
     if (this.failed) return;
-    this.unlisten?.();
     this.failed = true;
     if (!this.shutdownSent || !(error instanceof Error) || error.message !== "plugin exited")
       this.failure = error instanceof Error ? error.message : String(error);
@@ -818,6 +817,8 @@ export class ProcessPluginHost {
   fence(): void {
     if (this.fenced) return;
     this.fenced = true;
+    this.unlisten?.();
+    this.unlisten = undefined;
     const { instanceId, generation, package: pkg } = this.input.instance;
     this.input.generations?.withdraw(instanceId);
     this.input.contributions?.registry.detachOwner({ instanceId, generation, package: pkg });
