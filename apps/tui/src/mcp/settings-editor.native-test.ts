@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -113,7 +113,7 @@ function disposeEditor(
 }
 
 await test("user edits scoped MCP preferences without activating or granting servers", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-editor-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-editor-"));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   mkdirSync(join(root, "state"), { mode: 0o700 });
@@ -200,7 +200,6 @@ await test("user edits scoped MCP preferences without activating or granting ser
       onClose: () => {
         closed++;
       },
-      invokerId: "mcp-invoker",
     });
     const renderer = renderEditor(editor);
     async function click(name: string): Promise<void> {
@@ -511,7 +510,6 @@ await test("user edits scoped MCP preferences without activating or granting ser
       onClose: () => {
         closed++;
       },
-      invokerId: "mcp-invoker",
     });
     const escapeRenderer = renderEditor(escapeEditor);
     let notifications = 0;
@@ -554,7 +552,6 @@ await test("user edits scoped MCP preferences without activating or granting ser
       onClose: () => {
         closed++;
       },
-      invokerId: "mcp-invoker",
     });
     let disposedNotifications = 0;
     const unsubscribeDisposed = disposedEditor.source.subscribe(() => {

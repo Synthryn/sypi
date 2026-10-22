@@ -16,6 +16,8 @@ import {
   type ModelDraftState,
 } from "./model-browser.tsx";
 
+// Standalone browsers have no opener; hosted settings navigation tests invoker focus restoration.
+
 function describeFocusWitness(value: unknown): string {
   return inspect(value, {
     depth: 5,
@@ -134,7 +136,7 @@ void test("user browses reported model identifiers without changing admitted des
       () => {
         live = { ...live, open: false };
       },
-      "model-invoker",
+      undefined,
       draftState,
     );
   }
@@ -371,7 +373,7 @@ void test("user browses reported model identifiers without changing admitted des
     unsupportedPeer,
     () => ({ ...live, open: true, connected: true }),
     () => {},
-    "model-invoker",
+    undefined,
   );
   const unsupportedRenderer = testRender(unsupported.source, {
     viewport: { columns: 100, rows: 36 },
@@ -450,7 +452,7 @@ void test("configured model destinations preserve complete long identities throu
       connected: true,
     }),
     () => {},
-    "model-invoker",
+    undefined,
   );
   const renderer = testRender(browser.source, {
     viewport: { columns: 100, rows: 36 },
@@ -610,7 +612,7 @@ void test("wide configured destinations remain selectable after inspecting repor
     () => {
       open = false;
     },
-    "model-invoker",
+    undefined,
   );
   const renderer = testRender(browser.source, {
     viewport: { columns: 100, rows: 36 },
@@ -807,7 +809,7 @@ void test("configured destinations remain reachable beyond the first visible win
         connected: true,
       }),
       () => {},
-      "model-invoker",
+      undefined,
     );
     const renderer = testRender(browser.source, {
       viewport: { columns: 100, rows: 36 },
@@ -966,7 +968,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       () => {
         open = false;
       },
-      "model-invoker",
+      undefined,
       draftState,
       () =>
         jsx(Stack, {
@@ -1270,7 +1272,7 @@ void test("configured model preferences bound populated disclosure at 100x24", a
     () => {
       closed = true;
     },
-    "model-invoker",
+    undefined,
   );
   const renderer = testRender(browser.source, {
     viewport: { columns: 100, rows: 24 },
@@ -1426,7 +1428,7 @@ void test("configured destination search preserves explicit binding identity and
     () => {
       live = { ...live, open: false };
     },
-    "model-invoker",
+    undefined,
   );
   const renderer = testRender(browser.source, {
     viewport: { columns: 80, rows: 24 },
@@ -1582,7 +1584,7 @@ void test("configured destination search preserves explicit binding identity and
       () => {
         live = { ...live, open: false };
       },
-      "model-invoker",
+      undefined,
       undefined,
       () =>
         jsx(Button, {
