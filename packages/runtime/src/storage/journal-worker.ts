@@ -1,4 +1,15 @@
 import {
+  compactionProjection,
+  compactionProjectionKey,
+  readLatestCompaction,
+  replacedCompactionSequences,
+  applyCompactionCommand,
+  createCompactionSchema,
+  COMPACTION_SCHEMA_OBJECTS,
+  type CompactionCheckpoint,
+  type CompactionCommand,
+} from "./compaction.ts";
+import {
   applyGrantCommand,
   createGrantSchema,
   GRANT_TABLES,
@@ -38,10 +49,11 @@ const INDEXED_FORMAT = "journal-candidate-v2-indexed";
 const QUEUE_FORMAT = "journal-candidate-v3-queue";
 const AUTHORITY_FORMAT = "journal-candidate-v4-authority";
 const SETTINGS_FORMAT = "journal-candidate-v5-profile-settings";
+const COMPACTION_FORMAT = "journal-candidate-v6-context";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 5;
+const JOURNAL_SCHEMA_VERSION = 6;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -60,7 +72,9 @@ export function assertJournalSchemaVersion(
             ? 4
             : format === SETTINGS_FORMAT
               ? 5
-              : undefined;
+              : format === COMPACTION_FORMAT
+                ? 6
+                : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -74,7 +88,7 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 5) return;
+    if (version === 6) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
@@ -108,8 +122,9 @@ export function upgradeJournalSchema(database: Database): void {
     `);
     }
     if (version < 4) createGrantSchema(database);
-    createGrantSettingsSchema(database);
-    database.exec(`UPDATE journal_meta SET value = '${SETTINGS_FORMAT}' WHERE key = 'format'`);
+    if (version < 5) createGrantSettingsSchema(database);
+    createCompactionSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${COMPACTION_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -392,6 +407,7 @@ export type JournalCommand =
       readonly sequenceCut: string | null;
       readonly afterSessionId: string | null;
     }
+  | { readonly type: "compaction"; readonly command: CompactionCommand }
   | { readonly type: "conversation-append"; readonly write: ConversationWrite }
   | {
       readonly type: "conversation-complete";
@@ -2206,6 +2222,7 @@ function readConversationCut(
     }
     records.push(mapConversationRecord(record));
   }
+  const checkpoint = compactionProjection(database, scope, requestId);
   return {
     scope,
     requestId,
@@ -2214,6 +2231,7 @@ function readConversationCut(
     sequence: row.sequence,
     recordSequences: sequences,
     records,
+    ...(checkpoint === undefined ? {} : { checkpoint }),
   };
 }
 
@@ -2310,6 +2328,19 @@ function captureConversationCut(
     }
 
     const highWater = conversationSequence(database);
+    const latestCheckpoint = readLatestCompaction(database, request.scope);
+    const checkpoint =
+      latestCheckpoint?.plan.boundary === "next-run" &&
+      latestCheckpoint.plan.scope.submissionId === request.scope.submissionId
+        ? latestCheckpoint.plan.parentId === null
+          ? undefined
+          : (applyCompactionCommand(database, {
+              kind: "read",
+              scope: request.scope,
+              id: latestCheckpoint.plan.parentId,
+            }) as CompactionCheckpoint | undefined)
+        : latestCheckpoint;
+    const replacedSequences = replacedCompactionSequences(database, request.scope, checkpoint);
     const recordRows = database
       .prepare(
         `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,
@@ -2331,6 +2362,7 @@ function captureConversationCut(
                  (length(submission.admission_sequence) < length(?) OR
                   (length(submission.admission_sequence) = length(?) AND
                    submission.admission_sequence < ?))))
+           AND record.sequence NOT IN (SELECT value FROM json_each(?))
          ORDER BY length(submission.admission_sequence), submission.admission_sequence,
            length(record.sequence), record.sequence LIMIT ?`,
       )
@@ -2346,6 +2378,7 @@ function captureConversationCut(
         current.admission_sequence,
         current.admission_sequence,
         current.admission_sequence,
+        JSON.stringify(replacedSequences),
         MAX_CONVERSATION_RECORDS + 1,
       ) as unknown as RawConversationRecord[];
     if (recordRows.length > MAX_CONVERSATION_RECORDS) {
@@ -2387,6 +2420,9 @@ function captureConversationCut(
         highWater,
         JSON.stringify(recordSequences),
       );
+    database
+      .prepare("INSERT INTO context_projections_v6(projection_key, checkpoint_id) VALUES (?, ?)")
+      .run(compactionProjectionKey(request.scope, request.requestId), checkpoint?.plan.id ?? null);
     const cut = readConversationCut(database, request.scope, request.requestId);
     if (!cut) throw new Error("conversation request cut insert failed");
     return cut;
@@ -2577,6 +2613,16 @@ async function openDatabase(
       ...GRANT_TABLES,
       GRANT_SETTINGS_TABLE,
     ]);
+    const compactionSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+      ...GRANT_TABLES,
+      GRANT_SETTINGS_TABLE,
+      ...COMPACTION_SCHEMA_OBJECTS,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2638,7 +2684,8 @@ async function openDatabase(
         !indexedSchema &&
         !queueSchema &&
         !authoritySchema &&
-        !settingsSchema
+        !settingsSchema &&
+        !compactionSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2654,7 +2701,8 @@ async function openDatabase(
         (schemaVersion === 2) !== indexedSchema ||
         (schemaVersion === 3) !== queueSchema ||
         (schemaVersion === 4) !== authoritySchema ||
-        (schemaVersion === 5) !== settingsSchema
+        (schemaVersion === 5) !== settingsSchema ||
+        (schemaVersion === 6) !== compactionSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
@@ -2724,6 +2772,9 @@ async function startWorker(databasePath: string): Promise<void> {
       try {
         let value: unknown;
         switch (message.type) {
+          case "compaction":
+            value = transaction(database, () => applyCompactionCommand(database, message.command));
+            break;
           case "grant-store":
             value = transaction(database, () => applyGrantCommand(database, message.command));
             break;

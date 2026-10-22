@@ -1,3 +1,4 @@
+import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
 
@@ -9,7 +10,12 @@ const CONFIGURATION_SECTIONS = [
   "pluginConfiguration",
 ] as const;
 
-export const PROFILE_SECTIONS = [...CONFIGURATION_SECTIONS, "instructions", "skills"] as const;
+export const PROFILE_SECTIONS = [
+  ...CONFIGURATION_SECTIONS,
+  "instructions",
+  "skills",
+  "context",
+] as const;
 
 type ConfigurationSection = (typeof CONFIGURATION_SECTIONS)[number];
 export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
@@ -420,7 +426,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
           ? INSTRUCTIONS_SCHEMA
           : section === "skills"
             ? SKILLS_SCHEMA
-            : input.schemas[section];
+            : section === "context"
+              ? CONTEXT_SCHEMA
+              : input.schemas[section];
       const provenance: Record<string, FieldProvenance> = Object.create(null);
       let values = snapshot
         ? (copyJson(snapshot.values) as ControlObject)
@@ -431,7 +439,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
               ? EMPTY_INSTRUCTIONS
               : section === "skills"
                 ? EMPTY_SKILLS
-                : input.builtin.sections[section],
+                : section === "context"
+                  ? DEFAULT_CONTEXT_SETTINGS
+                  : input.builtin.sections[section],
             "",
             provenance,
             {
@@ -465,7 +475,7 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             orphaned,
           ) as ControlObject;
       };
-      if (!snapshot && section !== "instructions" && section !== "skills")
+      if (!snapshot && section !== "instructions" && section !== "skills" && section !== "context")
         apply(
           input.configured?.sections[section],
           "configured",
@@ -496,6 +506,7 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         apply(currentDraft?.local, "draft", draft?.revision ?? "", profileId);
       }
       validate(schema, values, "", input.bindings, false);
+      if (section === "context") contextSettings(values);
       return freeze({ values, provenance });
     } finally {
       active.delete(edge);
@@ -510,7 +521,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         ? INSTRUCTIONS_SCHEMA
         : section === "skills"
           ? SKILLS_SCHEMA
-          : input.schemas[section],
+          : section === "context"
+            ? CONTEXT_SCHEMA
+            : input.schemas[section],
       sections[section].values,
       "",
       input.bindings,

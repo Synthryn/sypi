@@ -1,3 +1,4 @@
+import { contextSettings, type ContextSettings } from "./context-settings.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { parseAppearanceSettingsPatch, type AppearanceColorRole } from "./appearance-settings.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
@@ -24,6 +25,7 @@ export interface PortableCoreProfile {
   readonly appearance: PortableAppearanceV1;
   readonly instructions: { readonly text: string };
   readonly skills: { readonly selectedSkillIds?: readonly string[] };
+  readonly context?: ContextSettings;
 }
 
 export const PROFILE_TRANSFER_WARNINGS = [
@@ -87,7 +89,7 @@ export function parsePortableCoreProfile(
   knownSecrets: readonly string[] = [],
 ): PortableCoreProfile {
   const input = object(value);
-  keys(input, ["format", "version", "appearance", "instructions", "skills"]);
+  keys(input, ["format", "version", "appearance", "instructions", "skills"], ["context"]);
   if (input["format"] !== "sypi-core-profile" || input["version"] !== 1)
     throw new TypeError(INVALID);
   const appearance = object(input["appearance"]);
@@ -134,6 +136,9 @@ export function parsePortableCoreProfile(
     appearance: { theme, ...patch?.updates, ...(emptyColors ? { colors: {} } : {}) },
     instructions: { text },
     skills: ids === undefined ? {} : { selectedSkillIds: ids },
+    ...(input["context"] === undefined
+      ? {}
+      : { context: contextSettings(object(input["context"]) as ControlObject) }),
   };
   assertStringsSafe(document, knownSecrets);
   return document;
@@ -187,6 +192,7 @@ export function exportCoreProfile(
       ),
       instructions: { text: unsafe ? "" : rawText },
       skills: profile.sections.skills.values,
+      context: contextSettings(profile.sections.context.values),
     },
     knownSecrets,
   );
@@ -225,13 +231,14 @@ export function importedCoreProfileSections(
     authReferences: {},
     permissionRequests: {},
     pluginConfiguration: {},
+    context: { ...contextSettings(checked.context === undefined ? {} : { ...checked.context }) },
   };
   const sections: Partial<Record<ProfileSection, SectionDefinition>> = {};
   for (const section of PROFILE_SECTIONS) {
     const snapshot: ResolvedSection = { values: {}, provenance: {} };
     sections[section] = {
       source: { kind: "snapshot", section: snapshot },
-      ...(["appearance", "instructions", "skills"].includes(section)
+      ...(["appearance", "instructions", "skills", "context"].includes(section)
         ? { local: values[section] }
         : {}),
     };

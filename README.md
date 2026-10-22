@@ -1244,7 +1244,7 @@ peer returned by `createRemoteProfilePeer`. Their private RPC methods are
 `client.profile.export`, `client.profile.import.preview` and `client.profile.import`.
 Export resolves the current effective draft through admission, flattening follow
 links. The versioned JSON document uses `format: "sypi-core-profile"` and
-`version: 1`, with `appearance`, `instructions` and `skills` sections. This is an
+`version: 1`, with `appearance`, `instructions`, `skills` and optional `context` sections. This is an
 internal core transfer format, not the private store format or a frozen public SDK.
 
 Appearance includes the current light/dark theme, nine color roles, contrast,
@@ -1253,6 +1253,14 @@ Skill names are descriptive references only: import warns and leaves them unboun
 with an explicit empty selection rather than activating same-name local Skills or
 inheriting global selections. An absent selection and an explicitly empty selection
 remain distinct in the exported document.
+
+Context is an independently inheritable profile section. Its saved fields are
+`compaction: "ask" | "auto"` (default `"ask"`), `warningThreshold` in `(0, 100]`
+(default `90`), `boundary: "next-request" | "next-run"` (default `"next-request"`),
+`method: "summary" | "truncate"` (default `"summary"`), and a nonempty UTF-8
+`summaryPrompt` limited to 16 KiB. Portable import preserves explicit auto settings;
+an older document without Context uses the defaults. These settings are not effect
+grants, and editing or importing them does not mutate an admitted profile snapshot.
 
 Import creates and persists a new independent UUID, even when display names match.
 It never overwrites the source, selects the imported profile, binds a provider or

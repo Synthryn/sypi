@@ -1,0 +1,102 @@
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+
+export interface TokenObservation {
+  readonly status: "known" | "estimated" | "unknown";
+  readonly tokens: number | null;
+  readonly source: string;
+}
+export interface ModelContextLimits {
+  readonly contextWindow: number | null;
+  readonly maxInputTokens: number | null;
+  readonly maxOutputTokens: number | null;
+  readonly source: string;
+}
+export interface ContextCapacity {
+  readonly input: TokenObservation;
+  readonly limits: ModelContextLimits;
+  readonly outputReserve: number;
+  readonly inputAllowance: number | null;
+  readonly ratio: number | null;
+  readonly trigger: "none" | "warning" | "estimated-overflow" | "known-overflow";
+}
+export const UNKNOWN_MODEL_LIMITS: ModelContextLimits = Object.freeze({
+  contextWindow: null,
+  maxInputTokens: null,
+  maxOutputTokens: null,
+  source: "model limits unavailable",
+});
+/** Includes tools and instructions; local estimate, not a provider count or invoice. */
+export function estimateRequestTokens(body: ControlObject): TokenObservation {
+  return {
+    status: "estimated",
+    tokens: Math.ceil(Buffer.byteLength(JSON.stringify(body)) / 3),
+    source: "local UTF-8 bytes / 3; media and provider framing approximate",
+  };
+}
+export function assessContextCapacity(input: {
+  readonly observation: TokenObservation;
+  readonly limits: ModelContextLimits;
+  readonly outputReserve: number;
+  readonly warningThreshold: number;
+}): ContextCapacity {
+  const { observation, limits, outputReserve, warningThreshold } = input;
+  if (
+    !Number.isSafeInteger(outputReserve) ||
+    outputReserve < 0 ||
+    !Number.isFinite(warningThreshold) ||
+    warningThreshold <= 0 ||
+    warningThreshold > 100 ||
+    ![limits.contextWindow, limits.maxInputTokens, limits.maxOutputTokens].every(
+      (value) => value === null || (Number.isSafeInteger(value) && value > 0),
+    ) ||
+    (observation.status === "unknown"
+      ? observation.tokens !== null
+      : observation.tokens === null ||
+        !Number.isSafeInteger(observation.tokens) ||
+        observation.tokens < 0)
+  )
+    throw new TypeError("invalid context capacity evidence");
+  const combined = limits.contextWindow === null ? null : limits.contextWindow - outputReserve;
+  const allowance =
+    combined === null
+      ? limits.maxInputTokens
+      : limits.maxInputTokens === null
+        ? combined
+        : Math.min(combined, limits.maxInputTokens);
+  const invalidReserve = limits.maxOutputTokens !== null && outputReserve > limits.maxOutputTokens;
+  const ratio =
+    allowance !== null && allowance > 0 && observation.tokens !== null
+      ? observation.tokens / allowance
+      : null;
+  const trigger =
+    invalidReserve || (allowance !== null && allowance <= 0)
+      ? "known-overflow"
+      : allowance === null || observation.tokens === null
+        ? "none"
+        : observation.tokens > allowance
+          ? observation.status === "known"
+            ? "known-overflow"
+            : "estimated-overflow"
+          : observation.tokens >= (allowance * warningThreshold) / 100
+            ? "warning"
+            : "none";
+  return Object.freeze({
+    input: Object.freeze({ ...observation }),
+    limits: Object.freeze({ ...limits }),
+    outputReserve,
+    inputAllowance: allowance,
+    ratio,
+    trigger,
+  });
+}
+export function contextCapacityText(capacity: ContextCapacity): string {
+  const count =
+    capacity.input.tokens === null
+      ? "usage unknown"
+      : `${capacity.input.status === "estimated" ? "estimated " : ""}${capacity.input.tokens} tokens`;
+  const limit =
+    capacity.inputAllowance === null
+      ? "model limit unknown"
+      : `${capacity.inputAllowance} input allowance`;
+  return `Context ${count} / ${limit} · output reserve ${capacity.outputReserve}${capacity.trigger === "known-overflow" ? " · blocked" : capacity.trigger === "estimated-overflow" ? " · paused (estimated overflow)" : ""}`;
+}

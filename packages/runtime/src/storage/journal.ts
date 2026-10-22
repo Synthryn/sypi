@@ -1,3 +1,4 @@
+import type { CompactionStore, CompactionCheckpoint, CompactionAttempt } from "./compaction.ts";
 import type { GrantStore, AuthoritySnapshot, ConsentReceipt } from "../permissions/grants.ts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Worker } from "node:worker_threads";
@@ -138,6 +139,7 @@ export interface Journal {
 
 export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
+  readonly compaction: CompactionStore;
 }
 
 /** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */
@@ -1118,6 +1120,30 @@ export async function openJournal(databasePath: string): Promise<
     },
     build,
     conversation,
+    compaction: {
+      appendAttempt: (attempt) =>
+        request<void>({ type: "compaction", command: { kind: "attempt", attempt } }),
+      commit: (checkpoint) =>
+        request<CompactionCheckpoint>({
+          type: "compaction",
+          command: { kind: "commit", checkpoint },
+        }),
+      latest: (scope) =>
+        request<CompactionCheckpoint | undefined>({
+          type: "compaction",
+          command: { kind: "latest", scope },
+        }),
+      read: (scope, id) =>
+        request<CompactionCheckpoint | undefined>({
+          type: "compaction",
+          command: { kind: "read", scope, id },
+        }),
+      attempts: (scope, requestId) =>
+        request<readonly CompactionAttempt[]>({
+          type: "compaction",
+          command: { kind: "attempts", scope, requestId },
+        }),
+    },
     pageConversationAdmissions: async (identity, clientId, cursor) => {
       const target = checkedDiscoveryTarget(identity, clientId);
       const encoder = new TextEncoder();

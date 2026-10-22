@@ -1,3 +1,4 @@
+import type { CompactionCheckpoint } from "./compaction.ts";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { JournalScope } from "./journal-worker.ts";
 
@@ -44,6 +45,7 @@ export interface ConversationRequestCut extends ConversationRequestCutInput {
   /** Store-local high-water mark; records are the exact membership captured at this point. */
   readonly sequence: string;
   readonly records: readonly ConversationRecord[];
+  readonly checkpoint?: CompactionCheckpoint;
 }
 
 export interface ConversationStore {
@@ -78,6 +80,7 @@ export interface StoredConversationCut {
   readonly sequence: string;
   readonly recordSequences: readonly string[];
   readonly records: readonly StoredConversationRecord[];
+  readonly checkpoint?: CompactionCheckpoint;
 }
 
 export interface ConversationWrite {
@@ -359,6 +362,7 @@ export function decodeConversationCut(cut: StoredConversationCut): ConversationR
     accountBindingId: cut.accountBindingId,
     sequence: cut.sequence,
     records: Object.freeze(records),
+    ...(cut.checkpoint === undefined ? {} : { checkpoint: cut.checkpoint }),
   });
 }
 

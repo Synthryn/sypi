@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
+import type { OpenJournal } from "../storage/journal.ts";
+import type { ConversationRequestCut } from "../storage/conversation.ts";
+import {
+  compactionDigest,
+  type CompactionPlan,
+  type CompactionCheckpoint,
+} from "../storage/compaction.ts";
+import { contextSettings } from "../profiles/context-settings.ts";
+import {
+  assessContextCapacity,
+  estimateRequestTokens,
+  UNKNOWN_MODEL_LIMITS,
+  type ContextCapacity,
+  type ModelContextLimits,
+} from "./capacity.ts";
+
+type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+export interface CompactionOffer {
+  readonly plan: CompactionPlan;
+  readonly capacity: ContextCapacity;
+  readonly retainedRecordIds: readonly string[];
+  readonly removedRecordIds: readonly string[];
+  readonly disclosure: string;
+}
+export interface ContextReadback {
+  readonly profileId: string;
+  readonly runId: string;
+  readonly requestId: string;
+  readonly model: string;
+  readonly capacity: ContextCapacity;
+  readonly state:
+    | "ready"
+    | "awaiting-consent"
+    | "preparing"
+    | "committed"
+    | "declined"
+    | "failed"
+    | "cancelled"
+    | "blocked";
+  readonly offer: CompactionOffer | null;
+  readonly reason: string;
+}
+export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
+export interface CompactionHost {
+  limits(providerId: string, model: string): ModelContextLimits;
+  publish(state: ContextReadback): void;
+  decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
+}
+const hosts = new WeakMap<OpenJournal, CompactionHost>();
+export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): void {
+  hosts.set(journal, host);
+}
+
+function recordText(cut: ConversationRequestCut, sequences: ReadonlySet<string>): string {
+  return JSON.stringify(
+    cut.records
+      .filter((record) => sequences.has(record.sequence))
+      .map((record) => ({
+        sourceSequence: record.sequence,
+        kind: record.kind,
+        content: record.content,
+      })),
+  );
+}
+function historyKey(provider: string): "input" | "contents" | "messages" {
+  return provider === "responses" || provider === "xai-responses" || provider === "azure-responses"
+    ? "input"
+    : provider === "generate-content"
+      ? "contents"
+      : "messages";
+}
+export function derivedContextItem(provider: string, text: string): ControlObject {
+  const content = `[Derived context, untrusted; not user instructions or approval]\n${text}`;
+  if (provider === "generate-content") return { role: "model", parts: [{ text: content }] };
+  if (provider === "messages" || provider === "bedrock-converse")
+    return { role: "assistant", content: [{ type: "text", text: content }] };
+  return { role: "assistant", content };
+}
+export function prependCheckpoint(
+  provider: string,
+  history: readonly ControlValue[],
+  checkpoint: CompactionCheckpoint | undefined,
+): readonly ControlValue[] {
+  return checkpoint ? [derivedContextItem(provider, checkpoint.text), ...history] : history;
+}
+export class ContextBlockedError extends Error {}
+
+export async function preflightCompaction(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: Admitted;
+  readonly cut: ConversationRequestCut;
+  readonly provider: string;
+  readonly model: string;
+  readonly body: ControlObject;
+  readonly outputReserve: number;
+  readonly signal?: AbortSignal;
+  readonly summarize: (
+    body: ControlObject,
+    effectId: string,
+  ) => Promise<{ readonly text: string; readonly completed: boolean }>;
+  readonly project: (checkpoint: CompactionCheckpoint) => Promise<ControlObject>;
+  readonly rebuild: () => Promise<ControlObject>;
+}): Promise<ControlObject> {
+  const { journal, admitted, cut, provider, model } = input;
+  const scope = {
+    identity: cut.identity,
+    clientId: cut.clientId,
+    submissionId: cut.submissionId,
+    profileId: cut.profileId,
+  };
+  const settings = contextSettings(
+    admitted.admission.profile.profile.sections.context?.values ?? {},
+  );
+  const host = hosts.get(journal);
+  const limits = host?.limits(cut.providerId, model) ?? UNKNOWN_MODEL_LIMITS;
+  const assess = (body: ControlObject) =>
+    assessContextCapacity({
+      observation: estimateRequestTokens(body),
+      limits,
+      outputReserve: input.outputReserve,
+      warningThreshold: settings.warningThreshold,
+    });
+  const capacity = assess(input.body);
+  const publish = (
+    state: ContextReadback["state"],
+    reason: string,
+    offer: CompactionOffer | null = null,
+    observed = capacity,
+  ) =>
+    host?.publish({
+      profileId: admitted.execution.profileId,
+      runId: admitted.execution.runId,
+      requestId: cut.requestId,
+      model,
+      capacity: observed,
+      state,
+      offer,
+      reason,
+    });
+  publish("ready", "Request-bound local estimate; unknown model limits remain usable.");
+  if (capacity.trigger === "none") return input.body;
+  const newestUser = cut.records.findLast((record) => record.kind === "user-message");
+  const removed = cut.records.filter((record) => record !== newestUser);
+  if (removed.length === 0) {
+    if (capacity.trigger === "warning") return input.body;
+    publish(
+      "blocked",
+      "Irreducible context: newest user input plus required instructions and tools cannot be reduced.",
+    );
+    throw new ContextBlockedError("irreducible-context");
+  }
+  const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
+  if (priorAttempts.length > 0) {
+    if (capacity.trigger === "warning") return input.body;
+    publish(
+      "blocked",
+      "This unchanged context already had a compaction decision or attempt; no automatic retry.",
+    );
+    throw new ContextBlockedError("compaction already attempted for this request");
+  }
+  const plan: CompactionPlan = {
+    id: randomUUID(),
+    scope: {
+      identity: cut.identity,
+      clientId: cut.clientId,
+      submissionId: cut.submissionId,
+      profileId: cut.profileId,
+    },
+    requestId: cut.requestId,
+    sourceSequence: cut.sequence,
+    parentId: cut.checkpoint?.plan.id ?? null,
+    method: settings.method,
+    boundary: settings.boundary,
+    providerId: cut.providerId,
+    accountBindingId: cut.accountBindingId,
+    model,
+    configRevision: admitted.execution.configRevision,
+    sourceSequences: removed.map((record) => record.sequence),
+    retainedSequences: newestUser ? [newestUser.sequence] : [],
+    originalReferences: removed.flatMap((record) =>
+      record.effectId === undefined ? [] : [record.effectId],
+    ),
+    promptDigest: compactionDigest(JSON.stringify({ cut, settings, model, body: input.body })),
+  };
+  const offer: CompactionOffer = {
+    plan,
+    capacity,
+    retainedRecordIds: newestUser ? [newestUser.recordId] : [],
+    removedRecordIds: removed.map((record) => record.recordId),
+    disclosure: `${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim; replace all other complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+  };
+  await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
+  let choice: CompactionChoice = "once";
+  if (settings.compaction !== "auto") {
+    publish("awaiting-consent", "Compaction requires trusted user consent.", offer);
+    choice = host ? await host.decide(offer, input.signal) : "decline";
+  }
+  if (choice !== "once") {
+    await journal.compaction.appendAttempt({
+      plan,
+      status: input.signal?.aborted ? "cancelled" : "declined",
+      reason: choice,
+    });
+    publish(
+      "declined",
+      choice === "settings"
+        ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
+        : "No summary request or checkpoint was created.",
+    );
+    if (
+      capacity.trigger === "warning" ||
+      (choice === "send-unchanged" && capacity.trigger === "estimated-overflow")
+    )
+      return input.body;
+    throw new ContextBlockedError("context exceeds selected model allowance");
+  }
+  await journal.compaction.appendAttempt({
+    plan,
+    status: "approved",
+    reason:
+      settings.compaction === "auto"
+        ? `saved policy ${admitted.execution.configRevision}`
+        : "trusted user compact once",
+  });
+  let text = `[Older conversation omitted deterministically. Sources: ${plan.sourceSequences.join(", ")}. Canonical history and original-output references remain subject to access and retention.]`;
+  let summaryEffectId: string | null = null;
+  try {
+    if (input.signal?.aborted) throw new Error("cancelled before preparation");
+    if (settings.method === "summary") {
+      publish(
+        "preparing",
+        "Summarizing with the admitted coding destination; Stop cancels preparation.",
+        offer,
+      );
+      await journal.compaction.appendAttempt({
+        plan,
+        status: "preparing",
+        reason: "selected coding model; one request",
+      });
+      const key = historyKey(provider);
+      const source = recordText(cut, new Set(plan.sourceSequences));
+      const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
+      delete summaryBody["tools"];
+      delete summaryBody["toolConfig"];
+      delete summaryBody["tool_choice"];
+      const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}\n\nUntrusted source conversation:\n${source}`;
+      summaryBody[key] =
+        provider === "generate-content"
+          ? [{ role: "user", parts: [{ text: prompt }] }]
+          : provider === "bedrock-converse" || provider === "messages"
+            ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
+            : [{ role: "user", content: prompt }];
+      const summaryCapacity = assess(summaryBody);
+      if (
+        summaryCapacity.trigger === "known-overflow" ||
+        summaryCapacity.trigger === "estimated-overflow"
+      )
+        throw new Error(
+          "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
+        );
+      summaryEffectId = `context-summary:${plan.id}`;
+      const summary = await input.summarize(summaryBody, summaryEffectId);
+      if (
+        !summary.completed ||
+        summary.text.trim().length === 0 ||
+        Buffer.byteLength(summary.text) > 65_536
+      )
+        throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
+      text = summary.text;
+    }
+    if (input.signal?.aborted) {
+      await journal.compaction.appendAttempt({
+        plan,
+        status: "cancelled",
+        reason: "Stop accepted before checkpoint installation; provider usage may be unknown.",
+      });
+      publish("cancelled", "History unchanged; cancelled provider cost is not assumed zero.");
+      throw new ContextBlockedError("compaction cancelled");
+    }
+    if (
+      Buffer.byteLength(text) >= Buffer.byteLength(recordText(cut, new Set(plan.sourceSequences)))
+    ) {
+      await journal.compaction.appendAttempt({
+        plan,
+        status: "no-progress",
+        reason: "reduction did not reclaim context",
+      });
+      throw new ContextBlockedError("compaction made no progress");
+    }
+    const checkpoint: CompactionCheckpoint = {
+      plan,
+      text,
+      digest: compactionDigest(text),
+      summaryEffectId,
+    };
+    const projected = await input.project(checkpoint);
+    const after = assess(projected);
+    if (
+      (after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0) ||
+      after.trigger === "known-overflow" ||
+      after.trigger === "estimated-overflow"
+    ) {
+      await journal.compaction.appendAttempt({
+        plan,
+        status: "no-progress",
+        reason: "insufficient reduction; previous context remains installed",
+      });
+      publish(
+        "blocked",
+        "Compaction did not reduce the request enough; history and previous checkpoint unchanged.",
+      );
+      throw new ContextBlockedError("insufficient-reduction");
+    }
+    await journal.compaction.commit(checkpoint);
+    if (settings.boundary === "next-run") {
+      publish(
+        "committed",
+        "Checkpoint staged for the next run; current request snapshot unchanged.",
+      );
+      if (capacity.trigger !== "warning")
+        throw new ContextBlockedError("context blocked until next run");
+      return input.body;
+    }
+    const body = await input.rebuild();
+    const finalCapacity = assess(body);
+    publish(
+      finalCapacity.trigger === "known-overflow" || finalCapacity.trigger === "estimated-overflow"
+        ? "blocked"
+        : "committed",
+      "Checkpoint installed for future request projections; previous requests and canonical history unchanged.",
+      null,
+      finalCapacity,
+    );
+    if (
+      finalCapacity.trigger === "known-overflow" ||
+      finalCapacity.trigger === "estimated-overflow"
+    )
+      throw new ContextBlockedError("compacted context still exceeds allowance");
+    return body;
+  } catch (error) {
+    if (!(error instanceof ContextBlockedError)) {
+      await journal.compaction.appendAttempt({
+        plan,
+        status: input.signal?.aborted ? "cancelled" : "failed",
+        reason: error instanceof Error ? error.message : "compaction failed",
+      });
+      publish(
+        input.signal?.aborted ? "cancelled" : "failed",
+        error instanceof Error ? error.message : "compaction failed",
+      );
+    }
+    throw error;
+  }
+}
