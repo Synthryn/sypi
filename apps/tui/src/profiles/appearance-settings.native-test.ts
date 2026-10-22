@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,7 @@ import {
   type PresentationMode,
 } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 await prepareMinimalPresentation();
 

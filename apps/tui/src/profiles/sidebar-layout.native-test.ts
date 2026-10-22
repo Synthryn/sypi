@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender, type ComponentTestRendererOptions } from "@sytui/testing";
@@ -10,6 +11,7 @@ import {
   type ProfileEditorPeer,
   type ProfileAppearancePreview,
 } from "./editor.tsx";
+await prepareReactSurfaces();
 
 const noop = () => {};
 

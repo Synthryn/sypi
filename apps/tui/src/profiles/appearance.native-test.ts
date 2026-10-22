@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,6 +30,7 @@ import {
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createProfileEditor } from "./editor.tsx";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 await prepareMinimalPresentation();
 

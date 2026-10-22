@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +29,7 @@ import {
   type PresentationMode,
 } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 await prepareMinimalPresentation();
 
@@ -536,12 +538,12 @@ void test(
       )
         throw new Error("minimal native preset reopen is unavailable");
       const minimalBarrier = barrier;
+      await clickButton("Profiles", "workspace.profiles");
       await minimalBarrier.waitUntilHeld();
       assert.equal(workspace.session.snapshot?.profile.id, childProfileId);
       minimalBarrier.release();
       await readiness.wait(childProfileId);
       assert.ok((await renderer.user.idle()).ok);
-      await clickButton("Profiles", "workspace.profiles");
       await renderer.screen.waitForText(/Profile: Preset child/u);
       const reopened = peer.resolveDraft(childProfileId);
       assert.equal(reopened.sections.appearance.values["theme"], "dark");

@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -16,6 +17,7 @@ import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 const schemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },

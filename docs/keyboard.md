@@ -50,20 +50,26 @@ The runtime has one global provider-turn slot, disclosed with the queue. Single-
 mode, when selected, also displays its controller; other clients do not gain admission authority.
 Reopening never automatically resumes suspended queued items.
 
-Minimal (`--ui minimal`) renders its session shell, queue panel, draft editor and captured
-transcript with `@sytui/react`; Full keeps its existing presentation. Both use
+Minimal (`--ui minimal`) and Full render their presentation surfaces with
+`@sytui/react`, retaining their distinct layouts. Both use
 the same submission and transcript-navigation state logic. Native controllers
 still own focus, editing and scrolling. React commits and navigation preserve
 the draft and the selected captured-entry anchor. Escape keeps its existing
 modal-first, targeted Stop behavior.
-The React runtime is loaded only when Minimal is selected; Full does not load
-React. Programmatic Minimal workspace callers must await
+
+The shared React profile editor loads on first navigation; programmatic callers
+must await `prepareProfileEditor()` before its synchronous factory. Opening it
+does not save a draft. Retained callbacks cannot edit a replacement profile or
+session. Model and MCP preferences render React content inside native Dialog
+shells; settings search also retains a native Dialog shell while SYTUI-3131
+prevents React Dialogs from restoring the invoker's focus reliably.
+Programmatic Minimal workspace callers must await
 `prepareMinimalPresentation()` before calling the synchronous presentation or
 shell factories; unprepared Minimal construction throws.
 
-The legacy workspace toolbar and non-session destinations remain outside the
-React tree through an isolated presentation compatibility boundary; this does
-not change runtime admission, permissions or persistence.
+Native workspace destinations remain outside React ownership through an isolated
+presentation compatibility boundary; this does not change runtime admission,
+permissions or persistence.
 
 ## Profile settings navigation
 

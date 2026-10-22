@@ -1,23 +1,13 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 import {
   createAppSource,
   createControllerSource,
-  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
-import {
-  Button,
-  Dialog,
-  Input,
-  List,
-  ListController,
-  RichText,
-  Stack,
-  Text,
-  TextInputController,
-  dispatchControllerAction,
-} from "sytui/ui";
+import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
+import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
+import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -65,7 +55,6 @@ export function createMcpSettingsEditor(options: {
   let openEpoch = 0;
   let status = "Refresh to read preferences";
   const serverId = new TextInputController({ maxLength: 128 });
-  const serverIdRef = createInputRef(serverId);
   const listId = allocateNodeId();
   const controlIds = {
     dialog: allocateNodeId(),
@@ -189,23 +178,23 @@ export function createMcpSettingsEditor(options: {
         });
         return { ...item, commandId, disabled: !available() || busy };
       });
-      const rendered = (
-        <Dialog
-          id={controlIds.dialog}
-          open={!closed && captured.open}
-          label="MCP preferences"
-          title="MCP preferences"
-          columns={columns}
-          style={{ layout: { padding: 0, gap: 0 } }}
-          partStyles={{ close: { style: controlStyle } }}
-          invokerId={options.invokerId}
-          dismissible
-          closeCommandId="mcp.close"
-          closeLabel="Close"
-          closeId={controlIds.close}
-        >
+      // SYTUI-3131: the native Dialog retains invoker focus after React attaches its inputs.
+      const rendered = Dialog({
+        id: controlIds.dialog,
+        open: !closed && captured.open,
+        label: "MCP preferences",
+        title: "MCP preferences",
+        columns,
+        style: { layout: { padding: 0, gap: 0 } },
+        partStyles: { close: { style: controlStyle } },
+        invokerId: options.invokerId,
+        dismissible: true,
+        closeCommandId: "mcp.close",
+        closeLabel: "Close",
+        closeId: controlIds.close,
+        children: renderReactLayout(
           <Stack direction="column" gap={0}>
-            {options.renderTaskControls?.(columns) ?? null}
+            {legacyReactSlot(options.renderTaskControls?.(columns))}
             <Text>Enablement is a preference, not permission or a connection.</Text>
             <Text>Transport/authentication and hidden-layer editing unavailable.</Text>
             <Stack direction="row" gap={1}>
@@ -271,14 +260,14 @@ export function createMcpSettingsEditor(options: {
                 text="Existing server ID:"
                 style={{ layout: { width: { kind: "cells", value: 19 } } }}
               />
-              {serverIdRef.attach(
+              {
                 <Input
                   label="Existing server ID"
                   controller={serverId}
                   disabled={!available() || busy}
                   style={controlStyle}
-                />,
-              )}
+                />
+              }
             </Stack>
             <RichText
               columns={columns}
@@ -356,9 +345,10 @@ export function createMcpSettingsEditor(options: {
                 Clear override
               </Button>
             </Stack>
-          </Stack>
-        </Dialog>
-      );
+          </Stack>,
+          {},
+        ),
+      });
       captureActionOrigins(rendered);
       return rendered;
     },

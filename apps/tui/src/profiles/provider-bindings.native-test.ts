@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import {
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 function assertProviderBindingChoiceCommand(commandId: string | undefined): void {
   const base = "profile.authReferences.binding.choose";

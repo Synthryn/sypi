@@ -1,6 +1,6 @@
 import { createRoot } from "@sytui/react";
-import type { ReactNode } from "react";
-import { createAppSource, type UIViewport } from "sytui";
+import { Fragment, StrictMode, createElement as reactElement, type ReactNode } from "react";
+import { createAppSource, type AppSource, type UIViewport } from "sytui";
 import { createElement, resolveViewportTree, type UIElement } from "@sytui/jsx";
 
 /** Only the legacy workspace embedding owns this viewport/source boundary. */
@@ -56,3 +56,43 @@ export function renderReactLayout(
     root.unmount();
   }
 }
+
+/** Preserve the host's measured context while React owns the authored surface. */
+export function createReactViewSource<State>(options: {
+  readonly initialState: State;
+  readonly render: (state: State, context: Parameters<AppSource<State>["render"]>[1]) => ReactNode;
+}) {
+  const root = createRoot();
+  const source = createAppSource({
+    initialState: options.initialState,
+    render: (state, context) => {
+      root.render(reactElement(StrictMode, null, options.render(state, context)));
+      root.flush();
+      const element = resolveViewportTree(root.source.render(null, context), {
+        viewport: context?.viewport ?? { columns: 80, rows: 24 },
+      });
+      return element.kind === "fragment" && element.children.length === 1
+        ? (element.children[0] ?? element)
+        : element;
+    },
+  });
+  return {
+    ...source,
+    dispose(): void {
+      source.dispose();
+      root.unmount();
+    },
+  };
+}
+
+/** Legacy destinations remain caller-owned, including their controller IDs. */
+export function legacyReactSlot(element: UIElement | null | undefined): ReactNode {
+  if (!element) return null;
+  return reactElement(
+    element.kind === "fragment" ? Fragment : element.kind,
+    { ...element.props, ...(element.key === null ? {} : { key: element.key }) },
+    ...element.children.map(legacyReactSlot),
+  );
+}
+
+export { createAppSource as createPresentationSource } from "sytui";

@@ -1,15 +1,8 @@
-/** @jsxImportSource sytui */
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import {
-  Button,
-  Dialog,
-  Input,
-  RichText,
-  ScrollArea,
-  Stack,
-  Text,
-  TextInputController,
-} from "sytui/ui";
+/** @jsxImportSource @sytui/react */
+import { type AppSource, type UIActionContext } from "sytui";
+import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import { createReactViewSource } from "../presentation/react-compat.ts";
+import { TextInputController } from "sytui/ui";
 import type {
   ProfileGrants,
   RemoteProfilePeer,
@@ -44,7 +37,7 @@ export function createProfileGrantsView(options: {
   const workspace = new TextInputController();
   const nodes = new Map<string, () => void | Promise<void>>();
   const ids = new Map<string, string>();
-  const source = createAppSource({
+  const source = createReactViewSource({
     initialState: 0,
     render: (_state, context) => {
       nodes.clear();

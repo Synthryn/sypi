@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +22,7 @@ import {
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditor } from "./editor.tsx";
 import { runPrivateNativeApplication } from "../main.tsx";
+await prepareReactSurfaces();
 
 void test(
   "profile instructions edit inherit save and reopen",

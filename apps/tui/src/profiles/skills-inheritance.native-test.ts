@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -10,6 +11,7 @@ import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/prof
 import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor } from "./editor.tsx";
+await prepareReactSurfaces();
 
 const noop = () => {};
 

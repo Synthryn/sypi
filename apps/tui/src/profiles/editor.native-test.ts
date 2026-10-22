@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -26,6 +27,7 @@ import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareReactSurfaces();
 
 function boundedNativeDiagnostic(context: TestContext, text: string | undefined): void {
   const diagnostic = text ?? "Native profile diagnostic unavailable";
@@ -3788,5 +3790,149 @@ void test("appearance detach preserves local values and admitted snapshots", asy
   } finally {
     assert.equal(renderer.dispose().ok, true);
     workspace.source.dispose();
+  }
+});
+
+void test("retained profile callbacks cannot mutate or save a replacement profile or session", async () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      ["owner-a", available("owner-a", "Owner A", "1", {})],
+      ["owner-b", available("owner-b", "Owner B", "1", {})],
+    ]),
+    schemas,
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  let owner = "session-a";
+  const peer = createProfileEditorPeer(catalog, "retained-callback-editor");
+  const editor = createProfileEditor(
+    { id: "owner-a", label: "Owner A" },
+    peer,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => owner,
+  );
+  const renderer = testRender(editor.source, {
+    viewport: { columns: 80, rows: 30 },
+    actions: {},
+  });
+  try {
+    await readyEditor(editor);
+    const oldSave = editor.save;
+    const oldDiscard = editor.discard;
+    const oldToggle = editor.toggleTheme;
+    editor.updateSelectedProfile({ id: "owner-b", label: "Owner B" });
+    await readyEditor(editor);
+    await editor.toggleTheme();
+    assert.equal(editor.appearancePreview()?.theme, "dark");
+    await oldSave();
+    await oldDiscard();
+    await oldToggle();
+    assert.equal(editor.appearancePreview()?.profileId, "owner-b");
+    assert.equal(editor.appearancePreview()?.theme, "dark");
+    assert.equal(theme(catalog, "observer", "owner-b"), "light");
+    assert.equal(catalog.hasUnsavedChanges("retained-callback-editor", "owner-b"), true);
+
+    const previousSessionSave = editor.save;
+    const previousSessionDiscard = editor.discard;
+    const previousSessionToggle = editor.toggleTheme;
+    owner = "session-b";
+    editor.source.invalidate();
+    await renderer.user.idle();
+    await previousSessionSave();
+    await previousSessionDiscard();
+    await previousSessionToggle();
+    assert.equal(editor.appearancePreview()?.theme, "dark");
+    assert.equal(theme(catalog, "observer", "owner-b"), "light");
+    assert.equal(catalog.hasUnsavedChanges("retained-callback-editor", "owner-b"), true);
+
+    await editor.save();
+    assert.equal(theme(catalog, "observer", "owner-b"), "dark");
+    assert.equal(catalog.hasUnsavedChanges("retained-callback-editor", "owner-b"), false);
+    assert.equal(theme(catalog, "observer", "owner-a"), "light");
+  } finally {
+    renderer.dispose();
+    editor.dispose();
+  }
+});
+
+void test("StrictMode profile editor remount saves once per user activation", async () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas,
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  assert.equal(catalog.createProfile("strict-profile", "Strict profile").status, "created");
+  const peer = createProfileEditorPeer(catalog, "strict-editor");
+  const save = peer.saveProfileEditor;
+  assert.ok(save);
+  let saves = 0;
+  for (let mount = 0; mount < 2; mount++) {
+    const editor = createProfileEditor(
+      { id: "strict-profile", label: "Strict profile" },
+      {
+        ...peer,
+        saveProfileEditor(...args) {
+          saves++;
+          return save(...args);
+        },
+      },
+      () => {},
+    );
+    const renderer = testRender(editor.source, {
+      viewport: { columns: 100, rows: 32 },
+      actions: {
+        ...editor.actions,
+        "profile.theme.toggle": () => editor.toggleTheme(),
+        "profile.save": () => editor.save(),
+      },
+    });
+    try {
+      await readyEditor(editor);
+      assert.ok((await renderer.user.idle()).ok);
+      assert.equal(saves, mount);
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+          )
+        ).ok,
+      );
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
+          )
+        ).ok,
+      );
+      await editor.source.whenIdle();
+      assert.equal(saves, mount + 1);
+      assert.equal(catalog.hasUnsavedChanges("strict-editor", "strict-profile"), false);
+    } finally {
+      renderer.dispose();
+      editor.dispose();
+    }
   }
 });

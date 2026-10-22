@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
@@ -6,6 +7,7 @@ import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/
 import { importedCoreProfileSections } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor } from "./editor.tsx";
+await prepareReactSurfaces();
 
 void test("sidebar portable preview discloses private layout omission", async () => {
   for (const viewport of [

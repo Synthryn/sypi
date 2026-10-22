@@ -49,6 +49,7 @@ import {
 } from "../approvals/command-approval.tsx";
 import {
   createProfileEditor,
+  prepareProfileEditor,
   type ProfileAppearancePreview,
   type ProfileEditorPeer,
 } from "../profiles/editor.tsx";
@@ -802,7 +803,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let transientUsage: TransientUsage | undefined;
   let editor!: ReturnType<typeof createProfileEditor>;
   let editorCreated = false;
-  let editorLive = true;
+  let editorLive = false;
   const confirmedProfileDeletions = new Map<string, Set<string>>();
   let closedAppearance: ProfileAppearancePreview | undefined;
   const currentPalette = (): PresentationPalette | undefined => {
@@ -979,7 +980,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     throw new Error(`Initial runtime snapshot rejected: ${seeded.reason}`);
   }
 
-  let editorClosed = false;
+  let editorClosed = true;
   let unsubscribeEditor: (() => void) | undefined;
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
   const originals = options.profilePeer.getSessionOriginal
@@ -2739,6 +2740,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         },
         onSelectProfile: async (profileId, captured) => {
           if (!sameSearchContext(captured)) return;
+          await prepareProfileEditor();
+          if (!sameSearchContext(captured)) return;
           if (editorClosed) createEditor();
           const instance = editor;
           selectingSearchProfile = true;
@@ -4139,8 +4142,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  function showProfiles(): void {
+  async function showProfiles(): Promise<void> {
     if (disposed) return;
+    const owner = profileOwnerScope();
+    await prepareProfileEditor();
+    if (disposed || owner !== profileOwnerScope()) return;
     closeGlobalSearch();
     detachSavedUsage();
     if (editorClosed) createEditor();
@@ -4149,7 +4155,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  function showApprovals(): void {
+  async function showApprovals(): Promise<void> {
     if (disposed) return;
     closeGlobalSearch();
     detachSavedUsage();
@@ -4159,7 +4165,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  function showCommands(): void {
+  async function showCommands(): Promise<void> {
     if (disposed) return;
     closeGlobalSearch();
     detachSavedUsage();
@@ -4420,7 +4426,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   });
   const unsubscribeSavedSidebar =
     options.profilePeer.subscribeSavedSidebarChanges?.(refreshSavedSidebar);
-  createEditor();
   savedSidebarReady = true;
   refreshSavedSidebar();
   reconcileContributions();

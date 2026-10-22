@@ -1,25 +1,15 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
 import {
   createAppSource,
   createControllerSource,
-  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
-import {
-  Button,
-  Dialog,
-  Input,
-  List,
-  ListController,
-  RichText,
-  Stack,
-  Text,
-  TextInputController,
-  dispatchControllerAction,
-} from "sytui/ui";
+import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
+import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
+import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 
@@ -109,9 +99,7 @@ export function createModelBrowser(
   let detailPage = 0;
   const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   const search = new TextInputController({ maxLength: 128 });
-  const searchRef = createInputRef(search);
   const configuredSearch = new TextInputController({ maxLength: 128 });
-  const configuredSearchRef = createInputRef(configuredSearch);
   let lastConfiguredQuery = configuredSearch.snapshot.value;
   let controlIds = allocateControlIds();
   let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = Object.freeze([]);
@@ -566,23 +554,23 @@ export function createModelBrowser(
       const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
       const page = detailPage % pageCount;
       const compactText = points.slice(page * pageSize, (page + 1) * pageSize).join("");
-      const rendered = (
-        <Dialog
-          id={controlIds.dialog}
-          label="Model destinations"
-          title="Model destinations"
-          open={identity.open && !closed}
-          columns={columns}
-          style={{ layout: { padding: 0, gap: 0 } }}
-          partStyles={{ close: { style: controlStyle } }}
-          dismissible
-          closeCommandId="models.close"
-          closeLabel="Close"
-          closeId={controlIds.close}
-          invokerId={invokerId}
-        >
+      // SYTUI-3131: the native Dialog retains invoker focus after React attaches its inputs.
+      const rendered = Dialog({
+        id: controlIds.dialog,
+        label: "Model destinations",
+        title: "Model destinations",
+        open: identity.open && !closed,
+        columns,
+        style: { layout: { padding: 0, gap: 0 } },
+        partStyles: { close: { style: controlStyle } },
+        dismissible: true,
+        closeCommandId: "models.close",
+        closeLabel: "Close",
+        closeId: controlIds.close,
+        invokerId,
+        children: renderReactLayout(
           <Stack direction="column" gap={0}>
-            {renderTaskControls?.() ?? null}
+            {legacyReactSlot(renderTaskControls?.())}
             <RichText
               columns={columns}
               wrap
@@ -629,14 +617,12 @@ export function createModelBrowser(
             </Stack>
             {!compact || section === "destinations" ? (
               <Stack direction="column" gap={0}>
-                {configuredSearchRef.attach(
-                  <Input
-                    label="Search configured destinations"
-                    controller={configuredSearch}
-                    disabled={!enabled}
-                    style={controlStyle}
-                  />,
-                )}
+                <Input
+                  label="Search configured destinations"
+                  controller={configuredSearch}
+                  disabled={!enabled}
+                  style={controlStyle}
+                />
                 <List
                   id={controlIds.list}
                   controller={selection}
@@ -731,14 +717,12 @@ export function createModelBrowser(
             ) : null}
             {!compact || section === "reported" ? (
               <Stack direction="column" gap={0}>
-                {searchRef.attach(
-                  <Input
-                    label="Search reported identifiers"
-                    controller={search}
-                    disabled={!enabled}
-                    style={controlStyle}
-                  />,
-                )}
+                <Input
+                  label="Search reported identifiers"
+                  controller={search}
+                  disabled={!enabled}
+                  style={controlStyle}
+                />
                 <RichText
                   label="Reported identifiers (not selectable)"
                   columns={columns}
@@ -782,9 +766,10 @@ export function createModelBrowser(
                 },
               ]}
             />
-          </Stack>
-        </Dialog>
-      );
+          </Stack>,
+          {},
+        ),
+      });
       captureActionOrigins(rendered);
       return rendered;
     },

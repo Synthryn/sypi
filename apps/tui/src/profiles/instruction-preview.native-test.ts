@@ -1,3 +1,4 @@
+import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +10,7 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
+await prepareReactSurfaces();
 
 void test(
   "instruction preview renders permitted snapshots and rejects stale delivery",
