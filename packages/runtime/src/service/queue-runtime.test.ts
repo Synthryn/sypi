@@ -278,6 +278,38 @@ async function fixture() {
   };
 }
 
+it("queue snapshots bound retired rows without dropping pending work or replay identity", async () => {
+  const f = await fixture();
+  const gate = f.hold(0);
+  try {
+    const client = await f.connect("bounded");
+    await f.submit(client, "running");
+    await gate.started;
+    await f.submit(client, "pending");
+    let firstReceipt: ControlObject | undefined;
+    for (let index = 0; index < 66; index++) {
+      const receipt = await f.submit(client, `removed-${index}`);
+      if (index === 0) firstReceipt = receipt;
+      await f.remove(client, `removed-${index}`);
+    }
+    const snapshot = await f.rpc(client, "client.queue.snapshot");
+    const visible = rows(snapshot);
+    expect(visible).toHaveLength(66);
+    expect(visible.map((row) => object(row["scope"])["submissionId"])).toEqual([
+      "running",
+      "pending",
+      ...Array.from({ length: 64 }, (_, index) => `removed-${index + 2}`),
+    ]);
+    const replay = await f.rpc(client, "client.queue.follow", { epoch: "expired", cursor: "0" });
+    expect(replay["status"]).toBe("resync-required");
+    expect(rows(object(replay["snapshot"]))).toEqual(visible);
+    expect(await f.submit(client, "removed-0")).toEqual(firstReceipt);
+    expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
 it("head context includes predecessor results but excludes later queued messages", async () => {
   const f = await fixture();
   const gate = f.hold(0);

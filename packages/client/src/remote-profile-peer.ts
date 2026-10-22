@@ -60,7 +60,7 @@ import {
   parsePrivateNextDestination,
   type PrivateNextDestination,
 } from "../../protocol/src/provider-destination.ts";
-import { parseControlFrame, type ControlObject } from "../../protocol/src/session-contract.ts";
+import { parseControlValue, type ControlObject } from "../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
@@ -1422,7 +1422,7 @@ function skillMutation(
 function wireParams(value: unknown): ControlObject {
   const json = JSON.stringify(value);
   if (json === undefined) throw new Error("private runtime request is not JSON-compatible");
-  const parsed = parseControlFrame(new TextEncoder().encode(`${json}\n`)).value;
+  const parsed = parseControlValue(new TextEncoder().encode(`${json}\n`));
   if (!record(parsed) || Array.isArray(parsed))
     throw new Error("private runtime request must be an object");
   return parsed;

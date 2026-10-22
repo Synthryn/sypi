@@ -70,6 +70,7 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import {
   parseControlFrame,
+  parseControlValue,
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
@@ -706,7 +707,7 @@ function stopTarget(value: RpcParams | undefined): PrivateRuntimeStopTarget | un
 function controlValue(value: unknown): ControlValue {
   const json = JSON.stringify(value);
   if (json === undefined) throw new TypeError("runtime response is not JSON-compatible");
-  return parseControlFrame(new TextEncoder().encode(`${json}\n`)).value;
+  return parseControlValue(new TextEncoder().encode(`${json}\n`));
 }
 
 function response(
@@ -1861,6 +1862,14 @@ export async function startPrivateRuntimeApplication(
     return result;
   }
   function queueSnapshot(): NonNullable<PrivateRuntimeSnapshot["queue"]> {
+    const receipts = [...queue.values()]
+      .map(({ receipt }) => receipt)
+      .toSorted((a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1));
+    const terminal = new Set(
+      receipts
+        .filter(({ state }) => state !== "queued" && state !== "running" && state !== "suspended")
+        .slice(-64),
+    );
     return {
       epoch: queueEpoch,
       cursor: queueCursor.toString(),
@@ -1872,9 +1881,14 @@ export async function startPrivateRuntimeApplication(
         entry.receipt ? [] : [{ approvalId, target: entry.target }],
       ),
       controller: queueController,
-      rows: [...queue.values()]
-        .map(({ receipt }) => receipt)
-        .toSorted((a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1))
+      rows: receipts
+        .filter(
+          (receipt) =>
+            receipt.state === "queued" ||
+            receipt.state === "running" ||
+            receipt.state === "suspended" ||
+            terminal.has(receipt),
+        )
         .map((receipt) => ({
           scope: receipt.scope,
           admissionSequence: receipt.admissionSequence,

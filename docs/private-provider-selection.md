@@ -60,6 +60,13 @@ Reconnect stability requires callers to reuse the same authenticated
 sequence IDs from different instances are independent submissions. Snapshot/follow
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
+Queue snapshots include all queued, running and suspended rows and the latest 64
+terminal rows by admission order. Older terminal receipts remain durable and
+deduplicate retries; snapshot/follow resynchronization does not replay admissions.
+Single-profile selection checks read and validate that profile's current private
+file, not the whole catalog. Reads are uncached: external edits and deletion are
+visible on the next read, while corrupt or unreadable selected files still fail
+rather than being treated as deleted. Catalog enumeration remains a separate read.
 The acknowledgment does not mean the provider has started or finished. Observe the
 matching submission's terminal notification before inspecting its final result;
 notifications may include work submitted by other connected clients. Refresh the

@@ -59,7 +59,7 @@ function canonicalJson(value: ControlValue): string {
 }
 
 /** Parse one LF-delimited control value; callers own method-schema and authority checks. */
-export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
+export function parseControlValue(input: Uint8Array): ControlValue {
   if (
     input.byteLength === 0 ||
     input.byteLength > MAX_CONTROL_FRAME_BYTES ||
@@ -91,12 +91,15 @@ export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
   };
   const readString = (): string => {
     const start = offset++;
+    let escaped = false;
     while (offset < source.length) {
       const code = source.charCodeAt(offset++);
       if (code === 0x22) {
         let value: unknown;
         try {
-          value = JSON.parse(source.slice(start, offset));
+          value = escaped
+            ? JSON.parse(source.slice(start, offset))
+            : source.slice(start + 1, offset - 1);
         } catch {
           return invalidFrame();
         }
@@ -105,6 +108,7 @@ export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
       }
       if (code < 0x20) return invalidFrame();
       if (code === 0x5c) {
+        escaped = true;
         const escape = source.charCodeAt(offset++);
         if (escape === 0x75) {
           for (let digit = 0; digit < 4; digit++) {
@@ -207,6 +211,12 @@ export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
   const value = readValue(0);
   skipWhitespace();
   if (offset !== source.length) return invalidFrame();
+  return value;
+}
+
+/** Parse a bounded value and compute its canonical comparison identity. */
+export function parseControlFrame(input: Uint8Array): ParsedControlFrame {
+  const value = parseControlValue(input);
   return { value, logicalIdentity: canonicalJson(value) };
 }
 

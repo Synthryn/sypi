@@ -3,7 +3,7 @@ import {
   dispatchControlFrame,
   MAX_CONTROL_FRAME_BYTES,
   MAX_CONTROL_NESTING,
-  parseControlFrame,
+  parseControlValue,
   type ControlObject,
   type ControlValue,
 } from "./session-contract.ts";
@@ -359,12 +359,13 @@ function readEnvelope(value: ControlValue): RpcEnvelope {
 
 /** Parse one bounded JSON-RPC envelope; method-specific meaning stays with its owner. */
 export function parseRpcEnvelope(frame: Uint8Array): RpcEnvelope {
-  return readEnvelope(parseControlFrame(frame).value);
+  return readEnvelope(parseControlValue(frame));
 }
 
 function encodeEnvelope(value: ControlObject): Uint8Array {
   const frame = encodeBoundedJsonFrame(value);
-  readEnvelope(parseControlFrame(frame).value);
+  // The bounded encoder already validates every JSON value; do not parse our own bytes again.
+  readEnvelope(value);
   return frame;
 }
 

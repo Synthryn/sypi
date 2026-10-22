@@ -898,11 +898,12 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
       );
     application = await callBefore(() => applicationOpening, "seed runtime startup");
     result.durationsNs.runtimeStartup = duration(runtimeStarted);
-    const connect = (assign) =>
+    const connect = (assign, clientInstanceId) =>
       local
         .connectPrivateLocalService({
           socketPath: application.socketPath,
           credentialPath: application.credentialPaths.user,
+          ...(clientInstanceId === undefined ? {} : { clientInstanceId }),
         })
         .then(async (opened) => {
           assign(opened);
@@ -913,7 +914,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
       () =>
         connect((opened) => {
           client = opened;
-        }),
+        }, "private-user"),
       "seed client authentication",
     );
     controlClient = await callBefore(

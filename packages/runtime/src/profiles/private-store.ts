@@ -288,7 +288,9 @@ export class PrivateProfileStore {
 
   loadProfile(profileId: string): ProfileEntry | undefined {
     if (!validId(profileId)) throw new TypeError("profile id is invalid");
-    return this.loadProfiles().get(profileId);
+    const path = profilePath(this.#directory, profileId);
+    const raw = readPrivateJson(path, PROFILE_FILE_LIMIT);
+    return raw === undefined ? undefined : validateRecord(path, raw).entry;
   }
 
   loadProfiles(): ReadonlyMap<string, ProfileEntry> {

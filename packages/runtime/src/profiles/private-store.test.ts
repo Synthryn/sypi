@@ -99,6 +99,52 @@ function editAppearance(
   });
 }
 
+it("single profile reads remain fresh and fail closed on corrupt records", () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-read-"));
+  const workspaceDirectory = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "private-state");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    const catalog = openPrivateProfileCatalog({
+      ...input(),
+      stateDirectory,
+      workspaceDirectory,
+    });
+    expect(catalog.createProfile("profile-a", "A").status).toBe("created");
+    expect(catalog.createProfile("profile-b", "B").status).toBe("created");
+    const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+    const path = join(
+      stateDirectory,
+      "profiles",
+      `${createHash("sha256").update("profile-a").digest("hex")}.json`,
+    );
+    const original = readFileSync(path, "utf8");
+    const updated = JSON.parse(original);
+    updated.definition.displayName = "Edited externally";
+    writeFileSync(path, JSON.stringify(updated));
+    expect(store.loadProfile("profile-a")).toMatchObject({
+      status: "available",
+      definition: { displayName: "Edited externally" },
+    });
+    writeFileSync(path, "{");
+    expect(() => store.loadProfile("profile-a")).toThrow(/JSON/u);
+    expect(store.loadProfile("profile-b")).toMatchObject({ status: "available" });
+    writeFileSync(path, original);
+    expect(store.loadProfile("profile-a")).toMatchObject({
+      status: "available",
+      definition: { displayName: "A" },
+    });
+    writeFileSync(path, JSON.stringify({ ...updated, id: "profile-b" }));
+    expect(() => store.loadProfile("profile-a")).toThrow(/identity/u);
+    writeFileSync(path, original);
+    catalog.deleteProfile("profile-a");
+    expect(store.loadProfile("profile-a")).toEqual({ status: "deleted" });
+    expect(store.loadProfile("missing")).toBeUndefined();
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("private state reopens profiles and session views without replay", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-state-"));
   const workspaceDirectory = join(temporary, "workspace");
