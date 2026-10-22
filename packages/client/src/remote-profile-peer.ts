@@ -2270,11 +2270,28 @@ export function createRemoteProfilePeer(
       );
       if (result["status"] === "resync-required") {
         const next = privateRuntimeQueue(result["snapshot"]);
+        const missing = queue.rows.filter(
+          (known) =>
+            !next.rows.some(
+              (row) =>
+                row.scope.clientId === known.scope.clientId &&
+                row.scope.submissionId === known.scope.submissionId &&
+                row.scope.identity.runtimeId === known.scope.identity.runtimeId &&
+                row.scope.identity.historyId === known.scope.identity.historyId &&
+                row.scope.identity.sessionId === known.scope.identity.sessionId,
+            ),
+        );
+        const reconciled = [];
+        for (const row of missing) {
+          const receipt = await call("client.queue.read", { scope: row.scope });
+          if (receipt !== null)
+            reconciled.push(...privateRuntimeQueue({ ...next, rows: [receipt] }).rows);
+        }
         const followed = resultObject(
           await call("client.queue.follow", { epoch: next.epoch, cursor: next.cursor }),
         );
         if (followed["status"] !== "following") throw new Error("Queue follow unavailable");
-        return next;
+        return { ...next, rows: [...next.rows, ...reconciled] };
       }
       if (result["status"] !== "following") throw new Error("Queue follow unavailable");
       return queue;

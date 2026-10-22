@@ -61,9 +61,13 @@ sequence IDs from different instances are independent submissions. Snapshot/foll
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
 Queue snapshots include all queued, running and suspended rows and the latest 64
-terminal rows by terminal transition sequence, so a long-running older admission
-remains visible when it finishes. Older terminal receipts remain durable and
-deduplicate retries; snapshot/follow resynchronization does not replay admissions.
+terminal rows by terminal transition sequence. A bounded recent-terminal index is
+updated on each transition; publishing never sorts historical terminal receipts.
+Older terminal receipts remain durable and deduplicate retries. On resync, the
+client reconciles previously known rows missing from the snapshot through the
+user-only `client.queue.read` RPC with the full `{scope}` (history identity,
+client ID and submission ID). It reads the journal receipt, even after restart
+or expiry of both snapshot and replay windows; it never resubmits work.
 Single-profile selection checks read and validate that profile's current private
 file, not the whole catalog. Reads are uncached: external edits and deletion are
 visible on the next read, while corrupt or unreadable selected files still fail

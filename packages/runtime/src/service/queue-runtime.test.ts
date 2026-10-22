@@ -8,6 +8,10 @@ import {
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  createRemoteProfilePeer,
+  privateRuntimeQueue,
+} from "../../../client/src/remote-profile-peer.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
@@ -308,17 +312,38 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     expect(f.requests).toHaveLength(1);
     gate.release();
     await pendingGate.started;
+    for (let index = 0; index < 65; index++) {
+      await f.submit(client, `late-removed-${index}`);
+      await f.remove(client, `late-removed-${index}`);
+    }
     const reconciled = await f.rpc(client, "client.queue.follow", {
       epoch: snapshot["epoch"],
       cursor: "0",
     });
     expect(reconciled["status"]).toBe("resync-required");
-    expect(rows(object(reconciled["snapshot"]))).toContainEqual(
+    expect(
+      rows(object(reconciled["snapshot"])).some(
+        (row) => object(row["scope"])["submissionId"] === "running",
+      ),
+    ).toBe(false);
+    const peer = createRemoteProfilePeer(client);
+    if (!peer.followQueue) throw new Error("queue following unavailable");
+    const caughtUp = await peer.followQueue(privateRuntimeQueue({ ...snapshot, cursor: "0" }));
+    expect(caughtUp.rows).toContainEqual(
       expect.objectContaining({
         scope: expect.objectContaining({ submissionId: "running" }),
         state: "completed",
       }),
     );
+    const originalScope = firstReceipt?.["scope"];
+    expect(await f.rpc(client, "client.queue.read", { scope: originalScope })).toMatchObject({
+      state: "removed",
+    });
+    await f.reopen();
+    const reopened = await f.connect("bounded");
+    expect(await f.rpc(reopened, "client.queue.read", { scope: originalScope })).toMatchObject({
+      state: "removed",
+    });
   } finally {
     await f.close();
   }

@@ -1814,6 +1814,29 @@ export async function startPrivateRuntimeApplication(
       run?: () => Promise<void>;
     }
   >();
+  const visibleQueue = new Map<string, JournalQueueReceipt>();
+  const recentTerminal = new Map<string, JournalQueueReceipt>();
+  function indexQueue(receipt: JournalQueueReceipt): void {
+    const key = JSON.stringify(receipt.scope);
+    if (
+      receipt.state === "queued" ||
+      receipt.state === "running" ||
+      receipt.state === "suspended"
+    ) {
+      visibleQueue.set(key, receipt);
+      recentTerminal.delete(key);
+    } else {
+      visibleQueue.delete(key);
+      recentTerminal.delete(key);
+      recentTerminal.set(key, receipt);
+      if (recentTerminal.size > 64) {
+        const oldest = [...recentTerminal].reduce((a, b) =>
+          BigInt(a[1].version) < BigInt(b[1].version) ? a : b,
+        );
+        recentTerminal.delete(oldest[0]);
+      }
+    }
+  }
   try {
     const identity = sessionIdentity(stateDirectory, "");
     let afterSequence: string | undefined;
@@ -1821,6 +1844,7 @@ export async function startPrivateRuntimeApplication(
       const page = await journal.pageQueue(identity, afterSequence);
       for (const receipt of page.receipts) {
         queue.set(JSON.stringify(receipt.scope), { receipt });
+        indexQueue(receipt);
       }
       afterSequence = page.nextSequence;
     } while (afterSequence !== undefined);
@@ -1862,14 +1886,8 @@ export async function startPrivateRuntimeApplication(
     return result;
   }
   function queueSnapshot(): NonNullable<PrivateRuntimeSnapshot["queue"]> {
-    const receipts = [...queue.values()]
-      .map(({ receipt }) => receipt)
-      .toSorted((a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1));
-    const terminal = new Set(
-      receipts
-        .filter(({ state }) => state !== "queued" && state !== "running" && state !== "suspended")
-        .toSorted((a, b) => (BigInt(a.version) < BigInt(b.version) ? -1 : 1))
-        .slice(-64),
+    const receipts = [...visibleQueue.values(), ...recentTerminal.values()].toSorted((a, b) =>
+      BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1,
     );
     return {
       epoch: queueEpoch,
@@ -1882,25 +1900,20 @@ export async function startPrivateRuntimeApplication(
         entry.receipt ? [] : [{ approvalId, target: entry.target }],
       ),
       controller: queueController,
-      rows: receipts
-        .filter(
-          (receipt) =>
-            receipt.state === "queued" ||
-            receipt.state === "running" ||
-            receipt.state === "suspended" ||
-            terminal.has(receipt),
-        )
-        .map((receipt) => ({
-          scope: receipt.scope,
-          admissionSequence: receipt.admissionSequence,
-          state: receipt.state,
-          version: receipt.version,
-          profileId: receipt.enqueue.profileId,
-          text:
-            isRecord(receipt.enqueue.message) && typeof receipt.enqueue.message["text"] === "string"
-              ? receipt.enqueue.message["text"].slice(0, 200)
-              : "",
-        })),
+      rows: receipts.map(queueRow),
+    };
+  }
+  function queueRow(receipt: JournalQueueReceipt) {
+    return {
+      scope: receipt.scope,
+      admissionSequence: receipt.admissionSequence,
+      state: receipt.state,
+      version: receipt.version,
+      profileId: receipt.enqueue.profileId,
+      text:
+        isRecord(receipt.enqueue.message) && typeof receipt.enqueue.message["text"] === "string"
+          ? receipt.enqueue.message["text"].slice(0, 200)
+          : "",
     };
   }
   function fanout(frame: Uint8Array): boolean {
@@ -1999,6 +2012,7 @@ export async function startPrivateRuntimeApplication(
         expectedVersion: head.receipt.version,
         state: "running",
       });
+      indexQueue(head.receipt);
       queueBusy = true;
       publishQueue();
       let work: Promise<void>;
@@ -2031,6 +2045,7 @@ export async function startPrivateRuntimeApplication(
               expectedVersion: head.receipt.version,
               state,
             });
+            indexQueue(head.receipt);
             const stopKey =
               JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
             if (
@@ -2681,6 +2696,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.stop",
       "client.session.stopAndContinue",
       "client.queue.snapshot",
+      "client.queue.read",
       "client.queue.follow",
       "client.queue.policy.set",
       "client.queue.continue",
@@ -2953,6 +2969,37 @@ export async function startPrivateRuntimeApplication(
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, queueSnapshot());
         }
+        case "client.queue.read": {
+          const params = objectParams(call.params, ["scope"]);
+          const target = params?.["scope"];
+          if (
+            !isRecord(target) ||
+            !exactKeys(target, ["identity", "clientId", "submissionId"]) ||
+            !isRecord(target["identity"]) ||
+            !exactKeys(target["identity"], ["runtimeId", "historyId", "sessionId"]) ||
+            !Object.values(target["identity"]).every(identifier) ||
+            !identifier(target["clientId"]) ||
+            !identifier(target["submissionId"])
+          )
+            return rpcError(call, -32602, "invalid queue target");
+          const scope: JournalScope = {
+            identity: {
+              runtimeId: target["identity"]["runtimeId"] as string,
+              historyId: target["identity"]["historyId"] as string,
+              sessionId: target["identity"]["sessionId"] as string,
+            },
+            clientId: target["clientId"],
+            submissionId: target["submissionId"],
+          };
+          const local = sessionIdentity(stateDirectory, scope.identity.sessionId);
+          if (
+            scope.identity.runtimeId !== local.runtimeId ||
+            scope.identity.historyId !== local.historyId
+          )
+            return rpcError(call, -32001, "queue target unavailable");
+          const receipt = await journal.readQueue(scope);
+          return response(call, receipt ? queueRow(receipt) : null);
+        }
         case "client.queue.follow": {
           const params = objectParams(call.params, ["epoch", "cursor"]);
           if (
@@ -3117,6 +3164,7 @@ export async function startPrivateRuntimeApplication(
               state: resume ? "queued" : "removed",
               ...(resume ? { revalidated: true } : {}),
             });
+            indexQueue(entry.receipt);
             if (
               current?.projection.submissions.some(
                 (submission) =>
@@ -4930,6 +4978,7 @@ export async function startPrivateRuntimeApplication(
               if (!queue.has(key)) {
                 const receipt = await journal.readQueue(admitted.admission.scope);
                 if (!receipt) return rpcError(call, -32009, "queue admission receipt unavailable");
+                indexQueue(receipt);
                 const capturedMcpTools =
                   selectMcpTools === undefined
                     ? undefined
