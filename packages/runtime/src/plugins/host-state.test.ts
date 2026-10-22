@@ -523,3 +523,17 @@ it("host repeated acknowledged cancellation cannot renew the first grace deadlin
   expect(timely.outcome("invocation")).toBe("cancelled");
   expect(timely.phase).toBe("active");
 });
+
+it("plugin request saturation retains cancellation control and duplicate identity fences", () => {
+  const model = active();
+  for (let index = 0; index < 6; index++) model.admitPeerRequest(`p:effect-${index}`, false);
+  expect(model.admitPeerRequest("p:overflow", false)).toBe(false);
+  model.admitPeerRequest("p:cancel", true);
+  model.settlePeerRequest(true);
+  expect(() => model.admitPeerRequest("p:cancel", true)).toThrow("duplicate");
+  model.settlePeerRequest(false);
+  model.admitPeerRequest("p:permitted", false);
+  for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
+  model.fail(4);
+  model.retireModel(receipt);
+});

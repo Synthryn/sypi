@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
+import { PluginEffectLedger } from "./effects.ts";
 
 const node = realpathSync(process.execPath);
 const fixture = fileURLToPath(
@@ -235,4 +236,138 @@ it("wall-clock reversal does not corrupt invocation or failure handling", async 
       clock.mockRestore();
     }
   });
+}, 5000);
+
+it("bidirectional effects complete during an invocation with reserved cancellation capacity", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-duplex-"));
+  const submitted: string[] = [];
+  let waiting = 0;
+  const effects = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    {
+      "desktop.submit": {
+        capMs: 1000,
+        async prepare(effect, context) {
+          if (effect.kind === "desktop.submit" && effect.body === "blocked") {
+            waiting++;
+            await new Promise<void>((resolve) => {
+              context.signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+          }
+          return {
+            async dispatch() {
+              if (effect.kind !== "desktop.submit") throw new Error("wrong effect");
+              submitted.push(effect.body);
+              return { status: "submitted" };
+            },
+            release() {},
+          };
+        },
+      },
+    },
+  );
+  // The peer cannot complete its callback until its independent host request settles.
+  const code = `
+    const send = value => process.stdout.write(JSON.stringify(value) + "\\n");
+    const pkg = ${JSON.stringify(pkg)};
+    let instanceId, invocation;
+    const blocked = [];
+    send({jsonrpc:"2.0",id:"p:handshake",method:"host.handshake",params:{
+      protocols:[{major:1,minor:1}],applicationVersion:{major:0,minor:1,patch:0},
+      package:pkg,requiredFeatures:["host.supervision.v1","host.effects.v1"],
+      optionalFeatures:[],limits:{frameBytes:65536,nesting:16,identifierBytes:256,collectionEntries:128}}});
+    require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+      const frame = JSON.parse(line);
+      if(frame.id === "p:handshake") {
+        instanceId = frame.result.instance.instanceId;
+        send({jsonrpc:"2.0",id:"p:ready",method:"host.ready",params:{instanceId,status:"ready"}});
+      } else if(frame.method === "plugin.invoke") {
+        invocation = frame;
+        if(frame.params.input === "saturate") {
+          for(let i=0;i<6;i++) send({jsonrpc:"2.0",id:"p:blocked-admit:"+i,method:"host.effect.admit",params:{
+            instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:1000,
+            effect:{kind:"desktop.submit",title:"test",body:"blocked"}}});
+          return;
+        }
+        send({jsonrpc:"2.0",id:"p:admit",method:"host.effect.admit",params:{
+          instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:1000,
+          effect:{kind:"desktop.submit",title:"test",body:"executed"}}});
+      } else if(frame.id === "p:admit") {
+        send({jsonrpc:"2.0",id:"p:execute",method:"host.effect.execute",params:frame.result});
+      } else if(frame.id === "p:execute") {
+        send({jsonrpc:"2.0",id:invocation.id,result:{instanceId,
+          invocationId:invocation.params.invocationId,status:"completed",output:frame.result.status}});
+      } else if(frame.id?.startsWith("p:blocked-admit:")) {
+        blocked.push(frame.result);
+        if(blocked.length === 6) {
+          blocked.forEach((params,i) => send({jsonrpc:"2.0",id:"p:blocked-execute:"+i,method:"host.effect.execute",params}));
+          send({jsonrpc:"2.0",id:"p:blocked-cancel",method:"host.effect.cancel",params:{
+            instanceId,occurrenceId:invocation.params.occurrenceId,actionId:blocked[0].actionId,reason:"user"}});
+        }
+      } else if(frame.id === "p:blocked-cancel") {
+        send({jsonrpc:"2.0",id:invocation.id,result:{instanceId,
+          invocationId:invocation.params.invocationId,status:"completed",output:frame.result.status}});
+      } else if(frame.method === "plugin.shutdown") process.exit(0);
+    });
+  `;
+  let host: ProcessPluginHost | undefined;
+  try {
+    host = await ProcessPluginHost.start({
+      executable: node,
+      argv: ["-e", code],
+      cwd: root,
+      env: {},
+      stateRoot: root,
+      instance: {
+        runtimeId: "runtime",
+        instanceId: "duplex",
+        profileId: "profile",
+        generation: "generation",
+        configRevision: "config",
+        stateNamespace: "state",
+        package: pkg,
+      },
+      grants: { revision: "grants", actions: ["handler.invoke"] },
+      readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
+      handlers: [{ handler, validators }],
+      ledger: new PluginHostReservationModel(),
+      effects,
+      captureOccurrence: (admitted, deadline) => ({
+        instance: {
+          runtimeId: admitted.runtimeId,
+          instanceId: "duplex",
+          profileId: admitted.profileId,
+          generation: admitted.generation,
+          configRevision: admitted.configRevision,
+          stateNamespace: "state",
+          package: pkg,
+        },
+        operationId: admitted.operationId,
+        runId: admitted.runId,
+        deadline,
+        purpose: "invocation",
+        admittedConfig: { revision: admitted.configRevision },
+        registryLease: "lease-generation",
+        permissionMode: "declared",
+        requestedCapabilities: ["desktop.submit"],
+        permissionCeiling: ["desktop.submit"],
+      }),
+    });
+    await host.ready;
+    expect(await host.invoke("callback", scope, handler, null)).toEqual({
+      status: "completed",
+      output: "completed",
+    });
+    expect(submitted).toEqual(["executed"]);
+    expect(await host.invoke("saturated", scope, handler, "saturate")).toEqual({
+      status: "completed",
+      output: "accepted",
+    });
+    expect(waiting).toBe(6);
+    expect(submitted).toEqual(["executed"]);
+  } finally {
+    const result = await host?.shutdown("failed");
+    expect(result?.cleanup.status).toBe("complete");
+    await rm(root, { recursive: true, force: true });
+  }
 }, 5000);

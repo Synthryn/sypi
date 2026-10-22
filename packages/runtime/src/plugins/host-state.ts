@@ -17,6 +17,8 @@ import {
   type PluginHostRequest,
   type PluginHostScope,
   type PluginHostVersion,
+  type PluginHostProtocol,
+  type PluginHostFeature,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 
@@ -174,9 +176,16 @@ export class PluginHostReservationModel {
     if (item.references === 0) refuse("reference underflow");
     item.references--;
   }
-  allocate(instanceId: string, key: string, resource: Resource, bytes: number): void {
+  allocate(
+    instanceId: string,
+    key: string,
+    resource: Resource,
+    bytes: number,
+    reservedBytes = 0,
+  ): void {
     if (resource !== "staged") this.owned(instanceId);
-    if (!count(bytes) || this.allocations.has(key)) refuse("invalid or duplicate allocation");
+    if (!count(bytes) || !count(reservedBytes) || this.allocations.has(key))
+      refuse("invalid or duplicate allocation");
     const retained = [...this.allocations.values()].filter((item) => item.resource === resource);
     const local = retained
       .filter((item) => item.instanceId === instanceId)
@@ -211,10 +220,11 @@ export class PluginHostReservationModel {
     };
     const [aggregate, perAllocation, entries] = limits[resource];
     if (
-      total + bytes > aggregate ||
+      total + bytes + reservedBytes > aggregate ||
       bytes > perAllocation ||
       retained.length >= entries ||
-      ((resource === "protocol" || resource === "diagnostic") && local + bytes > perAllocation)
+      ((resource === "protocol" || resource === "diagnostic") &&
+        local + bytes + reservedBytes > perAllocation)
     )
       refuse("resource capacity unavailable");
     this.allocations.set(key, { instanceId, resource, bytes });
@@ -307,7 +317,23 @@ export class PluginHostStateModel {
   private droppedDiagnostics = 0;
   private limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS;
   private nextId = 0;
+  private protocol: PluginHostProtocol = { major: 1, minor: 0 };
+  private features: readonly PluginHostFeature[] = ["host.supervision.v1"];
+  get decodeContext() {
+    return { protocol: this.protocol, features: this.features };
+  }
   private lastTraffic: number;
+  private peerActive = 0;
+  admitPeerRequest(id: string, control: boolean): boolean {
+    if (!["active", "draining"].includes(this.phase)) refuse("plugin request out of phase");
+    this.rememberPeer(id, control ? 0 : 4096);
+    if (!control && this.peerActive >= 6) return false;
+    if (!control) this.peerActive++;
+    return true;
+  }
+  settlePeerRequest(control: boolean): void {
+    if (!control) this.peerActive--;
+  }
   private now: number;
   private readonly startupDeadline: number;
   private cleanupDeadline: number | undefined;
@@ -345,7 +371,7 @@ export class PluginHostStateModel {
   private allocation(key: string): string {
     return `${this.instance.instanceId}:${key}`;
   }
-  private rememberPeer(id: string): void {
+  private rememberPeer(id: string, reservedBytes = 0): void {
     if (this.peerIds.has(id)) refuse("duplicate peer request");
     const key = this.allocation(`peer:${id}`);
     this.ledger.allocate(
@@ -353,6 +379,7 @@ export class PluginHostStateModel {
       key,
       "protocol",
       new TextEncoder().encode(id).length,
+      reservedBytes,
     );
     this.peerIds.add(id);
     this.retainedIds.push(key);
@@ -379,9 +406,16 @@ export class PluginHostStateModel {
     const bytes = encodePluginHostFrame(request, {
       direction: "host-to-plugin",
       limits: this.limits,
+      ...this.decodeContext,
     });
     const allocation = this.allocation(`request:${request.id}`);
-    this.ledger.allocate(this.instance.instanceId, allocation, "protocol", bytes.length);
+    this.ledger.allocate(
+      this.instance.instanceId,
+      allocation,
+      "protocol",
+      bytes.length,
+      method === "plugin.invoke" && this.features.includes("host.effects.v1") ? 4096 : 0,
+    );
     this.pending.set(request.id, {
       request: structuredClone(request),
       deadline,
@@ -410,6 +444,8 @@ export class PluginHostStateModel {
         return response;
       }
       this.limits = response.result.limits;
+      this.protocol = response.result.protocol;
+      this.features = response.result.features;
       this.ledger.transition(this.instance.instanceId, "negotiated");
       this.lastTraffic = now;
       return response;
@@ -425,6 +461,7 @@ export class PluginHostStateModel {
       const request = decodePluginHostFrame(frame, {
         direction: "plugin-to-host",
         limits: this.limits,
+        ...this.decodeContext,
       });
       if (
         !("method" in request) ||
@@ -450,6 +487,7 @@ export class PluginHostStateModel {
         direction: "host-to-plugin",
         responseMethod: "host.ready",
         limits: this.limits,
+        ...this.decodeContext,
       });
       if (accepted) this.ledger.transition(this.instance.instanceId, "ready");
       else this.fail(now);
@@ -506,6 +544,7 @@ export class PluginHostStateModel {
     remainingMs: number,
     waiter: string,
     now: number,
+    occurrenceId?: string,
   ): PluginHostRequest {
     this.clock(now);
     if (
@@ -552,7 +591,15 @@ export class PluginHostStateModel {
     try {
       request = this.enqueue(
         "plugin.invoke",
-        { instanceId: this.instance.instanceId, invocationId, scope, handler, remainingMs, input },
+        {
+          instanceId: this.instance.instanceId,
+          invocationId,
+          scope,
+          handler,
+          remainingMs,
+          input,
+          ...(occurrenceId ? { occurrenceId } : {}),
+        },
         now + remainingMs,
       );
     } catch (cause) {
@@ -795,6 +842,7 @@ export class PluginHostStateModel {
         direction: "plugin-to-host",
         ...(method === undefined ? {} : { responseMethod: method }),
         limits: this.limits,
+        ...this.decodeContext,
       });
       if ("method" in candidate) {
         if (
@@ -829,6 +877,7 @@ export class PluginHostStateModel {
         direction: "plugin-to-host",
         responseMethod: pending.request.method,
         limits: this.limits,
+        ...this.decodeContext,
       });
       if ("method" in response) refuse("response required");
       if (now >= pending.deadline) refuse("late response");

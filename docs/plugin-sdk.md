@@ -59,6 +59,46 @@ Facilities are state read/CAS, portable presentation, desktop submit and bounded
 POST network requests. `PluginHostMutation` describes host-stamped provenance.
 These codecs do not implement a backend or approve execution.
 
+The runtime transport multiplexes effect requests while an invocation is waiting;
+six non-control peer requests may be active, with cancellation on a separate
+control path. Runtime callers inject the authoritative occurrence capture,
+current-authority evaluator and facility backends. None is available to package
+imports. An occurrence freezes its original profile/configuration, generation,
+reviewed digest, permission ceiling and registry lease. The authority evaluator
+must check current installation/lease, exact resource and trusted approval,
+and advance its epoch for stop, revocation or eligibility changes before ACK.
+
+An admitted action captures its arguments and an absolute monotonic deadline.
+Execute accepts only its issued identity/revision, consumes it once and rechecks
+authority after backend acquisition, immediately before dispatch and before
+releasing results. Terminal identities remain until occurrence close; exhaustion
+refuses admission. Cancellation before dispatch has no effect; interruption after
+dispatch is unknown unless completion is actually observed. Pending backend
+cleanup retains capacity even after occurrence close. Restart never restores
+executable handles. Declared capabilities and the captured profile ceiling both
+apply; inherit-profile removes only the manifest ceiling, never current checks.
+
+Backend acquisition receives actionId/actionRevision and the original ownership
+snapshot for trusted approval. The evaluator distinguishes admission, resource
+acquisition, final dispatch and result release; plugin callbacks cannot approve
+themselves. An optional runtime settlement sink receives original-owner outcomes,
+including observed late completion after an earlier unknown response or detach.
+Wire cancellation does not rewrite that history. The ledger retains only bounded
+terminal metadata, not private result bodies. Sink/cleanup failure retains
+capacity and reports an incomplete reason rather than pretending cleanup passed.
+
+The generic private-state adapter uses existing private file ownership, locking
+and atomic JSON publication. Namespace keys derive from authenticated
+profile/origin/package/state namespace, not plugin paths. Deletion retains its
+CAS revision and host-stamped mutation provenance. Publication uncertainty is
+unknown, never permission to retry blindly; atomic publication does not promise
+power-loss durability. Presentation, desktop and network are injected backend
+ports; missing ports refuse before dispatch. Network ports must check configured
+destination/revision, resolved-address policy and credential scope, refuse
+redirects and never retry automatically. Credential and Host header overrides are
+refused at effect admission. These ports do not themselves provide native
+desktop/network implementations, contribution registration or live service dispatch.
+
 Scoped observation uses subscribe/unsubscribe, observe/cancel and events.closed.
 The host observation envelope includes occurrence, stream, canonical decimal
 sequence and `PluginObservationOrigin`; legacy standalone observation payload

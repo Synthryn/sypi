@@ -1,0 +1,520 @@
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import {
+  encodePluginHostFrame,
+  isPluginHostRevision,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostEffectSpec,
+  type PluginHostMethodMap,
+  type PluginHostMutation,
+  type PluginHostErrorKind,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  openPrivateSubdirectory,
+  readPrivateJson,
+  withPrivateFileLock,
+  writePrivateJsonAtomic,
+} from "../storage/private-files.ts";
+import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+
+type Admit = PluginHostMethodMap["host.effect.admit"];
+type Execute = PluginHostMethodMap["host.effect.execute"];
+type Cancel = PluginHostMethodMap["host.effect.cancel"];
+export type EffectCapability =
+  | "state.read"
+  | "state.write"
+  | "presentation.publish"
+  | "desktop.submit"
+  | "network.request";
+export interface EffectOccurrenceInput {
+  readonly instance: PluginHostInstance;
+  readonly operationId: string | null;
+  readonly runId: string | null;
+  readonly permissionMode: "declared" | "inherit-profile";
+  readonly requestedCapabilities: readonly string[];
+  readonly permissionCeiling: readonly EffectCapability[];
+  readonly deadline: number;
+  readonly purpose: "invocation" | "observation" | "client-action" | "initialization";
+  readonly admittedConfig: PluginHostJson;
+  readonly registryLease: string;
+}
+export interface EffectAuthorityCheck {
+  readonly phase: "admit" | "acquire" | "dispatch" | "release";
+  readonly occurrenceId: string;
+  readonly actionId: string | null;
+  readonly actionRevision: string | null;
+}
+export interface EffectAuthority {
+  /** Check installation, original profile, exact resource/approval and retained lease;
+   * epoch fences stop, revocation and eligibility changes before their acknowledgement. */
+  current(
+    occurrence: EffectOccurrenceInput,
+    effect: PluginHostEffectSpec,
+    check: EffectAuthorityCheck,
+  ): { epoch: number; allowed: boolean };
+}
+export interface EffectBackendContext {
+  readonly occurrence: EffectOccurrenceInput;
+  readonly occurrenceId: string;
+  readonly actionId: string;
+  readonly actionRevision: string;
+  readonly signal: AbortSignal;
+  readonly deadline: number;
+}
+export interface EffectBackendSlot {
+  dispatch(): Promise<PluginHostJson>;
+  release(): void;
+}
+export interface EffectBackend {
+  readonly capMs: number;
+  /** Acquire approval/resource slot without effects. Release must also work before dispatch. */
+  prepare(effect: PluginHostEffectSpec, context: EffectBackendContext): Promise<EffectBackendSlot>;
+}
+export class EffectRefusal extends Error {
+  readonly kind: PluginHostErrorKind;
+  constructor(kind: PluginHostErrorKind) {
+    super(kind);
+    this.kind = kind;
+  }
+}
+interface Occurrence {
+  input: EffectOccurrenceInput;
+  actions: Map<string, Action>;
+  closed: boolean;
+}
+interface Action {
+  effect: PluginHostEffectSpec;
+  bytes: number;
+  revision: string;
+  deadline: number;
+  epoch: number;
+  controller: AbortController;
+  state: "admitted" | "waiting" | "dispatched" | "terminal";
+  running?: boolean;
+  result?: Execute["result"];
+}
+
+export type EffectSettlementSink = (
+  owner: EffectOccurrenceInput,
+  outcome: Execute["result"],
+) => void;
+
+/** Connection-owned, bounded, non-replayable authority; never exported through the SDK. */
+export class PluginEffectLedger {
+  private readonly occurrences = new Map<string, Occurrence>();
+  private readonly incarnation = randomUUID();
+  private readonly authority: EffectAuthority;
+  private readonly backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>;
+  private readonly now: () => number;
+  private readonly contributionMode: ContributionMode | undefined;
+  private readonly settlementSink: EffectSettlementSink | undefined;
+  private actionCount = 0;
+  private actionBytes = 0;
+  constructor(
+    authority: EffectAuthority,
+    backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>,
+    now: () => number = () => performance.now(),
+    contributionMode?: ContributionMode,
+    settlementSink?: EffectSettlementSink,
+  ) {
+    this.authority = authority;
+    this.backends = backends;
+    this.now = now;
+    this.contributionMode = contributionMode;
+    this.settlementSink = settlementSink;
+  }
+  issue(input: EffectOccurrenceInput): string {
+    if (
+      this.occurrences.size >= 128 ||
+      input.deadline <= this.now() ||
+      (input.permissionMode === "inherit-profile" && input.requestedCapabilities.length)
+    )
+      throw new EffectRefusal("occurrence-conflict");
+    const id = `${this.incarnation}:${randomUUID()}`;
+    this.occurrences.set(id, { input: structuredClone(input), actions: new Map(), closed: false });
+    return id;
+  }
+  private occurrence(params: { instanceId: string; occurrenceId: string }): Occurrence {
+    const record = this.occurrences.get(params.occurrenceId);
+    if (!record || record.closed || record.input.instance.instanceId !== params.instanceId)
+      throw new EffectRefusal("stale-instance");
+    return record;
+  }
+  private allowed(
+    record: Occurrence,
+    effect: PluginHostEffectSpec,
+    check: EffectAuthorityCheck,
+    epoch?: number,
+  ): number {
+    const cap = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
+    const current = this.authority.current(
+      structuredClone(record.input),
+      structuredClone(effect),
+      check,
+    );
+    if (
+      record.closed ||
+      !record.input.permissionCeiling.includes(cap) ||
+      (record.input.permissionMode === "declared" &&
+        !record.input.requestedCapabilities.includes(cap)) ||
+      !current.allowed ||
+      (epoch !== undefined && epoch !== current.epoch)
+    )
+      throw new EffectRefusal("not-authorized");
+    return current.epoch;
+  }
+  admit(params: Admit["params"]): Admit["result"] {
+    // Apply the same closed-schema and complete-frame boundary to internal callers.
+    const frame = encodePluginHostFrame(
+      { jsonrpc: "2.0", id: "p:validate", method: "host.effect.admit", params },
+      {
+        direction: "plugin-to-host",
+        protocol: { major: 1, minor: 1 },
+        features: ["host.supervision.v1", "host.effects.v1"],
+        ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
+      },
+    );
+    const record = this.occurrence(params);
+    if (record.input.purpose === "initialization") throw new EffectRefusal("not-authorized");
+    if (this.actionCount >= 128 || this.actionBytes + frame.length > 262144)
+      throw new EffectRefusal("limit-exceeded");
+    const effect = structuredClone(params.effect);
+    if (
+      effect.kind === "network.request" &&
+      Object.entries(effect.headers).some(
+        ([name, value]) =>
+          /^(authorization|proxy-authorization|cookie|set-cookie|host|x-api-key|api-key)$/iu.test(
+            name,
+          ) ||
+          !/^[!#$%&'*+.^_`|~0-9a-z-]+$/iu.test(name) ||
+          /[\r\n]/u.test(value),
+      )
+    )
+      throw new EffectRefusal("not-authorized");
+    const backend = this.backends[effect.kind];
+    if (!backend) throw new EffectRefusal("unavailable");
+    const epoch = this.allowed(record, effect, {
+      phase: "admit",
+      occurrenceId: params.occurrenceId,
+      actionId: null,
+      actionRevision: null,
+    });
+    const deadline = Math.min(
+      record.input.deadline,
+      this.now() + params.remainingMs,
+      this.now() + backend.capMs,
+    );
+    if (deadline <= this.now()) throw new EffectRefusal("deadline-exceeded");
+    const actionId = randomUUID();
+    const revision = randomUUID();
+    this.actionCount++;
+    this.actionBytes += frame.length;
+    record.actions.set(actionId, {
+      effect,
+      bytes: frame.length,
+      revision,
+      deadline,
+      epoch,
+      controller: new AbortController(),
+      state: "admitted",
+    });
+    return {
+      instanceId: params.instanceId,
+      occurrenceId: params.occurrenceId,
+      actionId,
+      actionRevision: revision,
+      remainingMs: Math.max(1, Math.floor(deadline - this.now())),
+    };
+  }
+  private action(params: Cancel["params"] | Execute["params"]): {
+    record: Occurrence;
+    action: Action;
+  } {
+    const record = this.occurrence(params);
+    const action = record.actions.get(params.actionId);
+    if (!action) throw new EffectRefusal("stale-scope");
+    return { record, action };
+  }
+  private recordSettlement(
+    record: Occurrence,
+    action: Action,
+    result: Execute["result"],
+  ): Execute["result"] {
+    let reported = result;
+    try {
+      this.settlementSink?.(structuredClone(record.input), structuredClone(result));
+    } catch {
+      action.running = true;
+      reported = { ...result, reason: "settlement-incomplete" };
+    }
+    action.result = { ...reported, value: null };
+    return reported;
+  }
+  async execute(params: Execute["params"]): Promise<Execute["result"]> {
+    const { record, action } = this.action(params);
+    if (
+      Object.keys(params).some(
+        (key) =>
+          !["instanceId", "occurrenceId", "actionId", "actionRevision", "remainingMs"].includes(
+            key,
+          ),
+      )
+    )
+      throw new EffectRefusal("stale-contract");
+    if (action.revision !== params.actionRevision) throw new EffectRefusal("revision-conflict");
+    if (action.state !== "admitted") throw new EffectRefusal("already-terminal");
+    const backend = this.backends[action.effect.kind];
+    if (!backend) throw new EffectRefusal("unavailable");
+    action.state = "waiting";
+    action.running = true;
+    const result = (
+      status: Execute["result"]["status"],
+      effects: Execute["result"]["effects"],
+      value: PluginHostJson = null,
+      reason: string | null = null,
+    ): Execute["result"] => ({
+      instanceId: params.instanceId,
+      occurrenceId: params.occurrenceId,
+      actionId: params.actionId,
+      status,
+      effects,
+      value,
+      reason,
+    });
+    const context: EffectBackendContext = {
+      occurrence: structuredClone(record.input),
+      occurrenceId: params.occurrenceId,
+      actionId: params.actionId,
+      actionRevision: action.revision,
+      signal: action.controller.signal,
+      deadline: action.deadline,
+    };
+    const binding = {
+      occurrenceId: params.occurrenceId,
+      actionId: params.actionId,
+      actionRevision: action.revision,
+    };
+    let slot: EffectBackendSlot | undefined;
+    let dispatched = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cleanupFailed = false;
+    const work = async () => {
+      try {
+        this.allowed(record, action.effect, { ...binding, phase: "acquire" }, action.epoch);
+        if (this.now() >= action.deadline || action.controller.signal.aborted)
+          return result("cancelled", "none");
+        slot = await backend.prepare(structuredClone(action.effect), context);
+        this.allowed(record, action.effect, { ...binding, phase: "dispatch" }, action.epoch);
+        if (this.now() >= action.deadline || action.controller.signal.aborted)
+          return result("cancelled", "none");
+        // No await between the final authority check, single-use claim and backend dispatch.
+        dispatched = true;
+        action.state = "dispatched";
+        const value = await slot.dispatch();
+        // Keep truthful settlement, but never release newly revoked sensitive data.
+        if (this.now() >= action.deadline || action.controller.signal.aborted)
+          return result(
+            "completed",
+            "known",
+            null,
+            this.now() >= action.deadline ? "deadline-exceeded" : "cancelled",
+          );
+        try {
+          this.allowed(record, action.effect, { ...binding, phase: "release" }, action.epoch);
+        } catch {
+          return result("completed", "known", null, "not-authorized");
+        }
+        const completed = result("completed", "known", value);
+        encodePluginHostFrame(
+          { jsonrpc: "2.0", id: "p:validate", result: completed },
+          {
+            direction: "host-to-plugin",
+            responseMethod: "host.effect.execute",
+            protocol: { major: 1, minor: 1 },
+            features: ["host.supervision.v1", "host.effects.v1"],
+          },
+        );
+        return completed;
+      } catch (error) {
+        const none = !dispatched || error instanceof EffectRefusal;
+        return result(
+          none ? "refused" : "unknown",
+          none ? "none" : "unknown",
+          null,
+          error instanceof EffectRefusal ? error.message : "unavailable",
+        );
+      } finally {
+        try {
+          slot?.release();
+        } catch {
+          cleanupFailed = true;
+        }
+      }
+    };
+    const interrupted = new Promise<Execute["result"]>((resolve) => {
+      const stop = () =>
+        resolve(result(dispatched ? "unknown" : "cancelled", dispatched ? "unknown" : "none"));
+      action.controller.signal.addEventListener("abort", stop, { once: true });
+      timer = setTimeout(
+        () => action.controller.abort(),
+        Math.max(0, action.deadline - this.now()),
+      );
+    });
+    const pending = work().then((outcome) => {
+      const settled = cleanupFailed ? { ...outcome, reason: "cleanup-incomplete" } : outcome;
+      action.running = cleanupFailed;
+      const recorded = this.recordSettlement(record, action, settled);
+      if (record.closed && !action.running) this.close(params.occurrenceId);
+      return recorded;
+    });
+    const settled = await Promise.race([pending, interrupted]);
+    clearTimeout(timer);
+    action.state = "terminal";
+    if (!action.result) this.recordSettlement(record, action, settled);
+    return settled;
+  }
+  cancel(params: Cancel["params"]): Cancel["result"] {
+    const { record, action } = this.action(params);
+    const terminal = action.state === "terminal";
+    action.controller.abort();
+    if (action.state === "admitted") {
+      action.state = "terminal";
+      this.recordSettlement(record, action, {
+        instanceId: params.instanceId,
+        occurrenceId: params.occurrenceId,
+        actionId: params.actionId,
+        status: "cancelled",
+        effects: "none",
+        value: null,
+        reason: params.reason,
+      });
+    }
+    return {
+      instanceId: params.instanceId,
+      actionId: params.actionId,
+      status: terminal ? "already-terminal" : "accepted",
+    };
+  }
+  /** Revocation owner calls this before acknowledging withdrawal. */
+  fence(profileId: string): void {
+    for (const record of this.occurrences.values())
+      if (record.input.instance.profileId === profileId)
+        for (const action of record.actions.values()) action.controller.abort();
+  }
+  close(occurrenceId: string): void {
+    const record = this.occurrences.get(occurrenceId);
+    if (!record) return;
+    record.closed = true;
+    for (const action of record.actions.values()) action.controller.abort();
+    if ([...record.actions.values()].some((action) => action.running)) return;
+    for (const action of record.actions.values()) {
+      action.controller.abort();
+      this.actionCount--;
+      this.actionBytes -= action.bytes;
+    }
+    this.occurrences.delete(occurrenceId);
+  }
+  closeAll(): void {
+    for (const id of this.occurrences.keys()) this.close(id);
+  }
+}
+
+/** Generic private document store: namespace derives solely from authenticated ownership. */
+export class PrivateEffectState implements EffectBackend {
+  readonly capMs = 120000;
+  private readonly directory: string;
+  private readonly publish: typeof writePrivateJsonAtomic;
+  constructor(stateRoot: string, workspace: string, publish = writePrivateJsonAtomic) {
+    this.publish = publish;
+    this.directory = openPrivateSubdirectory(stateRoot, workspace, "plugin-effects");
+  }
+  async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
+    if (effect.kind !== "state.read" && effect.kind !== "state.compare-exchange")
+      throw new EffectRefusal("unavailable");
+    const { instance } = context.occurrence;
+    const name = createHash("sha256")
+      .update(
+        JSON.stringify([
+          instance.profileId,
+          instance.package.origin,
+          instance.package.id,
+          instance.stateNamespace,
+          effect.key,
+        ]),
+      )
+      .digest("hex");
+    const path = join(this.directory, `${name}.json`);
+    return {
+      dispatch: async (): Promise<PluginHostJson> => {
+        let publishing = false;
+        try {
+          return withPrivateFileLock(path, () => {
+            const snapshot = readPrivateJson(path, 65536) as
+              | { revision: string; value: PluginHostJson; mutation: PluginHostMutation }
+              | undefined;
+            if (snapshot !== undefined) {
+              if (
+                !snapshot ||
+                typeof snapshot !== "object" ||
+                Object.keys(snapshot).length !== 3 ||
+                !Object.hasOwn(snapshot, "value") ||
+                !isPluginHostRevision(snapshot.revision)
+              )
+                throw new EffectRefusal("unavailable");
+              const metadata = snapshot.mutation;
+              if (
+                !metadata ||
+                typeof metadata !== "object" ||
+                Object.keys(metadata).length !== 8 ||
+                ![
+                  metadata.occurrenceId,
+                  metadata.actionId,
+                  metadata.packageDigest,
+                  metadata.generation,
+                  metadata.afterRevision,
+                ].every(isPluginHostRevision) ||
+                ![metadata.operationId, metadata.runId, metadata.beforeRevision].every(
+                  (value) => value === null || isPluginHostRevision(value),
+                ) ||
+                metadata.afterRevision !== snapshot.revision
+              )
+                throw new EffectRefusal("unavailable");
+            }
+            if (effect.kind === "state.read")
+              return (snapshot ?? {
+                revision: null,
+                value: null,
+                mutation: null,
+              }) as unknown as PluginHostJson;
+            if ((snapshot?.revision ?? null) !== effect.expectedRevision)
+              throw new EffectRefusal("revision-conflict");
+            const revision = randomUUID();
+            const mutation: PluginHostMutation = {
+              occurrenceId: context.occurrenceId,
+              actionId: context.actionId,
+              packageDigest: instance.package.digest,
+              generation: instance.generation,
+              operationId: context.occurrence.operationId,
+              runId: context.occurrence.runId,
+              beforeRevision: snapshot?.revision ?? null,
+              afterRevision: revision,
+            };
+            const next = { revision, value: effect.value, mutation };
+            // Serialize/bound before entering publication; later failures remain uncertain.
+            if (Buffer.byteLength(JSON.stringify(next)) + 1 > 65536)
+              throw new EffectRefusal("limit-exceeded");
+            publishing = true;
+            this.publish(path, next, 65536);
+            return { revision, mutation } as unknown as PluginHostJson;
+          });
+        } catch (error) {
+          if (publishing || error instanceof EffectRefusal) throw error;
+          throw new EffectRefusal("unavailable");
+        }
+      },
+      release() {},
+    };
+  }
+}
