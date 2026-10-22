@@ -270,7 +270,7 @@ it("generation one callbacks retain their lease while generation two owns new ad
   expect(generations.drainStatus("two").drained).toBe(true);
 });
 
-it("application publishes committed scoped run message and model events without transcript payloads", async () => {
+it("application publishes captured session lifecycle and scoped run message and model events without transcript payloads", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-observers-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -343,6 +343,7 @@ it("application publishes committed scoped run message and model events without 
     },
   });
   let client: PrivateLocalConnection | undefined;
+  let admitted: CommittedPluginEvent | undefined;
   try {
     client = await connectPrivateLocalService({
       socketPath: application.socketPath,
@@ -377,6 +378,7 @@ it("application publishes committed scoped run message and model events without 
     await terminal;
     await application.waitForActiveDispatches();
     const operationCaptures = captures.filter(({ event }) => event.context.kind === "operation");
+    admitted = operationCaptures[0];
     expect(operationCaptures.map(({ event }) => event.phase)).toEqual([
       "run.admitted",
       "message.admitted",
@@ -417,10 +419,23 @@ it("application publishes committed scoped run message and model events without 
       "session.closed",
     ]);
     expect(lifecycle).toHaveLength(4);
+    const context = admitted?.event.context;
+    expect(context?.kind).toBe("operation");
+    const identity = context?.kind === "operation" ? context.scope : undefined;
+    // Message admission resolves a new config; session lifecycle must keep its opening capture.
+    expect(lifecycle[0]?.origin.configRevision).not.toBe(admitted?.origin.configRevision);
     for (const captured of lifecycle) {
-      expect(captured.origin).toEqual(lifecycle[0]?.origin);
-      expect(captured.origin.submissionId).toBe(null);
-      expect(captured.event.context).toEqual(lifecycle[0]?.event.context);
+      expect(captured.origin).toEqual({
+        ...lifecycle[0]?.origin,
+        profileId: admitted?.origin.profileId,
+        submissionId: null,
+      });
+      expect(captured.event.context).toEqual({
+        kind: "session",
+        runtimeId: identity?.runtimeId,
+        historyId: identity?.historyId,
+        sessionId: identity?.sessionId,
+      });
     }
     observation.mockRestore();
     rmSync(root, { recursive: true, force: true });

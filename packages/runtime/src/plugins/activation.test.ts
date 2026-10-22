@@ -484,116 +484,159 @@ it.each([
   },
 );
 
-it("committed activation and host deactivation publish their captured instance once", async () => {
-  const f = fixture();
-  const events = new PluginEventPublisher();
-  const captures: CommittedPluginEvent[] = [];
-  const publish = events.publish.bind(events);
-  vi.spyOn(events, "publish").mockImplementation((event) => {
-    captures.push(structuredClone(event));
-    publish(event);
-  });
-  const registry = new PluginGenerationRegistry();
-  let host: ProcessPluginHost | undefined;
-  let binding: GenerationBinding | undefined;
-  try {
-    await expect(
-      activateLocalGraph(f.store, {
+it.each(["none", "backup"] as const)(
+  "committed activation and host deactivation retain captured identity after %s cleanup",
+  async (cleanup) => {
+    const f = fixture();
+    const events = new PluginEventPublisher();
+    const captures: CommittedPluginEvent[] = [];
+    const publish = events.publish.bind(events);
+    vi.spyOn(events, "publish").mockImplementation((event) => {
+      captures.push(structuredClone(event));
+      publish(event);
+    });
+    const registry = new PluginGenerationRegistry();
+    const first = await activateLocalGraph(f.store, {
+      ...f.input(),
+      generations: { registry, bindings: () => [] },
+    });
+    const path = join(f.root, "state.json");
+    writePrivateJsonAtomic(path, { old: true }, 4096);
+    const realUnlink = (await vi.importActual<typeof NodeFs>("node:fs")).unlinkSync;
+    let backupFailure = false;
+    let host: ProcessPluginHost | undefined;
+    let binding: GenerationBinding | undefined;
+    try {
+      await expect(
+        activateLocalGraph(f.store, {
+          ...f.input(),
+          events,
+          ready: async () => {
+            throw new Error("not ready");
+          },
+        }),
+      ).rejects.toThrow("not ready");
+      expect(captures).toEqual([]);
+      const activation = activateLocalGraph(f.store, {
         ...f.input(),
         events,
-        ready: async () => {
-          throw new Error("not ready");
-        },
-      }),
-    ).rejects.toThrow("not ready");
-    expect(captures).toEqual([]);
-    const selected = await activateLocalGraph(f.store, {
-      ...f.input(),
-      events,
-      generations: {
-        registry,
-        bindings: () => {
-          if (!binding) throw new Error("missing ready instance");
-          return [binding];
-        },
-      },
-      ready: async (graph) => {
-        const item = graph.packages[0];
-        if (!item) throw new Error("missing selected package");
-        const instance = {
-          runtimeId: "runtime",
-          instanceId: "activated-instance",
-          profileId: "original-profile",
-          configRevision: "original-config",
-          generation: graph.revision,
-          stateNamespace: "state",
-          package: {
-            origin: f.manifest.identity.origin,
-            id: f.manifest.identity.id,
-            digest: item.review.sha256,
-            version: { major: 1, minor: 0, patch: 0 },
+        generations: {
+          registry,
+          bindings: () => {
+            if (!binding) throw new Error("missing ready instance");
+            return [binding];
           },
-        };
-        binding = { instance, handlers: [], config: { original: true } };
-        host = await ProcessPluginHost.start({
-          executable: realpathSync(process.execPath),
-          argv: [
-            fileURLToPath(
-              new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
-            ),
-            "echo",
-            JSON.stringify(instance.package),
-          ],
-          cwd: f.root,
-          env: {},
-          stateRoot: f.root,
-          instance,
-          grants: { revision: "grants", actions: [] },
-          readiness: {
-            packageCompatible: true,
-            currentAuthority: true,
-            registrationValidators: true,
-          },
-          handlers: [],
-          ledger: new PluginHostReservationModel(),
-          events,
+        },
+        ready: async (graph) => {
+          const item = graph.packages[0];
+          if (!item) throw new Error("missing selected package");
+          const instance = {
+            runtimeId: "runtime",
+            instanceId: "activated-instance",
+            profileId: "original-profile",
+            configRevision: "original-config",
+            generation: graph.revision,
+            stateNamespace: "state",
+            package: {
+              origin: f.manifest.identity.origin,
+              id: f.manifest.identity.id,
+              digest: item.review.sha256,
+              version: { major: 1, minor: 0, patch: 0 },
+            },
+          };
+          binding = { instance, handlers: [], config: { original: true } };
+          host = await ProcessPluginHost.start({
+            executable: realpathSync(process.execPath),
+            argv: [
+              fileURLToPath(
+                new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+              ),
+              "echo",
+              JSON.stringify(instance.package),
+            ],
+            cwd: f.root,
+            env: {},
+            stateRoot: f.root,
+            instance,
+            grants: { revision: "grants", actions: [] },
+            readiness: {
+              packageCompatible: true,
+              currentAuthority: true,
+              registrationValidators: true,
+            },
+            handlers: [],
+            ledger: new PluginHostReservationModel(),
+            events,
+          });
+          await host.ready;
+          expect(captures).toEqual([]);
+          if (cleanup === "backup") {
+            await migratePluginState({
+              registry,
+              generation: first.graph.revision,
+              path,
+              maxBytes: 4096,
+              previous: { schema: 1, concurrentGenerationWrites: false },
+              next: { schema: 2, concurrentGenerationWrites: false },
+              transform: (old) => ({ migrated: old ?? null }),
+            });
+            vi.mocked(unlinkSync).mockImplementation((file) => {
+              if (String(file).endsWith(".backup")) {
+                backupFailure = true;
+                throw new Error("backup cleanup failed");
+              }
+              realUnlink(file);
+            });
+          }
+        },
+      });
+      const error: unknown = await activation.then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      expect(error).toEqual(cleanup === "backup" ? new Error("backup cleanup failed") : null);
+      expect(backupFailure).toBe(cleanup === "backup");
+      expect(readPrivateJson(path, 4096)).toEqual(
+        cleanup === "backup" ? { migrated: { old: true } } : { old: true },
+      );
+      vi.mocked(unlinkSync).mockImplementation(realUnlink);
+      expect(captures).toHaveLength(1);
+      expect(registry.current().graph).toEqual(f.store.currentGraphRevisionForAdmission());
+      if (!binding || !host) throw new Error("missing activated host");
+      const original = structuredClone(binding.instance);
+      Object.assign(binding.instance, {
+        profileId: "later-profile",
+        configRevision: "later-config",
+      });
+      await host.shutdown();
+      await host.shutdown("failed");
+      expect(captures.map(({ event }) => event.phase)).toEqual([
+        "plugin.activated",
+        "plugin.deactivated",
+      ]);
+      for (const capture of captures) {
+        expect(capture.origin).toEqual({
+          profileId: original.profileId,
+          configRevision: original.configRevision,
+          submissionId: null,
         });
-        await host.ready;
-        expect(captures).toEqual([]);
-      },
-    });
-    expect(captures).toHaveLength(1);
-    expect(registry.current().graph.revision).toBe(selected.graph.revision);
-    if (!binding || !host) throw new Error("missing activated host");
-    const original = structuredClone(binding.instance);
-    Object.assign(binding.instance, { profileId: "later-profile", configRevision: "later-config" });
-    await host.shutdown();
-    await host.shutdown("failed");
-    expect(captures.map(({ event }) => event.phase)).toEqual([
-      "plugin.activated",
-      "plugin.deactivated",
-    ]);
-    for (const capture of captures) {
-      expect(capture.origin).toEqual({
-        profileId: original.profileId,
-        configRevision: original.configRevision,
-        submissionId: null,
-      });
-      expect(capture.event.subject).toMatchObject({
-        instanceId: original.instanceId,
-        generation: original.generation,
-        package: original.package,
-      });
-      expect(capture.event.context).toEqual({
-        kind: "configuration",
-        runtimeId: original.runtimeId,
-        profileId: original.profileId,
-        configRevision: original.configRevision,
-      });
+        expect(capture.event.subject).toMatchObject({
+          instanceId: original.instanceId,
+          generation: original.generation,
+          package: original.package,
+        });
+        expect(capture.event.context).toEqual({
+          kind: "configuration",
+          runtimeId: original.runtimeId,
+          profileId: original.profileId,
+          configRevision: original.configRevision,
+        });
+      }
+      expect(captures[0]?.event.eventId).not.toBe(captures[1]?.event.eventId);
+    } finally {
+      vi.mocked(unlinkSync).mockImplementation(realUnlink);
+      await host?.shutdown("failed");
+      f.cleanup();
     }
-    expect(captures[0]?.event.eventId).not.toBe(captures[1]?.event.eventId);
-  } finally {
-    await host?.shutdown("failed");
-    f.cleanup();
-  }
-});
+  },
+);

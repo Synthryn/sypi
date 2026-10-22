@@ -81,7 +81,12 @@ if (mode === "runtime-parent") {
       instanceId,
       invocationId: frame.params.invocationId,
       status: "completed",
-      output: { scope: frame.params.scope, input: frame.params.input, observations, closed },
+      output: {
+        scope: frame.params.scope,
+        input: frame.params.input?.saturate ? null : frame.params.input,
+        observations,
+        closed,
+      },
     });
   const observe = (frame) =>
     reply(frame, {

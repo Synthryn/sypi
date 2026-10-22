@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type {
   ContributionMode,
   ContributionDescriptor,
@@ -328,5 +328,116 @@ it.each(["historyId", "sessionId"] as const)(
     expect(backend.snapshot()).toEqual([]);
     expect(await publish(identity)).toMatchObject({ status: "completed", effects: "known" });
     expect(backend.snapshot()).toHaveLength(1);
+  },
+);
+
+it.each(["undeclared command", "handler contract", "generation label"] as const)(
+  "dispatch refuses forged %s beside a committed installer control",
+  async (forgery) => {
+    const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-graph-")));
+    const mode: ContributionMode = {
+      protocol: { major: 1, minor: 1 },
+      features: ["contribution.registry.v1"],
+      interactions: [],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+    };
+    const registry = new ContributionRegistry("graph", mode);
+    const handler = { id: "command", inputContract: "command-v1", outputContract: "json-v1" };
+    const command = {
+      kind: "command" as const,
+      contributionId: "declared",
+      name: "declared",
+      description: "Declared command",
+      handler,
+      placement: { surface: "command-palette" as const, position: 0 },
+    };
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: "instance",
+      profileId: "profile",
+      configRevision: "config",
+      generation: "uncommitted",
+      stateNamespace: "state",
+      package: {
+        origin: "fixture",
+        id: "graph",
+        digest: "uncommitted",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    try {
+      const generations = await activatePluginFixture(root, instance, [command], [handler]);
+      const invoke = vi.fn<ProcessPluginHost["invoke"]>(async () => ({
+        status: "completed",
+        output: "permitted",
+      }));
+      const dispatcher = new PluginCommandDispatcher(registry, generations);
+      dispatcher.bind({
+        host: { invoke } as unknown as ProcessPluginHost,
+        instance,
+        eligible: () => true,
+      });
+      const owner = {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        profileId: "profile",
+        configRevision: "config",
+        clientId: "client",
+        submissionId: "control",
+        admittedConfig: {},
+        permissionCeiling: [],
+      };
+      const describe = (descriptor: ContributionDescriptor) => {
+        const prior = registry
+          .discover()
+          .find((item) => item.descriptor.contributionId === descriptor.contributionId);
+        const result = registry.describe(
+          {
+            instanceId: instance.instanceId,
+            generation: instance.generation,
+            package: instance.package,
+          },
+          [descriptor],
+          {
+            instanceId: instance.instanceId,
+            expectedRegistryRevision: registry.revision,
+            mutations: [
+              prior
+                ? {
+                    kind: "replace",
+                    registrationId: prior.registrationId,
+                    expectedRevision: prior.revision,
+                    descriptor,
+                  }
+                : { kind: "add", descriptor },
+            ],
+          },
+        );
+        if (result.status !== "described") throw new Error(result.reason);
+        const record = registry
+          .discover()
+          .find((item) => item.descriptor.contributionId === descriptor.contributionId);
+        if (!record) throw new Error("missing registration");
+        return { registrationId: record.registrationId, expectedRevision: record.revision };
+      };
+      const control = describe(command);
+      await expect(dispatcher.invoke(control, {}, owner).completed).resolves.toEqual({
+        status: "completed",
+        output: "permitted",
+      });
+      const forged = structuredClone(command);
+      if (forgery === "undeclared command") {
+        forged.contributionId = "undeclared";
+        forged.name = "undeclared";
+      } else if (forgery === "handler contract") forged.handler.inputContract = "forged-v1";
+      else instance.stateNamespace = "forged-state";
+      const reference = describe(forged);
+      expect(() => dispatcher.invoke(reference, {}, { ...owner, submissionId: "forged" })).toThrow(
+        "not-authorized",
+      );
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      makePluginFixtureWritable(root);
+      await rm(root, { recursive: true, force: true });
+    }
   },
 );

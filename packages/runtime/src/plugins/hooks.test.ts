@@ -30,6 +30,7 @@ async function fixture(
       scope: PluginHostScope;
       ledger: PluginEffectLedger;
       registry: ContributionRegistry;
+      reviewed: ContributionDescriptor[];
     }>;
     effect(this: void): Promise<EffectOccurrenceInput>;
     event(this: void, scope: PluginHostScope, id: string, relatedId?: string): CommittedPluginEvent;
@@ -225,7 +226,7 @@ async function fixture(
         hosts.push(host);
         await host.ready;
         await host.invoke("barrier", scope, controlHandler, "barrier");
-        return { host, scope, ledger, registry };
+        return { host, scope, ledger, registry, reviewed: declarations };
       },
     });
   } finally {
@@ -397,9 +398,13 @@ it.each(["absent", "delayed"] as const)(
     await fixture(async ({ start, events, event, effect }) => {
       const { host, scope } = await start("owner");
       if (delivery === "delayed") {
-        events.publish(event(scope, "held", "hold"));
+        const held = event(scope, "held", "hold");
+        events.publish({
+          ...held,
+          event: { ...held.event, phase: "run.admitted", outcome: "pending" },
+        });
         await effect();
-      }
+      } else events.closeConnection("instance-owner", "disposed");
       events.commit(event(scope, "terminal"));
       await expect(host.invoke("late-controller", scope, controller, {})).rejects.toThrow(
         "stale-scope",
@@ -474,5 +479,105 @@ it("subscription registration authenticates instance and complete package owner"
     expect(refused.output).toEqual({ error: "undeclared-contribution" });
     events.publish(event(scope, "permitted"));
     await effect();
+  });
+});
+
+it.each(["hook phase", "handler contract"] as const)(
+  "registration and subscription refuse forged %s outside the committed manifest",
+  async (forgery) => {
+    await fixture(async ({ start, events, event, effect }) => {
+      const { host, scope, registry, reviewed } = await start("owner");
+      events.publish(event(scope, "permitted"));
+      const { instance } = await effect();
+      const descriptor = {
+        kind: "observer",
+        contributionId: "forged",
+        phase: forgery === "hook phase" ? "message.committed" : "run.settled",
+        handler: {
+          id: "observer",
+          inputContract: forgery === "handler contract" ? "forged-v1" : "observer-v1",
+          outputContract: "observed-v1",
+        },
+      } satisfies ContributionDescriptor;
+      reviewed.push(descriptor);
+      const registration = await host.invoke("forged-registration", scope, control, {
+        request: {
+          method: "host.contributions.describe",
+          params: {
+            expectedRegistryRevision: registry.revision,
+            mutations: [{ kind: "add", descriptor }],
+          },
+        },
+      });
+      expect(registration.output).toEqual({ error: "undeclared-contribution" });
+      reviewed.pop();
+      // A registry record is metadata, not authority to extend the committed activation.
+      const described = registry.describe(
+        {
+          instanceId: instance.instanceId,
+          generation: instance.generation,
+          package: instance.package,
+        },
+        [descriptor],
+        {
+          instanceId: instance.instanceId,
+          expectedRegistryRevision: registry.revision,
+          mutations: [{ kind: "add", descriptor }],
+        },
+      );
+      if (described.status !== "described") throw new Error(described.reason);
+      const record = registry
+        .discover()
+        .find((item) => item.descriptor.contributionId === "forged");
+      if (!record) throw new Error("missing forged record");
+      const subscription = await host.invoke("forged-subscription", scope, control, {
+        request: {
+          method: "host.events.subscribe",
+          params: {
+            registrationId: record.registrationId,
+            expectedRevision: record.revision,
+            remainingMs: 1000,
+          },
+        },
+      });
+      expect(subscription.output).toEqual({ error: "undeclared-contribution" });
+      events.publish(event(scope, "still-permitted"));
+      await effect();
+    });
+  },
+);
+
+it("saturated child cancels an overflowing observation without closing a healthy subscription", async () => {
+  await fixture(async ({ start, events, event, effect }) => {
+    const { host, scope } = await start("owner");
+    events.publish(event(scope, "held", "hold"));
+    await effect();
+    await host.invoke("before-saturation", scope, control, "inspect");
+    const pending = host.invoke("large-normal", scope, control, {
+      saturate: [...Array.from({ length: 63 }, () => "x".repeat(1024)), "x".repeat(200)],
+    });
+    expect(() => host.invoke("refused-normal", scope, control, {})).toThrow("backpressure");
+    events.publish(event(scope, "queued-one"));
+    events.publish(event(scope, "queued-two"));
+    events.publish(event(scope, "overflow"));
+    expect((await pending).status).toBe("completed");
+    const result = await host.invoke("after-cancel", scope, control, "inspect");
+    expect(result).toMatchObject({
+      status: "completed",
+      output: { closed: [{ reason: "overflow" }] },
+    });
+    const healthy = event(scope, "healthy");
+    events.publish({
+      ...healthy,
+      event: { ...healthy.event, phase: "run.admitted", outcome: "pending" },
+    });
+    await effect();
+    expect(await host.invoke("inspect-healthy", scope, control, "inspect")).toMatchObject({
+      status: "completed",
+      output: {
+        observations: [{ event: { eventId: "held" } }, { event: { eventId: "healthy" } }],
+        closed: [{ reason: "overflow" }],
+      },
+    });
   });
 });

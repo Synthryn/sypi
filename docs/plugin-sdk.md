@@ -253,6 +253,8 @@ against the connection's profile and authenticated session associations, and run
 one observer callback per subscription. FIFO sequence numbers are stream-local.
 Queue or reservation overflow closes the stream visibly through `host.events.closed`;
 another subscription is not blocked. There is no historical replay or durable outbox.
+Observation cancellation uses reserved control capacity even when normal output is
+saturated; overflowing one subscription must not retire its shared process host.
 Observer acknowledgements do not continue runs. Effect deadlines are captured
 before callbacks and cannot be renewed by their completion.
 Controllers are refused while an observer for that run is active. Committed terminal
