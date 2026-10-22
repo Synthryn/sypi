@@ -1,7 +1,7 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
-import { createAppSource } from "sytui";
-import { Button, Panel, Stack, Text } from "sytui/ui";
+import { Button, Panel, Stack, Text } from "@sytui/react";
+import { createEmbeddedReactSource } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 
@@ -24,44 +24,37 @@ export function createAdmissionPreview(
   let revision = 0;
   let disposed = false;
   let message = "Preview selected admission metadata";
-  const source = createAppSource({
-    initialState: null,
-    render: (_state, renderContext) => {
-      const columns = renderContext?.viewport.columns ?? 80;
-      const rows = renderContext?.viewport.rows ?? 24;
-      const compact = columns < 80 || rows < 24;
-      const tiny = rows < 10;
-      return (
-        <Panel>
-          <Stack direction="column" gap={compact ? 0 : 1}>
-            <Text text="Admission preview" />
-            <Text text={tiny ? "Resize to at least 60×18 to view this metadata." : message} />
-            {!tiny ? (
-              <>
-                <Text text="Current record only; not live status, resumability, all-turn completion or page-cut metadata." />
-                <Stack direction={compact ? "column" : "row"} gap={compact ? 0 : 1}>
-                  <Button id={previewNodeId} label="Preview" commandId="session.admission.preview">
-                    Preview
-                  </Button>
-                  <Button
-                    id={closeNodeId}
-                    label="Close"
-                    commandId="session.admission.preview.close"
-                  >
-                    Close
-                  </Button>
-                </Stack>
-              </>
-            ) : (
-              <Button id={closeNodeId} label="Close" commandId="session.admission.preview.close">
-                Close
-              </Button>
-            )}
-          </Stack>
-        </Panel>
-      );
-    },
+  const embedded = createEmbeddedReactSource((viewport) => {
+    const { columns, rows } = viewport;
+    const compact = columns < 80 || rows < 24;
+    const tiny = rows < 10;
+    return (
+      <Panel>
+        <Stack direction="column" gap={compact ? 0 : 1}>
+          <Text text="Admission preview" />
+          <Text text={tiny ? "Resize to at least 60×18 to view this metadata." : message} />
+          {!tiny ? (
+            <>
+              <Text text="Current record only; not live status, resumability, all-turn completion or page-cut metadata." />
+              <Stack direction={compact ? "column" : "row"} gap={compact ? 0 : 1}>
+                <Button id={previewNodeId} label="Preview" commandId="session.admission.preview">
+                  Preview
+                </Button>
+                <Button id={closeNodeId} label="Close" commandId="session.admission.preview.close">
+                  Close
+                </Button>
+              </Stack>
+            </>
+          ) : (
+            <Button id={closeNodeId} label="Close" commandId="session.admission.preview.close">
+              Close
+            </Button>
+          )}
+        </Stack>
+      </Panel>
+    );
   });
+  const source = embedded.source;
 
   function reset(text: string): void {
     revision++;
@@ -128,7 +121,7 @@ export function createAdmissionPreview(
       if (disposed) return;
       disposed = true;
       revision++;
-      source.dispose();
+      embedded.dispose();
     },
   };
 }

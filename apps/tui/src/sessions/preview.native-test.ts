@@ -219,3 +219,60 @@ void test("user previews selected admission metadata without changing active wor
     }
   }
 });
+
+void test("admission preview retains its result across resize and retires repeated mounts", async () => {
+  const selection: AdmissionPreviewSelection = {
+    profileId: "profile",
+    sessionId: "session",
+    generation: "generation",
+    connection: "connected",
+    submissionId: "submission",
+  };
+  let reads = 0;
+  for (let mount = 0; mount < 3; mount++) {
+    const preview = createAdmissionPreview(selection, {
+      async getAdmissionMetadata() {
+        reads++;
+        return {
+          status: "available",
+          timing: "current-record",
+          submissionId: selection.submissionId,
+          admissionSequence: "12",
+          completion: "completed",
+          profileId: selection.profileId,
+        };
+      },
+    });
+    const renderer = testRender(preview.source, {
+      viewport: { columns: 100, rows: 24 },
+    });
+    let updates = 0;
+    const unsubscribe = preview.source.subscribe(() => updates++);
+    try {
+      await preview.preview();
+      await preview.source.whenIdle();
+      assert.match(renderer.screen.captureText(), /Current-record admission sequence: 12/u);
+      assert.ok((await renderer.user.resize({ columns: 40, rows: 8 })).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      await preview.source.whenIdle();
+      assert.match(renderer.screen.captureText(), /Resize to at least/u);
+      assert.equal(renderer.screen.queryByRole("button", { name: "Preview" }), null);
+      assert.ok(renderer.screen.getByRole("button", { name: "Close" }));
+      assert.ok((await renderer.user.resize({ columns: 100, rows: 24 })).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      await preview.source.whenIdle();
+      assert.match(renderer.screen.captureText(), /Current-record admission sequence: 12/u);
+      preview.dispose();
+      const retiredUpdates = updates;
+      await preview.preview();
+      preview.update(selection, undefined);
+      preview.close();
+      assert.equal(updates, retiredUpdates);
+      assert.equal(reads, mount + 1);
+    } finally {
+      unsubscribe();
+      renderer.dispose();
+      preview.dispose();
+    }
+  }
+});

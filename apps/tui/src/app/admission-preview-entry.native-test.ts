@@ -580,3 +580,50 @@ void test("workspace admission preview refuses missing targets and metadata read
     current.dispose();
   }
 });
+
+void test("lazy admission preview cannot reopen a replaced workspace destination", async () => {
+  for (const boundary of [
+    "session",
+    "profile",
+    "generation",
+    "route",
+    "disconnect",
+    "dispose",
+  ] as const) {
+    const current = fixture("full");
+    const { workspace, renderer, initial } = current;
+    try {
+      const opening = workspace.actions["workspace.admission-preview"]?.();
+      assert.ok(opening instanceof Promise);
+      if (boundary === "session") {
+        const next = capture("work", "next-session");
+        workspace.updateSnapshot(next.snapshot, next.frame, undefined, next.stop);
+      }
+      if (boundary === "profile")
+        workspace.updateSnapshot(
+          { ...initial.snapshot, profile: { id: "personal", label: "Personal" } },
+          initial.frame,
+          undefined,
+          initial.stop,
+        );
+      if (boundary === "generation")
+        workspace.updateSnapshot(initial.snapshot, initial.frame, undefined, {
+          ...initial.stop,
+          execution: { ...initial.stop.execution, generation: "next-generation" },
+        });
+      if (boundary === "route") await workspace.actions["workspace.session"]?.();
+      if (boundary === "disconnect") workspace.disconnect();
+      if (boundary === "dispose") workspace.source.dispose();
+      await opening;
+      if (boundary !== "dispose") {
+        await current.idle();
+        assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
+      }
+      assert.deepEqual(current.reads, []);
+      assert.deepEqual(current.sends, []);
+      assert.deepEqual(current.profileSelections, []);
+    } finally {
+      current.dispose();
+    }
+  }
+});

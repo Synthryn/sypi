@@ -574,6 +574,11 @@ the same runtime behavior, profile and session state, and permission checks;
 choosing a presentation does not select a separate runtime or grant different
 permissions.
 
+Full startup does not load React. Opening **Current admission metadata** loads its
+React/native view on demand; **Preview** reads only the selected admission's stored
+metadata and never resumes or replays work. Closing or changing the selected
+profile/session discards pending preview results without changing the message draft.
+
 An unsupported saved sidebar layout is reported as invalid before issuing a
 message-selection token. Unrelated profile edits cannot overwrite its saved bytes.
 

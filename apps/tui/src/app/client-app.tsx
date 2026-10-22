@@ -22,7 +22,7 @@ import {
 import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
 import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
-import { createAdmissionPreview, type AdmissionPreviewSelection } from "../sessions/preview.tsx";
+import type { createAdmissionPreview, AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
 import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
@@ -2393,9 +2393,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function closeAdmissionPreview(): void {
+    admissionPreviewGeneration++;
     const current = admissionPreview;
     if (!current) return;
-    admissionPreviewGeneration++;
     unsubscribeAdmissionPreview?.();
     unsubscribeAdmissionPreview = undefined;
     admissionPreview = undefined;
@@ -2464,7 +2464,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       closeAdmissionPreview();
   }
 
-  function showAdmissionPreview(): void {
+  async function showAdmissionPreview(): Promise<void> {
     if (disposed) return;
     const target = currentAdmissionPreviewTarget();
     if (!target) return;
@@ -2476,6 +2476,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeMcpSettings();
     view = "session";
     const context = admissionPreviewContext();
+    const pendingGeneration = admissionPreviewGeneration;
+    const captured = globalSearchContext();
+    // Full startup must not load React; prepare this optional destination only on navigation.
+    const { createAdmissionPreview } = await import("../sessions/preview.tsx");
+    const liveTarget = currentAdmissionPreviewTarget();
+    if (
+      disposed ||
+      pendingGeneration !== admissionPreviewGeneration ||
+      !sameSearchContext(captured) ||
+      view !== "session" ||
+      !liveTarget ||
+      !sameStopTarget(target, liveTarget)
+    )
+      return;
     const selection: AdmissionPreviewSelection = {
       profileId: target.execution.profileId,
       sessionId: target.identity.sessionId,
