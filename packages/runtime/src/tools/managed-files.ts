@@ -1530,6 +1530,8 @@ export async function createManagedFileTools(input: {
     if (!(await sourceCurrent())) return { status: "denied", reason: "policy" };
     if (!grant) return { status: "denied", reason: "policy" } as const;
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
+      throw new Error("safe managed file open is unavailable");
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     if (consent) {

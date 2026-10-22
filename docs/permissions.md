@@ -281,3 +281,18 @@ exact target/destination, operation and runtime-issued selector/risk with the sa
 four choices and fixed action footer. Trusted plugin resolution (including abort
 or revocation) clears the exact pending target; lost responses reload offers and
 rotate controls rather than replaying a retained decision.
+
+## Cross-layer acceptance limits
+
+`tests/integration/profile-grants.test.ts` exercises the private authenticated
+client, real runtime, filesystem/command effects and SQLite close/reopen boundary
+with a controlled provider. Restart means closing and reopening the service, not
+power-loss recovery. Workspace switching restarts the service against another
+trusted workspace using the same runtime home. Recorded completed admissions
+remain available through recorded-history APIs; a fresh foreground projection is
+not automatic restoration or replay of the previous session.
+
+The unavailable-enforcement case removes the admitted filesystem root before
+dispatch. It does not qualify missing platform safe-open flags, an OS sandbox or
+malicious same-account confinement. Revocation stops pending work and preserves
+completed history, rather than undoing effects.
