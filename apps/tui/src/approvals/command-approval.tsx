@@ -782,7 +782,9 @@ export function createCommandApprovalView(
               Deny command
             </Button>
           </Stack>
-        ) : null;
+        ) : (
+          (consent?.render(textColumns, decisionPending, "actions") ?? null)
+        );
       if (compact) {
         return (
           <Stack
@@ -1144,6 +1146,7 @@ export function createCommandApprovalView(
         currentDecisionTarget,
         JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
         next.pendingDecision,
+        reconciled,
       );
       appSource.updateState((revision) => revision + 1);
     },

@@ -24,6 +24,7 @@ void test("profile grants list revokes displayed identity without changing activ
         },
         status: "active",
         revision: 7,
+        source: "manual",
         createdByConsentId: "consent",
         createdAt: "2026-10-22",
       },
@@ -40,6 +41,17 @@ void test("profile grants list revokes displayed identity without changing activ
       },
       revokeProfileGrant: async (displayed, grant) => {
         revoked.push([displayed, grant]);
+        if (revoked.length > 1)
+          return {
+            ...snapshot,
+            epoch: 4,
+            grants: snapshot.grants.map((row) => ({
+              ...row,
+              status: "revoked" as const,
+              revision: row.revision + 1,
+              revokedAt: "2026-10-22",
+            })),
+          };
         throw new Error("persistence unavailable");
       },
       migrateLegacyCommandGrant: async () => assert.fail("not migration"),
@@ -68,6 +80,20 @@ void test("profile grants list revokes displayed identity without changing activ
     );
     await renderer.user.idle();
     assert.ok(renderer.screen.getByRole("button", { name: "Revoke grant-7" }));
+    assert.ok(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Revoke grant-7" }),
+        )
+      ).ok,
+    );
+    await renderer.user.idle();
+    assert.equal(revoked.length, 2);
+    assert.match(renderer.screen.captureText(), /Status: revoked/u);
+    assert.equal(
+      renderer.screen.getByRole("button", { name: "Revoke grant-7" }).node?.state.disabled,
+      true,
+    );
   } finally {
     renderer.dispose();
     view.dispose();

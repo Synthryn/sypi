@@ -821,6 +821,7 @@ export async function runPrivateNativeApplication(
         });
       },
       approvalPeer,
+      mcpPeer: profilePeer,
       presentationMode,
       ...(options.stopContinueKey === undefined
         ? {}

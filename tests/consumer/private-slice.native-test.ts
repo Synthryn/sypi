@@ -708,7 +708,7 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.ok("error" in wrongTarget, "wrong-target approval must be rejected");
           assert.equal(readFileSync(file, "utf8"), "before\n");
 
-          await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
+          await waitForScreenText(renderer, "Allow Once", undefined);
           const decisionReceipt = await click(
             renderer,
             "button",
@@ -1126,7 +1126,7 @@ test("private native slice saves profiles streams approved file work and reopens
             assert.equal(approvalSignal.kind, "approval");
             if (approvalSignal.kind !== "approval")
               throw new Error("first attached client did not receive its file approval");
-            await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
+            await waitForScreenText(renderer, "Allow Once", undefined);
             const approvalReceipt = await click(
               renderer,
               "button",
@@ -1210,7 +1210,7 @@ test("private native slice saves profiles streams approved file work and reopens
             const decision = await allowSecondDecision.promise;
             const pending = secondWorkspace.getPendingApproval();
             if (pending) {
-              await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
+              await waitForScreenText(renderer, "Allow Once", undefined);
               const decisionReceipt = await click(
                 renderer,
                 "button",

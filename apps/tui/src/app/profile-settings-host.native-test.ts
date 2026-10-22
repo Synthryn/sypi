@@ -8,8 +8,29 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { WorkspacePresentation, WorkspacePresentationFrame } from "../presentation/select.ts";
 import { createClientWorkspace, type ClientWorkspaceOptions } from "./client-app.tsx";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type {
+  ApprovalOffers,
+  StarterOffer,
+} from "../../../../packages/runtime/src/service/grants.ts";
+import {
+  parseMcpApprovalPending,
+  type DisplayedGrantChoice,
+  type McpApproval,
+  type ProfileGrants,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 
-function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNavigation = false) {
+function fixture(
+  t: TestContext,
+  presentation?: WorkspacePresentation,
+  profileNavigation = false,
+  overrides: Omit<Partial<ClientWorkspaceOptions>, "profilePeer"> & {
+    profilePeer?: Partial<ClientWorkspaceOptions["profilePeer"]>;
+  } = {},
+) {
+  const { profilePeer: overriddenPeer, ...workspaceOverrides } = overrides;
   const identity = {
     runtimeId: "settings-runtime",
     historyId: "settings-history",
@@ -143,6 +164,7 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
             },
           }
         : {}),
+      ...overriddenPeer,
     },
     approvalPeer: {
       stopSession: async (...args) => {
@@ -159,6 +181,7 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
     requestResync: (reason) => {
       throw new Error(reason);
     },
+    ...workspaceOverrides,
   });
   const captured = new Map<string, UIActionContext>();
   const held = new Set<string>();
@@ -208,6 +231,8 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
     stops,
     sent,
     target,
+    frame,
+    initialSnapshot,
     captured,
     held,
     click,
@@ -407,3 +432,412 @@ void test(
     assert.equal(f.stops.length, 1);
   },
 );
+
+const consentExecution = {
+  profileId: "work",
+  runId: "settings-run",
+  generation: "1",
+  configRevision: "1",
+};
+function fileConsent(id = "file-consent"): PrivateRuntimeApproval {
+  return {
+    approvalId: id,
+    approvalBinding: `binding-${id}`,
+    operation: "read",
+    grantId: "read",
+    execution: consentExecution,
+    path: "src/note",
+    resourcePath: "/workspace/src/note",
+    expectedRevision: "r",
+    replacementDigest: "",
+    replacement: "",
+  };
+}
+function consentOffers(approvalId: string, command = false): ApprovalOffers {
+  const selector = command
+    ? {
+        family: "command" as const,
+        mode: "exact" as const,
+        executable: "/usr/bin/env",
+        argv: ["src/a"],
+        cwd: { kind: "exact" as const, path: "." },
+        environmentDigest: "env",
+      }
+    : {
+        family: "file" as const,
+        operations: ["read" as const],
+        resource: { kind: "exact" as const, path: "src/note" },
+      };
+  return {
+    approvalId,
+    profileId: "work",
+    workspaceId: "workspace",
+    incarnation: "inc",
+    epoch: 0,
+    revision: "r",
+    defaultOfferId: "exact",
+    persistentUnavailableReason: null,
+    offers: [
+      {
+        id: "exact",
+        selector,
+        scope: { kind: "workspace", workspaceId: "workspace" },
+        highRisk: false,
+        risk: "Exact operation",
+      },
+      ...(command
+        ? ["src/*", "src/**"].map((pattern, index) => ({
+            id: `position-${index}`,
+            selector: {
+              family: "command" as const,
+              mode: "positions" as const,
+              executable: "/usr/bin/env",
+              argv: [
+                {
+                  kind: "workspace-path" as const,
+                  pattern: { kind: "glob" as const, path: pattern },
+                },
+              ],
+              cwd: { kind: "exact" as const, path: "." },
+              environmentDigest: "env",
+            },
+            scope: { kind: "workspace" as const, workspaceId: "workspace" },
+            highRisk: true,
+            risk: `Future path ${pattern}`,
+          }))
+        : []),
+      {
+        id: "all",
+        selector,
+        scope: { kind: "all-workspaces" },
+        highRisk: true,
+        risk: "Across projects",
+      },
+    ],
+  };
+}
+
+void test("workspace consent routes current controls and fences replaced file controls", async (t) => {
+  const decisions: unknown[][] = [];
+  const f = fixture(t, undefined, false, {
+    initialApproval: fileConsent(),
+    approvalPeer: {
+      stopSession: async () => undefined,
+      getApprovalOffers: async (approval) => consentOffers(approval.approvalId),
+      decideApproval: async (...args) => {
+        decisions.push(args);
+      },
+    },
+  });
+  await f.renderer.user.idle();
+  f.held.add("consent.activate");
+  await f.click("Allow Once — this operation only");
+  const stale = f.captured.get("consent.activate");
+  assert.ok(stale);
+  f.workspace.updateSnapshot(
+    f.initialSnapshot,
+    f.frame,
+    { ...fileConsent(), expectedRevision: "replacement" },
+    f.target,
+  );
+  await f.renderer.user.idle();
+  await f.workspace.actions["consent.activate"]?.(stale);
+  assert.equal(decisions.length, 0);
+  await f.click("Allow Once — this operation only");
+  assert.equal(decisions.length, 1);
+  const submitted = decisions[0]?.[0];
+  assert.ok(submitted);
+  assert.equal((submitted as PrivateRuntimeApproval).expectedRevision, "replacement");
+  assert.equal(decisions[0]?.[1], "allow-once");
+});
+
+function positionalName(offer: ApprovalOffers["offers"][number], selected = false) {
+  return `Granularity: positions${selected ? " (selected)" : ""} · ${JSON.stringify(offer.selector)}`;
+}
+void test("workspace command granularity uses distinct offers and once and deny stay exact", async (t) => {
+  for (const decision of ["Deny", "Allow Once — this operation only"] as const) {
+    await t.test(decision, async (child) => {
+      const choices: DisplayedGrantChoice[] = [];
+      const approval = {
+        approvalId: "command",
+        callId: "call",
+        execution: consentExecution,
+        mode: "always-ask" as const,
+        reason: "always-ask" as const,
+        rationale: "test",
+        grantId: "grant",
+        bindings: { action: "action", context: "context", policy: "policy", decision: "binding" },
+        action: {
+          executable: "/usr/bin/env",
+          argv: ["src/a"],
+          cwd: "/workspace",
+          environment: [],
+          redacted: false,
+          truncated: false,
+        },
+      };
+      const offers = consentOffers("command", true);
+      const f = fixture(child, undefined, false, {
+        initialCommandState: {
+          settings: { mode: "always-ask", grants: [] },
+          pendingApproval: approval,
+        },
+        commandPeer: {
+          getCommandApprovalOffers: async () => offers,
+          decideCommandApproval: async (_target, _decision, choice) => {
+            assert.ok(choice);
+            choices.push(choice);
+          },
+          setCommandApprovalMode: async () => ({ mode: "always-ask", grants: [] }),
+          revokeCommandGrant: async () => ({ mode: "always-ask", grants: [] }),
+        },
+      });
+      await f.renderer.user.idle();
+      const positional = offers.offers.filter((offer) => offer.id.startsWith("position-"));
+      const first = positional[0];
+      const second = positional[1];
+      assert.ok(first && second);
+      const a = f.renderer.screen.getByRole("button", { name: positionalName(first) });
+      const b = f.renderer.screen.getByRole("button", { name: positionalName(second) });
+      assert.notEqual(a.nodeId, b.nodeId);
+      await f.click(positionalName(first));
+      assert.ok(f.renderer.screen.getByRole("button", { name: positionalName(first, true) }));
+      await f.click(positionalName(second));
+      assert.ok(f.renderer.screen.getByRole("button", { name: positionalName(second, true) }));
+      await f.click(decision);
+      assert.equal(choices.length, 1);
+      assert.equal(choices[0]?.offerId, "exact");
+    });
+  }
+});
+
+void test("workspace failed consent reloads offers only after trusted reconciliation", async (t) => {
+  let loads = 0;
+  let decisions = 0;
+  const reasons: string[] = [];
+  const approval = fileConsent();
+  const f = fixture(t, undefined, false, {
+    initialApproval: approval,
+    requestResync: (reason) => {
+      reasons.push(reason);
+    },
+    approvalPeer: {
+      stopSession: async () => undefined,
+      getApprovalOffers: async () => {
+        loads++;
+        return consentOffers(approval.approvalId);
+      },
+      decideApproval: async () => {
+        if (++decisions === 1) throw new Error("lost response");
+      },
+    },
+  });
+  await f.renderer.user.idle();
+  await f.click("Allow Once — this operation only");
+  const stale = f.captured.get("consent.activate");
+  assert.ok(stale);
+  assert.deepEqual(reasons, ["file-approval-decision-outcome-unknown"]);
+  await f.workspace.actions["consent.activate"]?.(stale);
+  assert.equal(decisions, 1);
+  f.workspace.updateSnapshot(f.initialSnapshot, f.frame, approval, f.target);
+  await f.renderer.user.idle();
+  assert.equal(loads, 2);
+  await f.workspace.actions["consent.activate"]?.(stale);
+  assert.equal(decisions, 1);
+  await f.click("Allow Once — this operation only");
+  assert.equal(decisions, 2);
+});
+
+void test("workspace grants child revokes current grants and fences replacement migration", async (t) => {
+  let snapshot: ProfileGrants = {
+    profileId: "work",
+    incarnation: "inc",
+    epoch: 0,
+    grants: [
+      {
+        id: "grant",
+        schemaVersion: 1,
+        profileId: "work",
+        family: "file",
+        selector: {
+          family: "file",
+          operations: ["read"],
+          resource: { kind: "exact", path: "src/note" },
+        },
+        scope: { kind: "workspace", workspaceId: "workspace" },
+        revision: 1,
+        status: "active",
+        source: "manual",
+        createdAt: "now",
+        createdByConsentId: "consent",
+      },
+    ],
+    legacySources: ["one", "two"].map((sourceId) => ({
+      sourceId,
+      executable: "/bin/echo",
+      directory: "/workspace",
+      requireUserApproval: true,
+      status: "configured",
+    })),
+  };
+  const revoked: string[] = [];
+  const migrated: string[] = [];
+  const f = fixture(t, undefined, false, {
+    profilePeer: {
+      openWorkspace: async () => ({
+        runtime: f.initialSnapshot,
+        snapshotFrame: f.frame,
+        profiles: [],
+        providerLabel: "Synthetic",
+        savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
+      }),
+      listProfileGrants: async () => snapshot,
+      revokeProfileGrant: async (displayed, grant) => {
+        assert.equal(displayed.epoch, 0);
+        revoked.push(grant.id);
+        snapshot = {
+          ...snapshot,
+          epoch: 1,
+          grants: snapshot.grants.map((row) => ({
+            ...row,
+            status: "revoked",
+            revision: 2,
+            revokedAt: "now",
+          })),
+        };
+        return snapshot;
+      },
+      migrateLegacyCommandGrant: async (_displayed, sourceId) => {
+        migrated.push(sourceId);
+        return snapshot;
+      },
+    },
+  });
+  await f.renderer.user.idle();
+  await f.click("Profiles");
+  await f.click("Permissions → Grants");
+  await f.click("Revoke grant");
+  assert.deepEqual(revoked, ["grant"]);
+  assert.equal(snapshot.grants[0]?.status, "revoked");
+  assert.match(f.renderer.screen.captureText(), /Source: manual/u);
+  await f.click("Migrate legacy one");
+  f.held.add("profile.grants.activate");
+  await f.click("Confirm legacy migration");
+  const stale = f.captured.get("profile.grants.activate");
+  assert.ok(stale);
+  await f.click("Migrate legacy two");
+  await f.workspace.actions["profile.grants.activate"]?.(stale);
+  assert.deepEqual(migrated, []);
+  await f.click("Back to Profile Settings");
+  await f.click("Close editor");
+  await f.click("Stop");
+  assert.equal(f.stops.length, 1);
+  assert.deepEqual(f.stops[0]?.[2], consentExecution);
+});
+
+void test("starter risk and effective grants remain visible before use", async (t) => {
+  let confirms = 0;
+  const starters: string[] = [];
+  const f = fixture(t, undefined, false, {
+    profilePeer: {
+      createProfile: (name, starter) => {
+        assert.ok(starter);
+        starters.push(starter);
+        return createProfileEditorPeer(f.catalog, "settings-host").createProfile(name);
+      },
+      getStarterOffer: async (profileId): Promise<StarterOffer> => ({
+        id: "starter-offer",
+        profileId,
+        workspaceId: "workspace",
+        incarnation: "inc",
+        epoch: 0,
+        starter: "General",
+        risk: "Reads disclose data; source writes alter files.",
+        selectors: [
+          { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+        ],
+      }),
+      confirmStarter: async (offer) => {
+        confirms++;
+        return {
+          profileId: offer.profileId,
+          incarnation: "inc",
+          epoch: 1,
+          legacySources: [],
+          grants: [],
+        };
+      },
+    },
+  });
+  await f.renderer.user.idle();
+  await f.click("Profiles");
+  await f.click("Create General starter");
+  assert.deepEqual(starters, ["General"]);
+  assert.equal(confirms, 0);
+  assert.match(f.renderer.screen.captureText(), /Risk: Reads disclose data/u);
+  assert.match(f.renderer.screen.captureText(), /Effective local grants: none/u);
+  await f.click("Skip starter grants");
+  assert.equal(confirms, 0);
+  assert.match(f.renderer.screen.captureText(), /no local grants created/u);
+  await f.click("Create General starter");
+  await f.click("Confirm starter grants");
+  assert.equal(confirms, 1);
+  assert.match(f.renderer.screen.captureText(), /Runtime confirmed starter setup/u);
+});
+
+void test("workspace MCP approval presents and executes all four consent choices", async (t) => {
+  for (const [label, decision] of [
+    ["Deny", "deny"],
+    ["Allow Once — this operation only", "allow-once"],
+    ["Always allow for this Workspace — workspace", "always-workspace"],
+    ["Always Allow — this profile in all workspaces", "always-all"],
+  ] as const) {
+    await t.test(decision, async (child) => {
+      const target: McpApproval = {
+        approvalId: "mcp",
+        binding: "binding",
+        execution: consentExecution,
+        tool: "read",
+        arguments: { path: "note" },
+        selector: {
+          family: "mcp",
+          serverIdentity: "server",
+          tool: "read",
+          schemaBinding: "schema",
+          argumentsDigest: "digest",
+        },
+      };
+      const decisions: string[] = [];
+      const offers = consentOffers("mcp");
+      offers.offers = offers.offers.map((offer) => ({ ...offer, selector: target.selector }));
+      const f = fixture(child, undefined, false, {
+        mcpPeer: {
+          getMcpApprovalOffers: async () => offers,
+          decideMcpApproval: async (approval, choice) => {
+            assert.deepEqual(approval, target);
+            decisions.push(choice);
+          },
+        },
+      });
+      f.workspace.receiveNotification(
+        encodeRpcNotification("runtime.mcp.approval.pending", target as unknown as ControlObject),
+      );
+      assert.deepEqual(parseMcpApprovalPending(target), target);
+      await f.renderer.user.idle();
+      assert.match(f.renderer.screen.captureText(), /MCP tool approval/u);
+      for (const name of [
+        "Deny",
+        "Allow Once — this operation only",
+        "Always allow for this Workspace — workspace",
+        "Always Allow — this profile in all workspaces",
+      ])
+        assert.ok(f.renderer.screen.getByRole("button", { name }));
+      await f.click(label);
+      if (decision === "always-all") {
+        assert.equal(decisions.length, 0);
+        await f.click("Confirm high-risk persistent grant");
+      }
+      assert.deepEqual(decisions, [decision]);
+    });
+  }
+});

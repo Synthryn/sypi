@@ -148,7 +148,7 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
     !record(value["selector"])
   )
     throw new Error("invalid MCP approval");
-  parseControlValue(new TextEncoder().encode(JSON.stringify(value["arguments"])));
+  parseControlValue(new TextEncoder().encode(`${JSON.stringify(value["arguments"])}\n`));
   validateGrantSelector(value["selector"] as unknown as GrantSelector, {
     kind: "workspace",
     workspaceId: "validation",

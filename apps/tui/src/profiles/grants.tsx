@@ -49,6 +49,7 @@ export function createProfileGrantsView(options: {
     render: (_state, context) => {
       nodes.clear();
       const columns = Math.max(1, (context?.viewport.columns ?? 80) - 6);
+      const migrationSource = migration;
       const button = (label: string, action: () => void | Promise<void>, disabled = false) => {
         const key = `${generation}:${label}`;
         let id = ids.get(key);
@@ -92,7 +93,7 @@ export function createProfileGrantsView(options: {
                 ? displayed.grants.map((grant) => (
                     <Stack direction="column" gap={1}>
                       {paragraph(
-                        `Selector: ${JSON.stringify(grant.selector)} · Scope: ${JSON.stringify(grant.scope)} · Status: ${grant.status} · Revision: ${grant.revision} · Source: runtime consent ${grant.createdByConsentId}`,
+                        `Selector: ${JSON.stringify(grant.selector)} · Scope: ${JSON.stringify(grant.scope)} · Status: ${grant.status} · Revision: ${grant.revision} · Source: ${grant.source} · Consent: ${grant.createdByConsentId}`,
                       )}
                       {paragraph(
                         `Risk: ${grant.scope.kind === "all-workspaces" ? "HIGH RISK across workspaces. " : ""}${grant.family === "file" ? "Reads disclose data; writes/edits alter files." : grant.family === "command" ? "Commands run code with OS access, may spawn processes and use the network." : "Tools and plugins may have external effects."}`,
@@ -118,6 +119,8 @@ export function createProfileGrantsView(options: {
                       {button(
                         `Migrate legacy ${legacy.sourceId}`,
                         () => {
+                          generation++;
+                          nodes.clear();
                           migration = legacy.sourceId;
                           selector.setValue("");
                           workspace.setValue("");
@@ -137,7 +140,7 @@ export function createProfileGrantsView(options: {
                   <Input controller={selector} label="Explicit command selector JSON" multiline />
                   {button("Confirm legacy migration", async () => {
                     const snapshot = displayed;
-                    const sourceId = migration;
+                    const sourceId = migrationSource;
                     if (!snapshot || !sourceId) return;
                     await mutate(async () => {
                       const parsed = JSON.parse(selector.snapshot.value) as GrantSelector;
@@ -157,6 +160,8 @@ export function createProfileGrantsView(options: {
                     });
                   })}
                   {button("Cancel migration", () => {
+                    generation++;
+                    nodes.clear();
                     migration = null;
                     invalidate();
                   })}

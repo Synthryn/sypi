@@ -1657,9 +1657,17 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
       invalidate: () => view.update(state),
     },
   });
+  let retainedContext: UIActionContext | undefined;
+  let hold = true;
   const renderer = testRender(view.source, {
     viewport: { columns: 32, rows: 8 },
-    actions: view.actions,
+    actions: {
+      ...view.actions,
+      "consent.activate": async (context: UIActionContext) => {
+        if (hold) retainedContext = context;
+        else await view.actions["consent.activate"]?.(context);
+      },
+    },
   });
   try {
     await renderer.user.idle();
@@ -1673,6 +1681,12 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     const retained = renderer.screen.getByRole("button", {
       name: "Allow Once — this operation only",
     });
+    const heldClick = await renderer.user.clickTarget(retained);
+    assert.ok(heldClick.ok);
+    assert.equal(heldClick.value.pointer?.activated, true);
+    assert.ok(retainedContext);
+    assert.equal(retainedContext.commandId, "consent.activate");
+    hold = false;
     state.approval = {
       ...state.approval,
       approvalId: "replacement",
@@ -1680,13 +1694,19 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     };
     view.update(state);
     await renderer.user.idle();
-    await renderer.user.clickTarget(retained);
+    await view.actions["consent.activate"]?.(retainedContext);
     assert.deepEqual(decisions, []);
     assert.ok(
       renderer.screen.getByRole("button", {
         name: "Always Allow — this profile in all workspaces",
       }),
     );
+    const currentClick = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }),
+    );
+    assert.ok(currentClick.ok);
+    assert.equal(currentClick.value.pointer?.activated, true);
+    assert.equal(decisions.length, 1, "current replacement control remains usable");
   } finally {
     renderer.dispose();
     view.dispose();

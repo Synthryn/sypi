@@ -237,5 +237,13 @@ migration chooses the viewed destination profile, workspace identity and validat
 command-selector JSON; confirmation disables the legacy source through the runtime.
 
 Portable starter documents and profile imports contain no persistent consent.
-Runtime grant records currently expose their consent receipt, not a manual/starter
-origin classification; the UI does not infer authority provenance from display names.
+Create a General, Review, or Planning starter in Profile Settings to review its
+runtime setup offer and risk. Confirm starter grants explicitly to create local
+authority; Skip creates none. Permissions → Grants identifies each grant's source
+as manual, starter, or legacy-migrated.
+
+MCP tool approvals use the same four choices, disclose the original execution and
+runtime selector, and require high-risk confirmation for all-workspaces grants.
+File and command decision controls stay outside scrolling details. An unknown
+decision response stays fenced until trusted runtime reconciliation rotates the
+controls and reloads offers.

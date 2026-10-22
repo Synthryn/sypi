@@ -5027,7 +5027,7 @@ export async function startPrivateRuntimeApplication(
           const params = objectParams(call.params, ["offer", "confirmed"]);
           if (!params || params["confirmed"] !== true || !isRecord(params["offer"]))
             return rpcError(call, -32602, "explicit starter confirmation required");
-          const offer = params["offer"] as unknown as StarterOffer;
+          const offer = structuredClone(params["offer"]) as unknown as StarterOffer;
           if (starterProfiles.get(offer.profileId) !== offer.starter)
             return rpcError(call, -32602, "starter profile unavailable");
           return response(call, {

@@ -26,21 +26,34 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
   let generation = 0;
   const ids = new Map<string, string>();
   const nodes = new Map<string, () => void | Promise<void>>();
-  function button(label: string, action: () => void | Promise<void>, disabled = false) {
-    const key = `${generation}:${label}`;
-    let id = ids.get(key);
+  const compact = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+  function button(
+    label: string,
+    action: () => void | Promise<void>,
+    disabled = false,
+    key = label,
+    text = label,
+  ) {
+    const controlKey = `${generation}:${key}`;
+    let id = ids.get(controlKey);
     if (!id) {
       id = allocateNodeId();
-      ids.set(key, id);
+      ids.set(controlKey, id);
     }
-    const capturedGeneration = generation;
+    const captured = generation;
     nodes.set(id, async () => {
-      if (disabled || pending || capturedGeneration !== generation) return;
+      if (disabled || pending || captured !== generation) return;
       await action();
     });
     return (
-      <Button id={id} label={label} commandId="consent.activate" disabled={disabled || pending}>
-        {label}
+      <Button
+        id={id}
+        label={label}
+        commandId="consent.activate"
+        disabled={disabled || pending}
+        style={compact}
+      >
+        {text}
       </Button>
     );
   }
@@ -57,12 +70,12 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
       if (captured === generation)
         message = `Decision outcome unconfirmed; refresh trusted state before retrying. ${String(error)}`;
     }
-    // Keep submitted controls fenced until fresh runtime state arrives.
+    // Only a trusted reconciliation can rotate submitted controls and reload offers.
     if (captured === generation) options.invalidate();
   }
   return {
-    update(next: T | null, key: string, disabled: boolean) {
-      if (identity === key) {
+    update(next: T | null, key: string, disabled: boolean, reconciled = false) {
+      if (identity === key && !reconciled) {
         if (disabled) nodes.clear();
         return;
       }
@@ -93,24 +106,93 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
         },
       );
     },
-    render(columns: number, disabled: boolean) {
-      nodes.clear();
+    render(columns: number, disabled: boolean, section: "details" | "actions" = "details") {
+      if (section === "details") nodes.clear();
       if (target === null) return null;
       const offers = displayed;
-      const selected = offers?.offers.find((offer) => offer.id === selectedId);
+      const exact = offers?.offers.find((offer) => offer.id === offers.defaultOfferId);
       const workspace = offers?.offers.find(
         (offer) => offer.id === selectedId && offer.scope.kind === "workspace",
       );
       const all = offers?.offers.find((offer) => offer.scope.kind === "all-workspaces");
       const choose = (decision: GrantDecision, offer: SelectorOffer) => {
-        if (offer.highRisk && (decision === "always-all" || decision === "always-workspace")) {
+        if (offer.highRisk) {
           confirmation = { decision, offer };
           generation++;
           options.invalidate();
         } else void submit(decision, offer, false);
       };
+      if (section === "actions")
+        return (
+          <Stack
+            direction="column"
+            gap={0}
+            style={{ layout: { height: { kind: "cells", value: confirmation ? 4 : 1 } } }}
+          >
+            <Stack direction="row" gap={1} style={compact}>
+              {exact ? button("Deny", () => submit("deny", exact, false), disabled) : null}
+              {exact
+                ? button(
+                    "Allow Once — this operation only",
+                    () => submit("allow-once", exact, false),
+                    disabled,
+                    "once",
+                    "Allow Once",
+                  )
+                : null}
+              {button(
+                `Always allow for this Workspace — ${offers?.workspaceId ?? "unavailable"}`,
+                () => {
+                  if (workspace) choose("always-workspace", workspace);
+                },
+                disabled || !workspace || !!offers?.persistentUnavailableReason,
+                "workspace",
+                "Workspace",
+              )}
+              {button(
+                "Always Allow — this profile in all workspaces",
+                () => {
+                  if (all) choose("always-all", all);
+                },
+                disabled || !all || !!offers?.persistentUnavailableReason,
+                "all",
+                "Always",
+              )}
+            </Stack>
+            {confirmation ? (
+              <>
+                <Text
+                  text={`HIGH RISK · ${confirmation.offer.scope.kind} · ${confirmation.offer.risk}`}
+                />
+                <Stack direction="row" gap={1} style={compact}>
+                  {button(
+                    "Confirm high-risk persistent grant",
+                    async () => {
+                      const choice = confirmation;
+                      if (choice) await submit(choice.decision, choice.offer, true);
+                    },
+                    disabled,
+                    "confirm",
+                    "Confirm",
+                  )}
+                  {button(
+                    "Cancel persistent grant",
+                    () => {
+                      confirmation = null;
+                      generation++;
+                      options.invalidate();
+                    },
+                    disabled,
+                    "cancel",
+                    "Cancel",
+                  )}
+                </Stack>
+              </>
+            ) : null}
+          </Stack>
+        );
       return (
-        <Stack direction="column" gap={1}>
+        <Stack direction="column" gap={0}>
           {offers ? (
             <RichText
               columns={columns}
@@ -127,9 +209,9 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
             ? offers.offers
                 .filter((offer) => offer.scope.kind === "workspace")
                 .map((offer) => (
-                  <Stack direction="column">
+                  <Stack direction="column" gap={0}>
                     {button(
-                      `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""}`,
+                      `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${JSON.stringify(offer.selector)}`,
                       () => {
                         generation++;
                         selectedId = offer.id;
@@ -137,6 +219,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
                         options.invalidate();
                       },
                       disabled,
+                      offer.id,
                     )}
                     <RichText
                       columns={columns}
@@ -154,59 +237,8 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
           {offers?.persistentUnavailableReason ? (
             <Text text={`Persistent choices disabled: ${offers.persistentUnavailableReason}`} />
           ) : null}
-          {selected ? button("Deny", () => submit("deny", selected, false), disabled) : null}
-          {selected
-            ? button(
-                "Allow Once — this operation only",
-                () => submit("allow-once", selected, false),
-                disabled,
-              )
-            : null}
-          {button(
-            `Always allow for this Workspace — ${offers?.workspaceId ?? "unavailable"}`,
-            () => {
-              if (workspace) choose("always-workspace", workspace);
-            },
-            disabled || !workspace || !!offers?.persistentUnavailableReason,
-          )}
-          {!all ? (
+          {!all && offers ? (
             <Text text="Always Allow unavailable: runtime has not offered an exact all-workspaces selector." />
-          ) : (
-            button(
-              "Always Allow — this profile in all workspaces",
-              () => choose("always-all", all),
-              disabled || !!offers?.persistentUnavailableReason,
-            )
-          )}
-          {confirmation ? (
-            <Stack direction="column">
-              <RichText
-                columns={columns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    text: `HIGH RISK confirmation · ${confirmation.offer.scope.kind} · ${confirmation.offer.risk} · Future selector: ${JSON.stringify(confirmation.offer.selector)}`,
-                  },
-                ]}
-              />
-              {button(
-                "Confirm high-risk persistent grant",
-                async () => {
-                  const choice = confirmation;
-                  if (choice) await submit(choice.decision, choice.offer, true);
-                },
-                disabled,
-              )}
-              {button(
-                "Cancel persistent grant",
-                () => {
-                  confirmation = null;
-                  options.invalidate();
-                },
-                disabled,
-              )}
-            </Stack>
           ) : null}
           {message ? (
             <RichText columns={columns} wrap blocks={[{ kind: "paragraph", text: message }]} />

@@ -112,3 +112,48 @@ it("starter profile documents import as independent authority-free copies", asyn
     }
   }
 });
+
+it("starter review distinguishes requested permissions from confirmed local grants", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-starter-review-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connection = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(connection);
+    const owner = (await peer.openWorkspace()).runtime.profile.id;
+    for (const starter of ["General", "Review", "Planning"] as const) {
+      const created = await peer.createProfile(starter, starter);
+      expect(created.status).toBe("created");
+      if (created.status !== "created") throw new Error("starter creation failed");
+      const profileId = created.profile.id;
+      const offer = await peer.getStarterOffer(profileId);
+      expect(offer.starter).toBe(starter);
+      expect(offer.risk.length).toBeGreaterThan(0);
+      expect(offer.selectors.length).toBe(starter === "General" ? 2 : starter === "Review" ? 1 : 0);
+      expect((await peer.listProfileGrants(profileId)).grants).toEqual([]);
+      const confirmed = await peer.confirmStarter(offer);
+      expect(confirmed.grants.length).toBe(offer.selectors.length);
+      expect(confirmed.grants.every((grant) => grant.source === "starter")).toBe(true);
+      for (const grant of confirmed.grants) {
+        const displayed = await peer.listProfileGrants(profileId);
+        const revoked = await peer.revokeProfileGrant(displayed, grant);
+        expect(revoked.grants.find((row) => row.id === grant.id)?.status).toBe("revoked");
+      }
+      const skipped = await peer.createProfile(`Skipped ${starter}`, starter);
+      if (skipped.status !== "created") throw new Error("skipped starter creation failed");
+      await peer.getStarterOffer(skipped.profile.id);
+      expect((await peer.listProfileGrants(skipped.profile.id)).grants).toEqual([]);
+    }
+    expect((await peer.openWorkspace()).runtime.profile.id).toBe(owner);
+  } finally {
+    await connection.close();
+    await application.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

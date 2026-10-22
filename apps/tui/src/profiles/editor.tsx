@@ -82,6 +82,7 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
+import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -110,6 +111,8 @@ export interface ProfileEditorPeer {
   listProfileGrants?: RemoteProfilePeer["listProfileGrants"];
   revokeProfileGrant?: RemoteProfilePeer["revokeProfileGrant"];
   migrateLegacyCommandGrant?: RemoteProfilePeer["migrateLegacyCommandGrant"];
+  getStarterOffer?: RemoteProfilePeer["getStarterOffer"];
+  confirmStarter?: RemoteProfilePeer["confirmStarter"];
   openDraft(profileId: string): void;
   loadDraft?(profileId: string): Promise<ResolvedProfile>;
   resolveDraft(profileId: string): ResolvedProfile;
@@ -204,7 +207,10 @@ export interface ProfileEditorPeer {
   revertAppearanceTheme?(profileId: string): boolean | Promise<boolean>;
   discardDraft(profileId: string): boolean | Promise<boolean>;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
-  createProfile(displayName: string): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
+  createProfile(
+    displayName: string,
+    starter?: Starter,
+  ): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
   deleteProfile?(
     profileId: string,
   ): void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
@@ -645,6 +651,9 @@ export function createProfileEditor(
   }
   const draftName = new TextInputController({ maxLength: 120 });
   const profileName = new TextInputController({ maxLength: 120 });
+  let starterOffer: StarterOffer | null = null;
+  let starterStatus = "";
+  let starterPending = false;
   const instructionsText = new TextInputController({ multiline: true });
   const appearanceSourceId = new TextInputController();
   const authReferencesSourceId = new TextInputController();
@@ -2068,6 +2077,52 @@ export function createProfileEditor(
                   placeholder="Profile name"
                   {...compactInputProps}
                 />
+                {peer.getStarterOffer && peer.confirmStarter ? (
+                  <Stack direction="column" gap={0}>
+                    <Text text="Starters request permissions; no local grants exist until you confirm setup." />
+                    {(["General", "Review", "Planning"] as const).map((starter) => (
+                      <Button
+                        id={profileActionId(`profile.starter.${starter}`)}
+                        commandId={`profile.starter.${starter}`}
+                        label={`Create ${starter} starter`}
+                        disabled={!canWrite || saving || starterPending}
+                      >
+                        Create {starter} starter
+                      </Button>
+                    ))}
+                    {starterOffer?.profileId === identity.id ? (
+                      <>
+                        <RichText
+                          columns={Math.max(1, columns - 6)}
+                          wrap
+                          blocks={[
+                            {
+                              kind: "paragraph",
+                              text: `Starter ${starterOffer.starter} · Requested: ${JSON.stringify(starterOffer.selectors)} · Risk: ${starterOffer.risk} · Effective local grants: none until explicit confirmation.`,
+                            },
+                          ]}
+                        />
+                        <Button
+                          id={profileActionId("profile.starter.confirm")}
+                          commandId="profile.starter.confirm"
+                          label="Confirm starter grants"
+                          disabled={starterPending}
+                        >
+                          Confirm starter grants
+                        </Button>
+                        <Button
+                          id={profileActionId("profile.starter.skip")}
+                          commandId="profile.starter.skip"
+                          label="Skip starter grants"
+                          disabled={starterPending}
+                        >
+                          Skip — create no grants
+                        </Button>
+                      </>
+                    ) : null}
+                    {starterStatus ? <Text text={starterStatus} /> : null}
+                  </Stack>
+                ) : null}
                 <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                   <Button
                     label="Create profile"
@@ -3775,6 +3830,7 @@ export function createProfileEditor(
       | ProfileDraftCopyResult
       | Promise<ProfileDraftCreateResult>
       | Promise<ProfileDraftCopyResult>,
+    starter?: Starter,
   ): Promise<void> {
     if (saving || disposed || closed || !isConnected()) return Promise.resolve();
     if (editorMutationBlocked()) return;
@@ -3839,6 +3895,17 @@ export function createProfileEditor(
             : "Saved as copy";
         if (snapshot) onProfileSelected?.(snapshot);
         await loadProfile(status);
+        starterOffer = null;
+        starterStatus = "";
+        if (starter && peer.getStarterOffer) {
+          try {
+            const offer = await peer.getStarterOffer(next.id);
+            if (!disposed && identity.id === next.id) starterOffer = offer;
+          } catch (error) {
+            if (!disposed && identity.id === next.id)
+              starterStatus = `Starter setup unavailable; no grants confirmed: ${String(error)}`;
+          }
+        }
         refresh();
         return;
       }
@@ -4548,6 +4615,49 @@ export function createProfileEditor(
   }
 
   const settingsActions: Record<string, SettingsAction> = {
+    ...Object.fromEntries(
+      (["General", "Review", "Planning"] as const).map((starter) => [
+        `profile.starter.${starter}`,
+        () =>
+          createOrCopy(
+            identity.id,
+            selectionRevision,
+            "create",
+            () => peer.createProfile(profileName.snapshot.value || starter, starter),
+            starter,
+          ),
+      ]),
+    ),
+    "profile.starter.skip": () => {
+      if (starterPending) return;
+      starterOffer = null;
+      starterStatus = "Starter setup skipped · no local grants created.";
+      selectionRevision++;
+      refresh();
+    },
+    "profile.starter.confirm": async () => {
+      const offer = starterOffer;
+      const revision = selectionRevision;
+      if (!offer || offer.profileId !== identity.id || starterPending || !peer.confirmStarter)
+        return;
+      starterPending = true;
+      refresh();
+      try {
+        const confirmedGrants = await peer.confirmStarter(offer);
+        if (disposed || identity.id !== offer.profileId || revision !== selectionRevision) return;
+        starterOffer = null;
+        starterStatus = `Runtime confirmed starter setup · Effective local grants: ${confirmedGrants.grants.filter((grant) => grant.status === "active").length}. Review and revoke in Permissions → Grants.`;
+      } catch (error) {
+        if (!disposed && identity.id === offer.profileId && revision === selectionRevision) {
+          starterOffer = null;
+          starterStatus = `Starter setup outcome unconfirmed; inspect Permissions → Grants before further setup: ${String(error)}`;
+        }
+      } finally {
+        starterPending = false;
+        selectionRevision++;
+        refresh();
+      }
+    },
     "profile.instructions.preview": () => previewActions.previewInstructions(),
     "profile.instructions.preview.close": () => previewActions.closeInstructionPreview(),
     "profile.instructions.preview.scroll": (input) =>

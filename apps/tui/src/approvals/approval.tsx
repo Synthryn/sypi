@@ -450,7 +450,9 @@ export function createFileApprovalView(
               Deny {decisionOperationLabel}
             </Button>
           </Stack>
-        ) : null;
+        ) : (
+          (consent?.render(textColumns, decisionPending, "actions") ?? null)
+        );
       if (compact) {
         return (
           <Stack
@@ -588,11 +590,13 @@ export function createFileApprovalView(
           pendingScroll = null;
         }
       }
+      const reconciled = state.pendingDecision && !next.pendingDecision;
       state = next;
       consent?.update(
         currentDecisionTarget,
         JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
         next.pendingDecision,
+        reconciled,
       );
       appSource.updateState((revision) => revision + 1);
     },

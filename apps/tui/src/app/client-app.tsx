@@ -96,7 +96,10 @@ import {
   type RemoteProfilePeer,
   type RemoteWorkspaceSnapshot,
   type DisplayedGrantChoice,
+  parseMcpApprovalPending,
+  type McpApproval,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -148,6 +151,7 @@ export interface ClientWorkspaceOptions {
   readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession"> &
     Partial<Pick<RemoteProfilePeer, "getApprovalOffers">>;
+  readonly mcpPeer?: Pick<RemoteProfilePeer, "getMcpApprovalOffers" | "decideMcpApproval">;
   readonly commandPeer?: Pick<
     RemoteProfilePeer,
     "decideCommandApproval" | "setCommandApprovalMode" | "revokeCommandGrant"
@@ -747,6 +751,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   // Set when a pending approval pulled the workspace away from another view.
   let returnToSessionWhenSettled = false;
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
+  let mcpApproval: McpApproval | null = null;
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
     unknownDrafts: new Set(),
@@ -1285,7 +1290,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   !sameFileApprovalTarget(approval, target)
                 )
                   throw new Error("Displayed approval changed");
-                await peer.decideApproval(target, decision, choice);
+                try {
+                  await peer.decideApproval(target, decision, choice);
+                } catch (error) {
+                  if (!disposed && sameFileApprovalTarget(approval, target)) {
+                    approvalOutcomeUnknown = target;
+                    approvalPending = true;
+                    refreshApprovalView();
+                    options.requestResync("file-approval-decision-outcome-unknown");
+                  }
+                  throw error;
+                }
                 if (sameFileApprovalTarget(approval, target))
                   setApproval(null, "Runtime accepted the displayed consent choice");
               },
@@ -1296,6 +1311,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
   );
   const unsubscribeApproval = approvalView.source.subscribe(invalidate);
+  const mcpApprovalView = options.mcpPeer
+    ? createMcpApprovalView(options.mcpPeer, () => {
+        mcpApproval = null;
+        mcpApprovalView?.update(null);
+        returnToSessionIfSettled();
+        invalidate();
+      })
+    : null;
+  const unsubscribeMcpApproval = mcpApprovalView?.source.subscribe(invalidate);
   const commandApprovalView = createCommandApprovalView(
     {
       approval: commandApproval,
@@ -1326,7 +1350,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   !sameCommandDecisionTarget(target)
                 )
                   throw new Error("Displayed command changed");
-                await peer.decideCommandApproval(target, decision, choice);
+                try {
+                  await peer.decideCommandApproval(target, decision, choice);
+                } catch (error) {
+                  if (!disposed && sameCommandDecisionTarget(target)) {
+                    commandRecoveryTarget = { kind: "decision", target };
+                    options.requestCommandResync?.("command-decision-outcome-unknown");
+                  }
+                  throw error;
+                }
                 if (sameCommandDecisionTarget(target))
                   setCommandApproval(null, "Runtime accepted the displayed consent choice");
               },
@@ -2733,6 +2765,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           !retainedWorkspaceNodeIds.has(context.nodeId) ||
           (commandId.startsWith("profile.") &&
             !commandId.startsWith("profile.settings.") &&
+            !commandId.startsWith("profile.grants.") &&
             !currentProfileInput(instance, commandId, context)) ||
           identity !==
             JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
@@ -3084,7 +3117,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function returnToSessionIfSettled(): void {
-    if (!returnToSessionWhenSettled || approval || commandApproval || commandResult) return;
+    if (!returnToSessionWhenSettled || approval || commandApproval || commandResult || mcpApproval)
+      return;
     returnToSessionWhenSettled = false;
     if (view === "approval") view = "session";
   }
@@ -3529,7 +3563,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                         commandApprovalView.source.getSnapshot(),
                         renderContext,
                       )
-                    : approvalView.source.render(approvalView.source.getSnapshot(), renderContext)}
+                    : mcpApproval && mcpApprovalView
+                      ? mcpApprovalView.source.render(
+                          mcpApprovalView.source.getSnapshot(),
+                          renderContext,
+                        )
+                      : approvalView.source.render(
+                          approvalView.source.getSnapshot(),
+                          renderContext,
+                        )}
                 {contributionStatus ? <Text text={contributionStatus} /> : null}
               </Stack>
             );
@@ -3961,6 +4003,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       shell.dispose();
       unsubscribeApproval();
       approvalView.dispose();
+      unsubscribeMcpApproval?.();
+      mcpApprovalView?.dispose();
       unsubscribeCommandApproval();
       commandApprovalView.dispose();
     },
@@ -4162,6 +4206,23 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
     "profile.select.close": () => {
       if (!disposed) editor.closeProfileOptions();
+    },
+    "consent.activate": (context?: UIActionContext) => {
+      if (
+        disposed ||
+        !context ||
+        view !== "approval" ||
+        !transportAvailable ||
+        context.commandId !== "consent.activate" ||
+        (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
+        !retainedWorkspaceNodeIds.has(context.nodeId)
+      )
+        return;
+      if (mcpApproval && mcpApprovalView)
+        return mcpApprovalView.actions["consent.activate"](context);
+      return commandApprovalViewSelected
+        ? commandApprovalView.actions["consent.activate"]?.(context)
+        : approvalView.actions["consent.activate"]?.(context);
     },
     "approval.approve": (context?: UIActionContext) =>
       !disposed && context ? approvalView.actions["approval.approve"](context) : undefined,
@@ -4452,6 +4513,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       } else if (envelope.method === "runtime.approval.pending") {
         const next = approvalProjection(params);
         if (!next) return;
+        if (mcpApproval) return;
         showApprovalForPending();
         commandApprovalViewSelected = false;
         setApproval(
@@ -4467,9 +4529,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         if (!next) return;
+        if (mcpApproval) return;
         showApprovalForPending();
         commandApprovalViewSelected = true;
         setCommandApproval(next, "User decision required for this exact command");
+      } else if (envelope.method === "runtime.mcp.approval.pending") {
+        if (!mcpApprovalView || !transportAvailable) return;
+        let next: McpApproval;
+        try {
+          next = parseMcpApprovalPending(params);
+        } catch {
+          return;
+        }
+        if (!activeStop || !sameExecution(next.execution, activeStop.execution)) return;
+        if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) return;
+        mcpApproval = next;
+        mcpApprovalView.update(next);
+        commandApprovalViewSelected = false;
+        showApprovalForPending();
       } else if (envelope.method === "runtime.command.stop.state") {
         const previous = commandActiveStop;
         let next: RemoteActiveStopTarget | undefined;

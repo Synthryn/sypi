@@ -1240,9 +1240,9 @@ void test("four command choices retain mode warnings and explicit all workspace 
       "Select Always ask (default) mode",
       "Select Auto-approve mode",
       "Select Approve all (danger) mode",
-      "Granularity: exact (selected)",
-      "Granularity: positions",
-      "Granularity: program-in-folder",
+      `Granularity: exact (selected) · ${JSON.stringify({ ...base, mode: "exact", argv: [] })}`,
+      `Granularity: positions · ${JSON.stringify({ ...base, mode: "positions", argv: [] })}`,
+      `Granularity: program-in-folder · ${JSON.stringify({ ...base, mode: "program-in-folder" })}`,
       "Deny",
       "Allow Once — this operation only",
     ])
