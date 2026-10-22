@@ -1,0 +1,171 @@
+import { expect, it } from "vitest";
+import {
+  matchesGrant,
+  validateGrantSelector,
+  type GrantRecord,
+  type GrantSelector,
+  type GrantOperation,
+  type GrantScope,
+} from "./grants.ts";
+
+function record(
+  selector: GrantSelector,
+  scope: GrantScope = { kind: "workspace", workspaceId: "w1" },
+): GrantRecord {
+  return {
+    id: "g",
+    schemaVersion: 1,
+    profileId: "p1",
+    scope,
+    family: selector.family,
+    selector,
+    status: "active",
+    revision: 1,
+    createdByConsentId: "c",
+    createdAt: "2026-10-22",
+  };
+}
+
+it("grant selectors match only their profile workspace family and exact admitted operation", () => {
+  const workspace: GrantScope = { kind: "workspace", workspaceId: "w1" };
+  const all: GrantScope = { kind: "all-workspaces" };
+  const match = (
+    selector: GrantSelector,
+    operation: GrantOperation,
+    scope: GrantScope = workspace,
+  ) => matchesGrant(record(selector, scope), "p1", "w1", operation);
+  const file: GrantSelector = {
+    family: "file",
+    operations: ["read", "edit"],
+    resource: { kind: "glob", path: "src/**/a?.*" },
+  };
+  const read: GrantOperation = { family: "file", operation: "read", path: "src/ab.ts" };
+  expect(match(file, read)).toBe(true);
+  expect(match(file, { ...read, path: "src/deep/ab.ts", operation: "edit" })).toBe(true);
+  for (const path of [
+    "/src/ab.ts",
+    "src/../ab.ts",
+    "src//ab.ts",
+    "src/./ab.ts",
+    "src\\ab.ts",
+    "other/ab.ts",
+    "src/abc.ts",
+  ])
+    expect(match(file, { ...read, path })).toBe(false);
+  expect(match(file, { ...read, operation: "write" })).toBe(false);
+  for (const path of ["../**", "/**", "src/**x", "src/{a,b}", "src/[ab]", "src//**"])
+    expect(() =>
+      validateGrantSelector({ ...file, resource: { kind: "glob", path } }, workspace),
+    ).toThrow("invalid grant authority record");
+  expect(() => validateGrantSelector(file, all)).toThrow("invalid grant authority record");
+  const exactFile: GrantSelector = { ...file, resource: { kind: "exact", path: "src/ab.ts" } };
+  expect(matchesGrant(record(exactFile, all), "p1", "other", read)).toBe(true);
+  expect(matchesGrant(record(file), "p2", "w1", read)).toBe(false);
+  expect(matchesGrant(record(file), "p1", "w2", read)).toBe(false);
+  expect(matchesGrant({ ...record(file), status: "revoked" }, "p1", "w1", read)).toBe(false);
+
+  const command = {
+    family: "command",
+    executable: "/usr/bin/tool",
+    cwd: { kind: "exact", path: "." },
+    environmentDigest: "env:1",
+    mode: "exact",
+    argv: ["test", "src/a.ts"],
+  } as const;
+  const run: GrantOperation = {
+    family: "command",
+    executable: command.executable,
+    cwd: ".",
+    environmentDigest: command.environmentDigest,
+    argv: command.argv,
+  };
+  expect(match(command, run)).toBe(true);
+  expect(match(command, run, all)).toBe(true);
+  for (const changed of [
+    { argv: ["test", "src/b.ts"] },
+    { argv: ["test", "src/a.ts", "--extra"] },
+    { environmentDigest: "env:2" },
+    { executable: "/usr/bin/other" },
+    { cwd: "src" },
+  ])
+    expect(match(command, { ...run, ...changed })).toBe(false);
+  const positions: GrantSelector = {
+    ...command,
+    mode: "positions",
+    argv: [
+      { kind: "enum", values: ["test", "check"] },
+      { kind: "workspace-path", pattern: { kind: "glob", path: "src/*.ts" } },
+    ],
+  };
+  expect(match(positions, { ...run, argv: ["check", "src/b.ts"] })).toBe(true);
+  for (const argv of [
+    ["remove", "src/a.ts"],
+    ["check", "../a.ts"],
+    ["check", "/src/a.ts"],
+    ["check", "src/a.ts", "extra"],
+    ["check"],
+  ])
+    expect(match(positions, { ...run, argv })).toBe(false);
+  const literal: GrantSelector = { ...positions, argv: [{ kind: "literal", value: "--safe" }] };
+  expect(match(literal, { ...run, argv: ["--safe"] })).toBe(true);
+  expect(match(literal, { ...run, argv: ["--unsafe"] })).toBe(false);
+  const broad: GrantSelector = {
+    family: "command",
+    executable: command.executable,
+    cwd: { kind: "glob", path: "src/**" },
+    environmentDigest: command.environmentDigest,
+    mode: "program-in-folder",
+  };
+  expect(match(broad, { ...run, cwd: "src/deep", argv: ["anything"] })).toBe(true);
+  expect(match(broad, { ...run, cwd: "other" })).toBe(false);
+  expect(match(broad, { ...run, cwd: "src", environmentDigest: "other" })).toBe(false);
+  for (const selector of [
+    positions,
+    broad,
+    { ...command, cwd: { kind: "glob", path: "src/**" } } as GrantSelector,
+  ])
+    expect(() => validateGrantSelector(selector, all)).toThrow("invalid grant authority record");
+  expect(match(file, run)).toBe(false);
+
+  const plugin: GrantSelector = {
+    family: "plugin",
+    origin: "registry",
+    packageId: "pkg",
+    digest: "sha256:1",
+    capability: "network.request",
+    namespace: "state",
+    targetId: "target",
+    destinationId: "dest",
+    revision: "1",
+  };
+  expect(match(plugin, plugin, all)).toBe(true);
+  for (const change of [
+    { digest: "sha256:2" },
+    { destinationId: "other" },
+    { revision: "2" },
+    { origin: "other" },
+    { packageId: "other" },
+    { capability: "state.write" },
+    { namespace: "other" },
+    { targetId: "other" },
+  ])
+    expect(match(plugin, { ...plugin, ...change })).toBe(false);
+  const mcp: GrantSelector = {
+    family: "mcp",
+    serverIdentity: "server-config-account:1",
+    tool: "lookup",
+    schemaBinding: "schema:1",
+    argumentsDigest: "args:1",
+  };
+  expect(match(mcp, mcp, all)).toBe(true);
+  for (const change of [
+    { serverIdentity: "server:2" },
+    { tool: "other" },
+    { schemaBinding: "schema:2" },
+    { argumentsDigest: "args:2" },
+  ])
+    expect(match(mcp, { ...mcp, ...change })).toBe(false);
+  expect(() => validateGrantSelector({ ...mcp, extra: true } as GrantSelector, workspace)).toThrow(
+    "invalid grant authority record",
+  );
+});

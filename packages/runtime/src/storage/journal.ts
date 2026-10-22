@@ -1,3 +1,4 @@
+import type { GrantStore, AuthoritySnapshot, ConsentReceipt } from "../permissions/grants.ts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { isAbsolute, resolve } from "node:path";
@@ -894,6 +895,7 @@ function checkedJournalSubmissionPageRead(
  */
 export async function openJournal(databasePath: string): Promise<
   QueueJournal & {
+    readonly grants: GrantStore;
     /** Owner-only read across client instances within the exact runtime/history/session. */
     readUserSubmission(
       identity: EventHistoryIdentity,
@@ -1091,6 +1093,20 @@ export async function openJournal(databasePath: string): Promise<
     },
   };
   return {
+    grants: {
+      read: (profileId) =>
+        request<AuthoritySnapshot>({ type: "grant-store", command: { kind: "read", profileId } }),
+      offer: (offer) => request<void>({ type: "grant-store", command: { kind: "offer", offer } }),
+      resolve: (offer, choice, createdAt) =>
+        request<ConsentReceipt>({
+          type: "grant-store",
+          command: { kind: "resolve", offer, choice, createdAt },
+        }),
+      revoke: (input) =>
+        request<AuthoritySnapshot>({ type: "grant-store", command: { kind: "revoke", ...input } }),
+      recordLegacy: (profileId, source) =>
+        request<void>({ type: "grant-store", command: { kind: "legacy", profileId, source } }),
+    },
     build,
     conversation,
     pageConversationAdmissions: async (identity, clientId, cursor) => {

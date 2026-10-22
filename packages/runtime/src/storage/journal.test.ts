@@ -1,3 +1,4 @@
+import { GRANT_TABLES, type ConsentOffer } from "../permissions/grants.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -951,14 +952,16 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
             : {
                 ...table,
                 rows: table.rows.map((row) =>
-                  row["key"] === "format" ? { ...row, value: "journal-candidate-v3-queue" } : row,
+                  row["key"] === "format"
+                    ? { ...row, value: "journal-candidate-v4-authority" }
+                    : row,
                 ),
               },
         ),
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v3-queue" });
+      ).toMatchObject({ value: "journal-candidate-v4-authority" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -973,7 +976,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
-      ).toHaveLength(schema.length + 4);
+      ).toHaveLength(schema.length + 4 + GRANT_TABLES.length);
       expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
         expect.objectContaining({ name: index, unique: 0 }),
       );
@@ -983,6 +986,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
         .prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
         .all() as { name: string }[];
       expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
+        ...GRANT_TABLES.toSorted().map((name) => ({ name })),
         { name: "journal_approvals_v3" },
         { name: "journal_queue_events_v3" },
         { name: "journal_queue_v3" },
@@ -1263,6 +1267,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
     await journal.close();
     const database = new QueueDatabase(path);
     try {
+      for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(
         "DROP TABLE journal_approvals_v3; DROP TABLE journal_queue_events_v3; DROP TABLE journal_queue_v3; UPDATE journal_meta SET value = 'journal-candidate-v2-indexed' WHERE key = 'format'",
       );
@@ -1388,4 +1393,169 @@ it("removed never-started admission does not block later request cuts", async ()
       }),
     ).rejects.toBeInstanceOf(JournalConflictError);
   });
+});
+
+it("grant consent and revocation survive reopen without replay or downgrade", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-authority-"));
+  const path = join(root, "journal.sqlite");
+  let journal = await openJournal(path);
+  try {
+    const initial = await journal.grants.read("profile");
+    const offer: ConsentOffer = {
+      approvalId: "a1",
+      consentId: "c1",
+      profileId: "profile",
+      workspaceId: "workspace",
+      incarnation: initial.incarnation,
+      expectedEpoch: 0,
+      userOrigin: "authenticated-user",
+      executionId: "execution",
+      configRevision: "config:1",
+      operationDigest: "operation:1",
+      riskRevision: "risk:1",
+      scope: { kind: "workspace", workspaceId: "workspace" },
+      selector: {
+        family: "file",
+        operations: ["read"],
+        resource: { kind: "exact", path: "src/a.ts" },
+      },
+      grantId: "grant:1",
+      highRiskConfirmed: false,
+    };
+    await expect(journal.grants.resolve(offer, "workspace", "now")).rejects.toThrow("conflict");
+    await journal.grants.offer(offer);
+    await journal.close();
+    journal = await openJournal(path);
+    const injector = new QueueDatabase(path);
+    // Inject failure after grant insertion but before the consent transaction commits.
+    injector.exec(
+      `CREATE TRIGGER fail_consent BEFORE INSERT ON authority_consents_v4 BEGIN SELECT RAISE(ABORT, 'injected consent failure'); END`,
+    );
+    await expect(journal.grants.resolve(offer, "workspace", "now")).rejects.toThrow(
+      "injected consent failure",
+    );
+    expect(await journal.grants.read("profile")).toEqual(initial);
+    injector.exec("DROP TRIGGER fail_consent");
+    injector.close();
+    const receipt = await journal.grants.resolve(offer, "workspace", "now");
+    expect(receipt).toMatchObject({ epoch: 1, grant: { status: "active", revision: 1 } });
+    expect(await journal.grants.resolve(offer, "workspace", "later")).toEqual(receipt);
+    await expect(journal.grants.resolve(offer, "deny", "now")).rejects.toThrow("conflict");
+    await expect(
+      journal.grants.resolve({ ...offer, operationDigest: "changed" }, "workspace", "now"),
+    ).rejects.toThrow("conflict");
+    const pending = {
+      ...offer,
+      approvalId: "a2",
+      consentId: "c2",
+      grantId: "g2",
+      expectedEpoch: 1,
+    };
+    await journal.grants.offer(pending);
+    await journal.grants.recordLegacy("profile", {
+      sourceId: "config:command:1",
+      executable: "/usr/bin/tool",
+      directory: ".",
+      requireUserApproval: true,
+      status: "revoked",
+    });
+    await journal.grants.revoke({
+      profileId: "profile",
+      incarnation: initial.incarnation,
+      expectedEpoch: 1,
+      grantId: "grant:1",
+      expectedRevision: 1,
+      revokedAt: "revoked",
+    });
+    await journal.close();
+    journal = await openJournal(path);
+    expect(await journal.grants.read("profile")).toMatchObject({
+      incarnation: initial.incarnation,
+      epoch: 2,
+      grants: [{ status: "revoked", revision: 2, revokedAt: "revoked" }],
+      legacySources: [{ status: "revoked" }],
+    });
+    expect(await journal.grants.read("copied-profile")).toMatchObject({
+      epoch: 0,
+      grants: [],
+      legacySources: [],
+    });
+    expect(await journal.grants.resolve(offer, "workspace", "again")).toEqual(receipt);
+    expect((await journal.grants.read("profile")).grants[0]?.status).toBe("revoked");
+    await expect(journal.grants.resolve(pending, "workspace", "now")).rejects.toThrow("conflict");
+    await expect(
+      journal.grants.recordLegacy("profile", {
+        sourceId: "config:command:1",
+        executable: "/usr/bin/tool",
+        directory: ".",
+        requireUserApproval: true,
+        status: "configured",
+      }),
+    ).rejects.toThrow("conflict");
+    for (const choice of ["once", "deny"] as const) {
+      const transient = { ...offer, approvalId: choice, consentId: choice, expectedEpoch: 2 };
+      await journal.grants.offer(transient);
+      expect(await journal.grants.resolve(transient, choice, "now")).toMatchObject({
+        choice,
+        epoch: 2,
+      });
+    }
+    expect((await journal.grants.read("profile")).grants).toHaveLength(1);
+    await journal.close();
+    journal = await openJournal(path);
+    expect(
+      await journal.grants.resolve(
+        { ...offer, approvalId: "once", consentId: "once", expectedEpoch: 2 },
+        "once",
+        "later",
+      ),
+    ).toMatchObject({ choice: "once", createdAt: "now", epoch: 2 });
+    const globalOffer: ConsentOffer = {
+      ...offer,
+      approvalId: "global",
+      consentId: "global",
+      grantId: "global",
+      profileId: "global-profile",
+      scope: { kind: "all-workspaces" },
+    };
+    await expect(journal.grants.offer(globalOffer)).rejects.toThrow(
+      "invalid grant authority record",
+    );
+    globalOffer.highRiskConfirmed = true;
+    await journal.grants.offer(globalOffer);
+    await expect(journal.grants.resolve(globalOffer, "workspace", "now")).rejects.toThrow(
+      "conflict",
+    );
+    expect(await journal.grants.resolve(globalOffer, "all-workspaces", "now")).toMatchObject({
+      epoch: 1,
+      grant: { profileId: "global-profile", scope: { kind: "all-workspaces" } },
+    });
+    const stale = {
+      ...globalOffer,
+      approvalId: "stale",
+      incarnation: "old-owner",
+      expectedEpoch: 1,
+    };
+    await expect(journal.grants.offer(stale)).rejects.toThrow("conflict");
+    await journal.close();
+    const legacy = new QueueDatabase(path);
+    for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
+    legacy.exec(
+      "UPDATE journal_meta SET value = 'journal-candidate-v3-queue' WHERE key = 'format'",
+    );
+    legacy.close();
+    journal = await openJournal(path);
+    expect(await journal.grants.read("profile")).toMatchObject({ epoch: 0, grants: [] });
+    await journal.close();
+    expect(() => assertJournalSchemaVersion("journal-candidate-v4-authority", 3)).toThrow(
+      "refusing downgrade",
+    );
+    const newer = new QueueDatabase(path);
+    newer.exec("UPDATE journal_meta SET value = 'journal-candidate-v5' WHERE key = 'format'");
+    newer.close();
+    await expect(openJournal(path)).rejects.toThrow("refusing downgrade");
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

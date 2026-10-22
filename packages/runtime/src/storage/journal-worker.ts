@@ -1,3 +1,9 @@
+import {
+  applyGrantCommand,
+  createGrantSchema,
+  GRANT_TABLES,
+  type GrantStoreCommand,
+} from "../permissions/grants.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts.ts";
 import type { SkillSettingsSnapshot } from "../skills/settings.ts";
 import { parentPort, workerData } from "node:worker_threads";
@@ -28,10 +34,11 @@ const SQLITE_SOURCE_ID =
 const FORMAT = "journal-candidate-v1";
 const INDEXED_FORMAT = "journal-candidate-v2-indexed";
 const QUEUE_FORMAT = "journal-candidate-v3-queue";
+const AUTHORITY_FORMAT = "journal-candidate-v4-authority";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 3;
+const JOURNAL_SCHEMA_VERSION = 4;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -40,7 +47,15 @@ export function assertJournalSchemaVersion(
   supported = JOURNAL_SCHEMA_VERSION,
 ): number {
   const version =
-    format === FORMAT ? 1 : format === INDEXED_FORMAT ? 2 : format === QUEUE_FORMAT ? 3 : undefined;
+    format === FORMAT
+      ? 1
+      : format === INDEXED_FORMAT
+        ? 2
+        : format === QUEUE_FORMAT
+          ? 3
+          : format === AUTHORITY_FORMAT
+            ? 4
+            : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -54,13 +69,14 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 3) return;
+    if (version === 4) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
       length(admission_sequence) DESC, admission_sequence DESC
     )`);
-    database.exec(`
+    if (version < 3) {
+      database.exec(`
       CREATE TABLE journal_queue_v3 (
         admission_sequence TEXT PRIMARY KEY,
         enqueue_json TEXT NOT NULL,
@@ -85,7 +101,9 @@ export function upgradeJournalSchema(database: Database): void {
         FOREIGN KEY(admission_sequence) REFERENCES journal_events(sequence)
       ) STRICT;
     `);
-    database.exec(`UPDATE journal_meta SET value = '${QUEUE_FORMAT}' WHERE key = 'format'`);
+    }
+    createGrantSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${AUTHORITY_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -268,6 +286,7 @@ export interface JournalTransition {
 }
 
 export type JournalCommand =
+  | { readonly type: "grant-store"; readonly command: GrantStoreCommand }
   | {
       readonly type: "latest-admission";
       readonly identity: EventHistoryIdentity;
@@ -2535,6 +2554,14 @@ async function openDatabase(
       "journal_queue_events_v3",
       "journal_approvals_v3",
     ]);
+    const authoritySchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+      ...GRANT_TABLES,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2590,7 +2617,13 @@ async function openDatabase(
       });
       transaction(database, () => createConversationSchema(database));
     } else {
-      if (!baseSchema && !currentConversationSchema && !indexedSchema && !queueSchema) {
+      if (
+        !baseSchema &&
+        !currentConversationSchema &&
+        !indexedSchema &&
+        !queueSchema &&
+        !authoritySchema
+      ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
         );
@@ -2601,7 +2634,11 @@ async function openDatabase(
       }[];
       const values = new Map(meta.map(({ key, value }) => [key, value]));
       schemaVersion = assertJournalSchemaVersion(values.get("format"));
-      if ((schemaVersion === 2) !== indexedSchema || (schemaVersion === 3) !== queueSchema)
+      if (
+        (schemaVersion === 2) !== indexedSchema ||
+        (schemaVersion === 3) !== queueSchema ||
+        (schemaVersion === 4) !== authoritySchema
+      )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
       if (!lastSequence || !validSequence(lastSequence)) {
@@ -2611,7 +2648,7 @@ async function openDatabase(
       }
       const lastEvent = database
         .prepare(
-          schemaVersion === 3
+          schemaVersion >= 3
             ? "SELECT sequence FROM (SELECT sequence FROM journal_events UNION ALL SELECT sequence FROM journal_queue_events_v3 UNION ALL SELECT sequence FROM journal_approvals_v3) ORDER BY length(sequence) DESC, sequence DESC LIMIT 1"
             : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
         )
@@ -2670,6 +2707,9 @@ async function startWorker(databasePath: string): Promise<void> {
       try {
         let value: unknown;
         switch (message.type) {
+          case "grant-store":
+            value = transaction(database, () => applyGrantCommand(database, message.command));
+            break;
           case "session-filter-page":
             value = pageFilteredSessions(
               database,
