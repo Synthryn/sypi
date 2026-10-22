@@ -157,6 +157,15 @@ export async function preflightCompaction(input: {
     });
   publish("ready", "Request-bound local estimate; unknown model limits remain usable.");
   if (capacity.trigger === "none") return input.body;
+  const staged = await journal.compaction.latest(scope);
+  if (
+    staged?.plan.boundary === "next-run" &&
+    staged.plan.scope.submissionId === scope.submissionId
+  ) {
+    publish("committed", "Checkpoint already staged for the next run; current request unchanged.");
+    if (capacity.trigger === "warning") return input.body;
+    throw new ContextBlockedError("context blocked until next run");
+  }
   const newestUser = cut.records.findLast((record) => record.kind === "user-message");
   const removed = cut.records.filter((record) => record !== newestUser);
   if (removed.length === 0 && capacity.trigger === "warning") return input.body;

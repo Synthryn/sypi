@@ -1,6 +1,5 @@
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
-import { isDeepStrictEqual } from "node:util";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   bindCompactionHost,
@@ -132,7 +131,11 @@ export function createContextControl(input: {
       if (target === null || typeof target !== "object" || Array.isArray(target))
         throw new TypeError("invalid context decision target");
       const entry = pending.get(String(Reflect.get(target, "planId")));
-      if (!entry || !isDeepStrictEqual(entry.target, target))
+      if (
+        !entry ||
+        Object.keys(target).length !== 4 ||
+        !Object.entries(entry.target).every(([key, value]) => Reflect.get(target, key) === value)
+      )
         throw new Error("context consent is stale or does not match the admitted request");
       if (
         choice !== "once" &&

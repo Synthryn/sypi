@@ -2186,6 +2186,7 @@ export function createRemoteProfilePeer(
             "pluginConfiguration",
             "instructions",
             "skills",
+            "context",
           ].includes(String(section)),
       ) ||
       (guard !== null &&
