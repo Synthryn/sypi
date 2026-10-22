@@ -23,7 +23,11 @@ function manifestDeclares(
           : descriptor.kind === "layout"
             ? manifest.ui.layouts
             : undefined;
-  if (reviewed) return reviewed.some((item) => isDeepStrictEqual(item, descriptor));
+  if (reviewed) {
+    // Wire objects have null prototypes; compare their data with the stored manifest.
+    const data = structuredClone(descriptor);
+    return reviewed.some((item) => isDeepStrictEqual(item, data));
+  }
   if (descriptor.kind === "command")
     return manifest.commands.some(
       (command) =>

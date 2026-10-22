@@ -91,7 +91,7 @@ if (mode === "runtime-parent") {
   const request = (method, params) =>
     new Promise((resolve, reject) => {
       const id = `p:route-${++serial}`;
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, method });
       send({ jsonrpc: "2.0", id, method, params });
     });
   const completed = (frame) =>
@@ -165,7 +165,7 @@ if (mode === "runtime-parent") {
         if (frame.error) throw new Error(`handshake refused: ${frame.error.message}`);
         instanceId = frame.result.instance.instanceId;
         await request("host.ready", { instanceId, status: "ready" });
-        await request("host.contributions.negotiate", {
+        const negotiated = await request("host.contributions.negotiate", {
           instanceId,
           handshake: {
             protocols: [contributionMode.protocol],
@@ -176,6 +176,8 @@ if (mode === "runtime-parent") {
             limits: contributionMode.limits,
           },
         });
+        if (negotiated.negotiation.status !== "selected")
+          throw new Error(`contribution negotiation refused: ${negotiated.negotiation.reason}`);
         const described = await request("host.contributions.describe", {
           instanceId,
           expectedRegistryRevision: process.env["SYPI_PLUGIN_REGISTRY_REVISION"] ?? process.argv[6],
@@ -197,7 +199,7 @@ if (mode === "runtime-parent") {
       } else if (!frame.method && pending.has(frame.id)) {
         const waiter = pending.get(frame.id);
         pending.delete(frame.id);
-        if (frame.error) waiter.reject(new Error(frame.error.message));
+        if (frame.error) waiter.reject(new Error(`${waiter.method}: ${frame.error.message}`));
         else waiter.resolve(frame.result);
       } else if (frame.method === "plugin.invoke") {
         if (!registered) {

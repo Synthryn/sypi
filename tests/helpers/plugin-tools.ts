@@ -25,7 +25,11 @@ export const toolSchema = {
   required: [],
   additionalProperties: false,
 } as const;
-export async function pluginToolFixture(profileId = "profile", effects?: PluginEffectLedger, runtimeId = "runtime") {
+export async function pluginToolFixture(
+  profileId = "profile",
+  effects?: PluginEffectLedger,
+  runtimeId = "runtime",
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
   const mode: ContributionMode = {

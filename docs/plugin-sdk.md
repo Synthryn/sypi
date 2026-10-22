@@ -25,8 +25,9 @@ retains commands, hooks, dependencies, requested capabilities and impact
 measurement declarations. `tools` now contains complete tool descriptors, not
 command-like `{id, name, description}` metadata. Optional `loops`, `providers` and
 `ui.layouts` contain their complete reviewed descriptors. Registration must match
-the reviewed schema, handler and identity; a package cannot register a different
-schema under an approved name. Installation review displays schemas and invocation
+the reviewed schema, handler and identity by JSON data, independent of object
+prototypes or property order; a package cannot register a different schema under
+an approved name. Installation review displays schemas and invocation
 consent, plus loop/provider/layout declarations without executing package code.
 
 The generic route remains LF-delimited JSON-RPC with strict UTF-8, duplicate-key,
