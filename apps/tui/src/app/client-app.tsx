@@ -21,7 +21,7 @@ import {
 } from "sytui/ui";
 import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
-import { createRecordedSessionLibrary, type RecordedLibraryContext } from "../sessions/library.tsx";
+import type { createRecordedSessionLibrary, RecordedLibraryContext } from "../sessions/library.tsx";
 import type { createAdmissionPreview, AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
 import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
@@ -2478,7 +2478,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const context = admissionPreviewContext();
     const pendingGeneration = admissionPreviewGeneration;
     const captured = globalSearchContext();
-    // Full startup must not load React; prepare this optional destination only on navigation.
+    // Static imports would load optional route layouts before navigation.
     const { createAdmissionPreview } = await import("../sessions/preview.tsx");
     const liveTarget = currentAdmissionPreviewTarget();
     if (
@@ -2554,7 +2554,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  function showRecordedLibrary(): void {
+  async function showRecordedLibrary(): Promise<void> {
     if (disposed) return;
     closeGlobalSearch();
     detachSavedUsage();
@@ -2563,6 +2563,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeModelBrowser();
     closeMcpSettings();
     view = "session";
+    const pendingGeneration = recordedLibraryGeneration;
+    const captured = globalSearchContext();
+    // Static imports would load the entire recorded-history graph at startup.
+    const { createRecordedSessionLibrary } = await import("../sessions/library.tsx");
+    if (
+      disposed ||
+      pendingGeneration !== recordedLibraryGeneration ||
+      !sameSearchContext(captured) ||
+      view !== "session"
+    )
+      return;
     recordedLibrary = createRecordedSessionLibrary(
       recordedLibraryContext(),
       options.profilePeer,

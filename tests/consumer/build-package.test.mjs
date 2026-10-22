@@ -288,6 +288,34 @@ test("private pack imports the client and admits a profile from its runtime clos
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/primitives")), false);
 
+    // These authority/transport closures must never depend on a presentation runtime.
+    const headlessProbe = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+          import { register } from "node:module";
+          register("data:text/javascript," + encodeURIComponent(\`
+            export async function load(url, context, nextLoad) {
+              if (/\\/node_modules\\/(?:@sytui\\/react|react|react-reconciler)\\//u.test(new URL(url).pathname))
+                throw new Error("React entered a headless closure: " + url);
+              return nextLoad(url, context);
+            }
+          \`));
+          for (const path of ${JSON.stringify([
+            "packages/runtime/src/service/local-service.js",
+            "packages/client/src/session.js",
+            "packages/client/src/remote-profile-peer.js",
+            "packages/plugin-sdk/src/host.js",
+            "packages/runtime/src/plugins/process-host.js",
+          ])}) await import(${JSON.stringify(pathToFileURL(packageRoot + "/dist/").href)} + path);
+        `,
+      ],
+      { encoding: "utf8", timeout: 10_000 },
+    );
+    assert.equal(headlessProbe.error, undefined);
+    assert.equal(headlessProbe.status, 0, headlessProbe.stderr);
     const client = await import(
       pathToFileURL(join(packageRoot, "dist/apps/tui/src/app/client-app.js")).href
     );
@@ -1098,6 +1126,13 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
     const name = ["@sytui/react", "react", "react-reconciler"].find(
       (name) => dependency.startsWith(name + "/"),
     );
+    const presentation = [
+      "presentation/minimal.js",
+      "composer/minimal-composer.js",
+      "transcript/minimal-navigation.js",
+      "shell/minimal-shell.js",
+    ].find((path) => url.endsWith("/apps/tui/src/" + path));
+    if (presentation) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(presentation) + "\\n");
     if (name) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(name) + "\\n");
     return nextLoad(url, context);
   }
@@ -1293,7 +1328,19 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         : [];
       assert.deepEqual(
         loadedReactPackages,
-        mode === "minimal" ? ["@sytui/react", "react", "react-reconciler"] : [],
+        [
+          "@sytui/react",
+          ...(mode === "minimal"
+            ? [
+                "composer/minimal-composer.js",
+                "presentation/minimal.js",
+                "shell/minimal-shell.js",
+                "transcript/minimal-navigation.js",
+              ]
+            : []),
+          "react",
+          "react-reconciler",
+        ].toSorted((left, right) => left.localeCompare(right)),
         `${mode} must load only its selected presentation runtime`,
       );
     }

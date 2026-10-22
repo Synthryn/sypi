@@ -627,3 +627,42 @@ void test("lazy admission preview cannot reopen a replaced workspace destination
     }
   }
 });
+
+void test("lazy recorded library fences replaced destinations and permits explicit reopening", async () => {
+  for (const boundary of ["session", "profile", "route", "disconnect", "dispose"] as const) {
+    const current = fixture("full");
+    const { workspace, renderer, initial } = current;
+    try {
+      const opening = workspace.actions["workspace.recorded-identities"]?.();
+      assert.ok(opening instanceof Promise);
+      if (boundary === "session") {
+        const next = capture("work", "next-session");
+        workspace.updateSnapshot(next.snapshot, next.frame, undefined, next.stop);
+      }
+      if (boundary === "profile")
+        workspace.updateSnapshot(
+          { ...initial.snapshot, profile: { id: "personal", label: "Personal" } },
+          initial.frame,
+          undefined,
+          initial.stop,
+        );
+      if (boundary === "route") await workspace.actions["workspace.session"]?.();
+      if (boundary === "disconnect") workspace.disconnect();
+      if (boundary === "dispose") workspace.source.dispose();
+      await opening;
+      if (boundary !== "dispose") {
+        await current.idle();
+        assert.doesNotMatch(renderer.screen.captureText(), /Recorded session identities/u);
+      }
+      if (boundary !== "dispose" && boundary !== "disconnect") {
+        await workspace.actions["workspace.recorded-identities"]?.();
+        await current.idle();
+        assert.match(renderer.screen.captureText(), /Recorded session identities/u);
+      }
+      assert.deepEqual(current.sends, []);
+      assert.deepEqual(current.profileSelections, []);
+    } finally {
+      current.dispose();
+    }
+  }
+});

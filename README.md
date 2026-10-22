@@ -574,10 +574,18 @@ the same runtime behavior, profile and session state, and permission checks;
 choosing a presentation does not select a separate runtime or grant different
 permissions.
 
-Full startup does not load React. Opening **Current admission metadata** loads its
-React/native view on demand; **Preview** reads only the selected admission's stored
-metadata and never resumes or replays work. Closing or changing the selected
-profile/session discards pending preview results without changing the message draft.
+Full and Minimal load only their selected presentation modules; both use React.
+The headless runtime, client package, and plugin hosts remain React-free.
+Optional recorded-library and **Current admission metadata** routes load on
+navigation; closing or changing context discards pending loads and preview results
+without changing the message draft. **Preview** reads stored metadata only and
+never resumes or replays work.
+
+Stateless React/native layouts are lowered through `renderReactLayout`; typed
+factories own controllers and asynchronous fencing. Host task-control slots retain
+native provenance. Consent views and Full's composer/transcript use the React
+facade with caller-owned state. Usage retains a legacy native `Dialog` because
+of SYTUI-3131; no view loads both legacy and React renderers.
 
 An unsupported saved sidebar layout is reported as invalid before issuing a
 message-selection token. Unrelated profile edits cannot overwrite its saved bytes.
