@@ -124,6 +124,9 @@ including observed late completion after an earlier unknown response or detach.
 Wire cancellation does not rewrite that history. The ledger retains only bounded
 terminal metadata, not private result bodies. Sink/cleanup failure retains
 capacity and reports an incomplete reason rather than pretending cleanup passed.
+Backend-owned awaits must call the runtime context's `assertCurrent()` immediately
+before publication or send. The network adapter repeats this at socket readiness,
+before submitting request bytes; revocation during connection setup sends nothing.
 
 The generic private-state adapter uses existing private file ownership, locking
 and atomic JSON publication. Namespace keys derive from authenticated

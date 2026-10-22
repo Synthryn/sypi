@@ -40,6 +40,7 @@ export interface PluginConsentTarget extends ApprovalConsentTarget {
     occurrenceId: string;
     actionId: string;
     actionRevision: string;
+    operation: string;
     selector: Extract<GrantSelector, { family: "plugin" }>;
   };
 }
@@ -113,6 +114,7 @@ export function pluginConsentPreparation(
           occurrenceId: context.occurrenceId,
           actionId: context.actionId,
           actionRevision: context.actionRevision,
+          operation: JSON.stringify(effect),
           selector,
         },
       };

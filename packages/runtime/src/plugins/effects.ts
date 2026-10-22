@@ -74,6 +74,8 @@ export interface EffectBackendContext {
   readonly actionRevision: string;
   readonly signal: AbortSignal;
   readonly deadline: number;
+  /** Repeat immediately before publication/send after any backend-owned await. */
+  assertCurrent(): void;
 }
 export interface EffectBackendSlot {
   dispatch(): Promise<PluginHostJson>;
@@ -317,6 +319,25 @@ export class PluginEffectLedger {
       actionRevision: action.revision,
       signal: action.controller.signal,
       deadline: action.deadline,
+      assertCurrent: () => {
+        if (
+          this.now() >= action.deadline ||
+          action.controller.signal.aborted ||
+          (action.claim && !action.claim.current())
+        )
+          throw new EffectRefusal("not-authorized");
+        this.allowed(
+          record,
+          action.effect,
+          {
+            occurrenceId: params.occurrenceId,
+            actionId: params.actionId,
+            actionRevision: action.revision,
+            phase: "dispatch",
+          },
+          action.epoch,
+        );
+      },
     };
     const binding = {
       occurrenceId: params.occurrenceId,
@@ -512,6 +533,7 @@ export class PrivateEffectState implements EffectBackend {
         let publishing = false;
         try {
           return withPrivateFileLock(path, () => {
+            context.assertCurrent();
             const snapshot = readPrivateJson(path, 65536) as
               | { revision: string; value: PluginHostJson; mutation: PluginHostMutation }
               | undefined;

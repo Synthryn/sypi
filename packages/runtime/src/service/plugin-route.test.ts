@@ -175,6 +175,11 @@ it("plugin cannot mint consent and changed package destination cannot reuse a gr
     const firstNotice = nextNotice();
     const first = ledger.execute(action());
     const approval = await firstNotice;
+    expect(JSON.parse(approval.operation)).toMatchObject({
+      kind: "network.request",
+      destinationId: "reviewed",
+      body: "exact body",
+    });
     const offers = await peer.getPluginApprovalOffers(approval);
     expect(offers.profileId).toBe(profileId);
     const forged = parseRpcEnvelope(
@@ -210,6 +215,12 @@ it("plugin cannot mint consent and changed package destination cannot reuse a gr
       highRiskConfirmed: true,
     });
     expect(await first).toMatchObject({ status: "completed", effects: "known" });
+    await peer.decidePluginApproval(approval, "always-all", {
+      displayed: offers,
+      offerId: all.id,
+      highRiskConfirmed: true,
+    });
+    expect(dispatched).toBe(1);
     expect((await peer.listProfileGrants(profileId)).grants).toHaveLength(1);
     expect((await peer.listProfileGrants(otherId as string)).grants).toEqual([]);
     expect(await ledger.execute(action())).toMatchObject({ status: "completed" });

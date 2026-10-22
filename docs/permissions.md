@@ -206,7 +206,7 @@ grant guards.
 Inherit-profile effects use the same original-profile grant store and four choices.
 Admission is eligibility, not permission to dispatch. Side-effect-free preparation
 asks through `runtime.plugin.approval.pending` with the exact action identity,
-original execution, selector and operation binding. Trusted user clients fetch
+original execution, selector, serialized exact operation and operation binding. Trusted user clients fetch
 `client.plugin.approval.offers.get {approval}` and answer
 `client.plugin.approval.decide` with the same displayed offer fields as file/MCP
 consent. `RemoteProfilePeer` parses these notices through `onPluginApproval`,

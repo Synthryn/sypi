@@ -30,6 +30,7 @@ import { openJournal, type QueueJournal } from "../storage/journal.ts";
 import type { GrantStore } from "../permissions/grants.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { createGrantService } from "./grants.ts";
 
 import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
@@ -382,11 +383,19 @@ async function managedFixture(
     { profileId: "profile", configRevision: "config", config: {} },
     { profileId: "other", configRevision: "other-config", config: {} },
   ];
+  const consent = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
+  });
   const runtime = createPluginRuntime({
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
     runtimeId: "runtime",
     grants: journal.grants,
+    ...(inheritProfile
+      ? { consent: { enforcement: consent.enforcement, request: async () => false } }
+      : {}),
     profiles: () => profiles,
     activate() {},
   });
@@ -548,9 +557,9 @@ it.each(["drain", "cancel"] as const)(
   },
 );
 
-it("inherit-profile effects explicitly report approval support pending beside a declared control", async () => {
+it("inherit-profile effect admission remains eligible without minting consent beside a declared control", async () => {
   for (const inheritProfile of [false, true]) {
-    await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    await managedFixture(async ({ management, runtime, journal, artifactPath, sha256 }) => {
       const review = await management.review("user", artifactPath, sha256);
       await management.approve("user", review.reviewId, "profile");
       await commandBarrier(runtime.dispatcher);
@@ -558,6 +567,7 @@ it("inherit-profile effects explicitly report approval support pending beside a 
         .discover("profile")
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!record) throw new Error("command missing");
+      const authorityBefore = await journal.grants.read("profile");
       const invocation = runtime.dispatcher.invoke(
         { registrationId: record.registrationId, expectedRevision: record.revision },
         {
@@ -578,14 +588,11 @@ it("inherit-profile effects explicitly report approval support pending beside a 
       );
       const result = await invocation.completed;
       const issued = { instanceId: expect.any(String), actionId: expect.any(String) };
-      expect(result, JSON.stringify(result)).toMatchObject(
-        inheritProfile
-          ? { status: "completed", output: { error: "approval support pending" } }
-          : {
-              status: "completed",
-              output: { result: issued },
-            },
-      );
+      expect(result, JSON.stringify(result)).toMatchObject({
+        status: "completed",
+        output: { result: issued },
+      });
+      expect(await journal.grants.read("profile")).toEqual(authorityBefore);
     }, inheritProfile);
   }
 });

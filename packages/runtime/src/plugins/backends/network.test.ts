@@ -60,6 +60,7 @@ async function setup(
   const context = {
     signal: new AbortController().signal,
     deadline: performance.now() + 2000,
+    assertCurrent() {},
   } as EffectBackendContext;
   return {
     store,
@@ -100,6 +101,34 @@ it("webhook rechecks destination authority and never retries uncertain delivery"
     await expect(uncertain.dispatch()).rejects.toThrow("delivery unknown");
     await expect(uncertain.dispatch()).rejects.toBeInstanceOf(EffectRefusal);
     uncertain.release();
+    expect(deliveries).toBe(1);
+  } finally {
+    await s.close();
+  }
+});
+
+it("revocation after network dispatch but before socket readiness prevents send beside a permitted control", async () => {
+  let deliveries = 0;
+  let authorized = true;
+  const s = await setup((_req, res) => {
+    deliveries++;
+    res.end("control");
+  });
+  s.context.assertCurrent = () => {
+    if (!authorized) throw new EffectRefusal("not-authorized");
+  };
+  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+  try {
+    const prepared = await backend.prepare(s.effect, s.context);
+    const pending = prepared.dispatch();
+    authorized = false;
+    await expect(pending).rejects.toMatchObject({ effects: "none" });
+    prepared.release();
+    expect(deliveries).toBe(0);
+    authorized = true;
+    const permitted = await backend.prepare(s.effect, s.context);
+    expect(await permitted.dispatch()).toEqual({ statusCode: 200, body: "control" });
+    permitted.release();
     expect(deliveries).toBe(1);
   } finally {
     await s.close();

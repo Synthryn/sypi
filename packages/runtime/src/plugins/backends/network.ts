@@ -232,6 +232,7 @@ export class NetworkRequestBackend implements EffectBackend {
           return Promise.reject(new EffectRefusal("unavailable"));
         used = true;
         try {
+          context.assertCurrent();
           // Re-read after asynchronous DNS/credential acquisition, immediately before sending.
           this.destinations.resolve(destination.id, destination.revision);
         } catch {
@@ -332,6 +333,7 @@ export class NetworkRequestBackend implements EffectBackend {
                   return;
                 }
                 try {
+                  context.assertCurrent();
                   this.destinations.resolve(destination.id, destination.revision);
                 } catch {
                   finish();

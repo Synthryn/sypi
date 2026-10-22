@@ -162,9 +162,9 @@ export type PluginApproval = PluginConsentTarget["target"];
 export function parsePluginApproval(value: unknown): PluginApproval {
   if (
     !record(value) ||
-    Object.keys(value).length !== 7 ||
-    !["approvalId", "binding", "occurrenceId", "actionId", "actionRevision"].every((key) =>
-      text(value[key]),
+    Object.keys(value).length !== 8 ||
+    !["approvalId", "binding", "occurrenceId", "actionId", "actionRevision", "operation"].every(
+      (key) => text(value[key]),
     ) ||
     !record(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4 ||

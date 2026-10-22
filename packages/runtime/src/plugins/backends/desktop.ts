@@ -103,6 +103,7 @@ export function createDesktopBackend(options: DesktopBackendOptions = {}): Effec
           if (context.signal.aborted) throw new EffectCancellation("cancelled");
           const remaining = Math.floor(Math.min(capMs, context.deadline - performance.now()));
           if (remaining < 1) throw new EffectRefusal("deadline-exceeded");
+          context.assertCurrent();
           const result = await runOwnedCommand({
             executable: selected,
             argv,
