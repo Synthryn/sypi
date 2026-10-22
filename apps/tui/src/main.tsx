@@ -5,9 +5,10 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import type {
-  ControlObject,
-  ControlValue,
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
 } from "../../../packages/protocol/src/session-contract.ts";
 import {
   connectPrivateLocalService,
@@ -682,6 +683,7 @@ export async function runPrivateNativeApplication(
   const pendingRequests = new Set<Promise<Uint8Array>>();
   const pendingApprovalDecisions = new Set<Promise<Uint8Array>>();
   const pendingSubmissions = new Map<string, () => void>();
+  const ownedApprovalIds = new Set<string>();
   const approvalNotifications = createApprovalNotificationSignal();
   const commandApprovalNotifications = createCommandApprovalNotificationSignal();
   let result: unknown;
@@ -857,12 +859,34 @@ export async function runPrivateNativeApplication(
     else {
       unsubscribe = clientConnection.onFrame((frame) => {
         if (!transportAvailable) return;
-        const notice = approvalNotice(frame);
-        if (notice) approvalNotifications.notify(notice);
-        const commandNotice = commandApprovalNotice(frame);
-        if (commandNotice) commandApprovalNotifications.notify(commandNotice);
-        workspace?.receiveNotification(frame);
         const envelope = parseRpcEnvelope(frame);
+        if (
+          envelope.kind === "notification" &&
+          envelope.method === "runtime.session.event" &&
+          envelope.params !== undefined &&
+          isControlObject(envelope.params) &&
+          typeof envelope.params["frame"] === "string"
+        ) {
+          const value = parseControlFrame(new TextEncoder().encode(envelope.params["frame"])).value;
+          const event = isControlObject(value) ? value["event"] : undefined;
+          if (event !== undefined && isControlObject(event)) {
+            if (
+              event["kind"] === "approval.waiting" &&
+              typeof event["submissionId"] === "string" &&
+              pendingSubmissions.has(event["submissionId"]) &&
+              typeof event["approvalId"] === "string"
+            ) {
+              ownedApprovalIds.add(event["approvalId"]);
+            }
+          }
+        }
+        const notice = approvalNotice(frame);
+        if (notice && ownedApprovalIds.delete(notice.approvalId))
+          approvalNotifications.notify(notice);
+        const commandNotice = commandApprovalNotice(frame);
+        if (commandNotice && ownedApprovalIds.delete(commandNotice.approvalId))
+          commandApprovalNotifications.notify(commandNotice);
+        workspace?.receiveNotification(frame);
         if (
           envelope.kind === "notification" &&
           envelope.method === "runtime.session.terminal" &&
