@@ -31,7 +31,7 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
   const peer = createProfileEditorPeer(catalog, "editor");
   const editor = createProfileEditor({ id: "work", label: "Work" }, peer, () => {});
   const renderer = testRender(editor.source, {
-    viewport: { columns: 110, rows: 48 },
+    viewport: { columns: 110, rows: 40 },
     actions: editor.actions,
   });
   const click = async (role: "button" | "textbox", name: string): Promise<void> => {
@@ -42,8 +42,9 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
     await renderer.user.idle();
   };
   try {
+    await editor.selectProfile("work");
     await renderer.user.idle();
-    await click("button", "Plugin configuration");
+    await click("button", "Show plugin configuration controls");
     await click("button", "Review plugin execution order");
     assert.match(renderer.screen.captureText(), /No order conflicts/u);
     const order = [

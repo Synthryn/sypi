@@ -139,7 +139,7 @@ void test("ambiguous slash commands pick exact fixture package identities by key
     await renderer.user.idle();
     await click("textbox", "Message input");
     assert.equal((await renderer.user.text("/review")).ok, true);
-    await click("button", "Send");
+    await click("button", "send");
     assert.match(renderer.screen.captureText(), /first package review/u);
     assert.match(renderer.screen.captureText(), /second package review/u);
     assert.equal(invoked.length, 0);
@@ -153,8 +153,19 @@ void test("ambiguous slash commands pick exact fixture package identities by key
     assert.equal((await renderer.user.text("/review")).ok, true);
     await renderer.user.idle();
     assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+    await renderer.user.idle();
+    assert.equal((await renderer.user.keyboard({ key: "Home" })).ok, true);
+    await renderer.user.idle();
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
     await renderer.user.idle();
+    assert.equal(
+      invoked.length,
+      2,
+      JSON.stringify({
+        focus: renderer.screen.queryFocused(),
+        scene: renderer.screen.captureText(),
+      }),
+    );
     assert.equal(invoked.at(-1)?.command.registrationId, "first-registration");
     await click("button", "Search");
     await click("textbox", "Scoped search");
