@@ -46,6 +46,7 @@ export function createGlobalSearch(options: {
     readonly id: string;
     readonly label: string;
     readonly owner: string;
+    readonly description?: string;
     readonly available: boolean;
     readonly navigate: () => void | Promise<void>;
   }[];
@@ -248,8 +249,10 @@ export function createGlobalSearch(options: {
       return;
     }
     const value = query.snapshot.value.trim();
+    const slash = value.startsWith("/");
     const prefix = /^@(\S+)(?:\s|$)/u.exec(value);
-    if (prefix) scope = scopes.find((candidate) => candidate === prefix[1]) ?? "profiles";
+    if (slash) scope = "commands";
+    else if (prefix) scope = scopes.find((candidate) => candidate === prefix[1]) ?? "profiles";
     const unknownScope = prefix !== null && !scopes.some((candidate) => candidate === prefix[1]);
     if (scope === "profiles" && !unknownScope) {
       const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
@@ -291,7 +294,9 @@ export function createGlobalSearch(options: {
         });
     }
     if (scope === "commands" && !unknownScope && options.getNavigationCommands) {
-      const search = (prefix ? value.slice(prefix[0].length) : value).toLowerCase();
+      const search = (
+        slash ? value.slice(1) : prefix ? value.slice(prefix[0].length) : value
+      ).toLowerCase();
       const selectedEpoch = epoch;
       const selectedContext = context;
       if (!selectedContext) return;
@@ -302,7 +307,7 @@ export function createGlobalSearch(options: {
             entry.available &&
             (entry.label.toLowerCase().includes(search) || entry.id.toLowerCase().includes(search)),
         )
-        .map((entry, index) => {
+        .map((entry, index, entries) => {
           const commandId = `global-search.result.${selectedEpoch}.${index}`;
           resultCommands.push(commandId);
           const stillRegistered = () =>
@@ -323,8 +328,13 @@ export function createGlobalSearch(options: {
           };
           return {
             id: entry.id,
-            label: entry.label,
-            description: `${entry.owner} · ${entry.id}`,
+            label: entries.some(
+              (other) =>
+                other.id !== entry.id && other.label.toLowerCase() === entry.label.toLowerCase(),
+            )
+              ? `${entry.label} · ${entry.owner}`
+              : entry.label,
+            description: `${entry.owner} · ${entry.description ?? entry.id}`,
             keywords: ["@commands"],
             commandId,
           };
@@ -443,11 +453,11 @@ export function createGlobalSearch(options: {
     appSource.updateState((revision) => revision + 1);
   }
 
-  function open(): void {
+  function open(initialQuery = ""): void {
     if (disposed || !options.getContext().connected) return;
     context = { ...options.getContext() };
     scope = "profiles";
-    query.setValue("");
+    query.setValue(initialQuery);
     dialog.open(options.invokerId ?? "global-search.invoker");
     refresh();
   }
@@ -458,7 +468,7 @@ export function createGlobalSearch(options: {
     query.setValue("@sessions ");
     refresh();
   };
-  actions["global-search.open"] = open;
+  actions["global-search.open"] = () => open();
   actions["global-search.close"] = close;
   for (const category of scopes) {
     actions[`global-search.scope.${category}`] = () => {

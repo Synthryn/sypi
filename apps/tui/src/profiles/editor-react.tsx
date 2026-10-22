@@ -98,6 +98,10 @@ import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
+import {
+  isPluginExecutionOrder,
+  type PluginOrderEntry,
+} from "../../../../packages/runtime/src/profiles/plugin-order.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -177,6 +181,8 @@ export interface ProfileEditorPeer {
     profileId: string,
   ): ProfileDraftAppearanceDetachResult | Promise<ProfileDraftAppearanceDetachResult>;
   getPluginConfigurationSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getPluginExecutionOrder?: RemoteProfilePeer["getPluginExecutionOrder"];
+  setPluginExecutionOrder?: RemoteProfilePeer["setPluginExecutionOrder"];
   getPluginConfigurationFollowSourceId?(profileId: string): string | undefined;
   setPluginConfigurationFollowSource?(
     profileId: string,
@@ -698,6 +704,10 @@ export function createProfileEditor(
   let skillsWorkspaceIdentity: string | undefined;
   const skillsSourceId = new TextInputController();
   const skillsSelection = new TextInputController();
+  const pluginOrderInput = new TextInputController({ maxLength: 32768 });
+  let pluginOrderPreview:
+    | { profileId: string; order: readonly PluginOrderEntry[]; conflicts: readonly string[] }
+    | undefined;
   let skillsUpdates = Promise.resolve();
   let skillsError: string | undefined;
   let suppressSkillsUpdate = false;
@@ -3006,6 +3016,38 @@ export function createProfileEditor(
                     Set
                   </Button>
                 </Stack>
+                {peer.getPluginExecutionOrder && peer.setPluginExecutionOrder ? (
+                  <Stack direction="column" gap={0}>
+                    <Text text="Plugin execution order · next admission only; admitted work keeps its order" />
+                    <Button
+                      id={profileActionId("profile.pluginOrder.review")}
+                      commandId="profile.pluginOrder.review"
+                      label="Review plugin execution order"
+                      disabled={!canEdit || saving}
+                    />
+                    {pluginOrderPreview?.profileId === identity.id ? (
+                      <>
+                        <Text
+                          text={`Resolved order: ${pluginOrderPreview.order.map((entry) => `${entry.origin}/${entry.packageId}`).join(" → ") || "No eligible hooks or observers"}`}
+                        />
+                        <Text
+                          text={pluginOrderPreview.conflicts.join("; ") || "No order conflicts"}
+                        />
+                        <Input
+                          controller={pluginOrderInput}
+                          label="Plugin order (JSON package list)"
+                          disabled={!canEdit || saving}
+                        />
+                        <Button
+                          id={profileActionId("profile.pluginOrder.apply")}
+                          commandId="profile.pluginOrder.apply"
+                          label="Apply plugin order to draft"
+                          disabled={!canEdit || saving}
+                        />
+                      </>
+                    ) : null}
+                  </Stack>
+                ) : null}
               </>
             ) : null}
             {showSkillsControls && (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
@@ -3848,6 +3890,47 @@ export function createProfileEditor(
     },
   };
 
+  async function updatePluginOrder(apply: boolean): Promise<void> {
+    const getOrder = peer.getPluginExecutionOrder?.bind(peer);
+    const setOrder = peer.setPluginExecutionOrder?.bind(peer);
+    if (editorMutationBlocked() || saving || !isConnected() || !getOrder || !setOrder) return;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    let order: unknown;
+    if (apply) {
+      try {
+        order = JSON.parse(pluginOrderInput.snapshot.value) as unknown;
+        if (!isPluginExecutionOrder(order)) throw new Error("invalid package list");
+      } catch {
+        status = "Invalid plugin order · use a JSON array of {origin, packageId} entries";
+        refresh();
+        return;
+      }
+    }
+    saving = true;
+    refresh();
+    try {
+      const result = await enqueueDraftMutation(async () => {
+        if (apply && isPluginExecutionOrder(order)) await setOrder(profileId, order);
+        return getOrder(profileId);
+      });
+      if (disposed || closed || identity.id !== profileId || selectionRevision !== revision) return;
+      resolved = peer.resolveDraft(profileId);
+      pluginOrderPreview = { profileId, ...result };
+      if (!apply) pluginOrderInput.setValue(JSON.stringify(result.order));
+      status = apply
+        ? "Plugin order updated in draft · Save to publish"
+        : "Plugin order resolved; unlisted plugins follow by identity";
+    } catch {
+      if (!disposed && identity.id === profileId && selectionRevision === revision)
+        status = "Plugin order unavailable · read back draft before retrying";
+    } finally {
+      if (!disposed && identity.id === profileId && selectionRevision === revision) {
+        saving = false;
+        refresh();
+      }
+    }
+  }
   function refresh(): void {
     reconcileInstructionPreview();
     appSource.invalidate();
@@ -4091,6 +4174,7 @@ export function createProfileEditor(
       instructionsSourceId,
       skillsSourceId,
       skillsSelection,
+      pluginOrderInput,
       appearanceSourceId,
       layoutSelection,
       authReferencesSourceId,
@@ -4837,6 +4921,8 @@ export function createProfileEditor(
         refresh();
       }
     },
+    "profile.pluginOrder.review": () => updatePluginOrder(false),
+    "profile.pluginOrder.apply": () => updatePluginOrder(true),
     "profile.instructions.preview": () => previewActions.previewInstructions(),
     "profile.instructions.preview.close": () => previewActions.closeInstructionPreview(),
     "profile.instructions.preview.scroll": (input) =>
@@ -7264,6 +7350,7 @@ export function createProfileEditor(
       instructionsSourceId.dispose();
       skillsSourceId.dispose();
       skillsSelection.dispose();
+      pluginOrderInput.dispose();
       appearanceSourceId.dispose();
       layoutSelection.dispose();
       authReferencesSourceId.dispose();

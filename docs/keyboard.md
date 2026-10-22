@@ -76,3 +76,22 @@ permissions or persistence.
 At 60 columns or fewer, the profile settings header uses two rows: Preview,
 Search and Close above Models, MCP and Grants. These controls remain available
 by pointer or Tab followed by Enter without publishing or discarding the draft.
+
+## Plugin commands and execution order
+
+In **Search**, type `@commands review` or `/review`. Submitting an exact
+registered `/review` from the message composer opens the same picker instead of
+sending that text to the coding model. Duplicate names show package owners and
+descriptions; click a registration, or Tab to the results and use Up/Down and
+Enter. SyPi invokes its exact registration and revision, never the first loaded
+package. Removed or disabled registrations cannot run from retained choices.
+
+In Profiles → **Plugin configuration**, choose **Review plugin execution order**.
+The editor shows resolved order and duplicate/unavailable-package conflicts.
+Edit the JSON package list (`[{"origin":"example","packageId":"reviews"}]`) and
+choose **Apply plugin order to draft**. Unlisted eligible packages follow in
+deterministic identity order. The order belongs to the profile's inheritable
+plugin configuration; **Save ALL profile changes** persists it and Discard
+restores the saved order. New admissions use the edited draft for that client;
+already admitted work keeps its captured order. Reordering grants no authority
+and does not enable missing packages.

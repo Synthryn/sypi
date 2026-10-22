@@ -10,6 +10,10 @@ import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles
 import { exportCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import type { ProfileEditorPeer } from "./editor.tsx";
+import {
+  isPluginExecutionOrder,
+  resolvePluginExecutionOrder,
+} from "../../../../packages/runtime/src/profiles/plugin-order.ts";
 
 /** Binds editor operations to one client while leaving draft policy in the catalog. */
 export function createProfileEditorPeer(
@@ -40,6 +44,27 @@ export function createProfileEditorPeer(
   }
 
   return {
+    async getPluginExecutionOrder(profileId) {
+      const order =
+        catalog.resolve(clientId, profileId).sections.pluginConfiguration.values[
+          "hostExecutionOrder"
+        ] ?? [];
+      if (!isPluginExecutionOrder(order)) throw new Error("invalid plugin execution order");
+      return resolvePluginExecutionOrder(order, []);
+    },
+    async setPluginExecutionOrder(profileId, order) {
+      if (!isPluginExecutionOrder(order)) throw new Error("invalid plugin execution order");
+      const draft = catalog.getDraft(clientId, profileId);
+      if (!draft) throw new Error("profile draft unavailable");
+      const section = draft.sections.pluginConfiguration;
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...section,
+          local: { ...section?.local, hostExecutionOrder: order.map((entry) => ({ ...entry })) },
+        },
+      });
+    },
     getProfileEditorState: (profileId) => state(profileId) ?? undefined,
     async openProfileEditor(profileId, expectedGuard) {
       if (expectedGuard !== undefined) {

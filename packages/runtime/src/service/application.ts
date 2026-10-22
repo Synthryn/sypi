@@ -1,4 +1,5 @@
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
+import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import { createContextControl } from "./context-control.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
@@ -4932,6 +4933,47 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result,
             ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+          });
+        }
+        case "client.profile.pluginOrder.get":
+        case "client.profile.pluginOrder.set": {
+          const setting = call.method === "client.profile.pluginOrder.set";
+          const params = objectParams(
+            call.params,
+            setting ? ["profileId", "order"] : ["profileId"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (setting && !isPluginExecutionOrder(params["order"]))
+          )
+            return rpcError(call, -32602, "invalid plugin execution order");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          if (setting) {
+            const draft = profileCatalog.getDraft(connectionId, profileId);
+            if (!draft) return rpcError(call, -32004, "profile is unavailable");
+            const section = draft.sections.pluginConfiguration;
+            profileCatalog.updateDraft(connectionId, profileId, {
+              ...draft.sections,
+              pluginConfiguration: {
+                ...section,
+                local: { ...section?.local, hostExecutionOrder: controlValue(params["order"]) },
+              },
+            });
+          }
+          const profile = profileCatalog.resolve(connectionId, profileId);
+          const requested = profile.sections.pluginConfiguration.values["hostExecutionOrder"] ?? [];
+          if (!isPluginExecutionOrder(requested))
+            return rpcError(call, -32602, "invalid plugin execution order");
+          return response(call, {
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+            executionOrder: resolvePluginExecutionOrder(
+              requested,
+              options.pluginRoute?.dispatcher.discover(profileId) ?? [],
+            ),
           });
         }
         case "client.profile.instructions.set": {

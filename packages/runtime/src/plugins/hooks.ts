@@ -12,6 +12,7 @@ import type {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ContributionRecord } from "./contribution-registry.ts";
 import { EffectRefusal } from "./effects.ts";
+import { capturedPluginExecutionOrder, pluginExecutionRank } from "../profiles/plugin-order.ts";
 
 type Closed = Extract<PluginHostNotification, { method: "host.events.closed" }>["params"]["reason"];
 export interface CommittedPluginEvent {
@@ -55,6 +56,7 @@ export class PluginEventPublisher {
     { instance: PluginHostInstance; config: PluginHostJson }
   >();
   private readonly transitions = new Set<(value: CommittedPluginEvent) => void>();
+  private draining = false;
   get hasConsumers(): boolean {
     return this.subscriptions.size > 0 || this.transitions.size > 0;
   }
@@ -202,10 +204,32 @@ export class PluginEventPublisher {
         this.close(subscription, "disabled");
         continue;
       }
-      // Do not run plugin code on the committing owner's stack, or await recursive events.
+      // Dispatch after commit; one drain preserves captured order across asynchronous observers.
       queueMicrotask(() => {
-        void this.deliver(subscription);
+        void this.drain();
       });
+    }
+  }
+  private async drain(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      for (;;) {
+        const next = [...this.subscriptions.values()].find((entry) => entry.queue.length)?.queue[0];
+        if (!next) break;
+        const order = capturedPluginExecutionOrder(next.value.admittedConfig);
+        const subscriptions = [...this.subscriptions.values()]
+          .filter((entry) => entry.queue[0]?.value.event.eventId === next.value.event.eventId)
+          .toSorted(
+            (a, b) =>
+              pluginExecutionRank(order, a.record.key.origin, a.record.key.packageId) -
+                pluginExecutionRank(order, b.record.key.origin, b.record.key.packageId) ||
+              JSON.stringify(a.record.key).localeCompare(JSON.stringify(b.record.key)),
+          );
+        for (const subscription of subscriptions) await this.deliver(subscription);
+      }
+    } finally {
+      this.draining = false;
     }
   }
   private scoped(subscription: Subscription, value: CommittedPluginEvent): boolean {
@@ -268,7 +292,6 @@ export class PluginEventPublisher {
       connection.release(next.allocation);
       next.release?.();
       delete subscription.active;
-      if (!subscription.closed) void this.deliver(subscription);
     }
   }
   closeConnection(instanceId: string, reason: Closed): void {

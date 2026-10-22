@@ -1,3 +1,7 @@
+import {
+  isPluginExecutionOrder,
+  type PluginOrderEntry,
+} from "../../runtime/src/profiles/plugin-order.ts";
 import { parseContextReadback } from "./context.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
@@ -647,6 +651,11 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   freezeFollowedSkills?(profileId: string): Promise<ProfileDraftSkillsFreezeResult>;
   detachSkillsSource?(profileId: string): Promise<ProfileDraftSkillsDetachResult>;
   previewInstructions?(profileId: string): Promise<ControlObject>;
+  getPluginExecutionOrder?(profileId: string): Promise<{
+    readonly order: readonly PluginOrderEntry[];
+    readonly conflicts: readonly string[];
+  }>;
+  setPluginExecutionOrder?(profileId: string, order: readonly PluginOrderEntry[]): Promise<void>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(
     profileId: string,
@@ -3356,6 +3365,27 @@ export function createRemoteProfilePeer(
         revisions: checkedRevisions,
         sources: checkedSources,
       };
+    },
+    async getPluginExecutionOrder(profileId) {
+      const value = resultObject(await call("client.profile.pluginOrder.get", { profileId }));
+      cacheView(value);
+      const resolved = resultObject(value["executionOrder"]);
+      if (
+        !isPluginExecutionOrder(resolved["order"]) ||
+        !Array.isArray(resolved["conflicts"]) ||
+        !resolved["conflicts"].every((item: unknown) => typeof item === "string")
+      )
+        throw new Error("invalid plugin execution order");
+      return { order: resolved["order"], conflicts: resolved["conflicts"] as string[] };
+    },
+    async setPluginExecutionOrder(profileId, order) {
+      if (!isPluginExecutionOrder(order)) throw new Error("invalid plugin execution order");
+      cacheView(
+        await call("client.profile.pluginOrder.set", {
+          profileId,
+          order: order.map((entry) => ({ origin: entry.origin, packageId: entry.packageId })),
+        }),
+      );
     },
     async setInstructionsText(profileId, instructionText): Promise<void> {
       cacheView(

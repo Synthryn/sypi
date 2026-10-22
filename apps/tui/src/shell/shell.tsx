@@ -123,6 +123,7 @@ export function createRuntimeClientShell(
     action: "remove" | "resume" | "continue",
     row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
   ) => Promise<void>,
+  interceptSubmission?: (text: string) => boolean,
 ) {
   const minimalModules = presentation === "minimal" ? preparedMinimalPresentation() : undefined;
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
@@ -762,6 +763,7 @@ export function createRuntimeClientShell(
     ) {
       return;
     }
+    if (interceptSubmission?.(text)) return;
 
     const requestId = `sypi-${++sequence}`;
     const submissionId = randomUUID();

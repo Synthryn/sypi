@@ -1,4 +1,5 @@
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
+import { isPluginExecutionOrder } from "./plugin-order.ts";
 import {
   isPluginHostSelections,
   isPluginProviderChoice,
@@ -353,6 +354,11 @@ function validate(
       !isPluginHostSelections(namespaces["hostSelections"])
     )
       throw new TypeError("invalid host-owned plugin selections");
+    if (
+      Object.hasOwn(namespaces, "hostExecutionOrder") &&
+      !isPluginExecutionOrder(namespaces["hostExecutionOrder"])
+    )
+      throw new TypeError("invalid host-owned plugin execution order");
   } else if (schema.kind === "customization") {
     if (
       !(schema.selection === "provider"

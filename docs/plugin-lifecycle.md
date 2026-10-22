@@ -64,6 +64,24 @@ resumes inheritance. Enablement is a preference, not installation approval or an
 authority grant. Live state is reported separately as `active`, `disabled`, `failed`,
 or `removal-incomplete`; an unavailable live-host status is never reported active.
 
+## Profile execution order
+
+`pluginConfiguration.hostExecutionOrder` is a SyPi-owned list of
+`{origin, packageId}` entries, not a package namespace or permission grant.
+`getPluginExecutionOrder(profileId)` on the remote profile peer reports eligible
+hook/observer packages in resolved order and conflicts. Duplicate entries are
+reported and use their first explicit position; unavailable entries are reported
+and omitted from resolution. Unlisted packages follow by identity, independent
+of discovery order. `setPluginExecutionOrder(profileId, order)` changes only the
+calling client's profile draft; ordinary profile inheritance, Save, Discard and
+stale-save conflict handling apply.
+
+Committed observer delivery uses the originating admission's profile snapshot.
+An asynchronous observer completes before the next package's observer starts;
+later profile edits do not reorder an admitted run's events. Live disable/removal
+still fences delivery. This order does not promise transactional rollback of
+plugin effects or override phase/dependency/authority rules.
+
 ## Removal
 
 Removal routes through `PluginRemovalController`, withdrawing discovery and fencing

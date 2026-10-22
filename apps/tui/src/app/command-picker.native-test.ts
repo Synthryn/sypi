@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type {
+  PublicParams,
+  PublicResult,
+} from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
+
+void test("ambiguous slash commands pick exact fixture package identities by keyboard and pointer", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" }, recent: [] })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  if (replay.status !== "applied") throw new Error("invalid snapshot");
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "work",
+        {
+          status: "available",
+          definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const invoked: PublicParams<"client.command.invoke">[] = [];
+  let publish: ((value: PublicResult<"client.contributions.snapshot">) => void) | undefined;
+  const replacement: PublicResult<"client.contributions.snapshot"> = {
+    snapshot: {
+      identity,
+      cursor: { streamId: "stream", sequence: "1" },
+      registryRevision: "registry",
+      configRevision: "config",
+      records: ["first", "second"].map((packageId) => ({
+        key: { origin: "fixture", packageId, contributionId: "review", generation: "generation" },
+        package: {
+          origin: "fixture",
+          id: packageId,
+          digest: packageId,
+          version: { major: 1, minor: 0, patch: 0 },
+        },
+        registrationId: `${packageId}-registration`,
+        revision: `${packageId}-revision`,
+        state: "eligible",
+        descriptor: {
+          kind: "command",
+          contributionId: "review",
+          name: "review",
+          description: `${packageId} package review`,
+          placement: { surface: "command-palette", position: 0 },
+          handler: { id: "review", inputContract: "json-v1", outputContract: "json-v1" },
+        },
+      })),
+      deliveries: [],
+    },
+    viewBindings: [],
+  };
+  const pluginClient: PluginContributionClient = {
+    subscribeContributions: async (_params, listener) => {
+      publish = listener;
+      listener(replacement);
+      return async () => {};
+    },
+    invokePluginCommand: async (params) => {
+      invoked.push(params);
+      return { status: "admitted", operationId: "operation", invocationId: "invocation" };
+    },
+    pluginViewAction: async () => {
+      throw new Error("no view");
+    },
+  };
+  let modelSubmissions = 0;
+  const peer = createProfileEditorPeer(catalog, "picker");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      selectionRevision: "selection",
+      queue: {
+        epoch: "epoch",
+        cursor: "0",
+        providerCapacity: 1,
+        paused: false,
+        mode: "fifo",
+        controller: null,
+        approvals: [],
+        waitingApprovals: [],
+        rows: [],
+      },
+      profile: { id: "work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    pluginClient,
+    profilePeer: peer,
+    sendFrame: async () => {
+      modelSubmissions++;
+    },
+    requestResync: (reason) => {
+      throw new Error(reason);
+    },
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 100, rows: 36 },
+    actions: workspace.actions,
+  });
+  const click = async (role: "button" | "textbox" | "listitem", name: string): Promise<void> => {
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+  };
+  try {
+    await renderer.user.idle();
+    await click("textbox", "Message input");
+    assert.equal((await renderer.user.text("/review")).ok, true);
+    await click("button", "Send");
+    assert.match(renderer.screen.captureText(), /first package review/u);
+    assert.match(renderer.screen.captureText(), /second package review/u);
+    assert.equal(invoked.length, 0);
+    await click("listitem", "review · fixture/second");
+    assert.deepEqual(
+      invoked.map((entry) => entry.command),
+      [{ registrationId: "second-registration", expectedRevision: "second-revision" }],
+    );
+    await click("button", "Search");
+    await click("textbox", "Scoped search");
+    assert.equal((await renderer.user.text("/review")).ok, true);
+    await renderer.user.idle();
+    assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(invoked.at(-1)?.command.registrationId, "first-registration");
+    await click("button", "Search");
+    await click("textbox", "Scoped search");
+    assert.equal((await renderer.user.text("/review")).ok, true);
+    await renderer.user.idle();
+    const staleId = Object.keys(workspace.actions).find((id) =>
+      id.startsWith("global-search.result."),
+    );
+    assert.ok(staleId);
+    const stale = workspace.actions[staleId];
+    assert.ok(stale);
+    assert.ok(publish);
+    publish({ ...replacement, snapshot: { ...replacement.snapshot, records: [] } });
+    await renderer.user.idle();
+    await stale();
+    assert.equal(invoked.length, 2);
+    assert.equal(modelSubmissions, 0);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});

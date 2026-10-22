@@ -895,6 +895,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           applyQueue(queue);
         }
       : undefined,
+    (text) => {
+      const match = /^\/(\S+)\s*$/u.exec(text.trim());
+      const name = match?.[1];
+      if (
+        !name ||
+        !pluginNavigationCommands().some(
+          (entry) => entry.label.toLowerCase() === name.toLowerCase(),
+        )
+      )
+        return false;
+      showGlobalSearch(undefined, `/${name}`);
+      return true;
+    },
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;
@@ -1061,6 +1074,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     id: string;
     label: string;
     owner: string;
+    description: string;
     available: boolean;
     navigate: () => void;
   }[] = [];
@@ -2720,6 +2734,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 id: `plugin.command.${contribution.registrationId}`,
                 label: contribution.descriptor.name,
                 owner: `${contribution.package.origin}/${contribution.package.id}`,
+                description: contribution.descriptor.description,
                 available: true,
                 navigate: () => {
                   if (
@@ -2754,12 +2769,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return pluginPaletteCommands;
   }
 
-  function showGlobalSearch(input?: UIActionContext): void {
+  function showGlobalSearch(input?: UIActionContext, initialQuery?: string): void {
     if (
-      !input ||
-      input.commandId !== "workspace.global-search" ||
-      !globalSearchInvokerNodes.has(input.nodeId) ||
-      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+      (initialQuery === undefined &&
+        (!input ||
+          input.commandId !== "workspace.global-search" ||
+          !globalSearchInvokerNodes.has(input.nodeId) ||
+          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer"))) ||
       !globalSearchContext().connected ||
       selectingSearchProfile
     )
@@ -2795,7 +2811,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       });
       unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
     }
-    globalSearch.open();
+    globalSearch.open(initialQuery);
     invalidate();
   }
 
