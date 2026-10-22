@@ -106,7 +106,13 @@ function capture(profileId = "work", sessionId = `session-${profileId}`, generat
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: stop.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],
@@ -529,6 +535,8 @@ void test("workspace MCP preferences preserve active work without activating ser
       await renderer.screen.waitForText(/Stop pending/u);
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.progress", {
+          identity: stop.identity,
+          execution: stop.execution,
           submissionId: stop.submissionId,
           profileId: "work",
           text: "Admitted MCP task continued",

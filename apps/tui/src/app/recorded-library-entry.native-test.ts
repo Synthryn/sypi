@@ -43,7 +43,13 @@ function capture(profileId = "work") {
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: stop.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],
@@ -377,6 +383,8 @@ void test("workspace recorded identities preserve drafts and current task cancel
       assert.equal(requests.length, 3);
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.progress", {
+          identity: current.initial.stop.identity,
+          execution: current.initial.stop.execution,
           submissionId: current.initial.stop.submissionId,
           profileId: "work",
           text: "Task continued while browsing",

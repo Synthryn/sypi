@@ -83,6 +83,9 @@ identity, including deleted definitions. Explicit Resume revalidates the frozen
 selection and refuses a deleted profile or unavailable bindings. Removing an
 unstarted row does not block the causal request cut of later work; running and
 unknown-effect predecessors still require reconciliation.
+Legacy pre-v3 receipts retain their original recovery labels and cannot become
+queue rows. A current-wire retry whose fingerprint differs returns `conflict`
+without changing the old receipt or recreating execution authority.
 
 Saved selections resolve after restart only when the same reference pair is
 provided again by trusted bootstrap configuration. This path does not add CLI

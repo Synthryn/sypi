@@ -37,7 +37,13 @@ function capture(profileId = "work", sessionId = `session-${profileId}`, generat
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: stop.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],
@@ -480,6 +486,8 @@ void test("workspace model browser preserves active work and destination drafts"
       assert.ok(renderer.screen.queryByRole("button", { name: "Close" }));
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.progress", {
+          identity: stopTarget.identity,
+          execution: stopTarget.execution,
           submissionId: stopTarget.submissionId,
           profileId: "work",
           text: "Admitted task continued",

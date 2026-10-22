@@ -216,13 +216,14 @@ await new Promise(() => {});
           execution,
         }),
       });
+    // Legacy fingerprints cannot prove current-wire identity; preserve the ambiguous receipt.
     const retry = await submit(request("retry-original", scope.submissionId));
     expect(retry.admitted).toBeUndefined();
     if (!retry.response) throw new Error("retry response unavailable");
     expect(parseRpcEnvelope(retry.response)).toMatchObject({
       kind: "response",
       id: "retry-original",
-      result: { status: "reconciliation-required" },
+      result: { status: "conflict" },
     });
     expect(await journal.readSubmission(scope)).toEqual(recovered);
     expect(await journal.lastSequence()).toBe(expectedSequence);

@@ -5087,10 +5087,12 @@ export async function startPrivateRuntimeApplication(
                   selectMcpTools === undefined
                     ? undefined
                     : captureSelectedMcpTools(
-                        selectMcpTools({
-                          execution: admitted.execution,
-                          scope: admitted.admission.scope,
-                        }),
+                        selectMcpTools(
+                          Object.freeze({
+                            execution: admitted.execution,
+                            scope: admitted.admission.scope,
+                          }),
+                        ),
                         [],
                         [],
                       );

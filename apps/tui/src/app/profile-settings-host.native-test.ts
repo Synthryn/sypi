@@ -35,7 +35,13 @@ function fixture(t: TestContext, presentation?: WorkspacePresentation, profileNa
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: target.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: target.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],

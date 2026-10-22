@@ -44,6 +44,7 @@ function capture(profileId = "work", sessionId = `session-${profileId}`) {
       state: {
         submissions: [
           {
+            clientId: "private-user",
             submissionId: stop.submissionId,
             disposition: "started",
             execution,

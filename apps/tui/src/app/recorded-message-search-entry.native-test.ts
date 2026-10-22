@@ -23,7 +23,13 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
         cursor: "0",
         state: {
           submissions: [
-            { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+            {
+              clientId: "private-user",
+              submissionId: stop.submissionId,
+              disposition: "started",
+              execution,
+              terminal: null,
+            },
           ],
           completedStreams: [],
           waitingApprovals: [],

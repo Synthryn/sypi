@@ -310,6 +310,7 @@ it("private application forwards admission-bound MCP tools", async () => {
         client = await connectPrivateLocalService({
           socketPath: application.socketPath,
           credentialPath: application.credentialPaths.user,
+          clientInstanceId: "mcp-client",
         });
         control = await connectPrivateLocalService({
           socketPath: application.socketPath,
@@ -387,7 +388,6 @@ it("private application forwards admission-bound MCP tools", async () => {
         void submitted.catch(() => undefined);
         let stopAcknowledgment: ControlObject | undefined;
         let submissionAcknowledgment: ControlObject | undefined;
-        let disconnectError: unknown;
         let observedTerminal: ControlObject | undefined;
         let replayAcknowledgment: ControlObject | undefined;
         if (mode === "stop" || mode === "detach") {
@@ -396,7 +396,6 @@ it("private application forwards admission-bound MCP tools", async () => {
           if (mode === "stop") {
             const target = {
               identity: { ...selected.scope.identity },
-              clientId: selected.scope.clientId,
               submissionId,
               execution: { ...selected.execution },
             };
@@ -404,16 +403,12 @@ it("private application forwards admission-bound MCP tools", async () => {
               await control.sendFrame(encodeRpcRequest("client.session.stop", "stop", target)),
             );
           } else {
+            submissionAcknowledgment = result(await submitted);
             await client.close();
             release();
           }
         }
         if (mode === "detach") {
-          try {
-            submissionAcknowledgment = result(await submitted);
-          } catch (error) {
-            disconnectError = error;
-          }
           const { promise: deadline, reject } = deferred<never>();
           // Bound real socket/storage completion; fake time cannot drive these I/O events.
           const timer = setTimeout(
@@ -441,12 +436,8 @@ it("private application forwards admission-bound MCP tools", async () => {
           );
         }
         expect(stopAcknowledgment?.["status"]).toBe(mode === "stop" ? "pending" : undefined);
-        expect(submissionAcknowledgment?.["status"]).toBe(
-          mode === "detach" ? undefined : "admitted",
-        );
-        expect(disconnectError instanceof Error ? disconnectError.message : disconnectError).toBe(
-          mode === "detach" ? "private runtime connection closed" : undefined,
-        );
+        // Queue admission acknowledges the durable enqueue before detached work settles.
+        expect(submissionAcknowledgment?.["status"]).toBe("admitted");
         expect(observedTerminal?.["status"]).toBe(expected.terminal);
         expect(replayAcknowledgment?.["status"]).toBe(mode === "detach" ? undefined : "admitted");
         let survivingSnapshot: ControlObject = {};
@@ -551,7 +542,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           expect(Object.isFrozen(context.scope.identity)).toBe(true);
           expect(JSON.stringify(context)).not.toContain(secret);
           expect(context.scope.submissionId).toBe(submissionId);
-          expect(context.scope.clientId).toBe("private-user");
+          expect(context.scope.clientId).toBe("mcp-client");
           expect(context.execution.profileId).toBe(viewExecution["profileId"]);
         }
         for (const input of authorityInputs) {

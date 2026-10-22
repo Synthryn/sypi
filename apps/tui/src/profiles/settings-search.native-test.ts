@@ -327,6 +327,7 @@ void test(
             submissions: active
               ? [
                   {
+                    clientId: "private-user",
                     submissionId: target.submissionId,
                     disposition: "started",
                     execution,

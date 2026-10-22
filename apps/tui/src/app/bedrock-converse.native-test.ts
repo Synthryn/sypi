@@ -85,6 +85,7 @@ function snapshotFrame(): Uint8Array {
       state: {
         submissions: [
           {
+            clientId: "private-user",
             submissionId: "ready-bedrock-approval",
             disposition: "started",
             execution,

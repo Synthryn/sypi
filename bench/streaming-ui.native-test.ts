@@ -38,6 +38,7 @@ function snapshot(content: string): RuntimeClientSnapshot {
         state: {
           submissions: [
             {
+              clientId: "private-user",
               submissionId: "submission-1",
               disposition: "started",
               terminal: null,

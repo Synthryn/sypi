@@ -43,6 +43,7 @@ function snapshot(content = "Runtime-owned answer"): RuntimeClientSnapshot {
     connection: "connected",
     profile: { id: "profile-1", label: "Work" },
     projection: result.projection,
+    selectionRevision: "selection-1",
     transcript: [
       { id: "answer-1", kind: "assistant", status: "running", title: "assistant", content },
     ],

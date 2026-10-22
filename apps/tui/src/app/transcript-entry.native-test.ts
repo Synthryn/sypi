@@ -28,7 +28,13 @@ function capture(profileId = "profile-work", historyId = "history-1", count = 10
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: "submission-work", disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: "submission-work",
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],
@@ -236,7 +242,13 @@ void test("workspace shows the user's message only once the runtime admits it", 
           version: { major: 1, minor: 0 },
           identity: current.workspace.session.snapshot?.projection.identity,
           cursor: "1",
-          event: { kind: "submission.accepted", submissionId, disposition: "started", execution },
+          event: {
+            kind: "submission.accepted",
+            clientId: "private-user",
+            submissionId,
+            disposition: "started",
+            execution,
+          },
         })}\n`,
       ),
     ]);

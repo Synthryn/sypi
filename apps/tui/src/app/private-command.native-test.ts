@@ -78,6 +78,7 @@ void test("private command approval controls preserve exact action and Stop", as
     state: {
       submissions: [
         {
+          clientId: "private-user",
           submissionId: "submission-command-ui",
           disposition: "started",
           execution,
@@ -467,6 +468,7 @@ void test("private command approval controls preserve exact action and Stop", as
       state: {
         submissions: [
           {
+            clientId: "private-user",
             submissionId: "submission-command-other",
             disposition: "started",
             execution: otherExecution,

@@ -552,6 +552,7 @@ void test("approval details scroll through the full client workspace", async (te
       state: {
         submissions: [
           {
+            clientId: "private-user",
             submissionId: "submission-approval-workspace",
             disposition: "started",
             execution: approval.execution,

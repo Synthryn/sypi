@@ -284,6 +284,7 @@ it("private chat completions uses the selected account without replay", async ()
       .map(object)
       .find((candidate) => candidate["submissionId"] === sequenceId);
     expect(terminalProjection).toMatchObject({
+      clientId: "private-user",
       submissionId: sequenceId,
       disposition: "started",
       terminal: "completed",

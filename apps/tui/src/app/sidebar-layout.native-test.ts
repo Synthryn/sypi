@@ -206,6 +206,7 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
           waitingApprovals: [],
           submissions: [
             {
+              clientId: "private-user",
               submissionId: "layout-admission",
               disposition: "started",
               terminal: null,

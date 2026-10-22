@@ -24,7 +24,13 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
         cursor: "0",
         state: {
           submissions: [
-            { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+            {
+              clientId: "private-user",
+              submissionId: stop.submissionId,
+              disposition: "started",
+              execution,
+              terminal: null,
+            },
           ],
           completedStreams: [],
           waitingApprovals: [],

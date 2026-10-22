@@ -250,6 +250,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
         state: {
           submissions: [
             {
+              clientId: "private-user",
               submissionId: readySubmissionId,
               disposition: "started",
               execution: controlExecution,
@@ -346,6 +347,8 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
             if (
               !sendFrame(
                 encodeRpcNotification("runtime.session.progress", {
+                  identity: controlIdentity,
+                  execution: controlExecution,
                   submissionId,
                   profileId: controlIdentity.sessionId,
                   text: streamedText,
