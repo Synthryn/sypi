@@ -1,12 +1,13 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { createAppSource } from "sytui";
-import { Button, Stack, Text, Transcript } from "sytui/ui";
+import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createTranscriptState } from "./state.ts";
 
 export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const model = createTranscriptState(initial, () => source.invalidate());
-  function view(columns: number, rows: number) {
+  function renderView(columns: number, rows: number) {
     const { generation, offset, total, last, following, windowSize, entries, message } = model.read(
       columns,
       rows,
@@ -55,11 +56,16 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const source = createAppSource({
     initialState: null,
     render: (_state, context) =>
-      view(context?.viewport.columns ?? 80, context?.viewport.rows ?? 24),
+      renderReactLayout(
+        renderView(context?.viewport.columns ?? 80, context?.viewport.rows ?? 24),
+        {},
+      ),
   });
   return {
     source,
-    view,
+    view(columns: number, rows: number) {
+      return source.render(source.getSnapshot(), { viewport: { columns, rows } });
+    },
     get actions() {
       return model.actions;
     },

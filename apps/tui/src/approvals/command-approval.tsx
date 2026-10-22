@@ -1,19 +1,19 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
+import { Fragment } from "react";
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
+import { renderReactLayout } from "../presentation/react-compat.ts";
+import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
   Button,
-  createActionBinding,
   Panel,
   RichText,
   ScrollArea,
   Stack,
   StatusBar,
   Text,
-  cx,
-  type ButtonProps,
-} from "sytui/ui";
+} from "@sytui/react";
 import type {
   CommandApprovalMode,
   CommandUserApprovalRequest,
@@ -509,15 +509,19 @@ export function createCommandApprovalView(
           <Text className="fg-accent bold" text="Command execution mode" tone="accent" />
           <Stack className={cx("col", "gap-1", "min-w-0")} direction="column" gap={1}>
             {modeActions.map(({ option, nodeId }) => (
-              <Button
-                id={nodeId}
-                label={`Select ${option.label} mode`}
-                commandId={`command-approval.mode.${option.mode}`}
-                disabled={pendingModeChange !== null}
-                className={option.mode === state.settings.mode ? "bg-accent fg-text" : "bg-raised"}
-              >
-                {`${option.mode === state.settings.mode ? "Selected: " : ""}${option.label}`}
-              </Button>
+              <Fragment key={nodeId}>
+                <Button
+                  id={nodeId}
+                  label={`Select ${option.label} mode`}
+                  commandId={`command-approval.mode.${option.mode}`}
+                  disabled={pendingModeChange !== null}
+                  className={
+                    option.mode === state.settings.mode ? "bg-accent fg-text" : "bg-raised"
+                  }
+                >
+                  {`${option.mode === state.settings.mode ? "Selected: " : ""}${option.label}`}
+                </Button>
+              </Fragment>
             ))}
           </Stack>
           <RichText
@@ -705,37 +709,39 @@ export function createCommandApprovalView(
             <Text className="fg-muted" text="No command grants reported." tone="muted" />
           ) : (
             grantActions.map(({ grant, nodeId, key }) => (
-              <Panel
-                className={cx("col", "gap-1", "p-1", "bg-raised", "border-border")}
-                label={`command grant ${grant.id}`}
-              >
-                <RichText
-                  label={`command grant ${grant.id} details`}
-                  columns={textColumns}
-                  wrap
-                  blocks={[
-                    {
-                      kind: "paragraph",
-                      text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
-                    },
-                  ]}
-                />
-                <Button
-                  id={nodeId}
-                  label={
-                    grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
-                  }
-                  commandId="command-approval.grant.revoke"
-                  disabled={grant.revoked || pendingGrantRevocations.has(key)}
-                  className={grant.revoked ? "bg-raised fg-muted" : "bg-raised fg-danger"}
+              <Fragment key={nodeId}>
+                <Panel
+                  className={cx("col", "gap-1", "p-1", "bg-raised", "border-border")}
+                  label={`command grant ${grant.id}`}
                 >
-                  {grant.revoked
-                    ? `Revoked ${grant.id}`
-                    : pendingGrantRevocations.has(key)
-                      ? `Revoking ${grant.id}`
-                      : `Revoke ${grant.id}`}
-                </Button>
-              </Panel>
+                  <RichText
+                    label={`command grant ${grant.id} details`}
+                    columns={textColumns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
+                      },
+                    ]}
+                  />
+                  <Button
+                    id={nodeId}
+                    label={
+                      grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
+                    }
+                    commandId="command-approval.grant.revoke"
+                    disabled={grant.revoked || pendingGrantRevocations.has(key)}
+                    className={grant.revoked ? "bg-raised fg-muted" : "bg-raised fg-danger"}
+                  >
+                    {grant.revoked
+                      ? `Revoked ${grant.id}`
+                      : pendingGrantRevocations.has(key)
+                        ? `Revoking ${grant.id}`
+                        : `Revoke ${grant.id}`}
+                  </Button>
+                </Panel>
+              </Fragment>
             ))
           )}
           {state.stopStatus ? (
@@ -786,7 +792,7 @@ export function createCommandApprovalView(
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
       if (compact) {
-        return (
+        return renderReactLayout(
           <Stack
             className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
             direction="column"
@@ -804,10 +810,11 @@ export function createCommandApprovalView(
           >
             {details}
             {decisions}
-          </Stack>
+          </Stack>,
+          {},
         );
       }
-      return (
+      return renderReactLayout(
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
@@ -860,7 +867,8 @@ export function createCommandApprovalView(
             {decisions}
             {status}
           </Panel>
-        </AppShell>
+        </AppShell>,
+        {},
       );
     },
   });

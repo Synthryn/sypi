@@ -1,4 +1,5 @@
 /** @jsxImportSource sytui */
+// SYTUI-3131: retain the native Dialog until React preserves invokerId and close focus restoration.
 import { createAppSource, type UIActionContext, type UIElement } from "sytui";
 import { Button, Dialog, Panel, RichText, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";

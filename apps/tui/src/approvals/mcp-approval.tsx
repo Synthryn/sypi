@@ -1,6 +1,7 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { createAppSource } from "sytui";
-import { RichText, ScrollArea, Stack, Text } from "sytui/ui";
+import { RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import type {
   McpApproval,
   RemoteProfilePeer,
@@ -16,7 +17,7 @@ export function createMcpApprovalView(
     initialState: 0,
     render: (_state, context) => {
       const columns = Math.max(1, context?.viewport.columns ?? 80);
-      return (
+      return renderReactLayout(
         <Stack
           direction="column"
           gap={0}
@@ -42,7 +43,8 @@ export function createMcpApprovalView(
             {consent.render(columns, false)}
           </ScrollArea>
           {consent.render(columns, false, "actions")}
-        </Stack>
+        </Stack>,
+        {},
       );
     },
   });

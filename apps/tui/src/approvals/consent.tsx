@@ -1,6 +1,7 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Fragment } from "react";
 import type { UIActionContext } from "sytui";
-import { Button, RichText, Stack, Text } from "sytui/ui";
+import { Button, RichText, Stack, Text } from "@sytui/react";
 import type { DisplayedGrantChoice } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
   ApprovalOffers,
@@ -209,29 +210,31 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
             ? offers.offers
                 .filter((offer) => offer.scope.kind === "workspace")
                 .map((offer) => (
-                  <Stack direction="column" gap={0}>
-                    {button(
-                      `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${offer.selector.family === "plugin" ? "Exact runtime selector" : JSON.stringify(offer.selector)}`,
-                      () => {
-                        generation++;
-                        selectedId = offer.id;
-                        confirmation = null;
-                        options.invalidate();
-                      },
-                      disabled,
-                      offer.id,
-                    )}
-                    <RichText
-                      columns={columns}
-                      wrap
-                      blocks={[
-                        {
-                          kind: "paragraph",
-                          text: `${offer.highRisk ? "HIGH RISK · " : ""}${offer.risk} · Future selector: ${JSON.stringify(offer.selector)}`,
+                  <Fragment key={offer.id}>
+                    <Stack direction="column" gap={0}>
+                      {button(
+                        `Granularity: ${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${offer.selector.family === "plugin" ? "Exact runtime selector" : JSON.stringify(offer.selector)}`,
+                        () => {
+                          generation++;
+                          selectedId = offer.id;
+                          confirmation = null;
+                          options.invalidate();
                         },
-                      ]}
-                    />
-                  </Stack>
+                        disabled,
+                        offer.id,
+                      )}
+                      <RichText
+                        columns={columns}
+                        wrap
+                        blocks={[
+                          {
+                            kind: "paragraph",
+                            text: `${offer.highRisk ? "HIGH RISK · " : ""}${offer.risk} · Future selector: ${JSON.stringify(offer.selector)}`,
+                          },
+                        ]}
+                      />
+                    </Stack>
+                  </Fragment>
                 ))
             : null}
           {offers?.persistentUnavailableReason ? (

@@ -1,7 +1,8 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
 import { createAppSource, createControllerSource } from "sytui";
-import { Button, Editor, Stack, Text } from "sytui/ui";
+import { Button, Editor, Stack, Text } from "@sytui/react";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
 export type { MultilineComposerOptions } from "./state.ts";
 
@@ -15,7 +16,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
       const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
         model.read();
       if (largeDraft && !expanded) {
-        return (
+        return renderReactLayout(
           <Stack direction="column" gap={0} label="Message draft">
             <Button
               commandId="message.expand"
@@ -54,10 +55,11 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                   : `Draft preserved; ${idleSubmitHint}`)
               }
             />
-          </Stack>
+          </Stack>,
+          {},
         );
       }
-      return (
+      return renderReactLayout(
         <Stack direction="column" gap={0} label="Message draft">
           <Editor
             controller={options.controller}
@@ -102,7 +104,8 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             send
           </Button>
           <Text text={state.message ?? idleSubmitHint ?? ""} />
-        </Stack>
+        </Stack>,
+        {},
       );
     },
   });

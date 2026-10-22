@@ -1,19 +1,18 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
+import { renderReactLayout } from "../presentation/react-compat.ts";
+import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
   Button,
-  createActionBinding,
   Panel,
   RichText,
   ScrollArea,
   Stack,
   StatusBar,
   Text,
-  cx,
-  type ButtonProps,
-} from "sytui/ui";
+} from "@sytui/react";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createConsentControls, type ConsentControlsOptions } from "./consent.tsx";
@@ -454,7 +453,7 @@ export function createFileApprovalView(
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
       if (compact) {
-        return (
+        return renderReactLayout(
           <Stack
             className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
             direction="column"
@@ -472,10 +471,11 @@ export function createFileApprovalView(
           >
             {details}
             {decisions}
-          </Stack>
+          </Stack>,
+          {},
         );
       }
-      return (
+      return renderReactLayout(
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
@@ -497,7 +497,8 @@ export function createFileApprovalView(
             {decisions}
             {status}
           </Panel>
-        </AppShell>
+        </AppShell>,
+        {},
       );
     },
   });
