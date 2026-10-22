@@ -59,36 +59,40 @@ export async function activateLocalGraph(
   const activated: GenerationBinding[] = [];
   let cleanupFailure: unknown;
   let cleanupFailed = false;
-  const result = await withStateMigrationPublication(async (publish) => {
-    // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
-    await input.ready(structuredClone(graph));
-    for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-    const commit = () => {
-      let published: GraphRevision | undefined;
-      try {
-        return store.commit(transactionId, (selected) => {
-          published = selected;
-        });
-      } catch (error) {
-        if (!published) throw error;
-        cleanupFailure = error;
-        cleanupFailed = true;
-        return published;
+  let result: { transactionId: string; graph: GraphRevision };
+  try {
+    result = await withStateMigrationPublication(async (publish) => {
+      // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
+      await input.ready(structuredClone(graph));
+      for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+      const commit = () => {
+        let published: GraphRevision | undefined;
+        try {
+          return store.commit(transactionId, (selected) => {
+            published = selected;
+          });
+        } catch (error) {
+          if (!published) throw error;
+          cleanupFailure = error;
+          cleanupFailed = true;
+          return published;
+        }
+      };
+      let selected: GraphRevision;
+      if (!generations) selected = publish(commit);
+      else {
+        const bindings = generations.bindings(structuredClone(graph));
+        const committed = generations.registry.commit(graph, bindings, () => publish(commit));
+        activated.push(...committed.bindings);
+        selected = committed.graph;
       }
-    };
-    let selected: GraphRevision;
-    if (!generations) selected = publish(commit);
-    else {
-      const bindings = generations.bindings(structuredClone(graph));
-      const committed = generations.registry.commit(graph, bindings, () => publish(commit));
-      activated.push(...committed.bindings);
-      selected = committed.graph;
-    }
-    // A published graph must keep its migrated state and live selection even if cleanup failed.
-    // Surface cleanup failure only after releasing the publication scope and publishing events.
-    return { transactionId, graph: selected };
-  });
-  for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+      // A published graph must keep its migrated state and live selection even if cleanup failed.
+      // Surface cleanup failure only after releasing the publication scope and publishing events.
+      return { transactionId, graph: selected };
+    });
+  } finally {
+    for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+  }
   if (cleanupFailed) throw cleanupFailure;
   return result;
 }

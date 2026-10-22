@@ -96,6 +96,7 @@ export class PluginCommandDispatcher {
         binding.instance.profileId === owner.profileId &&
         binding.instance.runtimeId === owner.identity.runtimeId &&
         binding.instance.package.digest === record.package.digest &&
+        this.generations.declares(binding.instance, descriptor) &&
         binding.eligible(record),
     );
     const binding = candidates.length === 1 ? candidates[0] : undefined;
@@ -171,6 +172,7 @@ export class PluginCommandDispatcher {
       throw new EffectRefusal("stale-scope");
     return {
       instance,
+      identity: operation.owner.identity,
       operationId: scope.operationId,
       runId: scope.runId,
       deadline,
@@ -244,6 +246,9 @@ export class PluginPresentationBackend implements EffectBackend {
         delivery.kind === "notification" ? delivery.execution : delivery.view.execution;
       if (
         target.identity.runtimeId !== occurrence.instance.runtimeId ||
+        !occurrence.identity ||
+        target.identity.historyId !== occurrence.identity.historyId ||
+        target.identity.sessionId !== occurrence.identity.sessionId ||
         target.operationId !== occurrence.operationId ||
         execution.profileId !== occurrence.instance.profileId ||
         execution.generation !== occurrence.instance.generation ||

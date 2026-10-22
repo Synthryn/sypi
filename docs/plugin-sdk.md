@@ -53,8 +53,8 @@ Host 1.1 selects required/optional `host.effects.v1`, `host.observation.v1` and
 `host.contributions.v1` only from the caller's `supportedCapabilities` set passed
 as the fifth argument to `negotiatePluginHost`. The default supports supervision
 only. The process host supports effects only when both the effect ledger and
-trusted occurrence capture are supplied; it does not offer observation or
-contribution routes. Unselected methods are refused by the codecs. Host 1.0
+trusted occurrence capture are supplied; observations and contributions additionally
+require their trusted runtime bindings. Unselected methods are refused by the codecs. Host 1.0
 feature-list overlap remains accepted and selected features are deduplicated.
 Route feature selection also requires `identifierBytes >= 36` for runtime-issued
 UUID occurrence identities; smaller selected bounds refuse negotiation before readiness.
@@ -242,10 +242,10 @@ subscriptions and portable presentation are not implemented by the SDK.
 ### Runtime dispatch and observation
 
 The process host can negotiate contributions and observations alongside effects.
-Registration uses the connection's authenticated instance and reviewed descriptors;
-registry discovery remains metadata, not permission. The runtime command dispatcher
-checks the current generation, exact registration revision and live eligibility
-before invoking a declared handler with a runtime-issued operation occurrence.
+Registration joins the authenticated instance to committed activation bindings,
+reviewed manifest command declarations/hook phases, and validated handler contracts.
+Registry discovery remains metadata, not permission. Command dispatch repeats that
+join against the selected generation, exact revision and live eligibility.
 Changing the selected profile or generation does not relabel an admitted result.
 
 The runtime event publisher accepts committed transition captures, filters them
@@ -255,9 +255,13 @@ Queue or reservation overflow closes the stream visibly through `host.events.clo
 another subscription is not blocked. There is no historical replay or durable outbox.
 Observer acknowledgements do not continue runs. Effect deadlines are captured
 before callbacks and cannot be renewed by their completion.
-Controllers are refused while an observer for that run is active, and terminal
-observations fence later controller calls for the settled run. Independent
-permission-checked effects remain available during the observer callback.
+Controllers are refused while an observer for that run is active. Committed terminal
+transitions fence later controllers independently of terminal observer delivery.
+Subscription closure fences every owned occurrence, including acknowledged callbacks,
+before acknowledging closure or advancing the stream cutoff. Approval resolution
+closes pending waiting/blocked occurrences before resolution delivery. Presentation
+targets must match the captured runtime, history, session and operation identity.
+Independent permission-checked effects remain available during observer callbacks.
 
 The private application accepts a trusted `pluginRoute` binding for the dispatcher,
 publisher, attachment authentication and profile permission capture. Command admission
@@ -276,12 +280,16 @@ Application observation captures include the original profile, configuration rev
 and submission ID. Durable message, model and tool receipts are published only after
 their commits; queue transition captures are flushed after the queue lock releases.
 No transcript, tool arguments or approval payload is added to these observer events.
+Session open/attach/detach/close transitions retain the original session profile and
+configuration capture; detachment never resolves identity from a later selection.
 
 Activation publishes `plugin.activated` from the committed generation bindings only
 after graph/state publication completes. Pass the same event publisher to activation
 and its process hosts: shutdown or failure publishes `plugin.deactivated` once for
 an actually activated instance, using its original profile/configuration/package
 capture. Readiness failure and repeated shutdown do not invent lifecycle transitions.
+A committed activation still publishes its captured bindings if state-backup cleanup
+fails; the cleanup error remains visible to the caller.
 Replacing selection alone is not proof the draining old instance has deactivated.
 
 The private application command route is exercised with an authenticated local

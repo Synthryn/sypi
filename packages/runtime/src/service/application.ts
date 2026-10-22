@@ -1884,6 +1884,48 @@ export async function startPrivateRuntimeApplication(
   let queueLocked = false;
   const committedPluginEvents: CommittedPluginEvent[] = [];
   const pluginOwners = new Map<string, Admitted>();
+  const pluginSessions = new Map<
+    string,
+    {
+      origin: CommittedPluginEvent["origin"];
+      context: Extract<PluginObserverInput["context"], { kind: "session" }>;
+    }
+  >();
+  const pluginAttachments = new Map<string, Set<string>>();
+  function sessionPluginEvent(
+    sessionId: string,
+    phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
+  ): void {
+    const captured = pluginSessions.get(sessionId);
+    if (!captured) return;
+    committedPluginEvents.push({
+      origin: captured.origin,
+      event: {
+        phase,
+        eventId: randomUUID(),
+        revision: randomUUID(),
+        outcome: "completed",
+        relatedId: null,
+        subject: { kind: "none" },
+        context: captured.context,
+      },
+    });
+    publishPluginEvents();
+  }
+  function rememberSession(profileId: string, current: SessionContext): void {
+    sessions.set(profileId, current);
+    if (!pluginSessions.has(current.identity.sessionId)) {
+      pluginSessions.set(current.identity.sessionId, {
+        origin: {
+          profileId: current.execution.profileId,
+          configRevision: current.execution.configRevision,
+          submissionId: null,
+        },
+        context: { kind: "session", ...current.identity },
+      });
+      sessionPluginEvent(current.identity.sessionId, "session.opened");
+    }
+  }
   function publishPluginEvents(): void {
     if (queueLocked) return;
     for (const event of committedPluginEvents.splice(0)) options.pluginRoute?.events.publish(event);
@@ -1897,7 +1939,7 @@ export async function startPrivateRuntimeApplication(
   ): void {
     if (!options.pluginRoute) return;
     const { scope } = admitted.admission;
-    committedPluginEvents.push({
+    const value: CommittedPluginEvent = {
       origin: {
         profileId: admitted.admission.profileId,
         configRevision: admitted.execution.configRevision,
@@ -1919,7 +1961,21 @@ export async function startPrivateRuntimeApplication(
           },
         },
       },
-    });
+    };
+    options.pluginRoute.events.commit(value);
+    if (phase === "approval.resolved") {
+      for (let index = committedPluginEvents.length - 1; index >= 0; index--) {
+        const pending = committedPluginEvents[index];
+        if (!pending) continue;
+        if (
+          (pending.event.phase === "approval.waiting" || pending.event.phase === "run.blocked") &&
+          pending.event.relatedId === relatedId &&
+          JSON.stringify(pending.event.context) === JSON.stringify(value.event.context)
+        )
+          committedPluginEvents.splice(index, 1);
+      }
+    }
+    committedPluginEvents.push(value);
     publishPluginEvents();
   }
   if (options.pluginRoute) {
@@ -2130,7 +2186,7 @@ export async function startPrivateRuntimeApplication(
       const profile = profileCatalog.loadProfile(profileId);
       if (profile?.status !== "available") throw new Error("selection profile unavailable");
       current = initialSession(stateDirectory, profile.definition, providers.length > 0);
-      sessions.set(profileId, current);
+      rememberSession(profileId, current);
     }
     return issueClientSelectionToken(trustedSelection(current, connectionId));
   }
@@ -2249,7 +2305,6 @@ export async function startPrivateRuntimeApplication(
         },
         fanout,
       );
-      entry.settle(receipt.decision);
       const owner = pluginOwners.get(JSON.stringify(entry.scope));
       if (owner)
         pluginEvent(
@@ -2258,6 +2313,7 @@ export async function startPrivateRuntimeApplication(
           receipt.decision === "approved" ? "completed" : "cancelled",
           approvalId,
         );
+      entry.settle(receipt.decision);
       notify(fanout, "runtime.approval.resolved", receipt);
       publishQueue();
     }
@@ -2474,6 +2530,9 @@ export async function startPrivateRuntimeApplication(
     clearDetachTimer();
   };
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
+    for (const sessionId of pluginAttachments.get(connectionId) ?? [])
+      sessionPluginEvent(sessionId, "session.detached");
+    pluginAttachments.delete(connectionId);
     savedSubscribers.delete(connectionId);
     savedNoticeChannels.delete(connectionId);
     queueFollowers.delete(connectionId);
@@ -2503,7 +2562,7 @@ export async function startPrivateRuntimeApplication(
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
-  sessions.set(session.profile.id, session);
+  rememberSession(session.profile.id, session);
   await refreshAssistantWindow(session);
   let skillSettingsGeneration = 0;
   const workspaceIdentityIsCurrent = (): boolean => {
@@ -3355,7 +3414,7 @@ export async function startPrivateRuntimeApplication(
                 available.definition,
                 providers.length > 0,
               );
-              sessions.set(current.profile.id, current);
+              rememberSession(current.profile.id, current);
               if (
                 !current.projection.submissions.some(
                   (submission) =>
@@ -3458,6 +3517,18 @@ export async function startPrivateRuntimeApplication(
             savedNoticeChannels.has(connectionId)
           )
             savedSubscribers.add(connectionId);
+          if (
+            call.method === "client.runtime.open" &&
+            encoded.kind === "response" &&
+            "result" in encoded
+          ) {
+            let attached = pluginAttachments.get(connectionId);
+            if (!attached) pluginAttachments.set(connectionId, (attached = new Set()));
+            if (!attached.has(session.identity.sessionId)) {
+              attached.add(session.identity.sessionId);
+              sessionPluginEvent(session.identity.sessionId, "session.attached");
+            }
+          }
           return outgoing;
         }
         case "client.mcp.settings.get":
@@ -4466,7 +4537,7 @@ export async function startPrivateRuntimeApplication(
             session =
               sessions.get(selectedId) ??
               initialSession(stateDirectory, entry.definition, providers.length > 0);
-            sessions.set(selectedId, session);
+            rememberSession(selectedId, session);
             await refreshAssistantWindow(session);
           }
           return response(call, {
@@ -4498,7 +4569,7 @@ export async function startPrivateRuntimeApplication(
           session =
             retainedSession ??
             initialSession(stateDirectory, entry.definition, providers.length > 0);
-          sessions.set(selectedId, session);
+          rememberSession(selectedId, session);
           await refreshAssistantWindow(session);
           return response(
             call,
@@ -5507,6 +5578,9 @@ export async function startPrivateRuntimeApplication(
       clearDetachTimer();
       await service.waitForActiveDispatches("client.provider.models.list");
       await service.close();
+      for (const sessionId of pluginSessions.keys())
+        sessionPluginEvent(sessionId, "session.closed");
+      pluginSessions.clear();
       service = undefined;
       for (const entry of queue.values()) entry.lease?.release();
       await journal.close();

@@ -29,6 +29,10 @@ import {
   type RpcEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import {
+  activatePluginFixture,
+  makePluginFixtureWritable,
+} from "../../../../tests/helpers/plugin-activation.ts";
 
 it("generation one callbacks retain their lease while generation two owns new admissions", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-generations-")));
@@ -36,8 +40,6 @@ it("generation one callbacks retain their lease while generation two owns new ad
   mkdirSync(workspace);
   const journal = await openJournal(join(root, "journal.sqlite"));
   const generations = new PluginGenerationRegistry();
-  const first = { revision: "one", packages: [] };
-  generations.commit(first, [], () => first);
   const profiles = new ProfileDraftCatalog({
     profiles: new Map([
       [
@@ -118,11 +120,12 @@ it("generation one callbacks retain their lease while generation two owns new ad
     handler,
     placement: { surface: "command-palette" as const, position: 0 },
   };
+  await activatePluginFixture(root, instance, [command], [handler], generations);
   const scope = {
     ...identity,
     profileId: "profile",
     configRevision: "config",
-    generation: "one",
+    generation: instance.generation,
     runId: "run",
     operationId: "operation",
   };
@@ -206,14 +209,14 @@ it("generation one callbacks retain their lease while generation two owns new ad
     await host.ready;
     await host.invoke("barrier", scope, handler, "barrier");
     const pendingAdmission = runtime.submit(input("old"));
-    expect(generations.drainStatus("one").references["queued-work"]).toBe(1);
+    expect(generations.drainStatus(instance.generation).references["queued-work"]).toBe(1);
     const second = { revision: "two", packages: [] };
     generations.commit(second, [], () => second);
     const old = await pendingAdmission;
     expect(old.status).toBe("admitted");
     if (old.status !== "admitted") throw new Error("old admission refused");
     if (old.admission.generationLease) leases.push(old.admission.generationLease);
-    expect(old.execution.generation).toBe("one");
+    expect(old.execution.generation).toBe(instance.generation);
     const observation = host.observe({
       instanceId: instance.instanceId,
       observationId: "held",
@@ -234,20 +237,20 @@ it("generation one callbacks retain their lease while generation two owns new ad
       },
     });
     await callbackEntered;
-    expect(generations.drainStatus("one").references["callback"]).toBeGreaterThan(0);
-    expect(() => generations.retire("one")).toThrow("generation not drained");
+    expect(generations.drainStatus(instance.generation).references["callback"]).toBeGreaterThan(0);
+    expect(() => generations.retire(instance.generation)).toThrow("generation not drained");
     const fresh = await runtime.submit(input("new"));
     if (fresh.status !== "admitted") throw new Error("new admission refused");
     if (fresh.admission.generationLease) leases.push(fresh.admission.generationLease);
     expect(fresh.execution.generation).toBe("two");
     expect(effects).toHaveLength(1);
     expect(effects[0]).toMatchObject({
-      instance: { generation: "one" },
+      instance: { generation: instance.generation },
       admittedConfig: { original: true },
     });
     await host.invoke("release", scope, handler, "release");
     expect((await observation).status).toBe("observed");
-    expect(generations.drainStatus("one").references["callback"]).toBe(0);
+    expect(generations.drainStatus(instance.generation).references["callback"]).toBe(0);
     old.admission.generationLease?.release();
   } catch (error) {
     const result = await host?.shutdown("failed");
@@ -260,9 +263,10 @@ it("generation one callbacks retain their lease while generation two owns new ad
     const cleanup = host ? (await host.shutdown("failed")).cleanup.status : "not_started";
     expect(["complete", "not_started"]).toContain(cleanup);
     await journal.close();
+    makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-  expect(generations.drainStatus("one").drained).toBe(true);
+  expect(generations.drainStatus(instance.generation).drained).toBe(true);
   expect(generations.drainStatus("two").drained).toBe(true);
 });
 
@@ -372,7 +376,8 @@ it("application publishes committed scoped run message and model events without 
     if (result.kind !== "response" || "error" in result) throw new Error(JSON.stringify(result));
     await terminal;
     await application.waitForActiveDispatches();
-    expect(captures.map(({ event }) => event.phase)).toEqual([
+    const operationCaptures = captures.filter(({ event }) => event.context.kind === "operation");
+    expect(operationCaptures.map(({ event }) => event.phase)).toEqual([
       "run.admitted",
       "message.admitted",
       "run.started",
@@ -382,13 +387,15 @@ it("application publishes committed scoped run message and model events without 
       "message.committed",
       "run.settled",
     ]);
-    const origin = captures[0]?.origin;
+    const origin = operationCaptures[0]?.origin;
     expect(origin?.submissionId).toBe("observed-submission");
     expect(
-      captures.every(({ origin: value }) => JSON.stringify(value) === JSON.stringify(origin)),
+      operationCaptures.every(
+        ({ origin: value }) => JSON.stringify(value) === JSON.stringify(origin),
+      ),
     ).toBe(true);
     expect(
-      captures.every(
+      operationCaptures.every(
         ({ event }) =>
           event.context.kind === "operation" &&
           event.context.scope.generation === "application-generation",
@@ -402,6 +409,19 @@ it("application publishes committed scoped run message and model events without 
   } finally {
     await client?.close();
     await application.close();
+    const lifecycle = captures.filter(({ event }) => event.context.kind === "session");
+    expect(lifecycle.map(({ event }) => event.phase)).toEqual([
+      "session.opened",
+      "session.attached",
+      "session.detached",
+      "session.closed",
+    ]);
+    expect(lifecycle).toHaveLength(4);
+    for (const captured of lifecycle) {
+      expect(captured.origin).toEqual(lifecycle[0]?.origin);
+      expect(captured.origin.submissionId).toBe(null);
+      expect(captured.event.context).toEqual(lifecycle[0]?.event.context);
+    }
     observation.mockRestore();
     rmSync(root, { recursive: true, force: true });
   }
@@ -531,7 +551,7 @@ async function withApplicationCommand(
     unsubscribe();
     if (!admitted || admitted.event.context.kind !== "operation")
       throw new Error("missing admitted configuration");
-    const scope = admitted.event.context.scope;
+    const scope = { ...admitted.event.context.scope };
     const instance = {
       runtimeId: scope.runtimeId,
       instanceId: "command-instance",
@@ -555,6 +575,8 @@ async function withApplicationCommand(
       handler,
       placement: { surface: "command-palette" as const, position: 0 },
     };
+    await activatePluginFixture(root, instance, [command], [handler], generations);
+    scope.generation = instance.generation;
     host = await ProcessPluginHost.start({
       executable: realpathSync(process.execPath),
       argv: [
@@ -659,7 +681,7 @@ async function withApplicationCommand(
     });
     await application.waitForActiveDispatches();
     await host.shutdown();
-    expect(generations.drainStatus(graph.revision).drained).toBe(true);
+    expect(generations.drainStatus(instance.generation).drained).toBe(true);
   } catch (error) {
     const result = await host?.shutdown("failed");
     throw new Error(
@@ -673,6 +695,7 @@ async function withApplicationCommand(
     await foreign?.close();
     await application.close();
     await host?.shutdown("failed");
+    makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
 }

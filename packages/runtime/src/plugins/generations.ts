@@ -6,6 +6,7 @@ import type {
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { GraphRevision } from "./install-receipts.ts";
+import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 export type GenerationPurpose =
   | "invocation"
@@ -87,6 +88,62 @@ export class PluginGenerationRegistry {
   current(): PluginGeneration {
     if (this.selected === undefined) throw new Error("no selected generation");
     return structuredClone(this.entry(this.selected).snapshot);
+  }
+  declares(instance: PluginHostInstance, descriptor: ContributionDescriptor): boolean {
+    const snapshot = this.entries.get(instance.generation)?.snapshot;
+    const binding = snapshot?.bindings.find(
+      (item) =>
+        item.instance.instanceId === instance.instanceId &&
+        item.instance.runtimeId === instance.runtimeId &&
+        item.instance.profileId === instance.profileId &&
+        item.instance.configRevision === instance.configRevision &&
+        item.instance.stateNamespace === instance.stateNamespace &&
+        item.instance.package.origin === instance.package.origin &&
+        item.instance.package.id === instance.package.id &&
+        item.instance.package.digest === instance.package.digest &&
+        JSON.stringify(item.instance.package.version) === JSON.stringify(instance.package.version),
+    );
+    const manifest = snapshot?.graph.packages.find(
+      ({ review }) =>
+        review.sha256 === instance.package.digest &&
+        review.manifest.identity.origin === instance.package.origin &&
+        review.manifest.identity.id === instance.package.id &&
+        review.manifest.identity.version ===
+          `${instance.package.version.major}.${instance.package.version.minor}.${instance.package.version.patch}`,
+    )?.review.manifest;
+    if (!binding || !manifest) return false;
+    const handler =
+      "handler" in descriptor
+        ? descriptor.handler
+        : "actionHandler" in descriptor
+          ? descriptor.actionHandler
+          : null;
+    if (
+      handler &&
+      !binding.handlers.some(
+        (item) =>
+          item.id === handler.id &&
+          item.inputContract === handler.inputContract &&
+          item.outputContract === handler.outputContract,
+      )
+    )
+      return false;
+    if (descriptor.kind === "command")
+      return manifest.commands.some(
+        (command) =>
+          command.id === descriptor.contributionId &&
+          command.name === descriptor.name &&
+          command.description === descriptor.description,
+      );
+    if (
+      descriptor.kind === "observer" ||
+      descriptor.kind === "session-event" ||
+      descriptor.kind === "controller"
+    )
+      return manifest.hooks.some((hook) => hook.event === descriptor.phase);
+    if (descriptor.kind === "view")
+      return manifest.ui.portable && manifest.ui.surfaces.includes(descriptor.placement.surface);
+    return true;
   }
 
   /** Retained work may acquire child leases in a draining generation, never a retired one. */

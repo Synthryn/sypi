@@ -1,0 +1,99 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { c } from "tar";
+import type {
+  PluginHostInstance,
+  PluginHostHandler,
+} from "../../packages/protocol/src/plugin-host-contract.ts";
+import type { ContributionDescriptor } from "../../packages/protocol/src/plugin-contribution-contract.ts";
+import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
+import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
+import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
+import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
+
+/** Install reviewed fixture bytes through the production installer before exposing its bindings. */
+export async function activatePluginFixture(
+  root: string,
+  instance: PluginHostInstance,
+  descriptors: readonly ContributionDescriptor[],
+  handlers: readonly PluginHostHandler[],
+  registry = new PluginGenerationRegistry(),
+) {
+  const directory = join(root, `activation-${instance.instanceId}`);
+  mkdirSync(directory, { mode: 0o700 });
+  const manifest: PluginManifest = {
+    manifestVersion: 1,
+    identity: {
+      origin: instance.package.origin,
+      id: instance.package.id,
+      version: `${instance.package.version.major}.${instance.package.version.minor}.${instance.package.version.patch}`,
+      digest: `sha256:${"a".repeat(64)}`,
+    },
+    hostProtocol: "1.x",
+    platforms: ["darwin-arm64"],
+    dependencies: [],
+    entry: { kind: "declarative" },
+    runtimes: [],
+    commands: descriptors.flatMap((item) =>
+      item.kind === "command"
+        ? [{ id: item.contributionId, name: item.name, description: item.description }]
+        : [],
+    ),
+    tools: [],
+    hooks: descriptors.flatMap((item) =>
+      "phase" in item ? [{ event: item.phase, activation: "on-demand" }] : [],
+    ),
+    ui: {
+      portable: true,
+      surfaces: [
+        ...new Set(
+          descriptors.flatMap((item) =>
+            "placement" in item && "surface" in item.placement ? [item.placement.surface] : [],
+          ),
+        ),
+      ],
+    },
+    state: { schema: 1, concurrentGenerationWrites: true },
+    requestedCapabilities: [],
+    impact: {
+      staticPrompt: [],
+      conditionalPrompt: [],
+      modelCalls: { beforeInvocation: "none", afterInvocation: "none" },
+      contextBytes: { status: "estimated", value: 0 },
+      tokens: { status: "estimated", value: 0 },
+    },
+  };
+  writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+  const artifactPath = join(directory, "fixture.tgz");
+  c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+    "plugin-manifest.json",
+  ]);
+  const review = {
+    manifest,
+    sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+  };
+  const store = new InstallReceiptStore({
+    workspaceDirectory: directory,
+    stateDirectory: join(root, `receipts-${instance.instanceId}`),
+  });
+  await activateLocalGraph(store, {
+    packages: [{ artifactPath, review, approvalReceipt: store.approve(review, "fixture-user") }],
+    requested: [manifest.identity],
+    qualification: { hostProtocol: "1.1.0", platform: "darwin-arm64" },
+    ready: async (graph) => {
+      Object.assign(instance, {
+        generation: graph.revision,
+        package: { ...instance.package, digest: review.sha256 },
+      });
+    },
+    generations: { registry, bindings: () => [{ instance, handlers, config: {} }] },
+  });
+  return registry;
+}
+
+export function makePluginFixtureWritable(root: string): void {
+  chmodSync(root, 0o700);
+  for (const entry of readdirSync(root, { withFileTypes: true }))
+    if (entry.isDirectory()) makePluginFixtureWritable(join(root, entry.name));
+}

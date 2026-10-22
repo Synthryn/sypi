@@ -27,6 +27,7 @@ export interface ObserverConnection {
     params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
   ): Promise<PluginHostMethodMap["plugin.observe"]["result"]>;
   cancel(observationId: string, reason: Closed): void;
+  fence(subscriptionId: string): void;
   closed(params: Extract<PluginHostNotification, { method: "host.events.closed" }>["params"]): void;
   reserve(id: string, bytes: number): void;
   release(id: string): void;
@@ -46,6 +47,11 @@ interface Subscription {
 export class PluginEventPublisher {
   private readonly subscriptions = new Map<string, Subscription>();
   private readonly activated = new Map<string, PluginHostInstance>();
+  private readonly transitions = new Set<(value: CommittedPluginEvent) => void>();
+  listen(listener: (value: CommittedPluginEvent) => void): () => void {
+    this.transitions.add(listener);
+    return () => this.transitions.delete(listener);
+  }
   lifecycle(instance: PluginHostInstance, transition: "activated" | "deactivated"): void {
     const key = JSON.stringify([instance.runtimeId, instance.instanceId, instance.generation]);
     const captured =
@@ -116,10 +122,32 @@ export class PluginEventPublisher {
       status: subscription ? ("unsubscribed" as const) : ("already-terminal" as const),
     };
   }
+  commit(value: CommittedPluginEvent): void {
+    for (const listener of this.transitions) listener(value);
+    if (value.event.phase === "approval.resolved") {
+      for (const subscription of this.subscriptions.values()) {
+        for (let index = subscription.queue.length - 1; index >= 0; index--) {
+          const pending = subscription.queue[index];
+          if (!pending) continue;
+          if (
+            (pending.value.event.phase === "approval.waiting" ||
+              pending.value.event.phase === "run.blocked") &&
+            pending.value.event.relatedId === value.event.relatedId &&
+            JSON.stringify(pending.value.event.context) === JSON.stringify(value.event.context)
+          ) {
+            subscription.queue.splice(index, 1);
+            subscription.connection.release(pending.allocation);
+            pending.release?.();
+          }
+        }
+      }
+    }
+  }
   publish(input: CommittedPluginEvent): void {
     if (!isPluginObserverInput(input.event))
       throw new TypeError("invalid committed observer event");
     const value = structuredClone(input);
+    this.commit(value);
     for (const subscription of this.subscriptions.values()) {
       const { connection, record } = subscription;
       if (!connection.eligible(record)) {
@@ -232,6 +260,7 @@ export class PluginEventPublisher {
     }
     subscription.queue.length = 0;
     subscription.connection.release(subscription.id);
+    subscription.connection.fence(subscription.id);
     if (subscription.active) subscription.connection.cancel(subscription.active, reason);
     if (notify)
       subscription.connection.closed({

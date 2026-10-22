@@ -15,6 +15,10 @@ import { PluginEventPublisher } from "./hooks.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import { PluginEffectLedger, PrivateEffectState, type EffectOccurrenceInput } from "./effects.ts";
+import {
+  activatePluginFixture,
+  makePluginFixtureWritable,
+} from "../../../../tests/helpers/plugin-activation.ts";
 
 it("declared command dispatch preserves owner while stale and undeclared calls refuse", async () => {
   const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-")));
@@ -27,8 +31,6 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
   };
   const registry = new ContributionRegistry("dispatch", mode);
   const generations = new PluginGenerationRegistry();
-  const graph = { revision: "one", packages: [] };
-  generations.commit(graph, [], () => graph);
   const dispatcher = new PluginCommandDispatcher(registry, generations);
   const handler = { id: "command", inputContract: "command-v1", outputContract: "json-v1" };
   const command: ContributionDescriptor = {
@@ -53,6 +55,7 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
       version: { major: 1, minor: 0, patch: 0 },
     },
   };
+  await activatePluginFixture(root, instance, [command], [handler], generations);
   let selectedProfile = "original";
   let entered!: (owner: EffectOccurrenceInput) => void;
   // The project targets ES2022, without Promise.withResolvers.
@@ -89,7 +92,7 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
     sessionId: "session",
     profileId: "original",
     configRevision: "config",
-    generation: "one",
+    generation: instance.generation,
     runId: "control",
     operationId: "control",
   };
@@ -181,7 +184,9 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
     selectedProfile = "replacement";
     const next = { revision: "two", packages: [] };
     generations.commit(next, [], () => next);
-    expect(generations.drainStatus("one").references["invocation"]).toBeGreaterThan(0);
+    expect(generations.drainStatus(instance.generation).references["invocation"]).toBeGreaterThan(
+      0,
+    );
     expect(() =>
       dispatcher.invoke(
         { registrationId: record.registrationId, expectedRevision: record.revision },
@@ -194,15 +199,20 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
     expect(result).toMatchObject({
       status: "completed",
       output: {
-        scope: { profileId: "original", generation: "one", operationId: admitted.operationId },
+        scope: {
+          profileId: "original",
+          generation: instance.generation,
+          operationId: admitted.operationId,
+        },
       },
     });
     expect(effects).toBe(1);
-    expect(generations.drainStatus("one").references["invocation"]).toBe(0);
+    expect(generations.drainStatus(instance.generation).references["invocation"]).toBe(0);
   } finally {
     const cleanup = host ? (await host.shutdown("failed")).cleanup.status : "not_started";
     expect(["complete", "not_started"]).toContain(cleanup);
-    expect(generations.drainStatus("one").drained).toBe(true);
+    expect(generations.drainStatus(instance.generation).drained).toBe(true);
+    makePluginFixtureWritable(root);
     await rm(root, { recursive: true, force: true });
   }
 }, 10000);

@@ -11,9 +11,13 @@ import type {
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "./hooks.ts";
-import { ProcessPluginHost } from "./process-host.ts";
+import { ProcessPluginHost, type PluginInvocationResult } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import { PluginEffectLedger, PrivateEffectState, type EffectOccurrenceInput } from "./effects.ts";
+import {
+  activatePluginFixture,
+  makePluginFixtureWritable,
+} from "../../../../tests/helpers/plugin-activation.ts";
 
 async function fixture(
   run: (input: {
@@ -21,7 +25,12 @@ async function fixture(
     start(
       this: void,
       sessionId: string,
-    ): Promise<{ host: ProcessPluginHost; scope: PluginHostScope }>;
+    ): Promise<{
+      host: ProcessPluginHost;
+      scope: PluginHostScope;
+      ledger: PluginEffectLedger;
+      registry: ContributionRegistry;
+    }>;
     effect(this: void): Promise<EffectOccurrenceInput>;
     event(this: void, scope: PluginHostScope, id: string, relatedId?: string): CommittedPluginEvent;
   }) => Promise<void>,
@@ -67,6 +76,12 @@ async function fixture(
       phase: "run.before_settle",
       handler: controllerHandler,
     },
+    ...(["approval.waiting", "run.blocked"] as const).map((phase) => ({
+      kind: "observer" as const,
+      contributionId: phase,
+      phase,
+      handler: observerHandler,
+    })),
   ];
   const hosts: ProcessPluginHost[] = [];
   const effects: EffectOccurrenceInput[] = [];
@@ -114,13 +129,18 @@ async function fixture(
             version: { major: 1, minor: 0, patch: 0 },
           },
         };
+        const generations = await activatePluginFixture(root, instance, declarations, [
+          controlHandler,
+          observerHandler,
+          controllerHandler,
+        ]);
         const scope: PluginHostScope = {
           runtimeId: "runtime",
           historyId: "history",
           sessionId,
           profileId: "profile",
           configRevision: "config",
-          generation: "one",
+          generation: instance.generation,
           runId: `run-${sessionId}`,
           operationId: `operation-${sessionId}`,
         };
@@ -188,6 +208,7 @@ async function fixture(
           ledger: new PluginHostReservationModel(),
           effects: ledger,
           events,
+          generations,
           contributionMode: mode,
           contributions: {
             registry,
@@ -204,12 +225,13 @@ async function fixture(
         hosts.push(host);
         await host.ready;
         await host.invoke("barrier", scope, controlHandler, "barrier");
-        return { host, scope };
+        return { host, scope, ledger, registry };
       },
     });
   } finally {
     const cleanup = await Promise.all(hosts.map((host) => host.shutdown("failed")));
     expect(cleanup.every((result) => result.cleanup.status === "complete")).toBe(true);
+    makePluginFixtureWritable(root);
     await rm(root, { recursive: true, force: true });
   }
 }
@@ -287,3 +309,169 @@ it("scoped event ordering closes overflow without blocking another session", asy
     });
   });
 }, 10000);
+
+function observations(result: PluginInvocationResult) {
+  const output = result.output;
+  if (
+    !output ||
+    typeof output !== "object" ||
+    Array.isArray(output) ||
+    !Array.isArray(output["observations"])
+  )
+    throw new Error("missing peer observations");
+  return output["observations"].map((value) => {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      typeof value["occurrenceId"] !== "string" ||
+      typeof value["subscriptionId"] !== "string"
+    )
+      throw new Error("invalid peer observation");
+    return { occurrenceId: value["occurrenceId"], subscriptionId: value["subscriptionId"] };
+  });
+}
+
+it.each(["unsubscribe", "overflow"] as const)(
+  "subscription %s fences acknowledged occurrences before closure",
+  async (closure) => {
+    await fixture(async ({ start, events, event, effect }) => {
+      const { host, scope, ledger } = await start("owner");
+      events.publish(event(scope, "acknowledged"));
+      const owner = await effect();
+      const earlier = observations(
+        await host.invoke("inspect-early", scope, control, "inspect"),
+      )[0];
+      if (!earlier) throw new Error("missing acknowledged observation");
+      const admit = () =>
+        ledger.admit({
+          instanceId: owner.instance.instanceId,
+          occurrenceId: earlier.occurrenceId,
+          remainingMs: 1000,
+          effect: { kind: "state.read", key: "late" },
+        });
+      expect(admit().actionId).toBeTruthy();
+      let closureOutput: PluginInvocationResult["output"] = null;
+      if (closure === "unsubscribe") {
+        const result = await host.invoke("unsubscribe", scope, control, {
+          request: {
+            method: "host.events.unsubscribe",
+            params: { subscriptionId: earlier.subscriptionId },
+          },
+        });
+        closureOutput = result.output;
+      } else {
+        events.publish(event(scope, "held", "hold"));
+        await effect();
+        events.publish(event(scope, "queued-one"));
+        events.publish(event(scope, "queued-two"));
+        events.publish(event(scope, "overflow"));
+      }
+      expect(closureOutput).toEqual(
+        closure === "unsubscribe"
+          ? {
+              result: {
+                instanceId: owner.instance.instanceId,
+                subscriptionId: earlier.subscriptionId,
+                status: "unsubscribed",
+              },
+            }
+          : null,
+      );
+      expect(admit).toThrow("stale-instance");
+      const healthy = event(scope, "healthy");
+      events.publish({
+        ...healthy,
+        event: { ...healthy.event, phase: "run.admitted", outcome: "pending" },
+      });
+      await effect();
+      expect((await host.invoke("healthy", scope, control, "inspect")).status).toBe("completed");
+    });
+  },
+);
+
+it.each(["absent", "delayed"] as const)(
+  "committed settlement fences controllers with %s terminal observers",
+  async (delivery) => {
+    await fixture(async ({ start, events, event, effect }) => {
+      const { host, scope } = await start("owner");
+      if (delivery === "delayed") {
+        events.publish(event(scope, "held", "hold"));
+        await effect();
+      }
+      events.commit(event(scope, "terminal"));
+      await expect(host.invoke("late-controller", scope, controller, {})).rejects.toThrow(
+        "stale-scope",
+      );
+      const fresh = { ...scope, runId: "fresh" };
+      expect((await host.invoke("permitted-controller", fresh, controller, {})).status).toBe(
+        "completed",
+      );
+    });
+  },
+);
+
+it("approval resolution fences waiting and blocked occurrences before event delivery", async () => {
+  await fixture(async ({ start, events, event, effect }) => {
+    const { host, scope, ledger } = await start("owner");
+    for (const phase of ["approval.waiting", "run.blocked"] as const) {
+      const waiting = event(scope, phase, "approval");
+      events.publish({ ...waiting, event: { ...waiting.event, phase, outcome: "pending" } });
+      await effect();
+    }
+    const delivered = observations(await host.invoke("inspect-waiting", scope, control, "inspect"));
+    const resolved = event(scope, "resolved", "approval");
+    events.commit({ ...resolved, event: { ...resolved.event, phase: "approval.resolved" } });
+    for (const prior of delivered)
+      expect(() =>
+        ledger.admit({
+          instanceId: "instance-owner",
+          occurrenceId: prior.occurrenceId,
+          remainingMs: 1000,
+          effect: { kind: "state.read", key: "late" },
+        }),
+      ).toThrow("stale-instance");
+    events.publish(event(scope, "healthy"));
+    await effect();
+  });
+});
+
+it("subscription registration authenticates instance and complete package owner", async () => {
+  await fixture(async ({ start, events, event, effect }) => {
+    const { host, scope, registry } = await start("owner");
+    events.publish(event(scope, "capture"));
+    const captured = await effect();
+    const foreignOwner = {
+      instanceId: "foreign",
+      generation: captured.instance.generation,
+      package: captured.instance.package,
+    };
+    const descriptor: ContributionDescriptor = {
+      kind: "observer",
+      contributionId: "foreign",
+      phase: "run.settled",
+      handler: { id: "observer", inputContract: "observer-v1", outputContract: "observed-v1" },
+    };
+    const described = registry.describe(foreignOwner, [descriptor], {
+      instanceId: "foreign",
+      expectedRegistryRevision: registry.revision,
+      mutations: [{ kind: "add", descriptor }],
+    });
+    if (described.status !== "described") throw new Error(described.reason);
+    const record = registry.discover().find((item) => item.descriptor.contributionId === "foreign");
+    if (!record) throw new Error("missing foreign registration");
+    const refused = await host.invoke("foreign-subscription", scope, control, {
+      request: {
+        method: "host.events.subscribe",
+        params: {
+          registrationId: record.registrationId,
+          expectedRevision: record.revision,
+          remainingMs: 1000,
+        },
+      },
+    });
+    expect(refused.output).toEqual({ error: "undeclared-contribution" });
+    events.publish(event(scope, "permitted"));
+    await effect();
+  });
+});

@@ -167,6 +167,26 @@ if (mode === "runtime-parent") {
           barriers.push(frame);
           return;
         }
+        if (frame.params.input?.request) {
+          const { method, params } = frame.params.input.request;
+          try {
+            const result = await request(method, { instanceId, ...params });
+            reply(frame, {
+              instanceId,
+              invocationId: frame.params.invocationId,
+              status: "completed",
+              output: { result },
+            });
+          } catch (error) {
+            reply(frame, {
+              instanceId,
+              invocationId: frame.params.invocationId,
+              status: "completed",
+              output: { error: error.message },
+            });
+          }
+          return;
+        }
         if (frame.params.input === "release") {
           for (const original of held.values()) {
             if (original.method === "plugin.observe") observe(original);
@@ -180,6 +200,9 @@ if (mode === "runtime-parent") {
         } else completed(frame);
       } else if (frame.method === "plugin.observe") {
         observations.push({
+          observationId: frame.params.observationId,
+          occurrenceId: frame.params.occurrenceId,
+          subscriptionId: frame.params.subscriptionId,
           sequence: frame.params.sequence,
           event: frame.params.event,
           origin: frame.params.origin,
