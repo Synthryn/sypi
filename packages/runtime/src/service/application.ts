@@ -1909,20 +1909,21 @@ export async function startPrivateRuntimeApplication(
       }
     }
   }
-  try {
-    const identity = sessionIdentity(stateDirectory, "");
-    let afterSequence: string | undefined;
-    do {
-      const page = await journal.pageQueue(identity, afterSequence);
-      for (const receipt of page.receipts) {
-        queue.set(JSON.stringify(receipt.scope), { receipt });
-        indexQueue(receipt);
-      }
-      afterSequence = page.nextSequence;
-    } while (afterSequence !== undefined);
-  } catch (error) {
-    await journal.close().catch(() => undefined);
-    throw new Error("could not enumerate durable queue admissions", { cause: error });
+  async function restoreQueue(): Promise<void> {
+    try {
+      const identity = sessionIdentity(stateDirectory, "");
+      let afterSequence: string | undefined;
+      do {
+        const page = await journal.pageQueue(identity, afterSequence);
+        for (const receipt of page.receipts) {
+          queue.set(JSON.stringify(receipt.scope), { receipt });
+          indexQueue(receipt);
+        }
+        afterSequence = page.nextSequence;
+      } while (afterSequence !== undefined);
+    } catch (error) {
+      throw new Error("could not enumerate durable queue admissions", { cause: error });
+    }
   }
   const retentionSettingsPath = join(stateDirectory, "original-retention.json");
   const originalCollector = createOriginalCollector({
@@ -1942,13 +1943,6 @@ export async function startPrivateRuntimeApplication(
         (turn) => turn.identity.sessionId === scope.identity.sessionId,
       ),
   });
-  try {
-    await originalCollector.collect();
-  } catch (error) {
-    await originalCollector.close().catch(() => undefined);
-    await journal.close().catch(() => undefined);
-    throw error;
-  }
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
   let queuePaused = false;
@@ -6406,6 +6400,11 @@ export async function startPrivateRuntimeApplication(
     service = await startPrivateLocalService({
       stateDirectory,
       workspaceDirectory,
+      onOwnershipAcquired: () =>
+        serializeQueue(async () => {
+          await restoreQueue();
+          await originalCollector.collect();
+        }),
       dispatch,
       onConnectionAuthenticated: connectionAuthenticated,
       onUserNoticeChannel: (connectionId, sendNotice) => {
@@ -6419,6 +6418,7 @@ export async function startPrivateRuntimeApplication(
       },
     });
   } catch (error) {
+    await originalCollector.close().catch(() => undefined);
     await journal.close().catch(() => undefined);
     throw error;
   }

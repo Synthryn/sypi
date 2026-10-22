@@ -262,6 +262,8 @@ export async function startPrivateLocalService(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly dispatch: PrivateLocalDispatcher;
+  /** Initialize owner-only state before the endpoint can admit client work. */
+  readonly onOwnershipAcquired?: () => Promise<void>;
   readonly onConnectionAuthenticated?: (
     connectionId: string,
     principal: PrivateLocalPrincipal,
@@ -323,6 +325,7 @@ export async function startPrivateLocalService(input: {
     for (const principal of ["user", "model", "plugin"] as const) {
       credentials.push(await createCredential(credentialPaths[principal], principal, uid));
     }
+    await input.onOwnershipAcquired?.();
 
     const activeServer = createServer((socket) => {
       if (stopping) {

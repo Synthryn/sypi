@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import {
   mkdtempSync,
   mkdirSync,
@@ -200,6 +201,7 @@ it("private user reads a retained search original under current authority", asyn
     const recent = projection["recent"];
     if (!Array.isArray(recent)) throw new Error("missing ready execution");
     const execution = object(object(object(recent.at(-1))["event"])["execution"]);
+    await confirmReadConsent(stateDirectory, workspaceDirectory, text(execution["profileId"]));
     let terminalResolve!: (value: ControlObject) => void;
     const terminal = new Promise<ControlObject>((resolve) => {
       terminalResolve = resolve;
@@ -254,7 +256,9 @@ it("private user reads a retained search original under current authority", asyn
     });
     const captured = object(JSON.parse(text(available["text"])));
     expect(object(captured["result"])["matches"]).toEqual([0, 12]);
-    expect(object(available["origin"])["grantId"]).toBe("read");
+    const grantId = text(object(captured["operation"])["grantId"]);
+    expect(grantId).toMatch(/^consent:/u);
+    expect(object(available["origin"])["grantId"]).toBe(grantId);
     const smallBytes = Buffer.from(JSON.stringify(captured), "utf8");
     const smallRange = await readOriginalRange("search", "search-once", 0, 8192);
     expect(smallRange).toMatchObject({
@@ -269,7 +273,7 @@ it("private user reads a retained search original under current authority", asyn
       reference: { submissionId: "search", effectId: "search-once" },
     });
     expect(Buffer.from(text(smallRange["base64"]), "base64")).toEqual(smallBytes);
-    expect(object(smallRange["origin"])["grantId"]).toBe("read");
+    expect(object(smallRange["origin"])["grantId"]).toBe(grantId);
     expect(await readOriginalRange("search", "search-once", smallBytes.length, 1)).toMatchObject({
       status: "available",
       offset: smallBytes.length,
@@ -292,11 +296,14 @@ it("private user reads a retained search original under current authority", asyn
     expect(await readOriginalRange("search", "search-once", smallBytes.length + 1, 1)).toEqual({
       status: "unavailable",
     });
-    expect(readdirSync(join(stateDirectory, "originals"))).toHaveLength(1);
+    const payloads = readdirSync(join(stateDirectory, "originals")).filter((name) =>
+      name.endsWith(".json"),
+    );
+    expect(payloads).toHaveLength(1);
     const requestCount = providerRequests;
     expect(requestCount).toBe(2);
     const originalsDirectory = join(stateDirectory, "originals");
-    const originalFilename = text(readdirSync(originalsDirectory)[0]);
+    const originalFilename = text(payloads[0]);
     const originalPath = join(originalsDirectory, originalFilename);
     const originalBytes = readFileSync(originalPath);
     for (const principal of ["model", "plugin"] as const) {
@@ -381,7 +388,12 @@ it("private user reads a retained search original under current authority", asyn
       if (completed) await openedJournal.recordResult(fixtureScope, "fixture", "completed");
     };
     const operation = object(captured["operation"]);
-    const forSubmission = (id: string) => ({ ...operation, journalSubmissionId: id });
+    // Synthetic payload/range fixtures use supported legacy receipts, not another call's consent.
+    const forSubmission = (id: string) => ({
+      ...operation,
+      grantId: "read",
+      journalSubmissionId: id,
+    });
     await synthetic("unfinished", forSubmission("unfinished"), forSubmission("unfinished"), false);
     expect(await readOriginal("unfinished", "fixture")).toEqual({ status: "unavailable" });
     await synthetic("tampered", forSubmission("tampered"), {

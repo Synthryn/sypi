@@ -539,8 +539,9 @@ Inactive original output bytes expire after **7 days** by default. Open **Origin
 outputs** in the session toolbar to retrieve an original by request/tool-call ID,
 pin or unpin the displayed original, or change **Original retention days**
 (1–36500). Pins persist across restarts. Queued, running and suspended work protects
-its conversation's originals, including predecessor results; collection starts
-only after reconstructing those durable roots. Transcripts, conversation history,
+its conversation's originals, including predecessor results. Startup acquires
+exclusive runtime ownership before reconstructing those durable roots and collecting,
+and collection is serialized with new admissions. Transcripts, conversation history,
 usage records and replay receipts are never deleted by this policy.
 
 Collection examines at most 32 directory entries at startup and once per minute.
