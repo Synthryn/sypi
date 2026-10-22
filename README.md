@@ -1106,6 +1106,11 @@ a profile alone grants nothing. General offers file reads of `**` and file
 write/edit of `src/**`; Review offers only file reads of `**`; Planning offers
 none. Starters never grant command, network, MCP, or plugin authority.
 
+MCP approval controls retire when the runtime reports resolution (including a
+decision from another client) or the owning request terminates. If a decision
+response is lost, the UI reloads runtime consent offers before enabling fresh
+controls; it never automatically resubmits the decision.
+
 Stopping after the last-user grace period aborts the existing active request
 and denies its pending approvals; it does not roll back completed external
 effects or replay unknown outcomes. Explicit runtime shutdown remains a

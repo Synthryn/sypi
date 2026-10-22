@@ -755,6 +755,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let returnToSessionWhenSettled = false;
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let mcpApproval: McpApproval | null = null;
+  let mcpApprovalTarget: RemoteActiveStopTarget | undefined;
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
     unknownDrafts: new Set(),
@@ -1317,6 +1318,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const mcpApprovalView = options.mcpPeer
     ? createMcpApprovalView(options.mcpPeer, () => {
         mcpApproval = null;
+        mcpApprovalTarget = undefined;
         mcpApprovalView?.update(null);
         returnToSessionIfSettled();
         invalidate();
@@ -4386,6 +4388,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             (settled["decision"] === "approved" ||
               settled["decision"] === "denied" ||
               settled["decision"] === "cancelled") &&
+            mcpApproval &&
+            mcpApprovalTarget &&
+            settled["approvalId"] === mcpApproval.approvalId &&
+            settled["submissionId"] === mcpApprovalTarget.submissionId &&
+            matchesHistoryIdentity(event["identity"], mcpApprovalTarget.identity) &&
+            execution &&
+            sameExecution(execution, mcpApproval.execution)
+          ) {
+            mcpApproval = null;
+            mcpApprovalTarget = undefined;
+            mcpApprovalView?.update(null);
+            returnToSessionIfSettled();
+          }
+          if (
+            settled["kind"] === "approval.resolved" &&
+            (settled["decision"] === "approved" ||
+              settled["decision"] === "denied" ||
+              settled["decision"] === "cancelled") &&
             approval &&
             approvalTarget &&
             settled["approvalId"] === approval.approvalId &&
@@ -4476,8 +4496,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         const settlesApproval = approvalTarget && sameStopTarget(approvalTarget, settledTarget);
+        const settlesMcpApproval =
+          mcpApprovalTarget && sameStopTarget(mcpApprovalTarget, settledTarget);
         const settlesObservedWork =
           settlesApproval ||
+          settlesMcpApproval ||
           (activeStop && sameStopTarget(activeStop, settledTarget)) ||
           (stopRequest && sameStopTarget(stopRequest.target, settledTarget));
         if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
@@ -4493,6 +4516,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
         if (settlesApproval) setApproval(null, "File decision settled");
         else if (approval && !approvalTarget) requestApprovalOwnerResync();
+        if (settlesMcpApproval) {
+          mcpApproval = null;
+          mcpApprovalTarget = undefined;
+          mcpApprovalView?.update(null);
+          returnToSessionIfSettled();
+        }
         if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
           if (settlesObservedWork)
             continuationNotice = `Finished under ${continuedProfileLabel(settledTarget.execution.profileId)}; its result remains in that session's history`;
@@ -4563,6 +4592,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (!activeStop || !sameExecution(next.execution, activeStop.execution)) return;
         if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) return;
         mcpApproval = next;
+        mcpApprovalTarget = activeStop;
         mcpApprovalView.update(next);
         commandApprovalViewSelected = false;
         showApprovalForPending();

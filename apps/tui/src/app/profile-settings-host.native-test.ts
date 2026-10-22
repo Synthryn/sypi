@@ -841,3 +841,138 @@ void test("workspace MCP approval presents and executes all four consent choices
     });
   }
 });
+
+void test("settled MCP approvals admit the next target and fence old controls", async (t) => {
+  for (const resolution of ["stopped", "resolved-elsewhere"] as const) {
+    await t.test(resolution, async (child) => {
+      const target: McpApproval = {
+        approvalId: "first-mcp",
+        binding: "binding",
+        execution: consentExecution,
+        tool: "read",
+        arguments: { path: "first" },
+        selector: {
+          family: "mcp",
+          serverIdentity: "server",
+          tool: "read",
+          schemaBinding: "schema",
+          argumentsDigest: "first",
+        },
+      };
+      const decisions: string[] = [];
+      const f = fixture(child, undefined, false, {
+        mcpPeer: {
+          getMcpApprovalOffers: async () => consentOffers("mcp"),
+          decideMcpApproval: async (approval) => {
+            decisions.push(approval.approvalId);
+          },
+        },
+      });
+      const notice = (method: string, params: unknown) =>
+        f.workspace.receiveNotification(encodeRpcNotification(method, params as ControlObject));
+      notice("runtime.mcp.approval.pending", target);
+      await f.renderer.user.idle();
+      f.held.add("consent.activate");
+      await f.click("Allow Once — this operation only");
+      const stale = f.captured.get("consent.activate");
+      assert.ok(stale);
+      if (resolution === "stopped") {
+        notice("runtime.session.terminal", {
+          identity: f.target.identity,
+          execution: f.target.execution,
+          submissionId: f.target.submissionId,
+          status: "stopped",
+          snapshot: {},
+        });
+        notice("runtime.session.stop.state", {
+          snapshot: {
+            activeStop: {
+              ...f.target,
+              submissionId: "next-submission",
+              execution: { ...f.target.execution, runId: "next-run" },
+            },
+          },
+        });
+      } else {
+        for (const [index, kind] of ["approval.waiting", "approval.resolved"].entries())
+          notice("runtime.session.event", {
+            frame: `${JSON.stringify({
+              kind: "event",
+              version: { major: 1, minor: 0 },
+              identity: f.target.identity,
+              cursor: String(index + 1),
+              event: {
+                kind,
+                clientId: "private-user",
+                submissionId: f.target.submissionId,
+                approvalId: target.approvalId,
+                execution: f.target.execution,
+                ...(kind === "approval.resolved" ? { decision: "approved" } : {}),
+              },
+            })}\n`,
+          });
+      }
+      const next = {
+        ...target,
+        execution:
+          resolution === "stopped" ? { ...target.execution, runId: "next-run" } : target.execution,
+        approvalId: "next-mcp",
+        arguments: { path: "next" },
+        selector: { ...target.selector, argumentsDigest: "next" },
+      };
+      notice("runtime.mcp.approval.pending", next);
+      await f.renderer.user.idle();
+      await f.workspace.actions["consent.activate"]?.(stale);
+      assert.deepEqual(decisions, []);
+      assert.match(f.renderer.screen.captureText(), /next/u);
+      await f.click("Allow Once — this operation only");
+      assert.deepEqual(decisions, ["next-mcp"]);
+    });
+  }
+});
+
+void test("MCP lost decision response reloads trusted offers and rotates controls", async (t) => {
+  const target: McpApproval = {
+    approvalId: "mcp-recovery",
+    binding: "binding",
+    execution: consentExecution,
+    tool: "read",
+    arguments: { path: "note" },
+    selector: {
+      family: "mcp",
+      serverIdentity: "server",
+      tool: "read",
+      schemaBinding: "schema",
+      argumentsDigest: "digest",
+    },
+  };
+  let loads = 0;
+  const decisions: DisplayedGrantChoice[] = [];
+  const f = fixture(t, undefined, false, {
+    mcpPeer: {
+      getMcpApprovalOffers: async () => ({
+        ...consentOffers("mcp"),
+        revision: `revision-${++loads}`,
+      }),
+      decideMcpApproval: async (_approval, _decision, choice) => {
+        assert.ok(choice);
+        decisions.push(choice);
+        if (decisions.length === 1) throw new Error("response lost");
+      },
+    },
+  });
+  f.workspace.receiveNotification(
+    encodeRpcNotification("runtime.mcp.approval.pending", target as unknown as ControlObject),
+  );
+  await f.renderer.user.idle();
+  await f.click("Allow Once — this operation only");
+  const stale = f.captured.get("consent.activate");
+  assert.ok(stale);
+  assert.equal(loads, 2);
+  await f.workspace.actions["consent.activate"]?.(stale);
+  assert.equal(decisions.length, 1, "failed controls cannot replay");
+  await f.click("Allow Once — this operation only");
+  assert.equal(decisions.length, 2);
+  assert.equal(decisions[1]?.displayed.revision, "revision-2");
+  assert.doesNotMatch(f.renderer.screen.captureText(), /MCP tool approval/u);
+});

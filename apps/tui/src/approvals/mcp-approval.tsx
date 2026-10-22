@@ -49,8 +49,14 @@ export function createMcpApprovalView(
   const consent = createConsentControls<McpApproval>({
     load: (approval) => peer.getMcpApprovalOffers(approval),
     decide: async (approval, decision, choice) => {
-      await peer.decideMcpApproval(approval, decision, choice);
-      if (JSON.stringify(target) === JSON.stringify(approval)) settled(approval);
+      try {
+        await peer.decideMcpApproval(approval, decision, choice);
+        if (JSON.stringify(target) === JSON.stringify(approval)) settled(approval);
+      } catch (error) {
+        if (JSON.stringify(target) === JSON.stringify(approval))
+          consent.update(approval, JSON.stringify(approval), false, true);
+        throw error;
+      }
     },
     invalidate: () => source.updateState((state) => state + 1),
   });
