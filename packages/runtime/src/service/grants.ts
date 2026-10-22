@@ -58,6 +58,17 @@ export interface ApprovalConsentTarget {
 
 const hash = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const originalClaimKey = (
+  execution: ApprovalConsentTarget["execution"],
+  consentId: string,
+): string =>
+  hash([
+    execution.profileId,
+    execution.runId,
+    execution.generation,
+    execution.configRevision,
+    consentId,
+  ]);
 const choices: Record<GrantDecision, ConsentChoice> = {
   deny: "deny",
   "allow-once": "once",
@@ -152,6 +163,11 @@ export interface GrantEnforcement {
     execution: ApprovalConsentTarget["execution"],
     binding: string,
   ): Promise<GrantClaim | undefined>;
+  retained(
+    execution: ApprovalConsentTarget["execution"],
+    consentId: string,
+    operation: GrantOperation,
+  ): Promise<GrantClaim | undefined>;
 }
 
 export interface GrantService {
@@ -179,6 +195,7 @@ export function createGrantService(options: {
   const live = new Map<string, AuthoritySnapshot>();
   const fences = new Map<string, number>();
   const claimed = new Set<string>();
+  const originalClaims = new Map<string, GrantClaim>();
   const capture = async (profileId: string): Promise<AuthoritySnapshot> => {
     if (fenced.has(profileId)) throw new Error("authority reconciliation required");
     const version = fences.get(profileId) ?? 0;
@@ -251,7 +268,21 @@ export function createGrantService(options: {
           return undefined;
         const fresh = await capture(profileId);
         if (fresh.epoch !== receipt.epoch) return undefined;
-        return { id: approvalId, current: () => current(profileId, fresh) };
+        const claim = { id: approvalId, current: () => current(profileId, fresh) };
+        if ("grantId" in target && typeof target.grantId === "string")
+          originalClaims.set(originalClaimKey(execution, target.grantId), claim);
+        return claim;
+      },
+      async retained(execution, consentId, operation) {
+        const claim = originalClaims.get(originalClaimKey(execution, consentId));
+        if (claim?.current()) return claim;
+        const snapshot = await capture(execution.profileId);
+        const grant = snapshot.grants.find((candidate) =>
+          matchesGrant(candidate, execution.profileId, options.workspaceId, operation),
+        );
+        return grant
+          ? { id: grant.id, current: () => current(execution.profileId, snapshot) }
+          : undefined;
       },
     },
     async offers(target: ApprovalConsentTarget): Promise<ApprovalOffers> {
@@ -359,6 +390,7 @@ export function createGrantService(options: {
         !isDeepStrictEqual(entry.target.target, target) ||
         reply.revision !== entry.displayed.revision ||
         reply.expectedEpoch !== offer.expectedEpoch ||
+        typeof reply.decision !== "string" ||
         !Object.hasOwn(choices, reply.decision) ||
         typeof reply.highRiskConfirmed !== "boolean"
       )
@@ -533,7 +565,8 @@ export function createGrantRoutes(options: {
     }
     if (
       Object.keys(input).length !== 6 ||
-      !Object.hasOwn(choices, String(input["decision"])) ||
+      typeof input["decision"] !== "string" ||
+      !Object.hasOwn(choices, input["decision"]) ||
       typeof input["offerId"] !== "string" ||
       typeof input["revision"] !== "string" ||
       !Number.isSafeInteger(input["expectedEpoch"]) ||

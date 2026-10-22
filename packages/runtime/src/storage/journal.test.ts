@@ -1,4 +1,4 @@
-import { GRANT_TABLES, type ConsentOffer } from "../permissions/grants.ts";
+import { GRANT_TABLES, GRANT_SETTINGS_TABLE, type ConsentOffer } from "../permissions/grants.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -987,6 +987,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
         .all() as { name: string }[];
       expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
         ...GRANT_TABLES.toSorted().map((name) => ({ name })),
+        { name: GRANT_SETTINGS_TABLE },
         { name: "journal_approvals_v3" },
         { name: "journal_queue_events_v3" },
         { name: "journal_queue_v3" },
@@ -1268,6 +1269,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
     const database = new QueueDatabase(path);
     try {
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
+      database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
       database.exec(
         "DROP TABLE journal_approvals_v3; DROP TABLE journal_queue_events_v3; DROP TABLE journal_queue_v3; UPDATE journal_meta SET value = 'journal-candidate-v2-indexed' WHERE key = 'format'",
       );
@@ -1540,6 +1542,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     await journal.close();
     const legacy = new QueueDatabase(path);
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
+    legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
     legacy.exec(
       "UPDATE journal_meta SET value = 'journal-candidate-v3-queue' WHERE key = 'format'",
     );
@@ -1554,7 +1557,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
       "refusing downgrade",
     );
     const newer = new QueueDatabase(path);
-    newer.exec("UPDATE journal_meta SET value = 'journal-candidate-v5' WHERE key = 'format'");
+    newer.exec("UPDATE journal_meta SET value = 'journal-candidate-v6' WHERE key = 'format'");
     newer.close();
     await expect(openJournal(path)).rejects.toThrow("refusing downgrade");
   } finally {

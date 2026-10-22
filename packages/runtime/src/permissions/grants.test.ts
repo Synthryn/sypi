@@ -60,6 +60,12 @@ it("grant selectors match only their profile workspace family and exact admitted
   expect(() => validateGrantSelector(file, all)).toThrow("invalid grant authority record");
   const exactFile: GrantSelector = { ...file, resource: { kind: "exact", path: "src/ab.ts" } };
   expect(matchesGrant(record(exactFile, all), "p1", "other", read)).toBe(true);
+  for (const path of ["src/[id].tsx", "src/{id}.tsx", "src/a*.tsx", "src/a?.tsx"]) {
+    const literal: GrantSelector = { ...file, resource: { kind: "exact", path } };
+    validateGrantSelector(literal, all);
+    expect(matchesGrant(record(literal, all), "p1", "other", { ...read, path })).toBe(true);
+    expect(matchesGrant(record(literal, all), "p1", "other", read)).toBe(false);
+  }
   expect(matchesGrant(record(file), "p2", "w1", read)).toBe(false);
   expect(matchesGrant(record(file), "p1", "w2", read)).toBe(false);
   expect(matchesGrant({ ...record(file), status: "revoked" }, "p1", "w1", read)).toBe(false);

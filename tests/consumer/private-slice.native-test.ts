@@ -643,7 +643,7 @@ test("private native slice saves profiles streams approved file work and reopens
                 "model-approval",
                 params({
                   approval,
-                  decision: "approve",
+                  decision: "allow-once",
                 }),
               ),
             ),
@@ -663,7 +663,7 @@ test("private native slice saves profiles streams approved file work and reopens
                 "stale-approval",
                 params({
                   approval: { ...approval, path: "allowed/other.txt" },
-                  decision: "approve",
+                  decision: "allow-once",
                 }),
               ),
             ),
@@ -689,7 +689,7 @@ test("private native slice saves profiles streams approved file work and reopens
                 "duplicate-approval",
                 params({
                   approval,
-                  decision: "approve",
+                  decision: "allow-once",
                 }),
               ),
             ),

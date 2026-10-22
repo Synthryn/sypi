@@ -3273,9 +3273,25 @@ export async function startPrivateRuntimeApplication(
             effect,
             profileId: selected.execution.profileId,
           });
+      const consentClaim =
+        retained && String(retained.operation["grantId"]).startsWith("consent:")
+          ? await grantService.enforcement.retained(
+              {
+                profileId: selected.execution.profileId,
+                runId: retained.operation["runId"] as string,
+                generation: retained.operation["generation"] as string,
+                configRevision: retained.operation["configRevision"] as string,
+              },
+              retained.operation["grantId"] as string,
+              { family: "file", operation: "read", path: retained.operation["path"] as string },
+            )
+          : undefined;
       const origin = retained?.operation ?? command?.operation;
       const isCurrent = retained
-        ? () => !revokedFileGrantIds.has(retained.grantId)
+        ? () =>
+            !revokedFileGrantIds.has(retained.grantId) &&
+            (!String(retained.operation["grantId"]).startsWith("consent:") ||
+              consentClaim?.current() === true)
         : command?.isCurrent;
       if (!origin || !isCurrent || !isCurrent()) return undefined;
       const bytes = Buffer.from(JSON.stringify(value), "utf8");

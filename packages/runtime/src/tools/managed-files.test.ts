@@ -14,11 +14,13 @@ import { expect, it } from "vitest";
 import { JournalConflictError, openJournal, type JournalScope } from "../storage/journal.ts";
 import {
   createManagedFileTools,
+  retainedFileReadOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
 } from "./managed-files.ts";
 import { createGrantService } from "../service/grants.ts";
 import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
+import { createOriginalStore } from "../artifacts/originals.ts";
 
 it("runtime file tools enforce user grants and preserve stale edits", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-managed-files-"));
@@ -627,12 +629,18 @@ it("once and persistent file consent preserve revision and path boundaries after
       };
     },
   };
+  const originalStore = createOriginalStore({
+    directory: join(temporary, "originals"),
+    scope,
+    journal,
+  });
   const make = async () =>
     createManagedFileTools({
       root: workspace,
       execution,
       scope,
       journal,
+      originalStore,
       owner,
       policy: {
         grants: [{ id: "ceiling", directory: ".", operations: ["read", "write", "edit"] }],
@@ -649,6 +657,47 @@ it("once and persistent file consent preserve revision and path boundaries after
     expect(read).toMatchObject({ status: "completed", text: "original" });
     if (read.status !== "completed" || read.operation !== "read")
       throw new Error("read control failed");
+    const effect = (await journal.readSubmission(scope))?.effects.find(
+      (candidate) => candidate.effectId === "once",
+    );
+    if (!effect) throw new Error("completed read receipt missing");
+    const value = await originalStore.read(effect);
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error("retained read missing");
+    const retained = retainedFileReadOriginal({
+      value,
+      effect,
+      scope,
+      profileId: execution.profileId,
+      root: workspace,
+      policy: { grants: [{ id: "ceiling", directory: ".", operations: ["read"] }] },
+    });
+    expect(retained?.grantId).toBe("ceiling");
+    const consentId = retained?.operation["grantId"];
+    if (typeof consentId !== "string") throw new Error("retained consent identity missing");
+    const operation = { family: "file", operation: "read", path: "notes.txt" } as const;
+    const claim = await service.enforcement.retained(execution, consentId, operation);
+    expect(claim?.current()).toBe(true);
+    expect(
+      await service.enforcement.retained(
+        { ...execution, runId: "other-run" },
+        consentId,
+        operation,
+      ),
+    ).toBeUndefined();
+    expect(
+      await service.enforcement.retained(
+        { ...execution, profileId: "other" },
+        consentId,
+        operation,
+      ),
+    ).toBeUndefined();
+    const reopened = createGrantService({
+      store: journal.grants,
+      workspaceId: workspace,
+      notify() {},
+    });
+    expect(await reopened.enforcement.retained(execution, consentId, operation)).toBeUndefined();
     expect(
       await once.read({
         callId: "changed-range",
@@ -666,6 +715,8 @@ it("once and persistent file consent preserve revision and path boundaries after
         content: "remembered",
       }),
     ).toMatchObject({ status: "completed" });
+    expect(claim?.current()).toBe(false);
+    expect(await service.enforcement.retained(execution, consentId, operation)).toBeUndefined();
     const remembered = await make();
     if (!remembered.write) throw new Error("persistent write control unavailable");
     expect(

@@ -774,6 +774,24 @@ function storedSearchResult(
   };
 }
 
+function retainedReadGrant(
+  input: {
+    readonly root: string;
+    readonly policy: ManagedFileUserPolicy;
+    readonly effect: JournalEffect;
+  },
+  grantId: string,
+  path: string,
+): PermissionGrant | undefined {
+  const consentId = `consent:${digest(Buffer.from(JSON.stringify(["read", input.effect.effectId, path])))}`;
+  return permissionGrants(input.root, input.policy).find(
+    (grant) =>
+      (grant.id === grantId || grantId === consentId) &&
+      grant.operations.has("read") &&
+      inside(grant.directory, path),
+  );
+}
+
 /** Validates retained data against its receipt and the current configured read grant. */
 export function retainedSearchOriginal(input: {
   readonly value: ControlValue;
@@ -789,12 +807,7 @@ export function retainedSearchOriginal(input: {
     if (!operation || !matchesJournalOperation(input.effect, operation)) return undefined;
     const grantId = nonEmptyText(operation["grantId"], "permission grant id");
     const resource = filePath(input.root, operation["path"]);
-    const grant = permissionGrants(input.root, input.policy).find(
-      (candidate) =>
-        candidate.id === grantId &&
-        candidate.operations.has("read") &&
-        inside(candidate.directory, resource.path),
-    );
+    const grant = retainedReadGrant(input, grantId, resource.path);
     if (!grant) return undefined;
     const execution = executionSnapshot({
       profileId: input.profileId,
@@ -821,7 +834,7 @@ export function retainedSearchOriginal(input: {
       range,
       maxResults,
     });
-    return stored ? { operation: stored.operation, grantId } : undefined;
+    return stored ? { operation: stored.operation, grantId: grant.id } : undefined;
   } catch {
     return undefined;
   }
@@ -854,15 +867,8 @@ export function retainedFileReadOriginal(
     if (!hasOnlyKeys(operation, keys)) return undefined;
     const grantId = nonEmptyText(operation["grantId"], "permission grant id");
     const resource = filePath(input.root, operation["path"]);
-    if (
-      !permissionGrants(input.root, input.policy).some(
-        (grant) =>
-          grant.id === grantId &&
-          grant.operations.has("read") &&
-          inside(grant.directory, resource.path),
-      )
-    )
-      return undefined;
+    const grant = retainedReadGrant(input, grantId, resource.path);
+    if (!grant) return undefined;
     const execution = executionSnapshot({
       profileId: input.profileId,
       runId: nonEmptyText(operation["runId"], "run id"),
@@ -926,7 +932,7 @@ export function retainedFileReadOriginal(
       result["revision"] !== digest(bytes)
     )
       return undefined;
-    return { operation, grantId };
+    return { operation, grantId: grant.id };
   } catch {
     return undefined;
   }

@@ -19,8 +19,9 @@ strings. All-workspaces affects only that profile and accepts exact selectors on
   normalized workspace-relative paths. Literal segments, `*` (zero or more segment
   characters), `?` (one segment character), and whole-segment `**` (zero or more
   segments) are supported. No absolute paths, empty/dot/parent segments, backslash,
-  drive syntax, character classes or brace expansion. Paths are bounded to 1024
-  characters. Matching is lexical: dispatch still requires canonical resource,
+  drive syntax, character classes or brace expansion in globs. Exact selectors
+  treat `[]`, `{}`, `*` and `?` as literal filename characters. Paths are bounded
+  to 1024 characters. Matching is lexical: dispatch still requires canonical resource,
   symlink/parent identity, revision and replacement checks.
 - Commands bind a canonical absolute executable, relative cwd selector and admitted
   environment digest (not environment secrets). Exact argv and exact cwd is the
@@ -138,6 +139,11 @@ fresh admission; it cannot silently borrow another grant. Already dispatched
 effects retain truthful completed/unknown outcomes rather than claiming rollback.
 Once approvals bind the exact execution and action/revision digest, are claimed
 once in the live runtime, and cannot be resumed from an old receipt after restart.
+Retained file originals accept both legacy grant receipts and exact consent-bound
+receipts. Consent-bound retrieval requires a still-current original live claim or
+a current persistent read grant for the original profile and workspace, plus the
+configured read ceiling. Restart or an epoch change does not reconstruct once
+authority from stored bytes; retrieval never reruns the producer.
 
 `client.command.approval.mode.set {mode}` persists the selected profile's mode.
 Queued work keeps its admitted mode; switching profiles does not transfer it.

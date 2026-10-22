@@ -175,10 +175,12 @@ function path(value: string, glob = false, root = false) {
             .split("/")
             .every((segment) => segment !== "" && segment !== "." && segment !== ".."))),
   );
-  check(!/[\\:]/u.test(value) && (glob || !/[*?]/u.test(value)));
+  check(!/[\\:]/u.test(value));
   for (const character of value) check(character.charCodeAt(0) >= 32);
-  if (glob) check(value.split("/").every((segment) => !segment.includes("**") || segment === "**"));
-  check(!/[[\]{}]/u.test(value));
+  if (glob) {
+    check(value.split("/").every((segment) => !segment.includes("**") || segment === "**"));
+    check(!/[[\]{}]/u.test(value));
+  }
 }
 function pathSelector(value: PathSelector, root = false) {
   keys(value, ["kind", "path"]);

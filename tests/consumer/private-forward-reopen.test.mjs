@@ -486,7 +486,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const unsupportedBytes = readFileSync(unsupportedJournalPath);
     await assert.rejects(
       current.journal.openJournal(unsupportedJournalPath),
-      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 3; refusing downgrade/u,
+      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 5; refusing downgrade/u,
     );
     assert.deepEqual(readFileSync(unsupportedJournalPath), unsupportedBytes);
 

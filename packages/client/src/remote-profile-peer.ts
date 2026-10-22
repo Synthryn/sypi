@@ -3328,6 +3328,11 @@ export function createRemoteProfilePeer(
       );
     },
     async decideApproval(approval, decision, choice): Promise<void> {
+      if (
+        typeof decision !== "string" ||
+        !["deny", "allow-once", "always-workspace", "always-all"].includes(decision)
+      )
+        throw new Error("invalid consent decision");
       if (!choice) {
         if (decision !== "deny" && decision !== "allow-once")
           throw new Error("persistent consent requires displayed offers");
@@ -3358,6 +3363,11 @@ export function createRemoteProfilePeer(
       );
     },
     async decideCommandApproval(target, decision, choice): Promise<void> {
+      if (
+        typeof decision !== "string" ||
+        !["deny", "allow-once", "always-workspace", "always-all"].includes(decision)
+      )
+        throw new Error("invalid consent decision");
       if (!choice) {
         if (decision !== "deny" && decision !== "allow-once")
           throw new Error("persistent consent requires displayed offers");

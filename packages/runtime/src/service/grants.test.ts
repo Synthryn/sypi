@@ -105,8 +105,8 @@ it("two clients resolve one exact approval and cannot grant for another profile"
           configRevision: "config-original",
         },
         grantId: "legacy",
-        path: "src/file.ts",
-        resourcePath: join(root, "src/file.ts"),
+        path: "src/[id].tsx",
+        resourcePath: join(root, "src/[id].tsx"),
         expectedRevision: "before",
         replacementDigest: "replacement",
         replacement: "after",
@@ -128,6 +128,41 @@ it("two clients resolve one exact approval and cannot grant for another profile"
       );
       if (!offer) throw new Error("expected scope offer");
       const choice = { displayed, offerId: offer.id, highRiskConfirmed: offer.highRisk };
+      const authorityBefore = await service.read("original");
+      const notificationsBefore = notifications.length;
+      const malformed = ["deny"] as unknown as GrantDecision;
+      await expect(a.decideApproval(approval, malformed, choice)).rejects.toThrow(
+        "invalid consent decision",
+      );
+      await expect(
+        a.decideCommandApproval(
+          {
+            approvalId: approval.approvalId,
+            callId: "command",
+            execution: approval.execution,
+            binding: "command-binding",
+          },
+          malformed,
+          choice,
+        ),
+      ).rejects.toThrow("invalid consent decision");
+      const invalidReply = {
+        decision: malformed,
+        offerId: offer.id,
+        revision: displayed.revision,
+        expectedEpoch: displayed.epoch,
+        highRiskConfirmed: false,
+      };
+      await expect(routes("client.approval.decide", { approval, ...invalidReply })).rejects.toThrow(
+        "invalid consent decision",
+      );
+      await expect(
+        service.decide(approval.approvalId, approval, invalidReply, () => true),
+      ).rejects.toThrow("stale or forged consent offer");
+      expect(completed.has(approval.approvalId)).toBe(false);
+      expect(waiting.has(approval.approvalId)).toBe(true);
+      expect(notifications).toHaveLength(notificationsBefore);
+      expect(await service.read("original")).toEqual(authorityBefore);
       await expect(
         routes("client.approval.decide", {
           approval,
@@ -216,6 +251,33 @@ it("two clients resolve one exact approval and cannot grant for another profile"
     expect(
       notifications.filter((item) => item.method === "runtime.grants.changed").at(-1)?.value,
     ).toMatchObject({ profileId: "original", epoch: revoked.epoch + 1, grant: { revision: 1 } });
+    for (const decision of ["deny", "allow-once"] as const) {
+      const target = {
+        ...command,
+        approvalId: `nonpersistent-${decision}`,
+        selectors: fileConsentSelectors("read", "src/[id].tsx"),
+        persistentUnavailableReason: "This operation cannot create a persistent grant.",
+      };
+      const offers = await service.offers(target);
+      const reply = {
+        decision,
+        offerId: offers.defaultOfferId,
+        expectedEpoch: offers.epoch,
+        revision: offers.revision,
+        highRiskConfirmed: false,
+      };
+      await expect(
+        service.decide(
+          target.approvalId,
+          target.target,
+          { ...reply, decision: "always-workspace" },
+          () => true,
+        ),
+      ).rejects.toThrow(target.persistentUnavailableReason);
+      const result = await service.decide(target.approvalId, target.target, reply, () => true);
+      expect(result.receipt.choice).toBe(decision === "deny" ? "deny" : "once");
+      expect(result.receipt.grant).toBeUndefined();
+    }
   } finally {
     await journal.close();
     rmSync(root, { recursive: true, force: true });

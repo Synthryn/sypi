@@ -223,7 +223,7 @@ it("public client command approval stores original and reconnects without replay
     };
     const run = async (
       sequenceId: string,
-      decision: "approve" | "deny",
+      decision: "allow-once" | "deny",
       expectedScript: string,
     ) => {
       const approvalNotice = observer.next("runtime.command.approval.pending");
@@ -235,11 +235,11 @@ it("public client command approval stores original and reconnects without replay
         await Promise.race([approvalNotice, admission.then(() => approvalNotice)]),
       );
       assert.ok(approval);
-      assert.equal(approval.callId, `${decision === "approve" ? "approved" : "denied"}-command`);
+      assert.equal(approval.callId, `${decision === "allow-once" ? "approved" : "denied"}-command`);
       assert.equal(approval.execution.profileId, opened.runtime.profile.id);
       assert.deepEqual(approval.action["argv"], ["-e", expectedScript]);
       assert.equal(approval.mode, "always-ask");
-      assert.equal(existsSync(decision === "approve" ? marker : deniedMarker), false);
+      assert.equal(existsSync(decision === "allow-once" ? marker : deniedMarker), false);
       assert.deepEqual((await controlPeer.getCommandState()).pendingApproval, approval);
       await controlPeer.decideCommandApproval(
         {
@@ -259,7 +259,7 @@ it("public client command approval stores original and reconnects without replay
       assert.deepEqual(result.identity, { ...opened.runtime.projection.identity });
       return result;
     };
-    const approved = await run("approved-sequence", "approve", script);
+    const approved = await run("approved-sequence", "allow-once", script);
     assert.equal(approved.status, "completed");
     assert.equal(approved.exitCode, 0);
     assert.equal(approved.stdout?.text, "approved-command-output\\u000a");
