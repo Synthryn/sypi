@@ -1,0 +1,133 @@
+import { createHash, randomUUID } from "node:crypto";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
+import type { GrantSelector } from "../permissions/grants.ts";
+import type { ApprovalConsentTarget, GrantClaim, GrantEnforcement } from "../service/grants.ts";
+
+type Context = Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0];
+export interface McpConsentTarget extends ApprovalConsentTarget {
+  target: {
+    approvalId: string;
+    binding: string;
+    execution: Context["execution"];
+    tool: string;
+    arguments: ControlObject;
+    selector: Extract<GrantSelector, { family: "mcp" }>;
+  };
+}
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+function freeze(value: ControlValue | undefined): void {
+  if (value === null || typeof value !== "object") return;
+  for (const child of Object.values(value)) freeze(child);
+  Object.freeze(value);
+}
+
+/** Discovery and source eligibility are ceilings, not remembered user consent. */
+export function consentMcpTools(
+  tools: readonly SelectedMcpTool[],
+  context: Pick<Context, "execution" | "scope">,
+  grants: GrantEnforcement,
+  request: (target: McpConsentTarget) => Promise<boolean>,
+): readonly SelectedMcpTool[] {
+  return tools.map((tool) => {
+    const claims = new WeakMap<ControlObject, { claim: GrantClaim; digest: string }>();
+    const source = tool.authorizeInvocation;
+    return {
+      ...tool,
+      authorizeInvocation: (input) => {
+        const retained = claims.get(input.arguments);
+        return (
+          retained?.claim.current() === true &&
+          retained.digest === digest(input.arguments) &&
+          source?.(input) === true
+        );
+      },
+      catalogue: {
+        get entries() {
+          return tool.catalogue.entries;
+        },
+        async invokeTool(input) {
+          claims.delete(input.arguments);
+          try {
+            const execution = context.execution;
+            if (
+              digest(tool.execution) !== digest(execution) ||
+              !tool.catalogue.entries?.includes(input.entry) ||
+              input.entry !== tool.entry ||
+              input.signal?.aborted ||
+              source?.({ ...context, entry: input.entry, arguments: input.arguments }) !== true
+            )
+              return { status: "denied" };
+            const encoded = parseRpcEnvelope(
+              encodeRpcRequest("tools/call", 0, { arguments: input.arguments }),
+            );
+            if (
+              encoded.kind !== "request" ||
+              !encoded.params ||
+              Array.isArray(encoded.params) ||
+              typeof encoded.params !== "object"
+            )
+              return { status: "denied" };
+            const args = (encoded.params as ControlObject)["arguments"] as ControlObject;
+            freeze(args);
+            const serverIdentity = input.entry.provenance.serverIdentity;
+            if (!serverIdentity) return { status: "denied" };
+            const selector: Extract<GrantSelector, { family: "mcp" }> = {
+              family: "mcp",
+              serverIdentity,
+              tool: input.entry.provenance.name,
+              schemaBinding: digest(input.entry.descriptor),
+              argumentsDigest: digest(args),
+            };
+            const snapshot = await grants.capture(execution.profileId);
+            let claim = grants.match(execution.profileId, snapshot, selector);
+            if (!claim) {
+              const approvalId = randomUUID();
+              const binding = digest({ execution, selector });
+              const target: McpConsentTarget = {
+                approvalId,
+                execution,
+                selectors: [selector],
+                target: {
+                  approvalId,
+                  binding,
+                  execution,
+                  tool: selector.tool,
+                  arguments: args,
+                  selector,
+                },
+              };
+              if (!(await request(target))) return { status: "denied" };
+              claim = await grants.approved(
+                execution.profileId,
+                snapshot,
+                approvalId,
+                execution,
+                binding,
+              );
+            }
+            if (
+              !claim ||
+              !claim.current() ||
+              input.signal?.aborted ||
+              digest(input.arguments) !== selector.argumentsDigest
+            )
+              return { status: "denied" };
+            claims.set(input.arguments, { claim, digest: selector.argumentsDigest });
+            return await tool.catalogue.invokeTool({
+              ...input,
+              arguments: args,
+              authorizeInvocation: () =>
+                claim.current() &&
+                digest(input.arguments) === selector.argumentsDigest &&
+                input.authorizeInvocation?.() === true,
+            });
+          } catch {
+            return { status: "denied" };
+          }
+        },
+      },
+    };
+  });
+}

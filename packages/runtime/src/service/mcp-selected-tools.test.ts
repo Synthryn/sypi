@@ -7,7 +7,11 @@ import {
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
 import { prepareModernHttpGeneration } from "../mcp/modern-http-generation.ts";
 import { ModernToolCatalogue } from "../mcp/modern-tool-catalogue.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
@@ -36,6 +40,12 @@ function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected private runtime object");
   return value as ControlObject;
+}
+
+function field(input: ControlObject, key: string): ControlValue {
+  const value = input[key];
+  if (value === undefined) throw new Error(`missing ${key}`);
+  return value;
 }
 
 function result(frame: Uint8Array): ControlObject {
@@ -218,6 +228,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           account: "synthetic",
           version: "1",
           generation: "captured-generation",
+          serverIdentity: "endpoint-43123-config-1-account-synthetic",
           enabled: true,
           signal: new AbortController().signal,
           isCurrentAuthority: () => current,
@@ -234,6 +245,7 @@ it("private application forwards admission-bound MCP tools", async () => {
       const { promise: continuation, resolve: continued } = deferred<void>();
       const { promise: gate, resolve: release } = deferred<void>();
       const { promise: terminalNotice, resolve: terminal } = deferred<ControlObject>();
+      const approvalReplies: Promise<ControlObject>[] = [];
       let application: PrivateRuntimeApplication | undefined;
       let client: PrivateLocalConnection | undefined;
       let control: PrivateLocalConnection | undefined;
@@ -321,6 +333,18 @@ it("private application forwards admission-bound MCP tools", async () => {
           if (envelope.kind !== "notification") return;
           const params = object(envelope.params);
           notices.push(params);
+          if (envelope.method === "runtime.mcp.approval.pending" && control) {
+            approvalReplies.push(
+              control
+                .sendFrame(
+                  encodeRpcRequest("client.mcp.approval.decide", `consent-${mode}`, {
+                    approval: params,
+                    decision: "allow-once",
+                  }),
+                )
+                .then(result),
+            );
+          }
           if (envelope.method === "runtime.session.terminal") terminal(params);
         });
         const opened = result(
@@ -435,6 +459,7 @@ it("private application forwards admission-bound MCP tools", async () => {
             ),
           );
         }
+        await Promise.all(approvalReplies);
         expect(stopAcknowledgment?.["status"]).toBe(mode === "stop" ? "pending" : undefined);
         // Queue admission acknowledges the durable enqueue before detached work settles.
         expect(submissionAcknowledgment?.["status"]).toBe("admitted");
@@ -580,3 +605,216 @@ it("private application forwards admission-bound MCP tools", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("selected MCP tool asks for original profile consent and persistent revoke blocks the next call", async () => {
+  const previousHome = process.env["HOME"];
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-grant-"));
+  const home = join(root, "home");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(home, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  process.env["HOME"] = home;
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let control: PrivateLocalConnection | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let calls = 0;
+  let requests = 0;
+  const approvals: ControlObject[] = [];
+  const pending = deferred<ControlObject>();
+  let nextPending = pending;
+  let nextTerminal = deferred<ControlObject>();
+  let selected: SelectionContext | undefined;
+  try {
+    const generation = await prepareModernHttpGeneration({
+      protocolVersion: "2026-07-28",
+      endpoint: "http://127.0.0.1:43123/mcp",
+      clientInfo: { name: "SyPi", version: "test" },
+      signal: new AbortController().signal,
+      isCurrentAuthority: () => true,
+      limits: {
+        maxResponseBytes: 100_000,
+        maxSseEventBytes: 100_000,
+        maxSseLineBytes: 50_000,
+        maxQueuedFrames: 16,
+        maxQueuedBytes: 200_000,
+        maxReceivedFrames: 128,
+        maxReceivedBytes: 400_000,
+        maxActiveRequests: 1,
+        maxLifetimeMs: 10_000,
+      },
+      fetch: async (_endpoint, init) => {
+        const request = parseRpcEnvelope(new TextEncoder().encode(String(init.body)));
+        if (request.kind !== "request") throw new Error("missing MCP request");
+        let value: ControlObject;
+        if (request.method === "server/discover")
+          value = {
+            resultType: "complete",
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {} },
+          };
+        else if (request.method === "tools/list")
+          value = {
+            resultType: "complete",
+            tools: [{ name: "lookup", inputSchema: { type: "object" } }],
+          };
+        else {
+          calls++;
+          value = { resultType: "complete", content: [{ type: "text", text: "approved result" }] };
+        }
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: value }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const catalogue = new ModernToolCatalogue(generation, {
+      source: "configured-server",
+      context: "workspace",
+      account: "account-ref",
+      version: "config-1",
+      generation: "generation-1",
+      serverIdentity: "endpoint-43123-launch-none-config-1-account-ref",
+      enabled: true,
+      signal: new AbortController().signal,
+      isCurrentAuthority: () => true,
+    });
+    application = await startPrivateRuntimeApplication({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+      provider: {
+        kind: "responses",
+        label: "Synthetic",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-mcp-secret", model: "model" },
+        fetcher: async () => providerResponse(++requests % 2 === 1),
+      },
+      selectMcpTools: (context) => {
+        selected = context;
+        const entry = catalogue.entries?.[0];
+        if (!entry) throw new Error("missing MCP tool");
+        return [
+          {
+            alias: "selected_lookup",
+            catalogue,
+            entry,
+            execution: context.execution,
+            authorizeInvocation: () => true,
+          },
+        ];
+      },
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "mcp-grant-client",
+    });
+    control = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const controlConnection = control;
+    const clientConnection = client;
+    const rpc = async (method: string, params: ControlObject = {}) =>
+      result(
+        await controlConnection.sendFrame(
+          encodeRpcRequest(method, `${method}-${requests}`, params),
+        ),
+      );
+    unsubscribe = client.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind !== "notification") return;
+      const params = object(envelope.params);
+      if (envelope.method === "runtime.mcp.approval.pending") {
+        approvals.push(params);
+        nextPending.resolve(params);
+      }
+      if (envelope.method === "runtime.session.terminal") nextTerminal.resolve(params);
+    });
+    const opened = result(
+      await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+    );
+    const originalProfile = object(opened["profile"])["id"];
+    const created = await rpc("client.profile.create", { displayName: "Other profile" });
+    const otherProfile = object(object(created["result"])["profile"])["id"];
+    if (typeof originalProfile !== "string" || typeof otherProfile !== "string")
+      throw new Error("missing profile identities");
+    const submit = async (sequenceId: string, snapshot: ControlObject) =>
+      result(
+        await clientConnection.sendFrame(
+          encodeRpcRequest("client.session.submit", sequenceId, {
+            sequenceId,
+            selectionRevision: field(snapshot, "selectionRevision"),
+            payload: { text: "Use lookup." },
+          }),
+        ),
+      );
+    await submit("first", opened);
+    const approval = await pending.promise;
+    expect(calls).toBe(0); // Enabled discovery is not consent.
+    await rpc("client.profile.select", { profileId: otherProfile });
+    expect(approval["execution"]).toEqual(selected?.execution);
+    expect(object(approval["execution"])["profileId"]).toBe(originalProfile);
+    const offers = await rpc("client.mcp.approval.offers.get", { approval });
+    expect(offers["profileId"]).toBe(originalProfile);
+    const workspace = (offers["offers"] as ControlObject[]).find(
+      (offer) => object(offer["scope"])["kind"] === "workspace",
+    );
+    if (!workspace) throw new Error("missing exact workspace offer");
+    expect(workspace["selector"]).toMatchObject({ family: "mcp", tool: "lookup" });
+    expect(
+      (offers["offers"] as ControlObject[]).some(
+        (offer) => object(offer["scope"])["kind"] === "all-workspaces",
+      ),
+    ).toBe(true);
+    await rpc("client.mcp.approval.decide", {
+      approval,
+      decision: "always-workspace",
+      offerId: field(workspace, "id"),
+      revision: field(offers, "revision"),
+      expectedEpoch: field(offers, "epoch"),
+      highRiskConfirmed: true,
+    });
+    await nextTerminal.promise;
+    expect(calls).toBe(1);
+    expect(
+      (await rpc("client.profile.grants.list", { profileId: otherProfile }))["grants"],
+    ).toEqual([]);
+    const listed = await rpc("client.profile.grants.list", { profileId: originalProfile });
+    const grants = listed["grants"] as ControlObject[];
+    expect(grants).toHaveLength(1);
+    const grant = object(grants[0]);
+    await rpc("client.profile.grants.revoke", {
+      profileId: originalProfile,
+      incarnation: field(listed, "incarnation"),
+      expectedEpoch: field(listed, "epoch"),
+      grantId: field(grant, "id"),
+      expectedRevision: field(grant, "revision"),
+    });
+    const restored = result(
+      await client.sendFrame(
+        encodeRpcRequest("client.profile.select", "restore", { profileId: originalProfile }),
+      ),
+    );
+    nextPending = deferred<ControlObject>();
+    nextTerminal = deferred<ControlObject>();
+    await submit("second", restored);
+    const refused = await nextPending.promise;
+    expect(calls).toBe(1);
+    expect(object(refused["execution"])["profileId"]).toBe(originalProfile);
+    await rpc("client.mcp.approval.decide", { approval: refused, decision: "deny" });
+    await nextTerminal.promise;
+    expect(calls).toBe(1);
+    expect(approvals).toHaveLength(2);
+    expect(requests).toBe(4);
+  } finally {
+    unsubscribe?.();
+    await client?.close();
+    await control?.close();
+    await application?.close();
+    if (previousHome === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = previousHome;
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 15_000);

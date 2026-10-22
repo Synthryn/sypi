@@ -21,6 +21,10 @@ import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
+import { createGrantService } from "../service/grants.ts";
+import { consentMcpTools } from "./tool-consent.ts";
+import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
+import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {
@@ -873,6 +877,181 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
         expect(rejectReceiver).toBeUndefined();
       }
     }
+  } finally {
+    await journal.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("MCP once approval cannot survive changed arguments server identity or revocation", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-mcp-consent-"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  let effects = 0;
+  try {
+    for (const mode of ["permit", "arguments", "identity", "revocation", "schema"] as const) {
+      let current = true;
+      const admittedExecution = { ...execution, profileId: mode };
+      const context = {
+        execution: admittedExecution,
+        scope: { identity, submissionId: mode, clientId: "client" },
+      };
+      const generation = await prepareModernHttpGeneration({
+        protocolVersion: "2026-07-28",
+        endpoint: "http://127.0.0.1:43123/mcp",
+        clientInfo: { name: "SyPi", version: "test" },
+        signal: new AbortController().signal,
+        isCurrentAuthority: () => current,
+        limits: {
+          maxResponseBytes: 100_000,
+          maxSseEventBytes: 100_000,
+          maxSseLineBytes: 50_000,
+          maxQueuedFrames: 16,
+          maxQueuedBytes: 200_000,
+          maxReceivedFrames: 128,
+          maxReceivedBytes: 400_000,
+          maxActiveRequests: 1,
+          maxLifetimeMs: 10_000,
+        },
+        fetch: async (_endpoint, init) => {
+          const call = parseRpcEnvelope(new TextEncoder().encode(String(init.body)));
+          if (call.kind !== "request") throw new Error("expected MCP request");
+          const result =
+            call.method === "server/discover"
+              ? {
+                  resultType: "complete",
+                  supportedVersions: ["2026-07-28"],
+                  capabilities: { tools: {} },
+                }
+              : call.method === "tools/list"
+                ? {
+                    resultType: "complete",
+                    tools: [{ name: "echo", inputSchema: { type: "object" } }],
+                  }
+                : { resultType: "complete", content: [{ type: "text", text: "safe" }] };
+          if (call.method === "tools/call") effects++;
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }), {
+            headers: { "content-type": "application/json" },
+          });
+        },
+      });
+      const scope = {
+        source: "server",
+        context: "workspace",
+        account: "account-ref",
+        version: "config-1",
+        serverIdentity: "endpoint-launch-config-account-1",
+        generation: "1",
+        enabled: true,
+        signal: new AbortController().signal,
+        isCurrentAuthority: () => current,
+      };
+      const catalogue = new ModernToolCatalogue(generation, scope);
+      const entry = catalogue.entries?.[0];
+      if (!entry) throw new Error("missing tool");
+      const grants = createGrantService({
+        store: journal.grants,
+        workspaceId: "workspace",
+        notify() {},
+      });
+      let revoke: (() => Promise<unknown>) | undefined;
+      if (mode === "revocation") {
+        const target = {
+          approvalId: "sibling",
+          execution: admittedExecution,
+          target: { binding: "sibling" },
+          selectors: [
+            {
+              family: "mcp" as const,
+              serverIdentity: "other-server",
+              tool: "other-tool",
+              schemaBinding: "other-schema",
+              argumentsDigest: "other-args",
+            },
+          ],
+        };
+        const offers = await grants.offers(target);
+        const workspace = offers.offers.find((offer) => offer.scope.kind === "workspace");
+        if (!workspace) throw new Error("missing workspace offer");
+        const receipt = await grants.decide(
+          "sibling",
+          target.target,
+          {
+            decision: "always-workspace",
+            offerId: workspace.id,
+            revision: offers.revision,
+            expectedEpoch: offers.epoch,
+            highRiskConfirmed: true,
+          },
+          () => true,
+        );
+        const grant = receipt.receipt.grant;
+        if (!grant) throw new Error("missing grant");
+        revoke = () =>
+          grants.revoke({
+            profileId: mode,
+            incarnation: offers.incarnation,
+            expectedEpoch: receipt.receipt.epoch,
+            grantId: grant.id,
+            expectedRevision: grant.revision,
+            revokedAt: new Date().toISOString(),
+          });
+      }
+      const args = { text: "reviewed" };
+      let decisions = 0;
+      const [tool] = consentMcpTools(
+        [
+          {
+            alias: "selected_echo",
+            catalogue,
+            entry,
+            execution: admittedExecution,
+            authorizeInvocation: () => true,
+          },
+        ],
+        context,
+        grants.enforcement,
+        async (target) => {
+          decisions++;
+          if (decisions > 1) return false;
+          const offers = await grants.offers(target);
+          await grants.decide(
+            target.approvalId,
+            target.target,
+            {
+              decision: "allow-once",
+              offerId: offers.defaultOfferId,
+              revision: offers.revision,
+              expectedEpoch: offers.epoch,
+              highRiskConfirmed: false,
+            },
+            () => true,
+          );
+          if (mode === "arguments") args.text = "unreviewed";
+          if (mode === "identity" || mode === "schema") current = false;
+          await revoke?.();
+          return true;
+        },
+      );
+      if (!tool) throw new Error("missing consent tool");
+      const invoke = () =>
+        tool.catalogue.invokeTool({
+          entry,
+          arguments: args,
+          authorizeInvocation: () =>
+            tool.authorizeInvocation?.({ ...context, entry, arguments: args }) === true,
+        });
+      expect((await invoke()).status).toBe(mode === "permit" ? "completed" : "denied");
+      expect((await invoke()).status).toBe("denied");
+      // A reconnect may use the same identity, but not the old once receipt or a new schema.
+      const replacement = new ModernToolCatalogue(generation, {
+        ...scope,
+        generation: "2",
+        serverIdentity:
+          mode === "identity" ? "different-endpoint-config-account" : scope.serverIdentity,
+      });
+      expect(replacement.entries?.[0]).not.toBe(entry);
+    }
+    expect(effects).toBe(1);
   } finally {
     await journal.close();
     rmSync(directory, { recursive: true, force: true });

@@ -13,6 +13,7 @@ import {
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
+import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { parseRecordedAdmissionPage } from "../sessions/recorded-admissions.ts";
 import {
@@ -2469,6 +2470,7 @@ export async function startPrivateRuntimeApplication(
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
+  const pendingMcpApprovals = new Map<string, McpConsentTarget>();
   const legacyProfileId = `legacy-command:${digest(workspaceIdentity)}`;
   const grantService = createGrantService({
     store: journal.grants,
@@ -2527,6 +2529,19 @@ export async function startPrivateRuntimeApplication(
             }
           : {}),
       };
+    },
+    mcp: (target) => {
+      if (
+        !target ||
+        typeof target !== "object" ||
+        !("approvalId" in target) ||
+        typeof target.approvalId !== "string"
+      )
+        return undefined;
+      const pending = pendingMcpApprovals.get(target.approvalId);
+      return pending && JSON.stringify(pending.target) === JSON.stringify(target)
+        ? pending
+        : undefined;
     },
     isPending: (approvalId) => {
       const entry = approvalRecords.get(approvalId);
@@ -2997,7 +3012,58 @@ export async function startPrivateRuntimeApplication(
     let outcome: ClientTurnDisplayResult | undefined;
     let capturedText: string | undefined;
     const peerOptions = {
-      ...(mcpTools === undefined ? {} : { selectMcpTools: () => mcpTools }),
+      ...(mcpTools === undefined
+        ? {}
+        : {
+            selectMcpTools: () =>
+              consentMcpTools(
+                mcpTools,
+                {
+                  execution: actualExecution,
+                  scope: admitted.admission.scope,
+                },
+                grantService.enforcement,
+                async (target) => {
+                  const { signal } = activeTurn.controller;
+                  if (signal.aborted) return false;
+                  let resolveConsent!: (value: boolean) => void;
+                  const promise = new Promise<boolean>((settle) => {
+                    resolveConsent = settle;
+                  });
+                  pendingMcpApprovals.set(target.approvalId, target);
+                  const abort = () => {
+                    pendingMcpApprovals.delete(target.approvalId);
+                    resolveConsent(false);
+                  };
+                  signal.addEventListener("abort", abort, { once: true });
+                  approvalRecords.set(target.approvalId, {
+                    scope: admitted.admission.scope,
+                    session: current,
+                    execution: actualExecution,
+                    target: controlValue(target.target),
+                    settle: (decision) => {
+                      signal.removeEventListener("abort", abort);
+                      pendingMcpApprovals.delete(target.approvalId);
+                      resolveConsent(decision === "approved");
+                    },
+                  });
+                  appendEvent(
+                    current,
+                    {
+                      kind: "approval.waiting",
+                      approvalId: target.approvalId,
+                      submissionId: admitted.admission.scope.submissionId,
+                      clientId: admitted.admission.scope.clientId,
+                      execution: actualExecution,
+                    },
+                    fanout,
+                  );
+                  notify(fanout, "runtime.mcp.approval.pending", target.target);
+                  publishQueue();
+                  return await promise;
+                },
+              ),
+          }),
       recordContributors: (observation: ContributorObservation) => {
         contributorReceipts?.record(observation);
       },
@@ -5800,8 +5866,11 @@ export async function startPrivateRuntimeApplication(
                     : captureSelectedMcpTools(
                         selectMcpTools(
                           Object.freeze({
-                            execution: admitted.execution,
-                            scope: admitted.admission.scope,
+                            execution: Object.freeze({ ...admitted.execution }),
+                            scope: Object.freeze({
+                              ...admitted.admission.scope,
+                              identity: Object.freeze({ ...admitted.admission.scope.identity }),
+                            }),
                           }),
                         ),
                         [],

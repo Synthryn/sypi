@@ -24,7 +24,7 @@ export interface ModernHttpGeneration {
   readonly tools: readonly ControlObject[];
   readonly excludedTools: readonly string[];
   readonly modernToolSchemas: ControlObject;
-  createTransport(): CurrentMcpTransport;
+  createTransport(authorizeInvocation?: () => boolean): CurrentMcpTransport;
 }
 
 function object(value: ControlValue | undefined): value is ControlObject {
@@ -243,9 +243,15 @@ export async function prepareModernHttpGeneration(
       tools: Object.freeze(tools),
       excludedTools: Object.freeze(excludedTools),
       modernToolSchemas: schemas,
-      createTransport() {
+      createTransport(authorizeInvocation?: () => boolean) {
         assertCurrent();
-        return createStatelessHttpTransport({ ...options, tools: transportTools });
+        return createStatelessHttpTransport({
+          ...options,
+          tools: transportTools,
+          ...(authorizeInvocation === undefined
+            ? {}
+            : { authorizeSubmission: authorizeInvocation }),
+        });
       },
     });
   } finally {

@@ -466,6 +466,8 @@ export function createGrantService(options: {
 export const GRANT_ROUTES: Record<string, true> = {
   "client.approval.offers.get": true,
   "client.command.approval.offers.get": true,
+  "client.mcp.approval.offers.get": true,
+  "client.mcp.approval.decide": true,
   "client.approval.decide": true,
   "client.command.approval.decide": true,
   "client.profile.grants.list": true,
@@ -476,6 +478,7 @@ export function createGrantRoutes(options: {
   service: GrantService;
   file(target: unknown): ApprovalConsentTarget | undefined;
   command(target: unknown): ApprovalConsentTarget | undefined;
+  mcp?(target: unknown): ApprovalConsentTarget | undefined;
   isPending(approvalId: string): boolean;
   profileAvailable(profileId: string): boolean;
   commit(approvalId: string, target: unknown, decision: "approved" | "denied"): Promise<unknown>;
@@ -520,6 +523,11 @@ export function createGrantRoutes(options: {
       };
     }
     const command = method.startsWith("client.command.");
+    const admit = method.startsWith("client.mcp.")
+      ? (target: unknown) => options.mcp?.(target)
+      : command
+        ? options.command
+        : options.file;
     const targetKey = command ? "target" : "approval";
     const target = input[targetKey];
     if (method.endsWith(".offers.get")) {
@@ -531,9 +539,7 @@ export function createGrantRoutes(options: {
         typeof target.approvalId === "string"
           ? target.approvalId
           : undefined;
-      const admitted =
-        (command ? options.command(target) : options.file(target)) ??
-        (suppliedId ? displayedTargets.get(suppliedId) : undefined);
+      const admitted = admit(target) ?? (suppliedId ? displayedTargets.get(suppliedId) : undefined);
       if (!admitted || !isDeepStrictEqual(admitted.target, target))
         throw new Error("approval unavailable or changed");
       const displayed = await options.service.offers(admitted);
@@ -551,7 +557,7 @@ export function createGrantRoutes(options: {
     ) {
       let displayed = onceOffers.get(target.approvalId);
       if (!displayed) {
-        const admitted = command ? options.command(target) : options.file(target);
+        const admitted = admit(target);
         if (!admitted) throw new Error("approval unavailable or changed");
         displayed = await options.service.offers(admitted);
         onceOffers.set(target.approvalId, displayed);

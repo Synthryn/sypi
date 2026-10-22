@@ -26,6 +26,7 @@ import {
   type ModernHttpGenerationOptions,
 } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
+import { createGrantService } from "../service/grants.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -519,3 +520,97 @@ it.each([false, true])(
     }
   },
 );
+
+it("modern MCP grant is rechecked immediately before transport submission", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-modern-send-grant-"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  try {
+    const f = await fixture();
+    const grants = createGrantService({
+      store: journal.grants,
+      workspaceId: "workspace",
+      notify() {},
+    });
+    const execution = { profileId: "original", runId: "run", generation: "1", configRevision: "1" };
+    const selector = {
+      family: "mcp" as const,
+      serverIdentity: "server-config-account",
+      tool: "lookup",
+      schemaBinding: "reviewed-schema",
+      argumentsDigest: "exact-arguments",
+    };
+    const target = {
+      approvalId: "approve",
+      execution,
+      target: { binding: "exact" },
+      selectors: [selector],
+    };
+    const offers = await grants.offers(target);
+    const offer = offers.offers.find((candidate) => candidate.scope.kind === "workspace");
+    if (!offer) throw new Error("missing workspace offer");
+    const receipt = await grants.decide(
+      target.approvalId,
+      target.target,
+      {
+        decision: "always-workspace",
+        offerId: offer.id,
+        revision: offers.revision,
+        expectedEpoch: offers.epoch,
+        highRiskConfirmed: true,
+      },
+      () => true,
+    );
+    const grant = receipt.receipt.grant;
+    if (!grant) throw new Error("missing grant");
+    const snapshot = await grants.enforcement.capture(execution.profileId);
+    const claim = grants.enforcement.match(execution.profileId, snapshot, selector);
+    if (!claim) throw new Error("missing live claim");
+    let revocation: Promise<unknown> | undefined;
+    const catalogue = new ModernToolCatalogue(
+      {
+        ...f.generation,
+        createTransport(authorizeInvocation) {
+          const transport = f.generation.createTransport(authorizeInvocation);
+          return {
+            ...transport,
+            send(frame) {
+              // Revoke after the catalogue's final guard, inside the real producer's send boundary.
+              revocation = grants.revoke({
+                profileId: execution.profileId,
+                incarnation: offers.incarnation,
+                expectedEpoch: receipt.receipt.epoch,
+                grantId: grant.id,
+                expectedRevision: grant.revision,
+                revokedAt: new Date().toISOString(),
+              });
+              return transport.send(frame);
+            },
+          };
+        },
+      },
+      f.scope,
+    );
+    const entry = catalogue.entries?.[0];
+    if (!entry) throw new Error("missing captured tool");
+    expect(
+      (
+        await catalogue.invokeTool({
+          entry,
+          arguments: { label: "reviewed" },
+          authorizeInvocation: claim.current,
+        })
+      ).status,
+    ).not.toBe("completed");
+    await revocation;
+    expect(claim.current()).toBe(false);
+    expect(f.posts.filter((post) => post.method === "tools/call")).toHaveLength(0);
+    expect(await f.invoke({ label: "permitted control" })).toEqual({
+      status: "completed",
+      value: completed,
+    });
+    expect(f.posts.filter((post) => post.method === "tools/call")).toHaveLength(1);
+  } finally {
+    await journal.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

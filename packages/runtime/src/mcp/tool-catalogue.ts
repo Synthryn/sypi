@@ -38,6 +38,7 @@ interface CatalogueProvenance {
   readonly account: unknown;
   readonly version: string;
   readonly generation: string | number;
+  readonly serverIdentity?: string;
 }
 
 type CatalogueIdentity =
@@ -62,6 +63,8 @@ export interface CurrentMcpCatalogueScope {
   readonly account: unknown;
   readonly version: string;
   readonly generation: string | number;
+  /** Trusted digest of endpoint/launch, configuration and account reference; never credentials. */
+  readonly serverIdentity?: string;
   readonly enabled: boolean;
   /** Abort immediately on disable, revocation, or source replacement. */
   readonly signal: AbortSignal;
@@ -756,6 +759,9 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         account: selectedScope.account,
         version: selectedScope.version,
         generation: selectedScope.generation,
+        ...(selectedScope.serverIdentity === undefined
+          ? {}
+          : { serverIdentity: selectedScope.serverIdentity }),
       }),
       ready: false,
       listChanged: false,

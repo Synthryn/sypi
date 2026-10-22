@@ -81,7 +81,7 @@ by the runtime owner before using a restored store; this module cannot detect an
 out-of-band rollback. Never use an old receipt or backup to resume/replay an effect.
 Corrupt/unreadable storage errors propagate, not permissive defaults. This record
 layer connects private file/command consent routes and their actual effect owners.
-Plugin/MCP consent, four-choice presentation and starter setup have separate owners.
+Plugin consent, four-choice presentation and starter setup have separate owners.
 
 ## Private service and client APIs
 
@@ -147,6 +147,33 @@ receipts. Consent-bound retrieval requires a still-current original live claim o
 a current persistent read grant for the original profile and workspace, plus the
 configured read ceiling. Restart or an epoch change does not reconstruct once
 authority from stored bytes; retrieval never reruns the producer.
+
+## MCP tool consent
+
+Selected MCP tools require original-execution consent even when discovery is
+enabled and the configured source is current. The trusted catalogue scope supplies
+`serverIdentity`: a credential-free digest of the exact endpoint or launch
+configuration, configuration revision and account reference. An absent identity
+fails closed at the consent boundary; tool metadata cannot supply it. Changing
+any of these inputs requires a different identity. User approval to install or
+launch a server remains separate and is not granted by tool consent.
+
+`runtime.mcp.approval.pending` carries the exact original execution, tool,
+immutable arguments, selector and binding. Authenticated user clients obtain the
+four choices through `client.mcp.approval.offers.get {approval}` and answer through
+`client.mcp.approval.decide`, using the same decision/offer fields as file consent.
+MCP offers are exact server + tool + reviewed descriptor/schema + arguments digest;
+all-workspace consent is offered only for that exact selector. They use the same
+profile grants list/revoke routes. MCP approval presentation is a separate client
+consumer; discovery/source authorization callbacks never substitute for consent.
+
+The runtime captures final arguments before awaiting the decision and intersects
+the resulting live claim with the original source guard immediately at send.
+Modern HTTP also checks that claim inside the transport immediately before POST.
+Revocation fences pending and future dispatches; completed effects are not undone.
+A reconnect may reuse a persistent grant only for the same configured identity,
+reviewed schema and exact arguments. It cannot replay an old once receipt. A
+changed schema or arguments requires a fresh decision.
 
 `client.command.approval.mode.set {mode}` persists the selected profile's mode.
 Queued work keeps its admitted mode; switching profiles does not transfer it.

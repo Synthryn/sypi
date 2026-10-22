@@ -62,6 +62,7 @@ export class ModernToolCatalogue {
             account: scope.account,
             version: scope.version,
             generation: scope.generation,
+            ...(scope.serverIdentity === undefined ? {} : { serverIdentity: scope.serverIdentity }),
             family: "tools" as const,
             name,
           }),
@@ -144,7 +145,7 @@ export class ModernToolCatalogue {
     let sent = false;
     let accepted: ControlObject | undefined;
     try {
-      transport = this.#generation.createTransport();
+      transport = this.#generation.createTransport(authorized);
       const ownedTransport = transport;
       if (!authorized()) return { status: "denied" };
       const deadline = performance.now() + this.#timeoutMs;

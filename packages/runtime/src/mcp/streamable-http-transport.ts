@@ -41,6 +41,8 @@ export interface StatelessHttpTransportOptions {
   readonly fetch: (input: string, init: RequestInit) => Promise<Response>;
   readonly signal: AbortSignal;
   readonly isCurrentAuthority: () => boolean;
+  /** Exact live invocation guard, checked only immediately before submitting a POST. */
+  readonly authorizeSubmission?: () => boolean;
   readonly limits: StatelessHttpTransportLimits;
   /** Caller-supplied tool definitions, captured and validated for modern parameter headers.
    * Invalid annotations refuse construction; legacy HTTP ignores this metadata.
@@ -716,6 +718,8 @@ export function createStatelessHttpTransport(
     let response: Response | undefined;
     try {
       assertCurrent();
+      if (options.authorizeSubmission && options.authorizeSubmission() !== true)
+        throw new Error("MCP submission authority is no longer current");
       response = await raceStopped(
         fetch(endpoint, {
           method: "POST",
