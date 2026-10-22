@@ -126,6 +126,7 @@ if (mode === "runtime-parent") {
     void (async () => {
       const frame = JSON.parse(line);
       if (frame.id === "p:handshake") {
+        if (frame.error) throw new Error(`handshake refused: ${frame.error.message}`);
         instanceId = frame.result.instance.instanceId;
         await request("host.ready", { instanceId, status: "ready" });
         await request("host.contributions.negotiate", {

@@ -2,7 +2,7 @@ import { realpathSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, type MockInstance } from "vitest";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
@@ -23,7 +23,11 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 it("generation one callbacks retain their lease while generation two owns new admissions", async () => {
@@ -401,4 +405,323 @@ it("application publishes committed scoped run message and model events without 
     observation.mockRestore();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+async function withApplicationCommand(
+  check: (fixture: {
+    invoke: (
+      overrides?: ControlObject,
+      connection?: PrivateLocalConnection,
+    ) => Promise<RpcEnvelope>;
+    client: PrivateLocalConnection;
+    foreign: PrivateLocalConnection;
+    host: ProcessPluginHost;
+    calls: MockInstance<ProcessPluginHost["invoke"]>;
+    scope: ControlObject;
+  }) => Promise<void>,
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-command-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1"],
+    interactions: [],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  const generations = new PluginGenerationRegistry();
+  const graph = { revision: "command-generation", packages: [] };
+  generations.commit(graph, [], () => graph);
+  const registry = new ContributionRegistry("application-command", mode);
+  const dispatcher = new PluginCommandDispatcher(registry, generations);
+  const events = new PluginEventPublisher();
+  let admitted: CommittedPluginEvent | undefined;
+  const publish = events.publish.bind(events);
+  vi.spyOn(events, "publish").mockImplementation((event) => {
+    if (event.event.phase === "run.admitted") admitted = structuredClone(event);
+    publish(event);
+  });
+  let ownerConnection: string | undefined;
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    pluginRoute: {
+      dispatcher,
+      events,
+      authenticateAttachment(connectionId, attachmentId) {
+        if (attachmentId !== "owned-attachment") return false;
+        ownerConnection ??= connectionId;
+        return connectionId === ownerConnection;
+      },
+      permissions: () => [],
+    },
+    provider: {
+      kind: "messages",
+      label: "Offline command",
+      credentialReference: "credential",
+      modelReference: "model",
+      selection: { accountId: "account", apiKey: "synthetic", model: "synthetic-model" },
+      maxOutputTokens: 32,
+      fetcher: async () =>
+        new Response(
+          [
+            {
+              type: "message_start",
+              message: {
+                id: "message",
+                type: "message",
+                role: "assistant",
+                model: "synthetic-model",
+                content: [],
+                usage: { input_tokens: 1, output_tokens: 0 },
+              },
+            },
+            {
+              type: "message_delta",
+              delta: { stop_reason: "end_turn", stop_sequence: null },
+              usage: { output_tokens: 0 },
+            },
+            { type: "message_stop" },
+          ]
+            .map((value) => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    },
+  });
+  let client: PrivateLocalConnection | undefined;
+  let foreign: PrivateLocalConnection | undefined;
+  let host: ProcessPluginHost | undefined;
+  try {
+    const connect = (clientInstanceId: string) =>
+      connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+        clientInstanceId,
+      });
+    client = await connect("command-user");
+    foreign = await connect("foreign-user");
+    const opened = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+    );
+    if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
+    const snapshot = opened.result as ControlObject;
+    // ES2022 does not expose Promise.withResolvers.
+    let settle!: () => void;
+    const terminal = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const unsubscribe = client.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind === "notification" && notice.method === "runtime.session.terminal") settle();
+    });
+    const warmup = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.session.submit", "warmup", {
+          sequenceId: "capture-config",
+          selectionRevision: snapshot["selectionRevision"],
+          payload: { text: "capture admitted configuration" },
+        }),
+      ),
+    );
+    if (warmup.kind !== "response" || "error" in warmup) throw new Error(JSON.stringify(warmup));
+    await terminal;
+    unsubscribe();
+    if (!admitted || admitted.event.context.kind !== "operation")
+      throw new Error("missing admitted configuration");
+    const scope = admitted.event.context.scope;
+    const instance = {
+      runtimeId: scope.runtimeId,
+      instanceId: "command-instance",
+      profileId: scope.profileId,
+      configRevision: scope.configRevision,
+      generation: scope.generation,
+      stateNamespace: "commands",
+      package: {
+        origin: "fixture",
+        id: "route",
+        digest: "digest",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    const handler = { id: "command", inputContract: "command-v1", outputContract: "json-v1" };
+    const command = {
+      kind: "command" as const,
+      contributionId: "declared",
+      name: "declared",
+      description: "Declared command",
+      handler,
+      placement: { surface: "command-palette" as const, position: 0 },
+    };
+    host = await ProcessPluginHost.start({
+      executable: realpathSync(process.execPath),
+      argv: [
+        fileURLToPath(
+          new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+        ),
+        "route",
+        JSON.stringify(instance.package),
+        JSON.stringify([command]),
+        JSON.stringify(mode),
+        registry.revision,
+      ],
+      cwd: root,
+      env: {},
+      stateRoot: root,
+      instance,
+      ledger: new PluginHostReservationModel(),
+      grants: { revision: "grants", actions: ["handler.invoke"] },
+      readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
+      handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+      effects: new PluginEffectLedger(
+        { current: () => ({ epoch: 0, allowed: true }) },
+        {},
+        undefined,
+        mode,
+      ),
+      events,
+      contributionMode: mode,
+      generations,
+      contributions: {
+        registry,
+        reviewed: [command],
+        eligible: () => true,
+        associated: () => true,
+      },
+      captureOccurrence: (operationScope, deadline) =>
+        operationScope.operationId === scope.operationId
+          ? {
+              instance,
+              operationId: null,
+              runId: null,
+              permissionMode: "declared",
+              requestedCapabilities: [],
+              permissionCeiling: [],
+              deadline,
+              purpose: "initialization",
+              admittedConfig: {},
+              registryLease: "barrier",
+            }
+          : dispatcher.captureOccurrence(instance, operationScope, deadline, {
+              permissionMode: "declared",
+              requestedCapabilities: [],
+            }),
+      captureObservation: (_params, deadline) => ({
+        instance,
+        operationId: null,
+        runId: null,
+        permissionMode: "declared",
+        requestedCapabilities: [],
+        permissionCeiling: [],
+        deadline,
+        purpose: "observation",
+        admittedConfig: {},
+        registryLease: "observation",
+      }),
+    });
+    await host.ready;
+    await host.invoke("barrier", scope, handler, "barrier");
+    dispatcher.bind({ host, instance, eligible: () => true });
+    const record = registry.discover()[0];
+    if (!record) throw new Error("command did not register");
+    const calls = vi.spyOn(host, "invoke");
+    let serial = 0;
+    const owner = client;
+    await check({
+      client,
+      foreign,
+      host,
+      calls,
+      scope: {
+        runtimeId: scope.runtimeId,
+        historyId: scope.historyId,
+        sessionId: scope.sessionId,
+        profileId: scope.profileId,
+        configRevision: scope.configRevision,
+        generation: scope.generation,
+      },
+      invoke: async (overrides = {}, connection = owner) =>
+        parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.command.invoke", `command-${++serial}`, {
+              attachmentId: "owned-attachment",
+              command: { registrationId: record.registrationId, expectedRevision: record.revision },
+              submissionId: "command-submission",
+              profileId: scope.profileId,
+              expectedConfigRevision: scope.configRevision,
+              arguments: { literal: "command arguments" },
+              ...overrides,
+            }),
+          ),
+        ),
+    });
+    await application.waitForActiveDispatches();
+    await host.shutdown();
+    expect(generations.drainStatus(graph.revision).drained).toBe(true);
+  } catch (error) {
+    const result = await host?.shutdown("failed");
+    throw new Error(
+      `application command failed: ${String(error)}; peer stderr=${result?.stderr.toString()}`,
+      {
+        cause: error,
+      },
+    );
+  } finally {
+    await client?.close();
+    await foreign?.close();
+    await application.close();
+    await host?.shutdown("failed");
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it("authenticated application command invokes a declared child under admitted profile and generation", async () => {
+  await withApplicationCommand(async ({ invoke, calls, scope }) => {
+    const result = await invoke();
+    expect(result, JSON.stringify(result)).toMatchObject({
+      kind: "response",
+      result: { status: "admitted" },
+    });
+    expect(calls).toHaveBeenCalledTimes(1);
+    const completed = await calls.mock.results[0]?.value;
+    expect(completed).toMatchObject({
+      status: "completed",
+      output: {
+        scope,
+        input: { commandId: "declared", arguments: { literal: "command arguments" } },
+      },
+    });
+  });
+});
+
+it("application refuses undeclared commands and foreign attachments beside a declared control", async () => {
+  await withApplicationCommand(async ({ invoke, calls, foreign }) => {
+    expect(await invoke()).toMatchObject({ kind: "response", result: { status: "admitted" } });
+    expect(
+      await invoke({
+        submissionId: "undeclared",
+        command: { registrationId: "undeclared", expectedRevision: "1" },
+      }),
+    ).toHaveProperty("error");
+    expect(await invoke({ submissionId: "foreign" }, foreign)).toMatchObject({
+      kind: "response",
+      error: { code: -32001 },
+    });
+    expect(
+      await invoke({ submissionId: "wrong-attachment", attachmentId: "foreign-attachment" }),
+    ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(await calls.mock.results[0]?.value).toMatchObject({ status: "completed" });
+  });
+});
+
+it("application submission identity cannot invoke a declared child twice", async () => {
+  await withApplicationCommand(async ({ invoke, calls }) => {
+    expect(await invoke()).toMatchObject({ kind: "response", result: { status: "admitted" } });
+    expect(await calls.mock.results[0]?.value).toMatchObject({ status: "completed" });
+    expect(await invoke()).toHaveProperty("error");
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
 });

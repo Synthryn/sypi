@@ -5,6 +5,7 @@ import { stageLocalArtifact } from "./installer.ts";
 import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./install-receipts.ts";
 import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
 import { withStateMigrationPublication } from "./state-migration.ts";
+import type { PluginEventPublisher } from "./hooks.ts";
 
 export interface LocalActivationInput {
   readonly packages: readonly {
@@ -21,6 +22,7 @@ export interface LocalActivationInput {
     readonly registry: PluginGenerationRegistry;
     readonly bindings: (graph: GraphRevision) => readonly GenerationBinding[];
   };
+  readonly events?: PluginEventPublisher;
 }
 /** Selection changes apply only to new admissions; admitted graph snapshots are never mutated. */
 export async function activateLocalGraph(
@@ -54,12 +56,13 @@ export async function activateLocalGraph(
   };
   const transactionId = store.prepare(base, graph);
   const generations = input.generations;
-  return withStateMigrationPublication(async (publish) => {
+  const activated: GenerationBinding[] = [];
+  let cleanupFailure: unknown;
+  let cleanupFailed = false;
+  const result = await withStateMigrationPublication(async (publish) => {
     // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
     await input.ready(structuredClone(graph));
     for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-    let cleanupFailure: unknown;
-    let cleanupFailed = false;
     const commit = () => {
       let published: GraphRevision | undefined;
       try {
@@ -77,10 +80,15 @@ export async function activateLocalGraph(
     if (!generations) selected = publish(commit);
     else {
       const bindings = generations.bindings(structuredClone(graph));
-      selected = generations.registry.commit(graph, bindings, () => publish(commit)).graph;
+      const committed = generations.registry.commit(graph, bindings, () => publish(commit));
+      activated.push(...committed.bindings);
+      selected = committed.graph;
     }
     // A published graph must keep its migrated state and live selection even if cleanup failed.
-    if (cleanupFailed) throw cleanupFailure;
+    // Surface cleanup failure only after releasing the publication scope and publishing events.
     return { transactionId, graph: selected };
   });
+  for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+  if (cleanupFailed) throw cleanupFailure;
+  return result;
 }

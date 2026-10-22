@@ -45,6 +45,42 @@ interface Subscription {
 /** Publish only committed transitions, after the owner releases its transition lock. No replay. */
 export class PluginEventPublisher {
   private readonly subscriptions = new Map<string, Subscription>();
+  private readonly activated = new Map<string, PluginHostInstance>();
+  lifecycle(instance: PluginHostInstance, transition: "activated" | "deactivated"): void {
+    const key = JSON.stringify([instance.runtimeId, instance.instanceId, instance.generation]);
+    const captured =
+      transition === "activated" ? structuredClone(instance) : this.activated.get(key);
+    if (!captured || (transition === "activated" && this.activated.has(key))) return;
+    if (transition === "activated") this.activated.set(key, captured);
+    else this.activated.delete(key);
+    this.publish({
+      origin: {
+        profileId: captured.profileId,
+        configRevision: captured.configRevision,
+        submissionId: null,
+      },
+      event: {
+        phase: transition === "activated" ? "plugin.activated" : "plugin.deactivated",
+        eventId: randomUUID(),
+        revision: randomUUID(),
+        outcome: "completed",
+        relatedId: captured.instanceId,
+        context: {
+          kind: "configuration",
+          runtimeId: captured.runtimeId,
+          profileId: captured.profileId,
+          configRevision: captured.configRevision,
+        },
+        subject: {
+          kind: "plugin",
+          instanceId: captured.instanceId,
+          package: captured.package,
+          generation: captured.generation,
+          transition,
+        },
+      },
+    });
+  }
   subscribe(connection: ObserverConnection, record: ContributionRecord) {
     if (!connection.eligible(record)) throw new EffectRefusal("not-authorized");
     if (record.descriptor.kind !== "observer" && record.descriptor.kind !== "session-event")

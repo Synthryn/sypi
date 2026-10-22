@@ -277,6 +277,18 @@ and submission ID. Durable message, model and tool receipts are published only a
 their commits; queue transition captures are flushed after the queue lock releases.
 No transcript, tool arguments or approval payload is added to these observer events.
 
+Activation publishes `plugin.activated` from the committed generation bindings only
+after graph/state publication completes. Pass the same event publisher to activation
+and its process hosts: shutdown or failure publishes `plugin.deactivated` once for
+an actually activated instance, using its original profile/configuration/package
+capture. Readiness failure and repeated shutdown do not invent lifecycle transitions.
+Replacing selection alone is not proof the draining old instance has deactivated.
+
+The private application command route is exercised with an authenticated local
+client and a real child peer. Declared commands retain the admitted configuration
+and generation; undeclared registrations and foreign attachments refuse dispatch.
+A reused submission identity refuses a second invocation, including after completion.
+
 ## Build and external consumer qualification
 
 Use prepared Node `>=22.23.2 <23`, the repository's installed TypeScript, and matching

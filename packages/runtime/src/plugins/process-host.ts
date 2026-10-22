@@ -138,7 +138,7 @@ export class ProcessPluginHost {
   }
   private readonly input: ProcessPluginHostInput;
   private constructor(input: ProcessPluginHostInput, directory: string) {
-    this.input = input;
+    this.input = { ...input, instance: structuredClone(input.instance) };
     this.stateDirectory = directory;
     this.model = new PluginHostStateModel(
       input.ledger,
@@ -666,6 +666,7 @@ export class ProcessPluginHost {
     this.model.fail(Math.floor(performance.now()));
     this.input.effects?.closeAll();
     for (const key of this.occurrences.keys()) this.closeOccurrence(key);
+    this.input.events?.lifecycle(this.input.instance, "deactivated");
     this.settle();
     const stopped = this.session.stop();
     this.stopping ??= stopped;
@@ -688,6 +689,7 @@ export class ProcessPluginHost {
     }
     this.input.events?.closeConnection(this.input.instance.instanceId, "disabled");
     this.model.drain(reason, Math.floor(performance.now()));
+    this.input.events?.lifecycle(this.input.instance, "deactivated");
     this.stopping = (async () => {
       if (reason === "drained") {
         await Promise.all([...this.waiters.values()].map((waiter) => waiter.promise));
