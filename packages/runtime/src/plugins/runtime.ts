@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { resolve, relative } from "node:path";
+import { resolve, relative, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  applyGrantCommand,
+  matchesGrant,
+  type AuthoritySnapshot,
+  type GrantStore,
+  type GrantSelector,
+} from "../permissions/grants.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
   PluginHostInstance,
@@ -31,7 +39,7 @@ export interface PluginRuntimeProfile {
   readonly profileId: string;
   readonly configRevision: string;
   readonly config: PluginHostJson;
-  readonly permissions: readonly EffectCapability[];
+  readonly permissions?: readonly EffectCapability[];
 }
 const effectCapabilities: readonly EffectCapability[] = [
   "state.read",
@@ -53,15 +61,57 @@ export const portableContributionMode: ContributionMode = {
 };
 const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);
 
+const selector = (
+  origin: string,
+  packageId: string,
+  digest: string,
+  capability: string,
+): Extract<GrantSelector, { family: "plugin" }> => ({
+  family: "plugin",
+  origin,
+  packageId,
+  digest,
+  capability,
+  namespace: packageId,
+  targetId: "install",
+  destinationId: "install",
+  revision: digest,
+});
 /** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 export function createPluginRuntime(input: {
   stateDirectory: string;
   workspaceDirectory: string;
   runtimeId: string;
   profiles(): readonly PluginRuntimeProfile[];
+  grants?: GrantStore;
   activate(): void;
 }) {
   const store = new InstallReceiptStore(input);
+  const authorityDatabase = new DatabaseSync(join(input.stateDirectory, "journal.sqlite"), {
+    readOnly: true,
+  });
+  const workspaceId = realpathSync(input.workspaceDirectory);
+  const authority = (profileId: string): AuthoritySnapshot => {
+    authorityDatabase.exec("BEGIN");
+    try {
+      return applyGrantCommand(authorityDatabase, { kind: "read", profileId }) as AuthoritySnapshot;
+    } finally {
+      authorityDatabase.exec("ROLLBACK");
+    }
+  };
+  const granted = (
+    instance: PluginHostInstance,
+    capability: string,
+    snapshot = authority(instance.profileId),
+  ) =>
+    snapshot.grants.some((grant) =>
+      matchesGrant(
+        grant,
+        instance.profileId,
+        workspaceId,
+        selector(instance.package.origin, instance.package.id, instance.package.digest, capability),
+      ),
+    );
   const generations = new PluginGenerationRegistry();
   const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
   const dispatcher = new PluginCommandDispatcher(registry, generations);
@@ -76,7 +126,9 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      enabled(occurrence.instance) && generations.declares(occurrence.instance, record.descriptor),
+      enabled(occurrence.instance) &&
+      registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
+      generations.declares(occurrence.instance, record.descriptor),
   );
   const destinations = new PrivateNetworkDestinations(
     input.stateDirectory,
@@ -91,15 +143,22 @@ export function createPluginRuntime(input: {
       throw new EffectRefusal("unavailable");
     },
     authority: {
-      current: (occurrence) => {
+      current: (occurrence, effect) => {
         if (occurrence.permissionMode === "inherit-profile")
           throw new EffectRefusal("not-authorized", "approval support pending");
+        const snapshot = authority(occurrence.instance.profileId);
+        const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
+        const profile = input
+          .profiles()
+          .find((item) => item.profileId === occurrence.instance.profileId);
         return {
-          epoch: 0,
+          epoch: snapshot.epoch,
           allowed:
             enabled(occurrence.instance) &&
             hosts.has(occurrence.instance.instanceId) &&
-            input.profiles().some((profile) => profile.profileId === occurrence.instance.profileId),
+            profile !== undefined &&
+            (profile.permissions === undefined || profile.permissions.includes(capability)) &&
+            granted(occurrence.instance, capability, snapshot),
         };
       },
     },
@@ -194,15 +253,16 @@ export function createPluginRuntime(input: {
           ...permissions,
           admittedConfig: binding.config,
           registryLease: binding.instance.instanceId,
-          permissionCeiling:
-            manifest.permissionMode === "inherit-profile"
-              ? (input
-                  .profiles()
-                  .find((profile) => profile.profileId === binding.instance.profileId)
-                  ?.permissions ?? [])
-              : effectCapabilities.filter((capability) =>
-                  manifest.requestedCapabilities.includes(capability),
-                ),
+          permissionCeiling: effectCapabilities.filter(
+            (capability) =>
+              manifest.requestedCapabilities.includes(capability) &&
+              granted(binding.instance, capability) &&
+              (input
+                .profiles()
+                .find((profile) => profile.profileId === binding.instance.profileId)
+                ?.permissions?.includes(capability) ??
+                true),
+          ),
         });
         const host = await resources.retainHost(
           ProcessPluginHost.start({
@@ -278,6 +338,39 @@ export function createPluginRuntime(input: {
     }
   };
   const host: PluginManagementHost = {
+    async approvePermissions(review, receipt, user, profileId) {
+      if (review.manifest.permissionMode === "inherit-profile") return;
+      if (!input.grants) throw new Error("grant store unavailable");
+      const profile = input.profiles().find((item) => item.profileId === profileId);
+      if (!profile) throw new Error("approving profile unavailable");
+      for (const capability of review.manifest.requestedCapabilities) {
+        const snapshot = await input.grants.read(profileId);
+        const offer = {
+          approvalId: randomUUID(),
+          consentId: receipt,
+          profileId,
+          workspaceId,
+          incarnation: snapshot.incarnation,
+          expectedEpoch: snapshot.epoch,
+          userOrigin: user,
+          executionId: receipt,
+          configRevision: profile.configRevision,
+          operationDigest: review.sha256,
+          riskRevision: review.sha256,
+          scope: { kind: "workspace" as const, workspaceId },
+          selector: selector(
+            review.manifest.identity.origin,
+            review.manifest.identity.id,
+            review.sha256,
+            capability,
+          ),
+          grantId: randomUUID(),
+          highRiskConfirmed: true,
+        };
+        await input.grants.offer(offer);
+        await input.grants.resolve(offer, "workspace", new Date().toISOString());
+      }
+    },
     activation: {
       qualification: {
         hostProtocol: "1.1.0",
@@ -371,12 +464,19 @@ export function createPluginRuntime(input: {
             !disabled.has(
               packageKey(review.manifest.identity.origin, review.manifest.identity.id),
             ) &&
-            (review.manifest.permissionMode === "inherit-profile"
-              ? input
+            review.manifest.permissionMode !== "inherit-profile" &&
+            review.manifest.requestedCapabilities.includes(capability) &&
+            [...hosts.values()].some(
+              ({ instance }) =>
+                instance.profileId === profileId &&
+                instance.package.digest === review.sha256 &&
+                granted(instance, capability) &&
+                (input
                   .profiles()
                   .find((profile) => profile.profileId === profileId)
-                  ?.permissions.includes(capability)
-              : review.manifest.requestedCapabilities.includes(capability)),
+                  ?.permissions?.includes(capability) ??
+                  true),
+            ),
         ),
       );
     },
@@ -399,6 +499,7 @@ export function createPluginRuntime(input: {
     },
     async close() {
       await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
+      if (authorityDatabase.isOpen) authorityDatabase.close();
     },
   };
 }

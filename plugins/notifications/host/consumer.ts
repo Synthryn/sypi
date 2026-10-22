@@ -207,12 +207,21 @@ export class NotificationConsumer {
       await this.load(occurrenceId);
       if (preferences !== undefined) {
         const policy = this.validate(preferences);
-        await this.effect(occurrenceId, {
+        const value = await this.effect(occurrenceId, {
           kind: "state.compare-exchange",
           key: "preferences",
           expectedRevision: this.revision,
           value: policy,
         });
+        if (
+          value === null ||
+          typeof value !== "object" ||
+          Array.isArray(value) ||
+          !("revision" in value) ||
+          typeof value.revision !== "string"
+        )
+          throw new Error("Invalid state publication response");
+        this.revision = value.revision;
         this.policy = policy;
         this.draft = null;
         this.status = "Preferences saved";

@@ -38,9 +38,13 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import type { PluginHostScope } from "sypi/sdk/host";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
-import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../packages/client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
+import type { PublicResult } from "../../../packages/protocol/src/public-session-contract.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const mode: ContributionMode = {
@@ -67,6 +71,8 @@ async function fixture(
     command(this: void, preferences?: unknown): Promise<unknown>;
     delivered(this: void): string[];
     deny(this: void, value: boolean): void;
+    client: PrivateLocalConnection;
+    rpc(method: string, params: ControlObject): Promise<ControlObject>;
   }) => Promise<void>,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-notifications-")));
@@ -331,6 +337,8 @@ async function fixture(
       scope,
       presentation,
       command,
+      client,
+      rpc,
       deny: (value) => {
         denied = value;
       },
@@ -417,7 +425,7 @@ it("installed notification consumer handles one event without model calls and su
   });
 });
 it("notification preferences persist through generic state compare exchange", async () => {
-  await fixture(async ({ command, scope }) => {
+  await fixture(async ({ command, scope, rpc }) => {
     const policy = {
       revision: "saved",
       profileId: scope.profileId,
@@ -428,6 +436,25 @@ it("notification preferences persist through generic state compare exchange", as
       externalDestinationId: null,
     };
     expect(await command(policy)).toMatchObject({
+      status: "completed",
+      output: { status: "Preferences saved", policy },
+    });
+    const replacement = (await rpc("client.contributions.snapshot", {
+      attachmentId: "notifications",
+    })) as unknown as PublicResult<"client.contributions.snapshot">;
+    const binding = replacement.viewBindings[0];
+    const save = binding?.actions.find(({ nodeId }) => nodeId === "save")?.handle;
+    if (!binding || !save) throw new Error("preferences save handle missing");
+    await rpc("client.view.action", {
+      attachmentId: "notifications",
+      target: binding.target,
+      execution: binding.execution,
+      scope: binding.scope,
+      nodeId: "save",
+      ...save,
+      value: { kind: "press" },
+    });
+    expect(await command()).toMatchObject({
       status: "completed",
       output: { status: "Preferences saved", policy },
     });
@@ -471,6 +498,35 @@ it("approval waiting produces one high-priority notification and resolution clea
     });
     expect(await command()).toMatchObject({ output: { pendingApprovals: 0 } });
     expect(delivered()).toHaveLength(1);
+  });
+});
+
+it("contribution notices outlive the authenticated subscription request", async () => {
+  await fixture(async ({ command, scope, rpc, client }) => {
+    const identity = {
+      runtimeId: scope.runtimeId,
+      historyId: scope.historyId,
+      sessionId: scope.sessionId,
+    };
+    await rpc("client.session.subscribe", { attachmentId: "notifications", identity });
+    // This completed round trip proves the subscription request scope has ended.
+    await rpc("client.contributions.snapshot", { attachmentId: "notifications" });
+    let settleNotice!: () => void;
+    // ES2022 does not expose Promise.withResolvers.
+    const notice = new Promise<void>((settle) => {
+      settleNotice = settle;
+    });
+    const unlisten = client.onFrame((frame) => {
+      const decoded = parseRpcEnvelope(frame);
+      if (decoded.kind === "notification" && decoded.method === "runtime.contributions.changed")
+        settleNotice();
+    });
+    try {
+      await command();
+      await expect(notice).resolves.toBeUndefined();
+    } finally {
+      unlisten();
+    }
   });
 });
 

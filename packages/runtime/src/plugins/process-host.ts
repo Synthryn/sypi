@@ -671,7 +671,11 @@ export class ProcessPluginHost {
       const captured = this.input.captureOccurrence(params.scope, deadline);
       occurrenceId = this.input.effects.issue({
         ...captured,
-        identity: params.scope,
+        identity: {
+          runtimeId: params.scope.runtimeId,
+          historyId: params.scope.historyId,
+          sessionId: params.scope.sessionId,
+        },
         purpose: "client-action",
       });
       this.retainOccurrence(params.invocationId, occurrenceId, deadline);
@@ -719,7 +723,11 @@ export class ProcessPluginHost {
       const deadline = performance.now() + remainingMs;
       occurrenceId = this.input.effects.issue({
         ...this.input.captureOccurrence(scope, deadline),
-        identity: scope,
+        identity: {
+          runtimeId: scope.runtimeId,
+          historyId: scope.historyId,
+          sessionId: scope.sessionId,
+        },
       });
       this.retainOccurrence(invocationId, occurrenceId, deadline);
     }

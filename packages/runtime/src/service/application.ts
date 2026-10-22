@@ -1919,6 +1919,7 @@ export async function startPrivateRuntimeApplication(
           stateDirectory,
           workspaceDirectory,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
+          grants: journal.grants,
           profiles: () =>
             profileCatalog.listProfiles().flatMap(({ id }) => {
               const captured = profileCatalog.admit("plugin-runtime", id);
@@ -1936,7 +1937,6 @@ export async function startPrivateRuntimeApplication(
                     ]),
                   )}`,
                   config: controlValue(captured.snapshot) as PluginHostJson,
-                  permissions: [],
                 },
               ];
             }),
@@ -3346,7 +3346,11 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "review required");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
-          const result = await options.pluginManagement.approve(connectionId, params["reviewId"]);
+          const result = await options.pluginManagement.approve(
+            connectionId,
+            params["reviewId"],
+            session.profile.id,
+          );
           portable?.changed();
           return response(call, result);
         }
@@ -3432,7 +3436,7 @@ export async function startPrivateRuntimeApplication(
             attachmentId,
             session.identity,
             session.profile.id,
-            sendFrame,
+            (outgoing) => savedNoticeChannels.get(connectionId)?.(outgoing) ?? false,
           );
           if (request.method === "client.contributions.snapshot")
             return response(call, portable.snapshot(connectionId, attachmentId));

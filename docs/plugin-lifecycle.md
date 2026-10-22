@@ -42,6 +42,13 @@ Approval belongs to the reviewing connection and current graph and is single-use
 Updating requires reviewing and approving the **new digest**; new admissions select
 the next committed generation while admitted work retains its original leases.
 
+Declared-mode installation consent creates exact capability grants for the approving
+session's original profile in the workspace journal. Effects require both a manifest
+declaration and a current grant, within any explicit profile ceiling; epoch changes
+invalidate already admitted actions. Another profile does not inherit install consent.
+Inherit-profile installation creates no grants and effects refuse with
+`approval support pending`. Revoking an install grant blocks subsequent effects.
+
 Project enablement overrides global enablement, including false. Clearing an override
 resumes inheritance. Enablement is a preference, not installation approval or an
 authority grant. Live state is reported separately as `active`, `disabled`, `failed`,
@@ -68,17 +75,25 @@ not undo external effects.
 Use an authenticated attachment belonging to the current session. Command invocation
 includes its current registration/revision, submission ID, profile/config revision
 and JSON arguments. Reusing a submission ID cannot dispatch a second command.
+Ordinary configuration edits apply to future command admissions without restarting
+the package. Already admitted work retains its captured configuration.
 
 Subscriptions carry bounded full replacements, not deltas. The client subscribes
 before fetching its initial snapshot. Repair/invalid replacement errors reach
 `onError`; callers must refresh rather than keep executing stale handles. Unsubscribe
 is connection-owned and fences its attachment bindings.
+Delivery uses the authenticated connection's lifetime notice channel, not a completed
+request's response channel. Attachment reuse after a profile/session change is
+refused; create a fresh attachment so old handles cannot change owners.
 
 View actions include attachment, target, execution, view scope/revision, node ID,
 action ID/nonce and typed value. Runtime consumes a valid handle before waiting for
 plugin code. Foreign attachments, duplicate actions, replaced views and withdrawn
 registrations cannot admit another callback. Plugin action return data does not
 update a view; packages publish replacements through `presentation.publish`.
+Registrations are isolated by host instance, including separate profiles. Commands,
+hooks and portable views must fit their reviewed manifest declarations before handler
+installation. Other families without a manifest-bound check are refused.
 
 ## Limits
 

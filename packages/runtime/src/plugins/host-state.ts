@@ -597,7 +597,7 @@ export class PluginHostStateModel {
       this.invocations.has(invocationId) ||
       !isPluginHostScope(scope) ||
       !isPluginHostHandler(handler) ||
-      !["runtimeId", "profileId", "generation", "configRevision"].every(
+      !["runtimeId", "profileId", "generation"].every(
         (key) =>
           scope[key as keyof PluginHostScope] ===
           this.instance[key as "runtimeId" | "profileId" | "generation" | "configRevision"],

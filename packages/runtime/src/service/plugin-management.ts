@@ -26,6 +26,12 @@ import {
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 export interface PluginManagementHost {
   readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
+  approvePermissions?(
+    review: ReviewedArtifact,
+    receipt: string,
+    user: string,
+    profileId: string,
+  ): Promise<void>;
   /** Withdraw discovery, callbacks and observers synchronously before returning. */
   disable(origin: string, packageId: string): void;
   enable(origin: string, packageId: string): Promise<void>;
@@ -262,7 +268,7 @@ export class PrivatePluginManagement {
     });
     return { reviewId, binding: approvalBinding(review), impact, label: LABEL };
   }
-  async approve(user: string, reviewId: string) {
+  async approve(user: string, reviewId: string, profileId?: string) {
     const selected = this.reviews.get(reviewId);
     if (!selected || selected.user !== user || this.pending) throw new Error("review unavailable");
     this.reviews.delete(reviewId);
@@ -282,11 +288,14 @@ export class PrivatePluginManagement {
           directory,
           approvalReceipt: this.store.approve(review, user),
         }));
+      const approvalReceipt = this.store.approve(selected.review, user);
       packages.push({
         artifactPath: selected.artifactPath,
         review: selected.review,
-        approvalReceipt: this.store.approve(selected.review, user),
+        approvalReceipt,
       });
+      if (profileId !== undefined)
+        await this.host.approvePermissions?.(selected.review, approvalReceipt, user, profileId);
       const result = await activateLocalGraph(this.store, {
         ...this.host.activation,
         packages,

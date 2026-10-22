@@ -86,6 +86,16 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
     expect(() => registry.freeze(prepared, [{ ...descriptor, name: "undeclared" }])).toThrow(
       "reviewed manifest",
     );
+    expect(() =>
+      registry.freeze(prepared, [
+        {
+          kind: "configuration",
+          contributionId: "undeclared-config",
+          fields: [],
+        },
+      ]),
+    ).toThrow("reviewed manifest");
+    expect(registry.preparedBindings(graph.revision)[0]?.handlers).toEqual([]);
     registry.freeze(prepared, [descriptor]);
     expect(registry.declares(prepared, descriptor)).toBe(true);
     expect(

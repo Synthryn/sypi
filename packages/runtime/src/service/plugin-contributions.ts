@@ -57,6 +57,14 @@ export class AttachmentContributions {
     const previous = this.attachments.get(attachmentId);
     if (previous && previous.connectionId !== connectionId)
       throw new Error("attachment is not authorized");
+    if (
+      previous &&
+      (previous.profileId !== profileId ||
+        previous.identity.runtimeId !== identity.runtimeId ||
+        previous.identity.historyId !== identity.historyId ||
+        previous.identity.sessionId !== identity.sessionId)
+    )
+      throw new Error("attachment identity changed; use a new attachment");
     if (!previous)
       this.attachments.set(attachmentId, {
         connectionId,
@@ -81,7 +89,9 @@ export class AttachmentContributions {
       .snapshot()
       .filter(
         (item) =>
-          JSON.stringify(item.occurrence.identity) === JSON.stringify(entry.identity) &&
+          item.occurrence.identity?.runtimeId === entry.identity.runtimeId &&
+          item.occurrence.identity.historyId === entry.identity.historyId &&
+          item.occurrence.identity.sessionId === entry.identity.sessionId &&
           item.occurrence.instance.profileId === entry.profileId &&
           records.some((record) => record.registrationId === item.registrationId),
       );

@@ -26,6 +26,10 @@ import {
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
+import { openJournal, type QueueJournal } from "../storage/journal.ts";
+import type { GrantStore } from "../permissions/grants.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 
 it("portable action consumes current attachment binding and fences replaced view", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-portable-action-")));
@@ -148,7 +152,7 @@ it("portable action consumes current attachment binding and fences replaced view
     if (!record) throw new Error("live peer did not register its view");
     const occurrenceId = ledger.issue({
       instance,
-      identity,
+      identity: { ...scope },
       operationId: "operation",
       runId: "run",
       deadline: 10000,
@@ -203,6 +207,9 @@ it("portable action consumes current attachment binding and fences replaced view
     };
     await publish(record.revision);
     joiner.attach("connection", "attachment", identity, "profile", () => true);
+    expect(() => joiner.attach("connection", "attachment", identity, "other", () => true)).toThrow(
+      "attachment identity changed",
+    );
     const actionFor = (): PublicParams<"client.view.action"> => {
       const {
         viewBindings: [binding],
@@ -256,9 +263,19 @@ async function managedFixture(
     runtime: {
       dispatcher: PluginCommandDispatcher;
       events: PluginEventPublisher;
+      generations: PluginGenerationRegistry;
+      permissions(profileId: string): readonly string[];
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
     };
+    journal: QueueJournal & { grants: GrantStore };
+    workspace: string;
+    profiles: {
+      profileId: string;
+      configRevision: string;
+      config: {};
+      permissions?: "state.read"[];
+    }[];
     artifactPath: string;
     sha256: string;
     replacement(this: void): { artifactPath: string; sha256: string };
@@ -336,13 +353,18 @@ async function managedFixture(
     "peer.mjs",
   ]);
   const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  const journal = await openJournal(join(root, "state", "journal.sqlite"));
+  const profiles = [
+    { profileId: "profile", configRevision: "config", config: {} },
+    { profileId: "other", configRevision: "other-config", config: {} },
+  ];
   const runtime = createPluginRuntime({
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
     runtimeId: "runtime",
-    profiles: () => [
-      { profileId: "profile", configRevision: "config", config: {}, permissions: [] },
-    ],
+    grants: journal.grants,
+    profiles: () => profiles,
     activate() {},
   });
   const management = new PrivatePluginManagement({
@@ -354,6 +376,9 @@ async function managedFixture(
     await check({
       management,
       runtime,
+      journal,
+      workspace,
+      profiles,
       artifactPath,
       sha256,
       replacement() {
@@ -377,13 +402,14 @@ async function managedFixture(
     });
   } finally {
     await runtime.close();
+    await journal.close();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
 }
 
 it("install review approval activates once and new admissions use the new generation", async () => {
-  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
     const review = await management.review("user", artifactPath, sha256);
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
@@ -415,6 +441,29 @@ it("install review approval activates once and new admissions use the new genera
     });
     await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
     expect(runtime.dispatcher.discover("profile")).toHaveLength(3);
+    const other = runtime.dispatcher.discover("other");
+    expect(other).toHaveLength(3);
+    expect(other.map((item) => item.registrationId)).not.toContain(record.registrationId);
+    const profile = profiles[0];
+    if (!profile) throw new Error("profile missing");
+    profile.configRevision = "config-edited";
+    const next = runtime.dispatcher.invoke(
+      { registrationId: record.registrationId, expectedRevision: record.revision },
+      {},
+      {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        profileId: "profile",
+        configRevision: "config-edited",
+        submissionId: "after-edit",
+        clientId: "user",
+        admittedConfig: { edited: true },
+        permissionCeiling: ["state.read"],
+      },
+    );
+    expect(await next.completed).toMatchObject({
+      status: "completed",
+      output: { scope: { configRevision: "config-edited" } },
+    });
   });
 });
 
@@ -480,7 +529,7 @@ it("inherit-profile effects explicitly report approval support pending beside a 
   for (const inheritProfile of [false, true]) {
     await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
       const review = await management.review("user", artifactPath, sha256);
-      await management.approve("user", review.reviewId);
+      await management.approve("user", review.reviewId, "profile");
       await commandBarrier(runtime.dispatcher);
       const record = runtime.dispatcher
         .discover("profile")
@@ -615,4 +664,138 @@ it("lost live host is reported failed rather than enabled preference being repor
     expect(selected).toMatchObject({ enabled: true, state: "failed" });
     expect(selected?.remaining.length).toBeGreaterThan(0);
   });
+});
+
+it("declared effects require current grants for the original profile and ceiling", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, journal, profiles }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId, "profile");
+    const invoke = async (profileId: string, submissionId: string) => {
+      const record = runtime.dispatcher
+        .discover(profileId)
+        .find(({ descriptor }) => descriptor.kind === "command");
+      if (!record) throw new Error("command missing");
+      return runtime.dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        {
+          request: {
+            method: "host.effect.admit",
+            params: { remainingMs: 1000, effect: { kind: "state.read", key: "control" } },
+          },
+        },
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId,
+          configRevision: profileId === "profile" ? "config" : "other-config",
+          submissionId,
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: ["state.read"],
+        },
+      ).completed;
+    };
+    const snapshot = await journal.grants.read("profile");
+    expect(snapshot.grants.every(({ createdByConsentId }) => createdByConsentId.length > 0)).toBe(
+      true,
+    );
+    expect(
+      snapshot.grants
+        .map(({ selector }) => selector.family === "plugin" && selector.capability)
+        .toSorted(),
+    ).toEqual([...review.binding.manifest.requestedCapabilities].toSorted());
+    expect((await journal.grants.read("other")).grants).toEqual([]);
+    expect(await invoke("profile", "allowed")).toMatchObject({
+      output: { result: { actionId: expect.any(String) } },
+    });
+    expect(await invoke("other", "foreign")).toMatchObject({ output: { error: "not-authorized" } });
+    const profile = profiles[0];
+    if (!profile) throw new Error("profile missing");
+    profile.permissions = [];
+    expect(await invoke("profile", "ceiling")).toMatchObject({
+      output: { error: "not-authorized" },
+    });
+    delete profile.permissions;
+    const grant = snapshot.grants.find(
+      ({ selector }) => selector.family === "plugin" && selector.capability === "state.read",
+    );
+    if (!grant) throw new Error("state grant missing");
+    await journal.grants.revoke({
+      profileId: "profile",
+      incarnation: snapshot.incarnation,
+      expectedEpoch: snapshot.epoch,
+      grantId: grant.id,
+      expectedRevision: grant.revision,
+      revokedAt: new Date().toISOString(),
+    });
+    expect(await invoke("profile", "revoked")).toMatchObject({
+      output: { error: "not-authorized" },
+    });
+  });
+});
+
+it("removing the final installed package preserves ordinary core admission", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, journal, workspace }) => {
+      const review = await management.review("user", artifactPath, sha256);
+      await management.approve("user", review.reviewId, "profile");
+      expect(await management.remove("fixture", "managed", "drain")).toMatchObject({
+        status: "removed",
+      });
+      const profiles = new ProfileDraftCatalog({
+        profiles: new Map([
+          [
+            "profile",
+            {
+              status: "available",
+              definition: {
+                id: "profile",
+                displayName: "Profile",
+                revision: "saved:1",
+                sections: {},
+              },
+            },
+          ],
+        ]),
+        schemas: {
+          authReferences: { kind: "object", fields: {} },
+          appearance: { kind: "object", fields: {} },
+          permissionRequests: { kind: "object", fields: {} },
+          pluginConfiguration: { kind: "namespaces" },
+        },
+        builtin: {
+          revision: "builtin:1",
+          sections: {
+            authReferences: {},
+            appearance: {},
+            permissionRequests: {},
+            pluginConfiguration: {},
+          },
+        },
+        bindings: { credential: new Set(), model: new Set() },
+      });
+      const owner = new RuntimeFileExecutionOwner({
+        workspaceRoot: workspace,
+        profiles,
+        journal,
+        generations: runtime.generations,
+        policy: { grants: [] },
+        owner: {
+          requestEdit: async () => undefined,
+          isRevoked: async () => false,
+          isRevokedNow: () => false,
+        },
+      });
+      const admitted = await owner.submit({
+        scope: {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          clientId: "user",
+          submissionId: "core-after-removal",
+        },
+        profileId: "profile",
+        message: { text: "ordinary core submission" },
+      });
+      expect(admitted.status).toBe("admitted");
+      if (admitted.status === "admitted") admitted.admission.generationLease?.release();
+    },
+  );
 });

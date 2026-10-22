@@ -8,6 +8,27 @@ import type {
 import type { GraphRevision } from "./install-receipts.ts";
 import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
 
+function manifestDeclares(
+  manifest: GraphRevision["packages"][number]["review"]["manifest"],
+  descriptor: ContributionDescriptor,
+): boolean {
+  if (descriptor.kind === "command")
+    return manifest.commands.some(
+      (command) =>
+        command.id === descriptor.contributionId &&
+        command.name === descriptor.name &&
+        command.description === descriptor.description,
+    );
+  if (
+    descriptor.kind === "observer" ||
+    descriptor.kind === "session-event" ||
+    descriptor.kind === "controller"
+  )
+    return manifest.hooks.some((hook) => hook.event === descriptor.phase);
+  if (descriptor.kind === "view")
+    return manifest.ui.portable && manifest.ui.surfaces.includes(descriptor.placement.surface);
+  return false;
+}
 export type GenerationPurpose =
   | "invocation"
   | "callback"
@@ -76,6 +97,11 @@ export class PluginGenerationRegistry {
       (item) => item.instance.instanceId === instance.instanceId,
     );
     if (!binding) throw new Error("unbound prepared instance");
+    const manifest = prepared.graph.packages.find(
+      ({ review }) => review.sha256 === instance.package.digest,
+    )?.review.manifest;
+    if (!manifest || !descriptors.every((descriptor) => manifestDeclares(manifest, descriptor)))
+      throw new Error("contribution exceeds reviewed manifest");
     const handlers = descriptors.flatMap((descriptor) =>
       "handler" in descriptor
         ? [descriptor.handler]
@@ -206,22 +232,7 @@ export class PluginGenerationRegistry {
       )
     )
       return false;
-    if (descriptor.kind === "command")
-      return manifest.commands.some(
-        (command) =>
-          command.id === descriptor.contributionId &&
-          command.name === descriptor.name &&
-          command.description === descriptor.description,
-      );
-    if (
-      descriptor.kind === "observer" ||
-      descriptor.kind === "session-event" ||
-      descriptor.kind === "controller"
-    )
-      return manifest.hooks.some((hook) => hook.event === descriptor.phase);
-    if (descriptor.kind === "view")
-      return manifest.ui.portable && manifest.ui.surfaces.includes(descriptor.placement.surface);
-    return true;
+    return manifestDeclares(manifest, descriptor);
   }
 
   /** Retained work may acquire child leases in a draining generation, never a retired one. */
@@ -367,6 +378,15 @@ export class PluginGenerationRegistry {
   /** Graph-level leases retain every artifact in that graph, including idle live bindings. */
   retirePackage(digest: string): readonly string[] {
     const remaining: string[] = [];
+    if (this.selected !== undefined) {
+      const selected = this.entry(this.selected);
+      if (
+        selected.snapshot.bindings.every(({ instance }) => this.withdrawn.has(instance.instanceId))
+      ) {
+        const empty = { revision: randomUUID(), packages: [] };
+        this.commit(empty, [], () => empty);
+      }
+    }
     for (const [generation, entry] of this.entries) {
       if (
         entry.retired ||

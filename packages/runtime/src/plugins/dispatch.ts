@@ -84,6 +84,7 @@ export class PluginCommandDispatcher {
           [...this.hosts.values()].some(
             (binding) =>
               binding.instance.profileId === profileId &&
+              this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
               binding.instance.package.digest === record.package.digest &&
               this.generations.declares(binding.instance, record.descriptor) &&
               binding.eligible(record),
@@ -118,6 +119,7 @@ export class PluginCommandDispatcher {
         binding.instance.generation === generation.graph.revision &&
         binding.instance.profileId === owner.profileId &&
         binding.instance.runtimeId === owner.identity.runtimeId &&
+        this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
         binding.instance.package.digest === record.package.digest &&
         this.generations.declares(binding.instance, descriptor) &&
         binding.eligible(record),
@@ -132,12 +134,13 @@ export class PluginCommandDispatcher {
             item.registrationId !== record.registrationId &&
             item.key.generation === generation.graph.revision &&
             item.descriptor.kind === "command" &&
-            item.descriptor.name === descriptor.name,
+            item.descriptor.name === descriptor.name &&
+            this.discover(owner.profileId).some(
+              (visible) => visible.registrationId === item.registrationId,
+            ),
         )
     )
       throw new EffectRefusal("undeclared-contribution");
-    if (binding.instance.configRevision !== owner.configRevision)
-      throw new EffectRefusal("revision-conflict");
     const submission = JSON.stringify([owner.identity, owner.clientId, owner.submissionId]);
     if (this.submissions.has(submission)) throw new EffectRefusal("occurrence-conflict");
     const contributionOwner = {
@@ -201,7 +204,7 @@ export class PluginCommandDispatcher {
     const scope: PluginHostScope = {
       ...occurrence.identity,
       profileId: occurrence.instance.profileId,
-      configRevision: occurrence.instance.configRevision,
+      configRevision: occurrence.configRevision ?? occurrence.instance.configRevision,
       generation: occurrence.instance.generation,
       operationId: occurrence.operationId,
       runId: occurrence.runId,
@@ -257,6 +260,7 @@ export class PluginCommandDispatcher {
       throw new EffectRefusal("stale-scope");
     return {
       instance,
+      configRevision: scope.configRevision,
       identity: operation.owner.identity,
       operationId: scope.operationId,
       runId: scope.runId,
@@ -344,7 +348,8 @@ export class PluginPresentationBackend implements EffectBackend {
         target.operationId !== occurrence.operationId ||
         execution.profileId !== occurrence.instance.profileId ||
         execution.generation !== occurrence.instance.generation ||
-        execution.configRevision !== occurrence.instance.configRevision ||
+        execution.configRevision !==
+          (occurrence.configRevision ?? occurrence.instance.configRevision) ||
         execution.runId !== occurrence.runId
       )
         throw new EffectRefusal("stale-scope");

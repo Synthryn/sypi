@@ -30,6 +30,7 @@ export type EffectCapability =
   | "network.request";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;
+  readonly configRevision?: string;
   readonly identity?: {
     readonly runtimeId: string;
     readonly historyId: string;

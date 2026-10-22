@@ -187,6 +187,11 @@ export class ContributionRegistry {
     return this.#revision;
   }
 
+  ownedBy(registrationId: string, instanceId: string): boolean {
+    const owner = this.#owners.get(registrationId);
+    return owner !== undefined && (JSON.parse(owner) as unknown[])[0] === instanceId;
+  }
+
   snapshot(): readonly ContributionRecord[] {
     return immutable(
       [...this.#records.values()]
@@ -278,10 +283,10 @@ export class ContributionRegistry {
       if (item.kind === "add") {
         const key = registrationKey(owner, item.descriptor.contributionId);
         record = [...draft.values()].find(
-          (candidate) => canonical(candidate.key) === canonical(key),
+          (candidate) =>
+            canonical(candidate.key) === canonical(key) &&
+            owners.get(candidate.registrationId) === identity,
         );
-        if (record !== undefined && owners.get(record.registrationId) !== identity)
-          return rejected("not-authorized");
       } else {
         record = draft.get(item.registrationId);
         if (record === undefined) return rejected("unknown-registration");
