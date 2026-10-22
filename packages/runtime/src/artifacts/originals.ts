@@ -34,7 +34,9 @@ export interface OriginalStore {
   ): Promise<"pinned" | "unpinned" | "expired" | "unavailable">;
   lifetime(
     effect: JournalEffect,
-  ): Promise<{ readonly pinned: boolean; readonly expired: boolean } | undefined>;
+  ): Promise<
+    { readonly createdAt: number; readonly pinned: boolean; readonly expired: boolean } | undefined
+  >;
 }
 
 function checkedScope(value: JournalScope): JournalScope {

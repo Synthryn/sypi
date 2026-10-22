@@ -1262,6 +1262,28 @@ Context is an independently inheritable profile section. Its saved fields are
 an older document without Context uses the defaults. These settings are not effect
 grants, and editing or importing them does not mutate an admitted profile snapshot.
 
+The headless request loop evaluates Context after assembling instructions, history,
+tools and configured output reserves for each provider family. Trusted binding
+metadata may supply `contextLimits` (`contextWindow`, `maxInputTokens`,
+`maxOutputTokens`, each a positive integer or `null`, plus an evidence `source`);
+unknown limits remain usable. Local input counts are estimates, not provider
+counts or billing. The private Context readback includes count status, model
+limits, input allowance, ratio (multiply by 100 for percentage), and compaction
+state.
+
+Trusted private clients use `client.context.state.get` and
+`client.context.consent.decide`; pending decisions are announced by
+`runtime.context.consent.pending`. Once, Decline, and Settings never change the
+admitted settings snapshot. Estimated overflow additionally offers Send unchanged;
+known overflow cannot use that override. Summary preparation uses only the
+admitted coding binding, without tools or fallback destinations; truncation makes
+no model request. A separate final request cut records the checkpoint actually
+used, preserving earlier cuts and canonical history. Provenance links do not pin
+original outputs: offers disclose original identities, pins, expiry tombstones
+and normal age deadlines; active ownership may delay collection. The private
+profile Context routes edit local settings or follow/freeze/detach their source;
+Save is still explicit.
+
 Import creates and persists a new independent UUID, even when display names match.
 It never overwrites the source, selects the imported profile, binds a provider or
 account, installs packages, activates plugins, or changes admitted work. Credentials,

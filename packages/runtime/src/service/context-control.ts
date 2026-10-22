@@ -1,3 +1,5 @@
+import { createOriginalStore } from "../artifacts/originals.ts";
+import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
@@ -5,6 +7,7 @@ import {
   type CompactionChoice,
   type CompactionOffer,
   type ContextReadback,
+  type CompactionOriginal,
 } from "../context/compaction.ts";
 import { UNKNOWN_MODEL_LIMITS } from "../context/capacity.ts";
 import type { OpenJournal } from "../storage/journal.ts";
@@ -32,6 +35,8 @@ export function createContextControl(input: {
   readonly journal: OpenJournal;
   readonly providers: readonly PrivateRuntimeProvider[];
   readonly publish: (method: string, value: ControlValue) => void;
+  readonly originalsDirectory: string;
+  readonly retentionDays: () => number;
 }) {
   const states = new Map<string, ContextReadback>();
   const pending = new Map<
@@ -53,33 +58,73 @@ export function createContextControl(input: {
       );
       return binding?.contextLimits ?? UNKNOWN_MODEL_LIMITS;
     },
+    originals: async (records) => {
+      const originals: CompactionOriginal[] = [];
+      const seen = new Set<string>();
+      const days = input.retentionDays();
+      for (const record of records) {
+        if (record.effectId === undefined) continue;
+        const scope = {
+          identity: record.identity,
+          clientId: record.clientId,
+          submissionId: record.submissionId,
+          profileId: record.profileId,
+        };
+        const key = JSON.stringify([scope, record.effectId]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const submission = await input.journal.readSubmission({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+        });
+        const effect = submission?.effects.find(
+          (candidate) => candidate.effectId === record.effectId,
+        );
+        const lifetime =
+          effect && submission
+            ? await createOriginalStore({
+                directory: input.originalsDirectory,
+                scope: submission.scope,
+                journal: input.journal,
+              }).lifetime(effect)
+            : undefined;
+        originals.push({
+          scope,
+          effectId: record.effectId,
+          pinned: lifetime?.pinned ?? null,
+          expired: lifetime?.expired ?? null,
+          expiresAt: lifetime === undefined ? null : lifetime.createdAt + days * ORIGINAL_DAY_MS,
+        });
+      }
+      return originals;
+    },
     publish: (state) => {
       states.set(state.profileId, state);
       input.publish("runtime.context.changed", state as unknown as ControlValue);
     },
-    decide: (offer, signal) => {
-      const { promise, resolve } = Promise.withResolvers<CompactionChoice>();
-      const state = states.get(offer.plan.scope.profileId);
-      const target = state && contextDecisionTarget(state);
-      if (!target || signal?.aborted) {
-        resolve("decline");
-        return promise;
-      }
-      const settle = (choice: CompactionChoice) => {
-        if (!pending.delete(target.planId)) return;
-        signal?.removeEventListener("abort", abort);
-        input.publish("runtime.context.consent.resolved", { ...target, choice });
-        resolve(choice);
-      };
-      const abort = () => settle("decline");
-      pending.set(target.planId, { target, offer, settle });
-      signal?.addEventListener("abort", abort, { once: true });
-      input.publish("runtime.context.consent.pending", {
-        target,
-        offer,
-      } as unknown as ControlValue);
-      return promise;
-    },
+    decide: (offer, signal) =>
+      new Promise<CompactionChoice>((resolve) => {
+        const state = states.get(offer.plan.scope.profileId);
+        const target = state && contextDecisionTarget(state);
+        if (!target || signal?.aborted) {
+          resolve("decline");
+          return;
+        }
+        const settle = (choice: CompactionChoice) => {
+          if (!pending.delete(target.planId)) return;
+          signal?.removeEventListener("abort", abort);
+          input.publish("runtime.context.consent.resolved", { ...target, choice });
+          resolve(choice);
+        };
+        const abort = () => settle("decline");
+        pending.set(target.planId, { target, offer, settle });
+        signal?.addEventListener("abort", abort, { once: true });
+        input.publish("runtime.context.consent.pending", {
+          target,
+          offer,
+        } as unknown as ControlValue);
+      }),
   });
   return {
     state: (profileId: string) => states.get(profileId) ?? null,

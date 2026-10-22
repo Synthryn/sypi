@@ -586,6 +586,11 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
       readonly clear?: readonly (keyof ContextSettings)[];
     },
   ): Promise<ResolvedProfile>;
+  setContextSource(
+    profileId: string,
+    action: "follow" | "freeze" | "detach",
+    sourceProfileId?: string,
+  ): Promise<ResolvedProfile>;
   getContextState(profileId: string): Promise<ContextReadback | null>;
   decideContextConsent(target: ContextDecisionTarget, choice: CompactionChoice): Promise<void>;
   setAppearanceSettings(
@@ -1428,6 +1433,12 @@ function resolvedProfile(value: unknown): ResolvedProfile {
     if (Object.hasOwn(skills["values"], "selectedSkillIds"))
       skillIds(skills["values"]["selectedSkillIds"]);
   }
+  if (Object.hasOwn(sections, "context")) {
+    const context = sections["context"];
+    if (!record(context) || !record(context["values"]) || !record(context["provenance"]))
+      throw new Error("private runtime returned an invalid Context profile section");
+    contextSettings(context["values"] as ControlObject);
+  }
   if (
     !Array.isArray(value["warnings"]) ||
     (value["draftError"] !== undefined && typeof value["draftError"] !== "string")
@@ -1451,6 +1462,7 @@ function importedDefinition(value: unknown): ProfileDefinition {
     "appearance",
     "instructions",
     "skills",
+    "context",
     "authReferences",
     "permissionRequests",
     "pluginConfiguration",
@@ -1462,7 +1474,7 @@ function importedDefinition(value: unknown): ProfileDefinition {
     const section = resultObject(sections[name]);
     const source = resultObject(section["source"]);
     const snapshot = resultObject(source["section"]);
-    const portable = ["appearance", "instructions", "skills"].includes(name);
+    const portable = ["appearance", "instructions", "skills", "context"].includes(name);
     if (
       Object.keys(section).length !== (portable ? 2 : 1) ||
       Object.keys(source).length !== 2 ||
@@ -1480,6 +1492,7 @@ function importedDefinition(value: unknown): ProfileDefinition {
     appearance: values["appearance"],
     instructions: values["instructions"],
     skills: values["skills"],
+    context: values["context"],
   });
   if (document.skills.selectedSkillIds?.length !== 0)
     throw new Error("invalid imported Skill bindings");
@@ -3033,6 +3046,27 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned an invalid model catalogue");
       return { ...identity, status: "reported", modelIds, capabilities: "unknown" };
+    },
+    async setContextSource(profileId, action, sourceProfileId) {
+      if (
+        !["follow", "freeze", "detach"].includes(action) ||
+        (action === "follow" ? !sourceProfileId : sourceProfileId !== undefined)
+      )
+        throw new Error("invalid Context source action");
+      const result = await call(`client.profile.context.${action}`, {
+        profileId,
+        ...(sourceProfileId === undefined ? {} : { sourceProfileId }),
+      });
+      const status = resultObject(resultObject(result)["result"])["status"];
+      if (
+        status !== "updated" &&
+        status !== "frozen" &&
+        status !== "detached" &&
+        status !== "not-followed" &&
+        status !== "not-attached"
+      )
+        throw new Error("Context source mutation was refused");
+      return cacheView(result).resolved;
     },
     async setContextSettings(profileId, patch) {
       if (patch.updates !== undefined) contextSettings(patch.updates);

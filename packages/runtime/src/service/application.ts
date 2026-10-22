@@ -2694,6 +2694,8 @@ export async function startPrivateRuntimeApplication(
     journal,
     providers,
     publish: (method, value) => notify(fanout, method, value),
+    originalsDirectory: join(stateDirectory, "originals"),
+    retentionDays: () => originalRetentionSettings(retentionSettingsPath).retentionDays,
   });
   const approvalChannels = new Map<
     string,
@@ -3463,7 +3465,10 @@ export async function startPrivateRuntimeApplication(
       "client.file.grant.revoke",
       "client.command.state.get",
     ]);
-    if (userOnly.has(call.method) && principal !== "user")
+    if (
+      (userOnly.has(call.method) || call.method.startsWith("client.profile.context.")) &&
+      principal !== "user"
+    )
       return rpcError(call, -32001, "user principal required");
     if (call.method === "client.context.state.get") {
       const params = objectParams(call.params, ["profileId"]);
@@ -4607,6 +4612,36 @@ export async function startPrivateRuntimeApplication(
             call,
             resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
+        }
+        case "client.profile.context.follow":
+        case "client.profile.context.freeze":
+        case "client.profile.context.detach": {
+          const follow = call.method === "client.profile.context.follow";
+          const params = objectParams(
+            call.params,
+            follow ? ["profileId", "sourceProfileId"] : ["profileId"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (follow && !identifier(params["sourceProfileId"]))
+          )
+            return rpcError(call, -32602, "invalid Context source");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(connectionId, profileId);
+          const result = follow
+            ? profileCatalog.setContextFollowSource(
+                connectionId,
+                profileId,
+                params["sourceProfileId"] as string,
+              )
+            : call.method === "client.profile.context.freeze"
+              ? profileCatalog.freezeFollowedContext(connectionId, profileId)
+              : profileCatalog.detachContextSource(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+          });
         }
         case "client.profile.context.settings.set": {
           const params =

@@ -16,7 +16,8 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(text);
 }
 function capacity(value: unknown): ContextCapacity {
-  if (!object(value) || !object(value["input"])) throw new Error("invalid Context capacity");
+  if (!object(value) || !object(value["input"]) || !object(value["limits"]))
+    throw new Error("invalid Context capacity");
   const observation = value["input"];
   if (
     !["known", "estimated", "unknown"].includes(String(observation["status"])) ||
@@ -49,6 +50,25 @@ function offer(value: unknown): CompactionOffer | null {
     !object(value["plan"]) ||
     !strings(value["retainedRecordIds"]) ||
     !strings(value["removedRecordIds"]) ||
+    !Array.isArray(value["originals"]) ||
+    !value["originals"].every((original) => {
+      if (!object(original)) return false;
+      const scope = original["scope"];
+      if (!object(scope)) return false;
+      const identity = scope["identity"];
+      return (
+        object(identity) &&
+        ["clientId", "submissionId", "profileId"].every((key) => text(scope[key])) &&
+        ["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) &&
+        text(original["effectId"]) &&
+        (original["pinned"] === null || typeof original["pinned"] === "boolean") &&
+        (original["expired"] === null || typeof original["expired"] === "boolean") &&
+        (original["expiresAt"] === null ||
+          (typeof original["expiresAt"] === "number" &&
+            Number.isFinite(original["expiresAt"]) &&
+            original["expiresAt"] >= 0))
+      );
+    }) ||
     !text(value["disclosure"])
   )
     throw new Error("invalid Context offer");

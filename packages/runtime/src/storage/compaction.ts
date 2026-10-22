@@ -115,7 +115,6 @@ function checkPlan(plan: CompactionPlan): void {
     ![plan.sourceSequences, plan.retainedSequences, plan.originalReferences].every(
       (items) => Array.isArray(items) && items.length <= 128 && items.every(identifier),
     ) ||
-    plan.sourceSequences.length === 0 ||
     new Set([...plan.sourceSequences, ...plan.retainedSequences]).size !==
       plan.sourceSequences.length + plan.retainedSequences.length ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.promptDigest) ||
@@ -215,6 +214,7 @@ export function applyCompactionCommand(
     return;
   }
   const checkpoint = decodeCheckpoint(JSON.stringify(command.checkpoint));
+  if (plan.sourceSequences.length === 0) throw new Error("compaction has no reducible history");
   const existing = applyCompactionCommand(database, {
     kind: "read",
     scope: plan.scope,

@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
-import type { ConversationRequestCut } from "../storage/conversation.ts";
+import type {
+  ConversationRequestCut,
+  ConversationRecord,
+  ConversationScope,
+} from "../storage/conversation.ts";
 import {
   compactionDigest,
   type CompactionPlan,
@@ -19,11 +23,20 @@ import {
 } from "./capacity.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+export interface CompactionOriginal {
+  readonly scope: ConversationScope;
+  readonly effectId: string;
+  readonly pinned: boolean | null;
+  readonly expired: boolean | null;
+  /** Normal age deadline; active work and explicit pins can delay actual collection. */
+  readonly expiresAt: number | null;
+}
 export interface CompactionOffer {
   readonly plan: CompactionPlan;
   readonly capacity: ContextCapacity;
   readonly retainedRecordIds: readonly string[];
   readonly removedRecordIds: readonly string[];
+  readonly originals: readonly CompactionOriginal[];
   readonly disclosure: string;
 }
 export interface ContextReadback {
@@ -49,6 +62,7 @@ export interface CompactionHost {
   limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
+  originals?(records: readonly ConversationRecord[]): Promise<readonly CompactionOriginal[]>;
 }
 const hosts = new WeakMap<OpenJournal, CompactionHost>();
 export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): void {
@@ -145,6 +159,7 @@ export async function preflightCompaction(input: {
   if (capacity.trigger === "none") return input.body;
   const newestUser = cut.records.findLast((record) => record.kind === "user-message");
   const removed = cut.records.filter((record) => record !== newestUser);
+  if (removed.length === 0 && capacity.trigger === "warning") return input.body;
   const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
   if (priorAttempts.length > 0) {
     if (capacity.trigger === "warning") return input.body;
@@ -183,11 +198,12 @@ export async function preflightCompaction(input: {
     capacity,
     retainedRecordIds: newestUser ? [newestUser.recordId] : [],
     removedRecordIds: removed.map((record) => record.recordId),
+    originals: (await host?.originals?.(removed)) ?? [],
     disclosure: `${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim; replace all other complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
-  if (settings.compaction !== "auto") {
+  if (settings.compaction !== "auto" || capacity.trigger === "estimated-overflow") {
     publish("awaiting-consent", "Compaction requires trusted user consent.", offer);
     choice = host ? await host.decide(offer, input.signal) : "decline";
   }
@@ -198,7 +214,7 @@ export async function preflightCompaction(input: {
       reason: choice,
     });
     publish(
-      "declined",
+      input.signal?.aborted ? "cancelled" : "declined",
       choice === "settings"
         ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
         : "No summary request or checkpoint was created.",
@@ -290,6 +306,11 @@ export async function preflightCompaction(input: {
         status: "no-progress",
         reason: "reduction did not reclaim context",
       });
+      publish(
+        "blocked",
+        "Compaction made no progress; history and previous checkpoint unchanged.",
+        offer,
+      );
       throw new ContextBlockedError("compaction made no progress");
     }
     const checkpoint: CompactionCheckpoint = {
@@ -321,6 +342,7 @@ export async function preflightCompaction(input: {
       publish(
         "committed",
         "Checkpoint staged for the next run; current request snapshot unchanged.",
+        offer,
       );
       if (capacity.trigger !== "warning")
         throw new ContextBlockedError("context blocked until next run");
@@ -333,7 +355,7 @@ export async function preflightCompaction(input: {
         ? "blocked"
         : "committed",
       "Checkpoint installed for future request projections; previous requests and canonical history unchanged.",
-      null,
+      offer,
       finalCapacity,
     );
     if (
@@ -365,6 +387,7 @@ export async function compactProviderRequest(input: {
   readonly context: {
     readonly cut: ConversationRequestCut;
     project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
+    finalize(): Promise<ControlObject>;
   };
   readonly provider: string;
   readonly model: string;
@@ -386,7 +409,7 @@ export async function compactProviderRequest(input: {
     nested("inferenceConfig", "maxTokens") ??
     0;
   let projected = input.body;
-  return preflightCompaction({
+  const preparedBody = await preflightCompaction({
     ...input,
     summarize: async (body, effectId) => {
       const summary = await input.summarize(body, effectId);
@@ -402,4 +425,5 @@ export async function compactProviderRequest(input: {
     },
     rebuild: async () => projected,
   });
+  return { ...preparedBody, ...(await input.context.finalize()) };
 }

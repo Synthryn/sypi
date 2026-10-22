@@ -1201,12 +1201,14 @@ export async function captureProviderRequestContext(input: {
   readonly bedrockMaxOutputTokens?: number;
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
+  readonly planning?: boolean;
 }): Promise<{
   readonly providerId: string;
   readonly fields: ControlObject;
   readonly contributors: readonly RequestContributor[];
   readonly cut: ConversationRequestCut;
   project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
+  finalize(): Promise<ControlObject>;
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
   if (
@@ -1270,7 +1272,7 @@ export async function captureProviderRequestContext(input: {
       input.projection ??
       (await input.journal.conversation.captureRequestCut({
         ...scopeOf(input.admitted),
-        requestId: input.requestId,
+        requestId: input.planning ? `context-plan:${input.requestId}` : input.requestId,
         providerId,
         accountBindingId: input.accountBindingId,
       }));
@@ -1418,6 +1420,10 @@ export async function captureProviderRequestContext(input: {
     fields: Object.freeze(fields),
     contributors: Object.freeze(contributors),
     cut,
+    finalize: async () => {
+      const finalized = await captureProviderRequestContext({ ...input, planning: false });
+      return finalized.fields;
+    },
     project: async (checkpoint: CompactionCheckpoint) => {
       const removed = new Set(checkpoint.plan.sourceSequences);
       const projected = await captureProviderRequestContext({

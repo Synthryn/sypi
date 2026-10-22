@@ -1209,6 +1209,18 @@ export class ProfileDraftCatalog {
     return this.#detachSectionSource(clientId, profileId, "skills");
   }
 
+  setContextFollowSource(clientId: string, profileId: string, sourceProfileId: string) {
+    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "context");
+  }
+
+  freezeFollowedContext(clientId: string, profileId: string) {
+    return this.#freezeFollowedSection(clientId, profileId, "context");
+  }
+
+  detachContextSource(clientId: string, profileId: string) {
+    return this.#detachSectionSource(clientId, profileId, "context");
+  }
+
   hasUnsavedChanges(clientId: string, profileId: string): boolean {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");

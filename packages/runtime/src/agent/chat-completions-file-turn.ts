@@ -564,6 +564,7 @@ async function executeTurn(
     let advertisedMcpTools: readonly SelectedMcpTool[];
     try {
       const context = await captureProviderRequestContext({
+        planning: true,
         journal,
         admitted,
         requestId,
