@@ -2,7 +2,7 @@ import { realpathSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
@@ -16,6 +16,15 @@ import {
   type EffectOccurrenceInput,
 } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../client/src/local-connection.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 it("generation one callbacks retain their lease while generation two owns new admissions", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-generations-")));
@@ -178,6 +187,7 @@ it("generation one callbacks retain their lease while generation two owns new ad
       readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
       handlers: [{ handler, validators: { input: () => true, output: () => true } }],
       effects: ledger,
+      events: new PluginEventPublisher(),
       generations,
       contributionMode: mode,
       contributions: {
@@ -250,4 +260,145 @@ it("generation one callbacks retain their lease while generation two owns new ad
   }
   expect(generations.drainStatus("one").drained).toBe(true);
   expect(generations.drainStatus("two").drained).toBe(true);
+});
+
+it("application publishes committed scoped run message and model events without transcript payloads", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-observers-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1"],
+    interactions: [],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  const generations = new PluginGenerationRegistry();
+  const graph = { revision: "application-generation", packages: [] };
+  generations.commit(graph, [], () => graph);
+  const events = new PluginEventPublisher();
+  const captures: CommittedPluginEvent[] = [];
+  const publish = events.publish.bind(events);
+  const observation = vi.spyOn(events, "publish").mockImplementation((input) => {
+    captures.push(structuredClone(input));
+    publish(input);
+  });
+  const response = [
+    {
+      type: "message_start",
+      message: {
+        id: "message",
+        type: "message",
+        role: "assistant",
+        model: "synthetic-model",
+        content: [],
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "private-answer" },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ]
+    .map((value) => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`)
+    .join("");
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    pluginRoute: {
+      dispatcher: new PluginCommandDispatcher(
+        new ContributionRegistry("application", mode),
+        generations,
+      ),
+      events,
+      authenticateAttachment: () => false,
+      permissions: () => [],
+    },
+    provider: {
+      kind: "messages",
+      label: "Offline route",
+      credentialReference: "credential",
+      modelReference: "model",
+      selection: { accountId: "account", apiKey: "private-credential", model: "synthetic-model" },
+      maxOutputTokens: 32,
+      fetcher: async () =>
+        new Response(response, { headers: { "content-type": "text/event-stream" } }),
+    },
+  });
+  let client: PrivateLocalConnection | undefined;
+  try {
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "route-user",
+    });
+    const opened = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+    );
+    if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
+    const snapshot = opened.result as ControlObject;
+    // ES2022 does not expose Promise.withResolvers.
+    let settle!: () => void;
+    const terminal = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    client.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind === "notification" && notice.method === "runtime.session.terminal") settle();
+    });
+    const result = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.session.submit", "submit", {
+          sequenceId: "observed-submission",
+          selectionRevision: snapshot["selectionRevision"],
+          payload: { text: "private-message" },
+        }),
+      ),
+    );
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response" || "error" in result) throw new Error(JSON.stringify(result));
+    await terminal;
+    await application.waitForActiveDispatches();
+    expect(captures.map(({ event }) => event.phase)).toEqual([
+      "run.admitted",
+      "message.admitted",
+      "run.started",
+      "message.committed",
+      "model.requested",
+      "model.completed",
+      "message.committed",
+      "run.settled",
+    ]);
+    const origin = captures[0]?.origin;
+    expect(origin?.submissionId).toBe("observed-submission");
+    expect(
+      captures.every(({ origin: value }) => JSON.stringify(value) === JSON.stringify(origin)),
+    ).toBe(true);
+    expect(
+      captures.every(
+        ({ event }) =>
+          event.context.kind === "operation" &&
+          event.context.scope.generation === "application-generation",
+      ),
+    ).toBe(true);
+    expect(captures.at(-1)?.event.outcome).toBe("completed");
+    expect(JSON.stringify(captures)).not.toContain("private-message");
+    expect(JSON.stringify(captures)).not.toContain("private-answer");
+    expect(JSON.stringify(captures)).not.toContain("private-credential");
+    expect(generations.drainStatus("application-generation").drained).toBe(true);
+  } finally {
+    client?.close();
+    await application.close();
+    observation.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
