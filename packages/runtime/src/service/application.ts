@@ -5912,6 +5912,7 @@ export async function startPrivateRuntimeApplication(
           const changed = configuration.before !== JSON.stringify(captured);
           if (captured.status === "admitted" && (changed || configuration.project !== project)) {
             portable?.changed();
+            if (!options.pluginRoute?.events.hasConsumers) return result;
             const configRevision = `sha256:${digest(
               JSON.stringify([
                 configuration.profileId,
