@@ -727,7 +727,7 @@ test("private native slice saves profiles streams approved file work and reopens
           await waitForSourceRenderedText(
             workspace,
             renderer,
-            "Runtime accepted the displayed consent choice",
+            "No pending file approval",
             decisionReceipt,
           );
           assert.equal(workspace.getPendingApproval(), null);
@@ -738,7 +738,7 @@ test("private native slice saves profiles streams approved file work and reopens
                 "duplicate-approval",
                 params({
                   approval,
-                  decision: "allow-once",
+                  decision: "deny",
                 }),
               ),
             ),
@@ -746,7 +746,7 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.equal(duplicate.kind, "response");
           if (duplicate.kind !== "response")
             throw new Error("duplicate decision omitted its response");
-          assert.ok("error" in duplicate, "a consumed approval cannot be reused");
+          assert.ok("error" in duplicate, "a conflicting reply cannot reuse consumed consent");
           await staleUserConnection.close();
           staleUserConnection = undefined;
 
@@ -1145,7 +1145,7 @@ test("private native slice saves profiles streams approved file work and reopens
             await waitForSourceRenderedText(
               ownerWorkspace,
               renderer,
-              "Runtime accepted the displayed consent choice",
+              "No pending file approval",
               approvalReceipt,
             );
             const terminalWatcher = watchRuntimeCleanup(ownerWorkspace, before);
@@ -1229,7 +1229,7 @@ test("private native slice saves profiles streams approved file work and reopens
               await waitForSourceRenderedText(
                 secondWorkspace,
                 renderer,
-                "Runtime accepted the displayed consent choice",
+                "No pending file approval",
                 decisionReceipt,
               );
             }
