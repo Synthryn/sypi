@@ -1,3 +1,4 @@
+import { renderPluginLayout } from "../plugins/layout.tsx";
 /** @jsxImportSource sytui */
 
 import {
@@ -1197,10 +1198,27 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     portableActions.set("workspace.plugin-scroll", scroll);
   }
 
+  let layoutRestored = false;
   function renderSessionContributions(
     context: Parameters<AppSource<number>["render"]>[1],
   ): UIElement {
-    if (!portableViews.length) return shell.source.render(shell.source.getSnapshot(), context);
+    const host = shell.source.render(shell.source.getSnapshot(), context);
+    const layout = contributionReplacement?.snapshot;
+    if (
+      !layoutRestored &&
+      layout?.layout?.some((selection) => selection.contents.length && !selection.collapsed)
+    )
+      return (
+        <Stack direction="column" className="col grow overflow-clip">
+          <Button
+            label="SyPi · Restore default layout"
+            commandId="workspace.layout.restore"
+            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          />
+          {renderPluginLayout(layout, host)}
+        </Stack>
+      );
+    if (!portableViews.length) return host;
     const viewport = context?.viewport ?? { columns: 80, rows: 24 };
     const contributionRows = Math.max(1, Math.floor(viewport.rows / 3));
     const sessionRows = Math.max(1, viewport.rows - contributionRows);
@@ -4260,6 +4278,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   Object.assign(actions, {
+    "workspace.layout.restore": () => {
+      layoutRestored = true;
+      invalidate();
+    },
     "workspace.global-search": showGlobalSearch,
     "workspace.session": showSession,
     "workspace.saved-usage": showSavedUsage,
@@ -4351,6 +4373,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.authReferences.follow": () => {
       if (!disposed) editor.followAuthReferencesSource();
     },
+    "profile.layout.apply": () => (disposed ? undefined : editor.applyPluginLayout()),
     "profile.authReferences.binding.choose": (context?: UIActionContext) =>
       !disposed && context ? editor.selectProviderBindingChoice(context) : undefined,
     "profile.authReferences.binding.use": () =>

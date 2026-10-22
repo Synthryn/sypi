@@ -13,6 +13,11 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+// Load the JavaScript plugin fixture outside the native TypeScript emission tree.
+const fixturePath = new URL(`file://${process.cwd()}/tests/fixtures/plugins/layout.mjs`).href;
+const { components } = (await import(fixturePath)) as { components: ContributionDescriptor[] };
 await prepareFullPresentation();
 
 void test("portable command and view detach while draft session and narrow actions survive", async () => {
@@ -157,6 +162,8 @@ void test("portable command and view detach while draft session and narrow actio
         return { status: "accepted", viewRevision: "1" };
       },
     };
+    catalog.openDraft("portable-workspace", "work");
+    const decisions: string[] = [];
     const workspace = createClientWorkspace({
       initialSnapshotFrame: frame,
       initialSnapshot: {
@@ -173,6 +180,12 @@ void test("portable command and view detach while draft session and narrow actio
         ],
       },
       presentationMode,
+      approvalPeer: {
+        decideApproval: async (_target, decision) => {
+          decisions.push(decision);
+        },
+        stopSession: async () => undefined,
+      },
       pluginClient,
       profilePeer: createProfileEditorPeer(catalog, "portable-workspace"),
       sendFrame: async () => {},
@@ -221,6 +234,97 @@ void test("portable command and view detach while draft session and narrow actio
       };
       await click("button", "Portable action");
       assert.equal(viewActions.length, 1);
+      const layoutRecords = components.map((descriptor) => ({
+        key: {
+          origin: "fixture",
+          packageId: "layout",
+          contributionId: descriptor.contributionId,
+          generation: "layout-generation",
+        },
+        package: {
+          origin: "fixture",
+          id: "layout",
+          digest: "digest",
+          version: { major: 1, minor: 0, patch: 0 },
+        },
+        registrationId: `layout-${descriptor.contributionId}`,
+        revision: "1",
+        state: "eligible" as const,
+        descriptor,
+      }));
+      for (const slot of ["top", "bottom", "left", "right", "main-replacement"] as const) {
+        publish?.({
+          ...replacement,
+          snapshot: {
+            ...replacement.snapshot,
+            cursor: { streamId: "stream", sequence: "1" },
+            records: [...replacement.snapshot.records, ...layoutRecords],
+            layout: [
+              {
+                slot,
+                contents: [{ origin: "fixture", packageId: "layout", contributionId: slot }],
+                collapsed: false,
+              },
+            ],
+          },
+        });
+        assert.ok((await renderer.user.resize({ columns: 120, rows: 48 })).ok);
+        await renderer.user.idle();
+        assert.match(renderer.screen.captureText(), new RegExp(`${slot} fixture content`, "u"));
+        assert.ok(renderer.screen.captureText().includes("SyPi · Plugin content"));
+        assert.ok(renderer.screen.captureText().includes("fixture/layout"));
+        assert.equal(renderer.screen.queryByRole("button", { name: "Approve fake request" }), null);
+        assert.ok(renderer.screen.getByRole("button", { name: "Approvals" }));
+      }
+      workspace.receiveNotification(
+        encodeRpcNotification("runtime.approval.pending", {
+          approvalId: "layout-approval",
+          approvalBinding: "layout-binding",
+          operation: "edit",
+          principal: { kind: "model", provider: "responses", model: "fixture" },
+          grantId: "grant",
+          execution: {
+            profileId: "work",
+            runId: "run",
+            generation: "generation",
+            configRevision: "runtime-owned-config",
+          },
+          path: "file.txt",
+          resourcePath: "/workspace/file.txt",
+          expectedRevision: `sha256:${"a".repeat(64)}`,
+          replacementDigest: `sha256:${"b".repeat(64)}`,
+          replacement: "approved only by host",
+        }),
+      );
+      await renderer.user.idle();
+      assert.ok(renderer.screen.getByRole("button", { name: "Deny this file edit" }));
+      assert.equal(renderer.screen.queryByRole("button", { name: "Approve fake request" }), null);
+      await click("button", "Deny this file edit");
+      assert.deepEqual(decisions, ["deny"]);
+      publish?.({
+        ...replacement,
+        snapshot: {
+          ...replacement.snapshot,
+          records: [],
+          layout: [
+            {
+              slot: "main-replacement",
+              contents: [
+                { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+              ],
+              collapsed: false,
+            },
+          ],
+        },
+      });
+      await renderer.user.idle();
+      assert.match(renderer.screen.captureText(), /Selected plugin layout unavailable/u);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "Preserved composer draft",
+      );
+      publish?.(replacement);
+      await renderer.user.idle();
       await click("button", "Search");
       await click("textbox", "Scoped search");
       assert.ok((await renderer.user.text("@commands Portable status")).ok);

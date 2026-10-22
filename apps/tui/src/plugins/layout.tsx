@@ -1,0 +1,146 @@
+/** @jsxImportSource @sytui/react */
+import { Panel, Stack, Text, Button, Input } from "@sytui/react";
+import type { ReactNode } from "react";
+import type { UIElement } from "sytui";
+import type {
+  ContributionSnapshot,
+  ContributionRecord,
+} from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PluginLayoutSlot } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
+import { renderReactLayout } from "../presentation/react-compat.ts";
+
+function node(value: PublicClientNode): ReactNode {
+  switch (value.kind) {
+    case "text":
+      return <Text text={value.text} />;
+    case "group":
+      return (
+        <Panel label={value.label} className="col min-w-0">
+          {value.children.map((child) => node(child))}
+        </Panel>
+      );
+    case "button":
+      return <Button label={value.label} disabled />;
+    case "choice":
+      return (
+        <Text
+          text={`${value.label}: ${value.options.find((option) => option.id === value.selectedId)?.label ?? ""}`}
+        />
+      );
+    case "input":
+      return <Input label={value.label} value={value.value} disabled />;
+  }
+}
+
+/** Only inert reviewed nodes cross the plugin boundary; plugins never supply React code or host IDs. */
+export function renderPluginLayout(
+  snapshot: ContributionSnapshot | undefined,
+  host: UIElement,
+): UIElement {
+  if (!snapshot?.layout?.some((selection) => !selection.collapsed && selection.contents.length))
+    return host;
+  const regions = new Map<PluginLayoutSlot, ReactNode[]>();
+  let unavailable = false;
+  for (const selection of snapshot.layout) {
+    if (selection.collapsed) continue;
+    const contents: ReactNode[] = [];
+    for (const selector of selection.contents) {
+      const layout = snapshot.records.find(
+        (record) =>
+          record.state === "eligible" &&
+          record.key.origin === selector.origin &&
+          record.key.packageId === selector.packageId &&
+          record.key.contributionId === selector.contributionId &&
+          record.descriptor.kind === "layout",
+      );
+      if (!layout || layout.descriptor.kind !== "layout") {
+        unavailable = true;
+        continue;
+      }
+      const components: ContributionRecord[] = [];
+      for (const id of layout.descriptor.components) {
+        const component = snapshot.records.find(
+          (record) =>
+            record.state === "eligible" &&
+            record.key.origin === layout.key.origin &&
+            record.key.packageId === layout.key.packageId &&
+            record.key.generation === layout.key.generation &&
+            record.key.contributionId === id &&
+            record.descriptor.kind === "component",
+        );
+        if (!component) break;
+        components.push(component);
+      }
+      if (components.length !== layout.descriptor.components.length) {
+        unavailable = true;
+        continue;
+      }
+      contents.push(
+        <Stack key={layout.registrationId} direction="column" className="col min-w-0 overflow-clip">
+          <Text text="SyPi · Plugin content" />
+          <Text text={`${layout.package.origin}/${layout.package.id}`} />
+          <Stack
+            direction={layout.descriptor.style.direction}
+            gap={layout.descriptor.style.gap}
+            className="grow min-w-0 overflow-clip"
+          >
+            {components.map((component) => (
+              <Panel
+                key={component.registrationId}
+                label={`Plugin: ${component.package.id}/${component.key.contributionId}`}
+                className="col min-w-0 overflow-clip"
+              >
+                {component.descriptor.kind === "component" ? node(component.descriptor.root) : null}
+              </Panel>
+            ))}
+          </Stack>
+          <Text text="SyPi · End plugin content" />
+        </Stack>,
+      );
+    }
+    regions.set(selection.slot, contents);
+  }
+  // A missing selected region invalidates the complete composition, not the session state.
+  if (unavailable)
+    return renderReactLayout(
+      <Stack direction="column" className="col grow overflow-clip">
+        <Text text="SyPi · Selected plugin layout unavailable; using default layout" />
+        <Stack id="host-layout" className="grow" />
+      </Stack>,
+      { "host-layout": host },
+    );
+  const region = (slot: PluginLayoutSlot) => regions.get(slot);
+  return renderReactLayout(
+    <Stack direction="column" className="col grow min-h-0 overflow-clip">
+      {region("top")}
+      <Stack direction="row" className="row grow min-h-0 overflow-clip">
+        {region("left") ? (
+          <Stack
+            direction="column"
+            style={{ layout: { width: { kind: "percent", basisPoints: 2500 } } }}
+          >
+            {region("left")}
+          </Stack>
+        ) : null}
+        <Stack direction="column" className="col grow min-w-0 overflow-clip">
+          {region("main-replacement")?.length ? (
+            region("main-replacement")
+          ) : (
+            <Stack id="host-layout" className="grow" />
+          )}
+        </Stack>
+        {region("right") ? (
+          <Stack
+            direction="column"
+            style={{ layout: { width: { kind: "percent", basisPoints: 2500 } } }}
+          >
+            {region("right")}
+          </Stack>
+        ) : null}
+      </Stack>
+      {region("bottom")}
+    </Stack>,
+    { "host-layout": host },
+  );
+}

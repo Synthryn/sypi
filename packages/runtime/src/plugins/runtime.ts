@@ -63,6 +63,7 @@ export const portableContributionMode: ContributionMode = {
   features: [
     "contribution.registry.v1",
     "contribution.portable.v1",
+    "contribution.ui-composition.v1",
     "contribution.observers.v1",
     "contribution.hooks.v1",
     "contribution.metadata.v1",

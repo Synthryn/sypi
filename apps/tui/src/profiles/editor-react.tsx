@@ -1,4 +1,5 @@
 /** @jsxImportSource @sytui/react */
+import { isPluginSlotSelections } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 
 import {
   createControllerSource,
@@ -688,6 +689,7 @@ export function createProfileEditor(
   const contextThreshold = new TextInputController({ maxLength: 5 });
   const contextPrompt = new TextInputController({ multiline: true, maxLength: 16384 });
   const contextSource = new TextInputController({ maxLength: 256 });
+  const layoutSelection = new TextInputController();
   const authReferencesSourceId = new TextInputController();
   const pluginConfigurationSourceId = new TextInputController();
   const instructionsSourceId = new TextInputController();
@@ -2449,6 +2451,21 @@ export function createProfileEditor(
                       ]}
                       {...compactInputProps}
                     />
+                    <Text
+                      text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
+                    />
+                    <Input
+                      controller={layoutSelection}
+                      label="Plugin layout selection JSON"
+                      placeholder="[] for default layout"
+                      disabled={!canUpdateAppearanceSettings}
+                    />
+                    <Button
+                      label="Apply plugin layout"
+                      commandId="profile.layout.apply"
+                      id={profileActionId("profile.layout.apply")}
+                      disabled={!canUpdateAppearanceSettings}
+                    />
                     <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                       <Button
                         label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
@@ -4075,6 +4092,7 @@ export function createProfileEditor(
       skillsSourceId,
       skillsSelection,
       appearanceSourceId,
+      layoutSelection,
       authReferencesSourceId,
       pluginConfigurationSourceId,
       appearanceColorInput,
@@ -5893,6 +5911,25 @@ export function createProfileEditor(
         "Appearance color reset · Save to publish",
       );
     },
+    async applyPluginLayout(): Promise<void> {
+      let value: unknown;
+      try {
+        value = JSON.parse(layoutSelection.snapshot.value);
+      } catch {
+        status = "Invalid layout JSON · draft kept";
+        refresh();
+        return;
+      }
+      if (!isPluginSlotSelections(value)) {
+        status = "Invalid plugin layout selection · draft kept";
+        refresh();
+        return;
+      }
+      await updateOptionalAppearance(
+        { updates: { hostLayout: value } },
+        "Plugin layout updated · Save to publish",
+      );
+    },
     async toggleAppearanceContrast(): Promise<void> {
       const current = optionalAppearanceSettings(resolved).contrast ?? "normal";
       await updateOptionalAppearance(
@@ -7228,6 +7265,7 @@ export function createProfileEditor(
       skillsSourceId.dispose();
       skillsSelection.dispose();
       appearanceSourceId.dispose();
+      layoutSelection.dispose();
       authReferencesSourceId.dispose();
       pluginConfigurationSourceId.dispose();
       appearanceColorInput.dispose();

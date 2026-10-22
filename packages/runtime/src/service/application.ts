@@ -1,3 +1,4 @@
+import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { createContextControl } from "./context-control.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
@@ -1722,8 +1723,10 @@ export async function startPrivateRuntimeApplication(
   let savedSequence = 0;
   const savedNoticeChannels = new Map<string, (frame: Uint8Array) => boolean>();
   const savedSubscribers = new Set<string>();
+  let portable: AttachmentContributions | undefined;
   const publishSavedChange = (): void => {
     savedSequence++;
+    portable?.changed();
     let frame: Uint8Array;
     try {
       frame = encodeRpcNotification("runtime.profile.saved.changed", {
@@ -2011,12 +2014,21 @@ export async function startPrivateRuntimeApplication(
       ]),
     )}`;
   }
-  let portable = options.pluginRoute?.contributions
+  function pluginLayout(connectionId: string, profileId: string) {
+    const captured = profileCatalog.admit(connectionId, profileId);
+    if (captured.status !== "admitted") throw new Error("profile changed");
+    const layout = captured.snapshot.profile.sections.appearance.values["hostLayout"];
+    if (layout === undefined) return [];
+    if (!isPluginSlotSelections(layout)) throw new TypeError("invalid host layout");
+    return layout;
+  }
+  portable = options.pluginRoute?.contributions
     ? new AttachmentContributions(
         options.pluginRoute.dispatcher,
         options.pluginRoute.contributions.presentation,
         options.pluginRoute.contributions.mode,
         pluginConfigRevision,
+        pluginLayout,
       )
     : undefined;
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
@@ -2080,6 +2092,7 @@ export async function startPrivateRuntimeApplication(
               managedPlugins.contributions.presentation,
               managedPlugins.contributions.mode,
               pluginConfigRevision,
+              pluginLayout,
             );
             setPluginLifecycle(active);
             if (active)

@@ -1,4 +1,8 @@
 import {
+  isPluginSlotSelections,
+  type PluginSlotSelection,
+} from "./plugin-customization-contract.ts";
+import {
   captureContributionData,
   fitsContributionEnvelope,
   isContributionDescriptor,
@@ -70,6 +74,7 @@ export interface ContributionSnapshot {
   readonly registryRevision: string;
   readonly configRevision: string;
   readonly records: readonly ContributionRecord[];
+  readonly layout?: readonly PluginSlotSelection[];
   readonly deliveries: readonly {
     readonly deliveryId: string;
     readonly delivery: ContributionDelivery;
@@ -303,11 +308,13 @@ function snapshot(value: unknown, mode: ContributionMode): value is Contribution
       "configRevision",
       "records",
       "deliveries",
+      ...(value["layout"] === undefined ? [] : ["layout"]),
     ]) ||
     !identity(value["identity"]) ||
     !cursor(value["cursor"]) ||
     !isPluginHostId(value["registryRevision"]) ||
     !isPluginHostId(value["configRevision"]) ||
+    (value["layout"] !== undefined && !isPluginSlotSelections(value["layout"])) ||
     !Array.isArray(value["records"]) ||
     value["records"].length > 128 ||
     !value["records"].every((item): item is ContributionRecord => record(item, mode)) ||

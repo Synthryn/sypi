@@ -1,3 +1,4 @@
+import type { PluginSlotSelection } from "../../../protocol/src/plugin-customization-contract.ts";
 import { randomUUID } from "node:crypto";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { ContributionSnapshot } from "../../../protocol/src/plugin-contribution-snapshot.ts";
@@ -37,16 +38,22 @@ export class AttachmentContributions {
   private readonly presentation: PluginPresentationBackend;
   private readonly mode: ContributionMode;
   private readonly configRevision: (connectionId: string, profileId: string) => string;
+  private readonly layout: (
+    connectionId: string,
+    profileId: string,
+  ) => readonly PluginSlotSelection[];
   constructor(
     dispatcher: PluginCommandDispatcher,
     presentation: PluginPresentationBackend,
     mode: ContributionMode,
     configRevision: (connectionId: string, profileId: string) => string,
+    layout: (connectionId: string, profileId: string) => readonly PluginSlotSelection[] = () => [],
   ) {
     this.dispatcher = dispatcher;
     this.presentation = presentation;
     this.mode = mode;
     this.configRevision = configRevision;
+    this.layout = layout;
     const changed = () => this.changed();
     this.unsubscribe = [dispatcher.registry.subscribe(changed), presentation.subscribe(changed)];
   }
@@ -123,6 +130,7 @@ export class AttachmentContributions {
       registryRevision: this.dispatcher.registry.revision,
       configRevision: this.configRevision(connectionId, entry.profileId),
       records,
+      layout: this.layout(connectionId, entry.profileId),
       deliveries: deliveries.map(({ deliveryId, delivery }) => ({ deliveryId, delivery })),
     };
     const replacement = { snapshot, viewBindings: bindings };

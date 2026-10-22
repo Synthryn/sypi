@@ -1,3 +1,7 @@
+import {
+  isPluginSlotSelections,
+  type PluginSlotSelection,
+} from "../../../protocol/src/plugin-customization-contract.ts";
 import type { FieldSchema } from "./resolve.ts";
 
 export const APPEARANCE_COLOR_ROLES = [
@@ -22,6 +26,7 @@ export type AppearanceSettingName =
   | `colors.${AppearanceColorRole}`;
 
 export interface OptionalAppearanceSettings {
+  readonly hostLayout?: readonly PluginSlotSelection[];
   readonly sidebar?: SidebarLayoutV1;
   readonly contextUsage?: "show" | "hide";
   readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
@@ -190,14 +195,21 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
     if (
       Object.keys(raw).some(
         (key) =>
-          !["colors", "contrast", "spacing", "textDisplay", "sidebar", "contextUsage"].includes(
-            key,
-          ),
+          ![
+            "colors",
+            "contrast",
+            "spacing",
+            "textDisplay",
+            "sidebar",
+            "contextUsage",
+            "hostLayout",
+          ].includes(key),
       )
     )
       return undefined;
 
     const parsed: {
+      hostLayout?: readonly PluginSlotSelection[];
       sidebar?: SidebarLayoutV1;
       contextUsage?: "show" | "hide";
       colors?: Partial<Record<AppearanceColorRole, string>>;
@@ -206,6 +218,11 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
       textDisplay?: "unicode" | "ascii";
     } = {};
 
+    if (Object.hasOwn(raw, "hostLayout")) {
+      if (!isPluginSlotSelections(raw["hostLayout"])) return undefined;
+      parsed.hostLayout = structuredClone(raw["hostLayout"]);
+      updatedNames.add("hostLayout");
+    }
     if (Object.hasOwn(raw, "sidebar")) {
       const sidebar = validateSidebarLayout(raw["sidebar"]);
       if (sidebar.status !== "valid") return undefined;

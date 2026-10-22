@@ -204,6 +204,38 @@ plugin control. Removing/failing a layout restores core without losing session
 or draft state or reviving old action handles. React remains lazily loaded;
 layout selection does not authorize imports into Full startup.
 
+### Selecting layouts in Full and Minimal
+
+In Profiles → Appearance, enter a **Plugin layout selection JSON**, Apply, then
+Save to publish the SyPi-owned `appearance.hostLayout` field. For example:
+
+```json
+[
+  {
+    "slot": "right",
+    "contents": [
+      { "origin": "local", "packageId": "dashboard", "contributionId": "status-layout" }
+    ],
+    "collapsed": false
+  }
+]
+```
+
+Use `top`, `bottom`, `left`, `right`, or `main-replacement` (one replacement).
+`contents` order is display order; `collapsed:true` hides that slot. `[]` selects
+the default layout. Selection never enables a package or grants permission.
+Both presentations render the same reviewed portable component tree through
+public SyTUI React. Component controls without an action contract are inert.
+Every region has a host-authored “SyPi · Plugin content” marker and package
+identity; plugin text that resembles an approval remains marked plugin content.
+The workspace navigation, Stop, consent and approval destinations are outside
+the replaceable session surface. An arriving approval takes that surface away
+from the layout, retaining the host decision controls. The host's **SyPi · Restore
+default layout** control restores the session for this workspace without changing
+the saved profile. Unavailable layouts/components restore the default with a
+warning. The existing session shell owns the draft and active-run state throughout
+layout changes; restoration does not recreate it.
+
 For the existing managed effect, network, lifecycle and consent boundaries, see
 [plugin lifecycle](plugin-lifecycle.md) and [permissions](permissions.md).
 Credentialed generic network response bodies are withheld unless the trusted user
