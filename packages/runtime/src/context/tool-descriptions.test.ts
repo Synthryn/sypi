@@ -381,7 +381,11 @@ function createPeer(input: {
   readonly commandExecutor?: CommandToolExecutor;
 }) {
   const common = {
-    submit: input.submit,
+    submit: async (frame: Uint8Array) => {
+      const result = await input.submit(frame);
+      if (result.admitted) await startAdmitted(input.journal, result.admitted);
+      return result;
+    },
     journal: input.journal,
     maxModelRequests: input.maxModelRequests,
     fetcher: input.fetcher,

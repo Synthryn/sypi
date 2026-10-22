@@ -251,7 +251,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     });
     notifications = notificationReader(client);
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionOf(opened);
+    executionOf(opened);
     const identity = identityOf(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
@@ -259,7 +259,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "groq-untrusted-override",
       payload: { text: "Attempt to replace the trusted provider." },
-      execution,
+      selectionRevision: opened["selectionRevision"],
       provider: "deepseek",
       accountId: "untrusted-account",
     } as ControlObject);

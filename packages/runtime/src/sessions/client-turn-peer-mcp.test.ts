@@ -14,8 +14,13 @@ import { ModernToolCatalogue } from "../mcp/modern-tool-catalogue.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
-import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
+import {
+  createClientSubmitHandler,
+  issueClientSelectionToken,
+  type ClientSubmitResult,
+} from "./client-submit.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
@@ -129,10 +134,19 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       profiles,
       journal,
     });
-    const submit = createClientSubmitHandler({
-      runtime,
-      trusted: { identity, clientId: "client-a", execution },
-    });
+    const dispatched =
+      (handler: (frame: Uint8Array) => Promise<ClientSubmitResult>) =>
+      async (request: Uint8Array) => {
+        const result = await handler(request);
+        if (result.admitted) await startAdmitted(journal, result.admitted);
+        return result;
+      };
+    const submit = dispatched(
+      createClientSubmitHandler({
+        runtime,
+        trusted: { identity, clientId: "client-a", execution },
+      }),
+    );
     let familyCatalogue: ModernToolCatalogue | undefined;
     const permittedCuts: unknown[] = [];
     const privateCuts: unknown[] = [];
@@ -256,10 +270,12 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
     for (const expected of cases) {
       const { mode } = expected;
       const scenarioIdentity = { ...identity, sessionId: `session-${mode}` };
-      const scenarioSubmit = createClientSubmitHandler({
-        runtime,
-        trusted: { identity: scenarioIdentity, clientId: "client-a", execution },
-      });
+      const scenarioSubmit = dispatched(
+        createClientSubmitHandler({
+          runtime,
+          trusted: { identity: scenarioIdentity, clientId: "client-a", execution },
+        }),
+      );
       let current = true;
       let invocations = 0;
       const invocationRequests: { readonly method: string; readonly params: unknown }[] = [];
@@ -639,14 +655,16 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       "bedrock-converse",
     ] as const) {
       const requests: string[] = [];
-      const familySubmit = createClientSubmitHandler({
-        runtime,
-        trusted: {
-          identity: { ...identity, sessionId: `family-${provider}` },
-          clientId: "client-a",
-          execution,
-        },
-      });
+      const familySubmit = dispatched(
+        createClientSubmitHandler({
+          runtime,
+          trusted: {
+            identity: { ...identity, sessionId: `family-${provider}` },
+            clientId: "client-a",
+            execution,
+          },
+        }),
+      );
       const common = {
         submit: familySubmit,
         journal,
