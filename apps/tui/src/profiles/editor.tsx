@@ -1627,6 +1627,172 @@ export function createProfileEditor(
           </AppShell>
         );
       }
+      const header = (
+        <Stack
+          className="bg-raised"
+          direction={columns <= 60 ? "column" : "row"}
+          gap={columns <= 60 ? 0 : 1}
+          style={{
+            layout: { width: { kind: "fraction", weight: 1 } },
+            ...(palette
+              ? {
+                  paint: {
+                    background: palette.raised,
+                    foreground: appearanceTextColor(palette.mist, palette.raised, palette.contrast),
+                  },
+                }
+              : {}),
+          }}
+        >
+          <Stack direction="row" gap={1}>
+            <Button
+              id={profileActionId("profile.instructions.preview")}
+              label="Preview composed instructions"
+              commandId="profile.instructions.preview"
+              disabled={
+                !canWrite ||
+                saving ||
+                !profileEditable ||
+                settingsSearchOpen ||
+                closePromptOpen ||
+                deletePromptOpen
+              }
+              style={{
+                layout: {
+                  width: { kind: "cells", value: 11 },
+                  height: { kind: "cells", value: 1 },
+                  padding: 0,
+                },
+              }}
+            >
+              Preview
+            </Button>
+            <Button
+              id={profileActionId("profile.search.open")}
+              label="Search profile settings"
+              commandId="profile.search.open"
+              disabled={
+                !isConnected() ||
+                settingsOpening ||
+                settingsDialog !== undefined ||
+                !profileEditable ||
+                saving ||
+                closePromptOpen ||
+                deletePromptOpen ||
+                profilesOpen ||
+                appearanceColorRoleOpen
+              }
+              style={{
+                layout: {
+                  width: { kind: "cells", value: 10 },
+                  height: { kind: "cells", value: 1 },
+                  padding: 0,
+                },
+              }}
+            >
+              Search
+            </Button>
+            {!compact ? (
+              <>
+                <Text
+                  className="fg-accent bold"
+                  text="SyPi"
+                  tone="accent"
+                  {...(palette
+                    ? {
+                        style: {
+                          paint: {
+                            foreground: appearanceTextColor(
+                              palette.indigo,
+                              palette.raised,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      }
+                    : {})}
+                />
+                <Text
+                  className="fg-muted"
+                  text="profile settings"
+                  tone="muted"
+                  {...(palette
+                    ? {
+                        style: {
+                          paint: {
+                            foreground: appearanceTextColor(
+                              palette.muted,
+                              palette.raised,
+                              palette.contrast,
+                            ),
+                          },
+                        },
+                      }
+                    : {})}
+                />
+              </>
+            ) : null}
+            <Button
+              id={profileActionId("profile.close.request")}
+              label="Close editor"
+              commandId="profile.close.request"
+              disabled={
+                !(canWrite || (editorCompleted && isConnected())) ||
+                saving ||
+                profileState === "pending"
+              }
+              className="bg-surface"
+              {...closeButtonProps}
+              {...(palette
+                ? {
+                    style: {
+                      ...closeButtonProps.style,
+                      paint: {
+                        background: palette.surface,
+                        foreground: appearanceTextColor(
+                          palette.mist,
+                          palette.surface,
+                          palette.contrast,
+                        ),
+                      },
+                    },
+                  }
+                : {})}
+            >
+              Close
+            </Button>
+          </Stack>
+          <Stack direction="row" gap={1}>
+            <Button
+              id={settingsControlIds.models}
+              label="Models"
+              commandId="profile.settings.models"
+              disabled={!canFocusSettings("models")}
+              {...compactButtonProps("Models")}
+            >
+              Models
+            </Button>
+            <Button
+              id={settingsControlIds.mcp}
+              label="MCP preferences"
+              commandId="profile.settings.mcp"
+              disabled={!canFocusSettings("mcp")}
+              {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
+            >
+              {compact ? "MCP" : "MCP preferences"}
+            </Button>
+            <Button
+              id={settingsControlIds.grants}
+              label="Permissions → Grants"
+              commandId="profile.settings.grants"
+              disabled={!canFocusSettings("grants")}
+              {...compactButtonProps("Grants")}
+            >
+              Grants
+            </Button>
+          </Stack>
+        </Stack>
+      );
       return (
         <AppShell
           style={{
@@ -1647,171 +1813,7 @@ export function createProfileEditor(
           columns={columns}
           rows={rows}
           label="SyPi profile editor"
-          navbar={
-            <Stack
-              className={cx("row", "gap-1", "bg-raised")}
-              direction="row"
-              gap={1}
-              style={{
-                layout: { width: { kind: "fraction", weight: 1 } },
-                ...(palette
-                  ? {
-                      paint: {
-                        background: palette.raised,
-                        foreground: appearanceTextColor(
-                          palette.mist,
-                          palette.raised,
-                          palette.contrast,
-                        ),
-                      },
-                    }
-                  : {}),
-              }}
-            >
-              <Button
-                id={profileActionId("profile.instructions.preview")}
-                label="Preview composed instructions"
-                commandId="profile.instructions.preview"
-                disabled={
-                  !canWrite ||
-                  saving ||
-                  !profileEditable ||
-                  settingsSearchOpen ||
-                  closePromptOpen ||
-                  deletePromptOpen
-                }
-                style={{
-                  layout: {
-                    width: { kind: "cells", value: 11 },
-                    height: { kind: "cells", value: 1 },
-                    padding: 0,
-                  },
-                }}
-              >
-                Preview
-              </Button>
-              <Button
-                id={profileActionId("profile.search.open")}
-                label="Search profile settings"
-                commandId="profile.search.open"
-                disabled={
-                  !isConnected() ||
-                  settingsOpening ||
-                  settingsDialog !== undefined ||
-                  !profileEditable ||
-                  saving ||
-                  closePromptOpen ||
-                  deletePromptOpen ||
-                  profilesOpen ||
-                  appearanceColorRoleOpen
-                }
-                style={{
-                  layout: {
-                    width: { kind: "cells", value: 10 },
-                    height: { kind: "cells", value: 1 },
-                    padding: 0,
-                  },
-                }}
-              >
-                Search
-              </Button>
-              {!compact ? (
-                <>
-                  <Text
-                    className="fg-accent bold"
-                    text="SyPi"
-                    tone="accent"
-                    {...(palette
-                      ? {
-                          style: {
-                            paint: {
-                              foreground: appearanceTextColor(
-                                palette.indigo,
-                                palette.raised,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        }
-                      : {})}
-                  />
-                  <Text
-                    className="fg-muted"
-                    text="profile settings"
-                    tone="muted"
-                    {...(palette
-                      ? {
-                          style: {
-                            paint: {
-                              foreground: appearanceTextColor(
-                                palette.muted,
-                                palette.raised,
-                                palette.contrast,
-                              ),
-                            },
-                          },
-                        }
-                      : {})}
-                  />
-                </>
-              ) : null}
-              <Button
-                id={profileActionId("profile.close.request")}
-                label="Close editor"
-                commandId="profile.close.request"
-                disabled={
-                  !(canWrite || (editorCompleted && isConnected())) ||
-                  saving ||
-                  profileState === "pending"
-                }
-                className="bg-surface"
-                {...closeButtonProps}
-                {...(palette
-                  ? {
-                      style: {
-                        ...closeButtonProps.style,
-                        paint: {
-                          background: palette.surface,
-                          foreground: appearanceTextColor(
-                            palette.mist,
-                            palette.surface,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    }
-                  : {})}
-              >
-                Close
-              </Button>
-              <Button
-                id={settingsControlIds.models}
-                label="Models"
-                commandId="profile.settings.models"
-                disabled={!canFocusSettings("models")}
-                {...compactButtonProps("Models")}
-              >
-                Models
-              </Button>
-              <Button
-                id={settingsControlIds.mcp}
-                label="MCP preferences"
-                commandId="profile.settings.mcp"
-                disabled={!canFocusSettings("mcp")}
-                {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
-              >
-                {compact ? "MCP" : "MCP preferences"}
-              </Button>
-              <Button
-                id={settingsControlIds.grants}
-                label="Permissions → Grants"
-                commandId="profile.settings.grants"
-                disabled={!canFocusSettings("grants")}
-              >
-                Grants
-              </Button>
-            </Stack>
-          }
+          navbar={columns > 60 ? header : undefined}
           navbarLabel="profile editor header"
           contentLabel="profile editor content"
           statusBar={
@@ -1832,6 +1834,7 @@ export function createProfileEditor(
           }
           statusBarLabel="profile editor status"
         >
+          {columns <= 60 ? header : null}
           <Panel
             className={cx(
               "col",

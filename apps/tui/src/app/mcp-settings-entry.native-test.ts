@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -144,7 +144,7 @@ function capture(profileId = "work", sessionId = `session-${profileId}`, generat
 }
 
 function fixture(mode: "full" | "minimal", configured = true) {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-host-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-mcp-host-")));
   try {
     return createFixture(root, mode, configured);
   } catch (error) {

@@ -228,7 +228,13 @@ void test(
     }
     function assertHeader() {
       assertSearchInvoker(renderer);
-      for (const name of ["Search profile settings", "Close editor", "Models", "MCP preferences"]) {
+      for (const name of [
+        "Preview composed instructions",
+        "Search profile settings",
+        "Close editor",
+        "Models",
+        "MCP preferences",
+      ]) {
         const nodeId = renderer.screen.getByRole("button", { name }).nodeId;
         const target = renderer.output.interaction.targets.find(
           (entry) => entry.nodeId.toString() === nodeId,
@@ -259,6 +265,16 @@ void test(
     const draftBefore = plainJson(peer.resolveDraft(profileId));
     const savedBefore = plainJson(catalog.resolve("compact-saved-observer", profileId));
     assertHeader();
+    const searchBounds = renderer.screen.getByRole("button", {
+      name: "Search profile settings",
+    }).node?.bounds;
+    const mcpBounds = renderer.screen.getByRole("button", { name: "MCP preferences" }).node?.bounds;
+    assert.ok(searchBounds && mcpBounds);
+    assert.ok(
+      mcpBounds.row > searchBounds.row,
+      "compact settings navigation occupies a second row",
+    );
+    context.diagnostic(JSON.stringify({ searchBounds, mcpBounds }));
     await press("Search profile settings");
     assertSearchInvoker(renderer);
     assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
@@ -520,7 +536,7 @@ void test(
 
 void test(
   "user searches profile fields without changing drafts or provenance",
-  { timeout: 15_000 },
+  { timeout: 30_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-settings-search-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));

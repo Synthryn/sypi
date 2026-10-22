@@ -64,3 +64,9 @@ shell factories; unprepared Minimal construction throws.
 The legacy workspace toolbar and non-session destinations remain outside the
 React tree through an isolated presentation compatibility boundary; this does
 not change runtime admission, permissions or persistence.
+
+## Profile settings navigation
+
+At 60 columns or fewer, the profile settings header uses two rows: Preview,
+Search and Close above Models, MCP and Grants. These controls remain available
+by pointer or Tab followed by Enter without publishing or discarding the draft.
