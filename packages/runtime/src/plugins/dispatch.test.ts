@@ -10,7 +10,7 @@ import type {
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
-import { PluginCommandDispatcher } from "./dispatch.ts";
+import { PluginCommandDispatcher, PluginPresentationBackend } from "./dispatch.ts";
 import { PluginEventPublisher } from "./hooks.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
@@ -216,3 +216,117 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
     await rm(root, { recursive: true, force: true });
   }
 }, 10000);
+
+it.each(["historyId", "sessionId"] as const)(
+  "presentation refuses a different %s beside the authenticated target",
+  async (field) => {
+    const mode: ContributionMode = {
+      protocol: { major: 1, minor: 1 },
+      features: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.metadata.v1",
+      ],
+      interactions: ["text"],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+    };
+    const registry = new ContributionRegistry("presentation", mode);
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: "instance",
+      profileId: "profile",
+      configRevision: "config",
+      generation: "generation",
+      stateNamespace: "state",
+      package: {
+        origin: "fixture",
+        id: "presentation",
+        digest: "digest",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    const descriptor: ContributionDescriptor = {
+      kind: "notification",
+      contributionId: "notice",
+      severity: "info",
+      fallback: { kind: "text", text: "Notice" },
+    };
+    const described = registry.describe(
+      {
+        instanceId: instance.instanceId,
+        generation: instance.generation,
+        package: instance.package,
+      },
+      [descriptor],
+      {
+        instanceId: instance.instanceId,
+        expectedRegistryRevision: registry.revision,
+        mutations: [{ kind: "add", descriptor }],
+      },
+    );
+    if (described.status !== "described") throw new Error(described.reason);
+    const record = registry.discover()[0];
+    if (!record) throw new Error("missing presentation registration");
+    const backend = new PluginPresentationBackend(registry, mode, () => true);
+    const ledger = new PluginEffectLedger(
+      { current: () => ({ epoch: 0, allowed: true }) },
+      { "presentation.publish": backend },
+      () => 0,
+      mode,
+    );
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const occurrenceId = ledger.issue({
+      instance,
+      identity,
+      operationId: "operation",
+      runId: "run",
+      permissionMode: "declared",
+      requestedCapabilities: ["presentation.publish"],
+      permissionCeiling: ["presentation.publish"],
+      deadline: 10000,
+      purpose: "invocation",
+      admittedConfig: {},
+      registryLease: "lease",
+    });
+    const publish = async (target: typeof identity) => {
+      const admitted = ledger.admit({
+        instanceId: instance.instanceId,
+        occurrenceId,
+        remainingMs: 1000,
+        effect: {
+          kind: "presentation.publish",
+          registrationId: record.registrationId,
+          expectedRevision: record.revision,
+          delivery: {
+            kind: "notification",
+            target: { identity: target, operationId: "operation" },
+            execution: {
+              profileId: instance.profileId,
+              generation: instance.generation,
+              configRevision: instance.configRevision,
+              runId: "run",
+            },
+            key: record.key,
+            severity: "info",
+            text: "Notice",
+          },
+        },
+      });
+      return ledger.execute({
+        instanceId: instance.instanceId,
+        occurrenceId,
+        actionId: admitted.actionId,
+        actionRevision: admitted.actionRevision,
+        remainingMs: 1000,
+      });
+    };
+    expect(await publish({ ...identity, [field]: "another" })).toMatchObject({
+      status: "refused",
+      effects: "none",
+      reason: "stale-scope",
+    });
+    expect(backend.snapshot()).toEqual([]);
+    expect(await publish(identity)).toMatchObject({ status: "completed", effects: "known" });
+    expect(backend.snapshot()).toHaveLength(1);
+  },
+);

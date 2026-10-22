@@ -316,6 +316,7 @@ function observations(result: PluginInvocationResult) {
     !output ||
     typeof output !== "object" ||
     Array.isArray(output) ||
+    !("observations" in output) ||
     !Array.isArray(output["observations"])
   )
     throw new Error("missing peer observations");
