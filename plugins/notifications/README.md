@@ -29,6 +29,12 @@ not mean publisher authenticated.
 installer; ordinary `npm pack` adds a `package/` prefix and is not installable
 through that route.
 
+The consumer and protocol tests require this preparation order too: core build,
+notification install, notification build, then notification pack. Their selected
+runner closure must include the installed `node_modules/sypi/dist` JavaScript
+identities, not only the root dependencies. Installing alone does not create the
+notification archive consumed by the integration fixtures.
+
 The runtime process-host factory supplies `SYPI_PLUGIN_PACKAGE` as the JSON
 serialized authenticated `instance.package` (including the reviewed archive
 SHA-256), and `SYPI_PLUGIN_REGISTRY_REVISION` as the registration base revision.
