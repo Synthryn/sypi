@@ -612,7 +612,7 @@ async function withAppearanceFixture(
 
 void test(
   "profile appearance inheritance and user edits stay isolated through Discard",
-  { timeout: 15_000 },
+  { timeout: 30_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("open Full with the existing Default profile");

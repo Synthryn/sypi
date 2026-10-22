@@ -84,7 +84,7 @@ export function createProfileGrantsView(options: {
               ) : null}
               {displayed
                 ? displayed.grants.map((grant) => (
-                    <Stack direction="column" gap={1}>
+                    <Stack key={grant.id} direction="column" gap={1}>
                       {paragraph(
                         `Selector: ${JSON.stringify(grant.selector)} · Scope: ${JSON.stringify(grant.scope)} · Status: ${grant.status} · Revision: ${grant.revision} · Source: ${grant.source} · Consent: ${grant.createdByConsentId}`,
                       )}
@@ -105,7 +105,7 @@ export function createProfileGrantsView(options: {
                 : null}
               {displayed
                 ? displayed.legacySources.map((legacy) => (
-                    <Stack direction="column" gap={1}>
+                    <Stack key={legacy.sourceId} direction="column" gap={1}>
                       {paragraph(
                         `Source: legacy configured authority · ${legacy.sourceId} · ${legacy.executable} · Folder and descendants: ${legacy.directory} · Any argv · Manual approval required: ${legacy.requireUserApproval} · Status: ${legacy.status} · HIGH RISK: arbitrary program arguments.`,
                       )}

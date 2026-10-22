@@ -1888,9 +1888,10 @@ export function createProfileEditor(
                 typeahead
                 selectCommandId="profile.select"
                 className="bg-raised"
-                {...(palette
-                  ? {
-                      style: {
+                style={{
+                  ...(dense ? { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } : {}),
+                  ...(palette
+                    ? {
                         paint: {
                           background: palette.raised,
                           foreground: appearanceTextColor(
@@ -1899,9 +1900,9 @@ export function createProfileEditor(
                             palette.contrast,
                           ),
                         },
-                      },
-                    }
-                  : {})}
+                      }
+                    : {}),
+                }}
               />
             ) : null}
             <Stack id={profileActionId(`profile.search.dialog.${settingsSearchGeneration}`)}>
@@ -2077,16 +2078,20 @@ export function createProfileEditor(
                 {peer.getStarterOffer && peer.confirmStarter ? (
                   <Stack direction="column" gap={0}>
                     <Text text="Starters request permissions; no local grants exist until you confirm setup." />
-                    {(["General", "Review", "Planning"] as const).map((starter) => (
-                      <Button
-                        id={profileActionId(`profile.starter.${starter}`)}
-                        commandId={`profile.starter.${starter}`}
-                        label={`Create ${starter} starter`}
-                        disabled={!canWrite || saving || starterPending}
-                      >
-                        Create {starter} starter
-                      </Button>
-                    ))}
+                    <Stack direction={compact ? "row" : "column"} gap={0}>
+                      {(["General", "Review", "Planning"] as const).map((starter) => (
+                        <Button
+                          key={starter}
+                          id={profileActionId(`profile.starter.${starter}`)}
+                          commandId={`profile.starter.${starter}`}
+                          label={`Create ${starter} starter`}
+                          disabled={!canWrite || saving || starterPending}
+                          {...(compact ? compactButtonProps(starter) : {})}
+                        >
+                          {compact ? starter : `Create ${starter} starter`}
+                        </Button>
+                      ))}
+                    </Stack>
                     {starterOffer?.profileId === identity.id ? (
                       <>
                         <RichText
@@ -2376,6 +2381,7 @@ export function createProfileEditor(
                     <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                       {NAMED_APPEARANCE_PRESETS.map(({ name }) => (
                         <Button
+                          key={name}
                           label={`Preview ${name} palette`}
                           commandId={`profile.appearance.preset.${name.toLowerCase()}`}
                           id={profileActionId(`profile.appearance.preset.${name.toLowerCase()}`)}
@@ -2592,6 +2598,64 @@ export function createProfileEditor(
             {showAuthReferencesControls ? (
               <>
                 {!compact ? <Text text={`Auth references: ${authReferencesSource}`} /> : null}
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label={authReferencesFreezeLabel}
+                    commandId="profile.authReferences.freeze"
+                    id={profileActionId("profile.authReferences.freeze")}
+                    disabled={!canFreezeAuthReferences}
+                    className="bg-raised"
+                    {...compactButtonProps(authReferencesFreezeText)}
+                  >
+                    {authReferencesFreezeText}
+                  </Button>
+                  <Button
+                    label={authReferencesDetachLabel}
+                    commandId="profile.authReferences.detach"
+                    id={profileActionId("profile.authReferences.detach")}
+                    disabled={!canDetachAuthReferences}
+                    className="bg-raised"
+                    {...compactButtonProps(authReferencesDetachText)}
+                  >
+                    {authReferencesDetachText}
+                  </Button>
+                </Stack>
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Text className="fg-muted" text="Follow auth:" tone="muted" />
+                  <Input
+                    controller={authReferencesSourceId}
+                    disabled={!canChooseAuthReferencesSource}
+                    label="Auth reference follow source ID"
+                    placeholder="Saved profile ID"
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: appearanceSourceInputWidth },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
+                  />
+                  <Button
+                    label={
+                      hasAuthReferencesFollow
+                        ? "Follow auth references"
+                        : "Auth source choice unsupported"
+                    }
+                    commandId="profile.authReferences.follow"
+                    id={profileActionId("profile.authReferences.follow")}
+                    disabled={!canChooseAuthReferencesSource}
+                    className="bg-raised"
+                    {...compactButtonProps("Set")}
+                    style={{
+                      ...compactButtonProps("Set").style,
+                      layout: {
+                        ...compactButtonProps("Set").style?.layout,
+                        width: { kind: "cells", value: 8 },
+                      },
+                    }}
+                  >
+                    Set
+                  </Button>
+                </Stack>
                 {compact ? (
                   <RichText
                     className="fg-muted"
@@ -2709,64 +2773,6 @@ export function createProfileEditor(
                     tone="danger"
                   />
                 ) : null}
-                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                  <Button
-                    label={authReferencesFreezeLabel}
-                    commandId="profile.authReferences.freeze"
-                    id={profileActionId("profile.authReferences.freeze")}
-                    disabled={!canFreezeAuthReferences}
-                    className="bg-raised"
-                    {...compactButtonProps(authReferencesFreezeText)}
-                  >
-                    {authReferencesFreezeText}
-                  </Button>
-                  <Button
-                    label={authReferencesDetachLabel}
-                    commandId="profile.authReferences.detach"
-                    id={profileActionId("profile.authReferences.detach")}
-                    disabled={!canDetachAuthReferences}
-                    className="bg-raised"
-                    {...compactButtonProps(authReferencesDetachText)}
-                  >
-                    {authReferencesDetachText}
-                  </Button>
-                </Stack>
-                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                  <Text className="fg-muted" text="Follow auth:" tone="muted" />
-                  <Input
-                    controller={authReferencesSourceId}
-                    disabled={!canChooseAuthReferencesSource}
-                    label="Auth reference follow source ID"
-                    placeholder="Saved profile ID"
-                    style={{
-                      layout: {
-                        width: { kind: "cells", value: appearanceSourceInputWidth },
-                        ...compactInputStyle?.layout,
-                      },
-                    }}
-                  />
-                  <Button
-                    label={
-                      hasAuthReferencesFollow
-                        ? "Follow auth references"
-                        : "Auth source choice unsupported"
-                    }
-                    commandId="profile.authReferences.follow"
-                    id={profileActionId("profile.authReferences.follow")}
-                    disabled={!canChooseAuthReferencesSource}
-                    className="bg-raised"
-                    {...compactButtonProps("Set")}
-                    style={{
-                      ...compactButtonProps("Set").style,
-                      layout: {
-                        ...compactButtonProps("Set").style?.layout,
-                        width: { kind: "cells", value: 8 },
-                      },
-                    }}
-                  >
-                    Set
-                  </Button>
-                </Stack>
               </>
             ) : null}
             {showPluginConfigurationControls ? (

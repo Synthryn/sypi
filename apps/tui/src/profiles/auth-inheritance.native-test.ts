@@ -239,7 +239,10 @@ void test("profile auth inheritance controls keep independent section sources", 
     if (!focused.ok) throw new Error(focused.error.code);
     await renderer.user.idle();
     const filled = await renderer.user.fill(sourceProfileId);
-    if (!filled.ok) throw new Error(filled.error.code);
+    if (!filled.ok)
+      throw new Error(
+        `${filled.error.code}: ${label} ${JSON.stringify(input.node?.bounds)}\n${renderer.screen.captureText()}`,
+      );
     const action = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: buttonName }),
     );
