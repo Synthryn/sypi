@@ -1868,6 +1868,7 @@ export async function startPrivateRuntimeApplication(
     const terminal = new Set(
       receipts
         .filter(({ state }) => state !== "queued" && state !== "running" && state !== "suspended")
+        .toSorted((a, b) => (BigInt(a.version) < BigInt(b.version) ? -1 : 1))
         .slice(-64),
     );
     return {

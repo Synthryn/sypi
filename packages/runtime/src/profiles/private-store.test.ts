@@ -99,6 +99,87 @@ function editAppearance(
   });
 }
 
+it.each(["save", "delete"] as const)(
+  "single profile reads preserve concurrent revision conflicts on %s",
+  (operation) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-conflict-"));
+    const workspaceDirectory = join(temporary, "workspace");
+    const stateDirectory = join(temporary, "private-state");
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    try {
+      const options = { stateDirectory, workspaceDirectory };
+      const writer = openPrivateProfileStore(options);
+      const original: ProfileDefinition = {
+        id: "profile-a",
+        displayName: "Original",
+        revision: "a",
+        sections: {},
+      };
+      expect(writer.create(original, [])).toEqual([]);
+      const reader = openPrivateProfileStore(options);
+      expect(reader.loadProfile(original.id)).toMatchObject({
+        status: "available",
+        definition: { revision: "a" },
+      });
+      const published = { ...original, displayName: "Published", revision: "b" };
+      expect(writer.save(published, [])).toEqual([]);
+      // Fresh reads must not replace the first revision used for optimistic writes.
+      expect(reader.loadProfile(original.id)).toMatchObject({
+        status: "available",
+        definition: { revision: "b" },
+      });
+      const rejected =
+        operation === "save"
+          ? reader.save({ ...original, revision: "c" }, [])
+          : reader.delete(original.id);
+      expect(rejected).toEqual(operation === "save" ? [original.id] : false);
+      expect(openPrivateProfileStore(options).loadProfile(original.id)).toEqual({
+        status: "available",
+        definition: published,
+      });
+      const fresh = openPrivateProfileStore(options);
+      fresh.loadProfile(original.id);
+      const accepted =
+        operation === "save"
+          ? fresh.save({ ...published, revision: "c" }, [])
+          : fresh.delete(original.id);
+      expect(accepted).toEqual(operation === "save" ? [] : true);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["available", "deleted"] as const)(
+  "single profile reads reject colliding Unicode identities for %s records",
+  (status) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-identity-"));
+    const workspaceDirectory = join(temporary, "workspace");
+    const stateDirectory = join(temporary, "private-state");
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    try {
+      const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+      const profile: ProfileDefinition = {
+        id: "\uFFFD",
+        displayName: "Replacement",
+        revision: "a",
+        sections: {},
+      };
+      expect(store.create(profile, [])).toEqual([]);
+      if (status === "deleted") store.delete(profile.id);
+      expect(store.loadProfile(profile.id)?.status).toBe(status);
+      expect(() => store.loadProfile("\uD800")).toThrow(/identity/u);
+      expect(() => store.loadProfile("\uDC00")).toThrow(/identity/u);
+      const saved = store.savedProfileReadMap();
+      expect(saved.get(profile.id)?.status).toBe(status);
+      expect(saved.get("\uD800")).toEqual({ status: "corrupt" });
+      expect(saved.get("\uDC00")).toEqual({ status: "corrupt" });
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);
+
 it("single profile reads remain fresh and fail closed on corrupt records", () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-read-"));
   const workspaceDirectory = join(temporary, "workspace");

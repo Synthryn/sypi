@@ -265,7 +265,8 @@ export interface PrivateProfileStoreOptions {
 
 export class PrivateProfileStore {
   readonly #directory: string;
-  #observed: Map<string, StoredProfile> | undefined;
+  #observed: Map<string, StoredProfileState> | undefined;
+  #catalogObserved = false;
 
   constructor(options: PrivateProfileStoreOptions) {
     this.#directory = openPrivateSubdirectory(
@@ -290,12 +291,23 @@ export class PrivateProfileStore {
     if (!validId(profileId)) throw new TypeError("profile id is invalid");
     const path = profilePath(this.#directory, profileId);
     const raw = readPrivateJson(path, PROFILE_FILE_LIMIT);
-    return raw === undefined ? undefined : validateRecord(path, raw).entry;
+    const record = raw === undefined ? undefined : validateRecord(path, raw);
+    if (record && record.id !== profileId)
+      throw new TypeError(`private profile file identity does not match requested id: ${path}`);
+    this.#observed ??= new Map();
+    if (!this.#catalogObserved && !this.#observed.has(profileId))
+      this.#observed.set(profileId, record?.state ?? { status: "missing" });
+    return record?.entry;
   }
 
   loadProfiles(): ReadonlyMap<string, ProfileEntry> {
     const records = this.#readAll();
-    if (!this.#observed) this.#observed = records;
+    if (!this.#catalogObserved) {
+      this.#observed ??= new Map();
+      for (const [id, record] of records)
+        if (!this.#observed.has(id)) this.#observed.set(id, stateOf(record));
+      this.#catalogObserved = true;
+    }
     return new Map([...records].map(([id, record]) => [id, this.#entry(record)]));
   }
 
@@ -319,7 +331,8 @@ export class PrivateProfileStore {
       }
       if (raw === undefined) return undefined;
       try {
-        return validateRecord(path, raw).entry;
+        const record = validateRecord(path, raw);
+        return record.id === profileId ? record.entry : { status: "corrupt" };
       } catch {
         return { status: "corrupt" };
       }
@@ -340,7 +353,7 @@ export class PrivateProfileStore {
         if (changed.length > 0) return changed;
         const record = this.#availableRecord(profile);
         writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
-        this.#observed?.set(profile.id, record);
+        this.#observed?.set(profile.id, stateOf(record));
         return [];
       });
     } catch (error) {
@@ -361,7 +374,7 @@ export class PrivateProfileStore {
         if (changed.length > 0) return changed;
         const record = this.#availableRecord(profile);
         writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
-        this.#observed?.set(profile.id, record);
+        this.#observed?.set(profile.id, stateOf(record));
         return [];
       });
     } catch (error) {
@@ -389,7 +402,7 @@ export class PrivateProfileStore {
           revision: priorState.status === "available" ? priorState.revision : randomUUID(),
         };
         writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
-        this.#observed?.set(profileId, record);
+        this.#observed?.set(profileId, stateOf(record));
         return true;
       });
     } catch (error) {
@@ -446,7 +459,7 @@ export class PrivateProfileStore {
   }
 
   #observedState(profileId: string): StoredProfileState {
-    return stateOf(this.#observed?.get(profileId));
+    return this.#observed?.get(profileId) ?? { status: "missing" };
   }
 
   #changedIds(

@@ -281,6 +281,7 @@ async function fixture() {
 it("queue snapshots bound retired rows without dropping pending work or replay identity", async () => {
   const f = await fixture();
   const gate = f.hold(0);
+  const pendingGate = f.hold(1);
   try {
     const client = await f.connect("bounded");
     await f.submit(client, "running");
@@ -305,6 +306,19 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     expect(rows(object(replay["snapshot"]))).toEqual(visible);
     expect(await f.submit(client, "removed-0")).toEqual(firstReceipt);
     expect(f.requests).toHaveLength(1);
+    gate.release();
+    await pendingGate.started;
+    const reconciled = await f.rpc(client, "client.queue.follow", {
+      epoch: snapshot["epoch"],
+      cursor: "0",
+    });
+    expect(reconciled["status"]).toBe("resync-required");
+    expect(rows(object(reconciled["snapshot"]))).toContainEqual(
+      expect.objectContaining({
+        scope: expect.objectContaining({ submissionId: "running" }),
+        state: "completed",
+      }),
+    );
   } finally {
     await f.close();
   }

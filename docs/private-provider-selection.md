@@ -61,7 +61,8 @@ sequence IDs from different instances are independent submissions. Snapshot/foll
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
 Queue snapshots include all queued, running and suspended rows and the latest 64
-terminal rows by admission order. Older terminal receipts remain durable and
+terminal rows by terminal transition sequence, so a long-running older admission
+remains visible when it finishes. Older terminal receipts remain durable and
 deduplicate retries; snapshot/follow resynchronization does not replay admissions.
 Single-profile selection checks read and validate that profile's current private
 file, not the whole catalog. Reads are uncached: external edits and deletion are
