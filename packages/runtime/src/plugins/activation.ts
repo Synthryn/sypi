@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PluginManifestIdentity } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { validatePluginManifestGraph, type PluginManifestQualificationInput } from "./manifest.ts";
 import { stageLocalArtifact } from "./installer.ts";
-import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./install-receipts.ts";
+import type {
+  ActivationResources,
+  InstallReceiptStore,
+  GraphRevision,
+  ReviewedArtifact,
+} from "./install-receipts.ts";
 import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
 import { withStateMigrationPublication } from "./state-migration.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
-import { isDeepStrictEqual } from "node:util";
 
 export interface LocalActivationInput {
   readonly packages: readonly ({
@@ -16,7 +21,9 @@ export interface LocalActivationInput {
   readonly requested: readonly PluginManifestIdentity[];
   readonly qualification: PluginManifestQualificationInput;
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
-  readonly ready: (graph: GraphRevision) => Promise<void>;
+  readonly ready: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
+  readonly refused?: (graph: GraphRevision) => void;
+  readonly committed?: (graph: GraphRevision) => void;
   /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
   readonly generations?: {
     readonly registry: PluginGenerationRegistry;
@@ -42,71 +49,82 @@ export async function activateLocalGraph(
   if (disclosure.manifests.length !== packages.length)
     throw new Error("unselected packages in graph");
   for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-  const current = store.currentGraphRevisionForAdmission();
-  const base = current.revision;
-  const graph: GraphRevision = {
-    revision: randomUUID(),
-    packages: packages.map((item) => ({
-      review: item.review,
-      directory:
-        "artifactPath" in item
-          ? stageLocalArtifact({
-              artifactPath: item.artifactPath,
-              review: item.review,
-              stagingDirectory: store.stagingDirectory,
-            })
-          : (() => {
-              if (
-                !current.packages.some(
-                  (installed) =>
-                    installed.directory === item.directory &&
-                    isDeepStrictEqual(installed.review, item.review),
-                )
-              )
-                throw new Error("staged package is not in the current graph");
-              return item.directory;
-            })(),
-    })),
-  };
-  const transactionId = store.prepare(base, graph);
-  const generations = input.generations;
-  const activated: GenerationBinding[] = [];
-  let cleanupFailure: unknown;
-  let cleanupFailed = false;
-  let result: { transactionId: string; graph: GraphRevision };
+  const resources = store.beginActivation(packages.map((item) => item.review));
+  let didPublish = false;
   try {
-    result = await withStateMigrationPublication(async (publish) => {
-      // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
-      await input.ready(structuredClone(graph));
-      for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-      const commit = () => {
-        let published: GraphRevision | undefined;
-        try {
-          return store.commit(transactionId, (selected) => {
-            published = selected;
-          });
-        } catch (error) {
-          if (!published) throw error;
-          cleanupFailure = error;
-          cleanupFailed = true;
-          return published;
+    const current = store.currentGraphRevisionForAdmission();
+    const base = current.revision;
+    const graph: GraphRevision = {
+      revision: randomUUID(),
+      packages: packages.map((item) => ({
+        review: item.review,
+        directory:
+          "artifactPath" in item
+            ? stageLocalArtifact({
+                artifactPath: item.artifactPath,
+                review: item.review,
+                stagingDirectory: store.stagingDirectory,
+              })
+            : (() => {
+                if (
+                  !current.packages.some(
+                    (installed) =>
+                      installed.directory === item.directory &&
+                      isDeepStrictEqual(installed.review, item.review),
+                  )
+                )
+                  throw new Error("staged package is not in the current graph");
+                return item.directory;
+              })(),
+      })),
+    };
+    const transactionId = store.prepare(base, graph);
+    const generations = input.generations;
+    const activated: GenerationBinding[] = [];
+    let cleanupFailure: unknown;
+    let cleanupFailed = false;
+    let result: { transactionId: string; graph: GraphRevision };
+    try {
+      result = await withStateMigrationPublication(async (publish) => {
+        // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
+        await input.ready(structuredClone(graph), resources);
+        for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+        const commit = () => {
+          let published: GraphRevision | undefined;
+          try {
+            return store.commit(transactionId, (selected) => {
+              published = selected;
+              didPublish = true;
+            });
+          } catch (error) {
+            if (!published) throw error;
+            cleanupFailure = error;
+            cleanupFailed = true;
+            return published;
+          }
+        };
+        let selected: GraphRevision;
+        if (!generations) selected = publish(commit);
+        else {
+          const bindings = generations.bindings(structuredClone(graph));
+          const committed = generations.registry.commit(graph, bindings, () => publish(commit));
+          activated.push(...committed.bindings);
+          selected = committed.graph;
         }
-      };
-      let selected: GraphRevision;
-      if (!generations) selected = publish(commit);
-      else {
-        const bindings = generations.bindings(structuredClone(graph));
-        const committed = generations.registry.commit(graph, bindings, () => publish(commit));
-        activated.push(...committed.bindings);
-        selected = committed.graph;
-      }
-      // A published graph must keep its migrated state and live selection even if cleanup failed.
-      // Surface cleanup failure only after releasing the publication scope and publishing events.
-      return { transactionId, graph: selected };
-    });
+        input.committed?.(structuredClone(selected));
+        // A published graph must keep its migrated state and live selection even if cleanup failed.
+        // Surface cleanup failure only after releasing the publication scope and publishing events.
+        return { transactionId, graph: selected };
+      });
+    } catch (error) {
+      if (!didPublish) input.refused?.(structuredClone(graph));
+      throw error;
+    } finally {
+      for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+    }
+    if (cleanupFailed) throw cleanupFailure;
+    return result;
   } finally {
-    for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+    await resources.release(didPublish);
   }
-  if (cleanupFailed) throw cleanupFailure;
-  return result;
 }

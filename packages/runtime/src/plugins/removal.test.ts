@@ -20,7 +20,8 @@ import { activateLocalGraph } from "./activation.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginEffectLedger, type EffectOccurrenceInput } from "./effects.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
-import { InstallReceiptStore } from "./install-receipts.ts";
+import { InstallReceiptStore, type ActivationResources } from "./install-receipts.ts";
+import { PluginCommandDispatcher } from "./dispatch.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginRemovalController } from "./removal.ts";
 
@@ -115,7 +116,12 @@ async function fixture() {
       operationId: "operation",
     };
   };
-  const start = async (peerMode: string, owner = instance) => {
+  const start = async (
+    peerMode: string,
+    owner = instance,
+    resources?: ActivationResources,
+    beforeBind?: (host: ProcessPluginHost) => Promise<void>,
+  ) => {
     expect(
       registry.describe(
         { instanceId: owner.instanceId, generation: owner.generation, package: owner.package },
@@ -127,7 +133,7 @@ async function fixture() {
         },
       ).status,
     ).toBe("described");
-    const host = await ProcessPluginHost.start({
+    const starting = ProcessPluginHost.start({
       executable: realpathSync(process.execPath),
       argv: [
         fileURLToPath(
@@ -153,7 +159,9 @@ async function fixture() {
         associated: () => true,
       },
     });
+    const host = await (resources ? resources.retainHost(starting) : starting);
     hosts.push(host);
+    if (beforeBind) await beforeBind(host);
     controller.bind({ instance: owner, host });
     await host.ready;
     return host;
@@ -324,16 +332,42 @@ it("crashed plugin leaves unknown effect and retires only its own resources", as
 it("repeated disable enable swap keeps exactly one active generation", async () => {
   const f = await fixture();
   try {
+    const dispatcher = new PluginCommandDispatcher(f.registry, f.generations);
+    const revisions = [f.instance.generation];
     for (let index = 0; index < 3; index++) {
-      const host = await f.start("echo", { ...f.instance, instanceId: `cycle-${index}` });
-      expect(await host.invoke(`before-${index}`, f.scope(), handler, index)).toEqual({
+      const binding = f.generations.current().bindings[0];
+      if (!binding) throw new Error("missing committed instance");
+      const host = await f.start("echo", binding.instance);
+      dispatcher.bind({ host, instance: binding.instance, eligible: () => true });
+      const records = f.registry.discover();
+      expect(records).toHaveLength(1);
+      const record = records[0];
+      if (!record) throw new Error("missing discovered command");
+      expect(
+        await dispatcher.invoke(
+          { registrationId: record.registrationId, expectedRevision: record.revision },
+          index,
+          {
+            identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+            profileId: binding.instance.profileId,
+            configRevision: binding.instance.configRevision,
+            submissionId: `cycle-${index}`,
+            clientId: "client",
+            admittedConfig: {},
+            permissionCeiling: [],
+          },
+        ).completed,
+      ).toEqual({
         status: "completed",
-        output: index,
+        output: { commandId: "echo", arguments: index },
       });
-      const previous = f.generations.current().graph.revision;
+      expect(revisions.filter((revision) => f.generations.drainStatus(revision).selected)).toEqual([
+        binding.instance.generation,
+      ]);
       expect(
         (await f.controller.remove({ review: f.review, mode: "cancel", uninstall: false })).status,
       ).toBe("removed");
+      expect(f.registry.discover()).toEqual([]);
       const next = await activateLocalGraph(f.store, {
         ...f.activation(),
         generations: {
@@ -347,23 +381,23 @@ it("repeated disable enable swap keeps exactly one active generation", async () 
           ],
         },
       });
-      expect(f.generations.drainStatus(previous).selected).toBe(false);
-      expect(f.generations.drainStatus(next.graph.revision).selected).toBe(true);
-      expect(f.registry.discover()).toEqual([]);
-      Object.assign(f.instance, { generation: next.graph.revision });
+      revisions.push(next.graph.revision);
+      expect(revisions.filter((revision) => f.generations.drainStatus(revision).selected)).toEqual([
+        next.graph.revision,
+      ]);
     }
   } finally {
     await f.cleanup();
   }
 }, 10000);
 
-it("stale draft cannot reactivate removed package", async () => {
+it("stale draft retains readiness child resources until removed activation settles", async () => {
   const f = await fixture();
   try {
     const draft = f.activation();
-    let ready!: () => void;
+    let ready!: (host: ProcessPluginHost) => void;
     let release!: () => void;
-    const entered = new Promise<void>((resolve) => {
+    const entered = new Promise<ProcessPluginHost>((resolve) => {
       ready = resolve;
     });
     const gate = new Promise<void>((resolve) => {
@@ -371,18 +405,35 @@ it("stale draft cannot reactivate removed package", async () => {
     });
     const prepared = activateLocalGraph(f.store, {
       ...draft,
-      ready: async () => {
-        ready();
-        await gate;
+      ready: async (_graph, resources) => {
+        await f.start(
+          "echo",
+          { ...f.instance, instanceId: "preparing" },
+          resources,
+          async (host) => {
+            await host.ready;
+            ready(host);
+            await gate;
+          },
+        );
       },
     });
-    await entered;
-    expect(
-      await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true }),
-    ).toEqual({ status: "removed", remaining: [] });
+    const host = await entered;
+    const removal = await f.controller.remove({
+      review: f.review,
+      mode: "cancel",
+      uninstall: true,
+    });
+    expect(removal.status).toBe("removal-incomplete");
+    expect(removal.remaining).toContain("activation resource lease");
+    expect((await host.completed).cleanup.status).toBe("complete");
+    expect(existsSync(f.installedDirectory)).toBe(true);
     release();
     await expect(prepared).rejects.toThrow(/approval/);
     await expect(activateLocalGraph(f.store, draft)).rejects.toThrow(/approval/);
+    expect(
+      await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true }),
+    ).toEqual({ status: "removed", remaining: [] });
     expect(f.store.recover().graph.packages).toEqual([]);
     const permitted = await activateLocalGraph(f.store, f.activation());
     expect(permitted.graph.packages).toHaveLength(1);
@@ -409,6 +460,12 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
       sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
     };
     const base = f.activation();
+    const dependencyHost = await f.start("echo");
+    const dependent = {
+      ...f.instance,
+      instanceId: "dependent",
+      package: { ...f.instance.package, id: "dependent", digest: review.sha256 },
+    };
     const selected = await activateLocalGraph(f.store, {
       ...base,
       packages: [
@@ -416,6 +473,22 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
         { artifactPath, review, approvalReceipt: f.store.approve(review, "user") },
       ],
       requested: [manifest.identity],
+      generations: {
+        registry: f.generations,
+        bindings: (graph) => [
+          {
+            instance: { ...dependent, generation: graph.revision },
+            handlers: [handler],
+            config: {},
+          },
+        ],
+      },
+    });
+    dependent.generation = selected.graph.revision;
+    const dependentHost = await f.start("echo", dependent);
+    const prepared = f.store.prepare(selected.graph.revision, {
+      ...selected.graph,
+      revision: "prepared-complete-graph",
     });
     const refused = await f.controller.remove({
       review: f.review,
@@ -424,8 +497,25 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
     });
     expect(refused.status).toBe("removal-incomplete");
     expect(refused.remaining.join(" ")).toContain("remove dependents first");
-    expect(f.store.recover().graph).toEqual(selected.graph);
+    expect(f.store.currentGraphRevisionForAdmission()).toEqual(selected.graph);
     expect(existsSync(f.installedDirectory)).toBe(true);
+    expect(await dependencyHost.invoke("dependency-still-live", f.scope(), handler, 1)).toEqual({
+      status: "completed",
+      output: 1,
+    });
+    expect(
+      await dependentHost.invoke("dependent-still-live", f.scope(dependent), handler, 2),
+    ).toEqual({ status: "completed", output: 2 });
+    expect(f.registry.discover()).toHaveLength(2);
+    expect(f.effects.issue(f.occurrence())).toBeTruthy();
+    const original = base.packages[0];
+    if (!original) throw new Error("missing original approval");
+    const reopened = new InstallReceiptStore({
+      workspaceDirectory: join(f.root, "activation-first"),
+      stateDirectory: join(f.root, "receipts-first"),
+    });
+    reopened.requireApproval(original.approvalReceipt, original.review);
+    expect(reopened.commit(prepared).packages).toEqual(selected.graph.packages);
     expect((await f.controller.remove({ review, mode: "cancel", uninstall: true })).status).toBe(
       "removed",
     );
@@ -433,6 +523,68 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
       (await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true })).status,
     ).toBe("removed");
     expect(f.store.recover().graph.packages).toEqual([]);
+  } finally {
+    await f.cleanup();
+  }
+}, 10000);
+
+it("removal serializes a freshly approved activation until old hosts retire", async () => {
+  const f = await fixture();
+  try {
+    const host = await f.start("delayed");
+    const invocation = host.invoke("draining", f.scope(), handler, "retained");
+    const removal = f.controller.remove({ review: f.review, mode: "drain", uninstall: true });
+    const fresh = f.activation();
+    await expect(activateLocalGraph(f.store, fresh)).rejects.toThrow("removal in progress");
+    expect(await invocation).toEqual({ status: "completed", output: "retained" });
+    expect(await removal).toEqual({ status: "removed", remaining: [] });
+    const next = await activateLocalGraph(f.store, {
+      ...fresh,
+      generations: {
+        registry: f.generations,
+        bindings: (graph) => [
+          {
+            instance: { ...f.instance, instanceId: "fresh", generation: graph.revision },
+            handlers: [handler],
+            config: {},
+          },
+        ],
+      },
+    });
+    const installed = next.graph.packages[0];
+    const binding = f.generations.current().bindings[0];
+    if (!installed || !binding) throw new Error("missing freshly activated package");
+    expect(existsSync(installed.directory)).toBe(true);
+    expect(binding.instance.instanceId).toBe("fresh");
+    expect(f.generations.drainStatus(next.graph.revision).selected).toBe(true);
+    const control = await f.start("echo", binding.instance);
+    expect(await control.invoke("permitted", f.scope(binding.instance), handler, 3)).toEqual({
+      status: "completed",
+      output: 3,
+    });
+  } finally {
+    await f.cleanup();
+  }
+}, 10000);
+
+it("uninstall protects a prepared installation reference until it is interrupted", async () => {
+  const f = await fixture();
+  try {
+    const installed = f.store.currentGraphRevisionForAdmission().packages;
+    const removal = f.controller.remove({ review: f.review, mode: "cancel", uninstall: true });
+    f.store.prepare(f.store.currentGraphRevisionForAdmission().revision, {
+      revision: "prepared-installation",
+      packages: installed,
+    });
+    const result = await removal;
+    expect(result.status).toBe("removal-incomplete");
+    expect(result.remaining).toContain("installation reference");
+    expect(existsSync(f.installedDirectory)).toBe(true);
+    f.store.recover();
+    expect(
+      await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true }),
+    ).toEqual({ status: "removed", remaining: [] });
+    expect(existsSync(f.installedDirectory)).toBe(false);
   } finally {
     await f.cleanup();
   }

@@ -9,6 +9,24 @@ import {
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 import { validatePluginManifestGraph } from "./manifest.ts";
+import type { ProcessPluginHost } from "./process-host.ts";
+
+async function retireReadinessHost(host: ProcessPluginHost): Promise<void> {
+  const result = await host.shutdown("failed");
+  if (!["complete", "not_started"].includes(result.cleanup.status))
+    throw new Error(`readiness process cleanup ${result.cleanup.status}`);
+}
+
+export interface ActivationResources {
+  /** Readiness must retain each start promise before awaiting it, even before bind/ready. */
+  readonly signal: AbortSignal;
+  retainHost(host: Promise<ProcessPluginHost>): Promise<ProcessPluginHost>;
+}
+
+export interface RemovalResources {
+  settle(): Promise<readonly string[]>;
+  release(): void;
+}
 
 export interface ReviewedArtifact {
   readonly sha256: string;
@@ -56,6 +74,12 @@ const INITIAL: GraphRevision = { revision: "initial", packages: [] };
 export class InstallReceiptStore {
   readonly stagingDirectory: string;
   private readonly path: string;
+  private readonly activations = new Set<{
+    keys: readonly string[];
+    controller: AbortController;
+    stops: Promise<void>[];
+  }>();
+  private readonly removals = new Set<string>();
   constructor(options: { stateDirectory: string; workspaceDirectory: string }) {
     this.path = join(
       openPrivateSubdirectory(
@@ -146,6 +170,77 @@ export class InstallReceiptStore {
     const receipt = this.read().approvals[id];
     if (!receipt || !isDeepStrictEqual(receipt.binding, approvalBinding(review)))
       throw new Error("approval does not match reviewed artifact and permissions");
+  }
+  beginActivation(reviews: readonly ReviewedArtifact[]): ActivationResources & {
+    release(committed: boolean): Promise<void>;
+  } {
+    const keys = reviews.map(stagedPackageKey);
+    if (keys.some((key) => this.removals.has(key))) throw new Error("package removal in progress");
+    const entry = { keys, controller: new AbortController(), stops: [] as Promise<void>[] };
+    this.activations.add(entry);
+    return {
+      signal: entry.controller.signal,
+      retainHost: (pending) => {
+        const retain = async () => {
+          const host = await pending;
+          if (entry.controller.signal.aborted) return retireReadinessHost(host);
+          entry.controller.signal.addEventListener(
+            "abort",
+            () => {
+              const stopping = retireReadinessHost(host);
+              void stopping.catch(() => {});
+              entry.stops.push(stopping);
+            },
+            { once: true },
+          );
+        };
+        const stop = retain();
+        void stop.catch(() => {});
+        entry.stops.push(stop);
+        return pending;
+      },
+      release: async (committed) => {
+        if (!committed) entry.controller.abort();
+        await Promise.all(entry.stops);
+        this.activations.delete(entry);
+      },
+    };
+  }
+  beginRemoval(review: ReviewedArtifact): RemovalResources {
+    const key = stagedPackageKey(review);
+    if (this.removals.has(key)) throw new Error("package removal in progress");
+    // Validate and durably withdraw before touching live hosts or pending readiness.
+    this.withdraw(review);
+    this.removals.add(key);
+    const pending = [...this.activations].filter((entry) => entry.keys.includes(key));
+    for (const entry of pending) entry.controller.abort();
+    return {
+      settle: async () => {
+        const results = await Promise.allSettled(pending.flatMap((entry) => entry.stops));
+        return [
+          ...pending
+            .filter((entry) => this.activations.has(entry))
+            .map(() => "activation resource lease"),
+          ...results.flatMap((result) =>
+            result.status === "rejected" ? [`readiness cleanup: ${String(result.reason)}`] : [],
+          ),
+        ];
+      },
+      release: () => this.removals.delete(key),
+    };
+  }
+  hasInstallationReference(review: ReviewedArtifact): boolean {
+    const state = this.read();
+    const key = stagedPackageKey(review);
+    return (
+      state.active.packages.some((item) => stagedPackageKey(item.review) === key) ||
+      state.transactions.some(
+        (transaction) =>
+          transaction.status === "prepared" &&
+          transaction.base === state.active.revision &&
+          transaction.graph.packages.some((item) => stagedPackageKey(item.review) === key),
+      )
+    );
   }
   /** Withdrawal invalidates captured drafts and prepared activations, not user history. */
   withdraw(review: ReviewedArtifact): void {

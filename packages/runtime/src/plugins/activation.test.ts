@@ -248,6 +248,48 @@ it("activation requires approval bound to the reviewed digest and permissions", 
   }
 });
 
+it("staged activation reuses only reviewed bytes from the current graph", async () => {
+  const f = fixture();
+  try {
+    const approved = f.input();
+    const first = await activateLocalGraph(f.store, approved);
+    const installed = first.graph.packages[0];
+    const approval = approved.packages[0];
+    if (!installed || !approval) throw new Error("missing installed package");
+    const staged = {
+      ...approved,
+      packages: [{ ...installed, approvalReceipt: approval.approvalReceipt }],
+    };
+    const committed = vi.fn<(graph: GraphRevision) => void>();
+    const refused = vi.fn<(graph: GraphRevision) => void>();
+    const next = await activateLocalGraph(f.store, { ...staged, committed, refused });
+    expect(next.graph.packages).toEqual(first.graph.packages);
+    expect(committed).toHaveBeenCalledExactlyOnceWith(next.graph);
+    expect(refused).not.toHaveBeenCalled();
+    await expect(
+      activateLocalGraph(f.store, {
+        ...staged,
+        committed,
+        refused,
+        ready: async () => {
+          throw new Error("readiness refused");
+        },
+      }),
+    ).rejects.toThrow("readiness refused");
+    expect(refused).toHaveBeenCalledTimes(1);
+    expect(committed).toHaveBeenCalledTimes(1);
+    await expect(
+      activateLocalGraph(f.store, {
+        ...staged,
+        packages: [{ ...installed, directory: f.root, approvalReceipt: approval.approvalReceipt }],
+      }),
+    ).rejects.toThrow("staged package is not in the current graph");
+    expect(f.store.currentGraphRevisionForAdmission()).toEqual(next.graph);
+  } finally {
+    f.cleanup();
+  }
+});
+
 it("old invocation retains generation while new admission selects its replacement", async () => {
   const f = fixture();
   try {

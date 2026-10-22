@@ -6,6 +6,7 @@ import {
   stagedPackageKey,
   type InstallReceiptStore,
   type ReviewedArtifact,
+  type RemovalResources,
 } from "./install-receipts.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
 
@@ -50,6 +51,15 @@ export class PluginRemovalController {
     readonly uninstall: boolean;
   }): Promise<PluginRemovalResult> {
     const review = structuredClone(input.review);
+    let withdrawal: RemovalResources;
+    try {
+      withdrawal = this.store.beginRemoval(review);
+    } catch (error) {
+      return Promise.resolve({
+        status: "removal-incomplete",
+        remaining: [`installation withdrawal: ${String(error)}`],
+      });
+    }
     const targets = [...this.targets.values()].filter(
       ({ instance }) =>
         instance.package.digest === review.sha256 &&
@@ -58,46 +68,45 @@ export class PluginRemovalController {
     );
     for (const { host } of targets) host.fence();
     this.generations.withdrawPackage(review.sha256);
-    const withdrawalProblems: string[] = [];
-    try {
-      this.store.withdraw(review);
-    } catch (error) {
-      withdrawalProblems.push(`installation withdrawal: ${String(error)}`);
-    }
     const stops = targets.map(({ host }) =>
       host.shutdown(input.mode === "drain" ? "drained" : "failed"),
     );
     return (async () => {
-      const remaining: string[] = [...withdrawalProblems];
-      const results = await Promise.allSettled(stops);
-      for (const [index, result] of results.entries()) {
-        const target = targets[index];
-        if (!target) throw new Error("missing removal target");
-        if (result.status === "rejected")
-          remaining.push(`${target.instance.instanceId}: ${String(result.reason)}`);
-        else if (!["complete", "not_started"].includes(result.value.cleanup.status))
-          remaining.push(
-            `${target.instance.instanceId}: process cleanup ${result.value.cleanup.status}`,
-          );
-        const pending = target.host.removalStatus().pendingEffects;
-        if (pending)
-          remaining.push(`${target.instance.instanceId}: ${pending} effect resources unsettled`);
-      }
-      remaining.push(...this.generations.retirePackage(review.sha256));
-      if (input.uninstall && !remaining.length) {
-        try {
-          const directory = join(this.store.stagingDirectory, stagedPackageKey(review));
-          try {
-            writable(directory);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          }
-          rmSync(directory, { recursive: true, force: true });
-        } catch (error) {
-          remaining.push(`staged bytes: ${String(error)}`);
+      try {
+        const remaining: string[] = [...(await withdrawal.settle())];
+        const results = await Promise.allSettled(stops);
+        for (const [index, result] of results.entries()) {
+          const target = targets[index];
+          if (!target) throw new Error("missing removal target");
+          if (result.status === "rejected")
+            remaining.push(`${target.instance.instanceId}: ${String(result.reason)}`);
+          else if (!["complete", "not_started"].includes(result.value.cleanup.status))
+            remaining.push(
+              `${target.instance.instanceId}: process cleanup ${result.value.cleanup.status}`,
+            );
+          const pending = target.host.removalStatus().pendingEffects;
+          if (pending)
+            remaining.push(`${target.instance.instanceId}: ${pending} effect resources unsettled`);
         }
+        remaining.push(...this.generations.retirePackage(review.sha256));
+        if (this.store.hasInstallationReference(review)) remaining.push("installation reference");
+        if (input.uninstall && !remaining.length) {
+          try {
+            const directory = join(this.store.stagingDirectory, stagedPackageKey(review));
+            try {
+              writable(directory);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            }
+            rmSync(directory, { recursive: true, force: true });
+          } catch (error) {
+            remaining.push(`staged bytes: ${String(error)}`);
+          }
+        }
+        return { status: remaining.length ? "removal-incomplete" : "removed", remaining };
+      } finally {
+        withdrawal.release();
       }
-      return { status: remaining.length ? "removal-incomplete" : "removed", remaining };
     })();
   }
 }
