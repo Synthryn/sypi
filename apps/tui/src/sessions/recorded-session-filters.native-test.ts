@@ -285,6 +285,10 @@ void test("saved session filters reject stale owners and preserve compact input 
         .getActionOrigins()
         .find((entry) => entry.commandId === "recordedSessionFilters.apply");
       assert.ok(origin);
+      assert.equal(
+        origin.nodeId,
+        renderer.screen.getByRole("button", { name: "Apply/Refresh" }).nodeId,
+      );
       const stale = { ...origin, inputRoute: "pointer" } as UIActionContext;
       await enter(renderer, "second");
       requests[0]?.resolve(page({ profileId: "first", recovery: null }));

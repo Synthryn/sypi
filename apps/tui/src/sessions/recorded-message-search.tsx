@@ -1,19 +1,15 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Button, Input, List, Stack, Text } from "@sytui/react";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import {
   createAppSource,
   createControllerSource,
-  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
-  Button,
-  Input,
-  List,
   ListController,
-  Stack,
-  Text,
   TextInputController,
   createRichTextModel,
   dispatchControllerAction,
@@ -73,7 +69,7 @@ export function createRecordedMessageSearch(
   let reader: ReturnType<typeof createRecordedMessagesViewer> | undefined;
   let unsubscribeReader: (() => void) | undefined;
   const query = new TextInputController({ maxLength: 256 });
-  const queryRef = createInputRef(query);
+  const queryId = allocateNodeId();
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -172,7 +168,7 @@ export function createRecordedMessageSearch(
           {label}
         </Button>
       );
-      const root = (
+      const root = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Search saved messages" style={rowStyle} />
           <Text
@@ -183,14 +179,13 @@ export function createRecordedMessageSearch(
             }
             style={rowStyle}
           />
-          {queryRef.attach(
-            <Input
-              controller={query}
-              label="Saved text query"
-              disabled={!available()}
-              style={rowStyle}
-            />,
-          )}
+          <Input
+            id={queryId}
+            controller={query}
+            label="Saved text query"
+            disabled={!available()}
+            style={rowStyle}
+          />
           <Stack
             direction={narrow ? "column" : "row"}
             gap={0}
@@ -202,7 +197,7 @@ export function createRecordedMessageSearch(
             {button("read", "Read selected", !available() || pending || !chosen)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls?.(columns) ?? null}
+          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
           <Text text={line(status, columns)} style={rowStyle} />
           <Text
             text={`${page?.hits.length ?? 0} hits · newest message first · read-only`}
@@ -264,7 +259,8 @@ export function createRecordedMessageSearch(
             )}
             style={rowStyle}
           />
-        </Stack>
+        </Stack>,
+        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
       );
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {

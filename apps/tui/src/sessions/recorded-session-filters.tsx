@@ -1,19 +1,15 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Button, Input, List, Stack, Text } from "@sytui/react";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import {
   createAppSource,
   createControllerSource,
-  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
-  Button,
-  Input,
-  List,
   ListController,
-  Stack,
-  Text,
   TextInputController,
   createRichTextModel,
   dispatchControllerAction,
@@ -87,7 +83,7 @@ export function createRecordedSessionFilters(
   let reader: ReturnType<typeof createRecordedMessagesViewer> | undefined;
   let unsubscribeReader: (() => void) | undefined;
   const query = new TextInputController({ maxLength: 256 });
-  const queryRef = createInputRef(query);
+  const queryId = allocateNodeId();
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -191,21 +187,20 @@ export function createRecordedSessionFilters(
           {label}
         </Button>
       );
-      const root = (
+      const root = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Filter saved sessions" style={rowStyle} />
           <Text
             text={line("Current recovery records; refresh may change matches.", columns)}
             style={rowStyle}
           />
-          {queryRef.attach(
-            <Input
-              controller={query}
-              label="Saved profile ID (empty means All)"
-              disabled={!available()}
-              style={rowStyle}
-            />,
-          )}
+          <Input
+            id={queryId}
+            controller={query}
+            label="Saved profile ID (empty means All)"
+            disabled={!available()}
+            style={rowStyle}
+          />
           <Stack
             direction={narrow ? "column" : "row"}
             gap={0}
@@ -228,7 +223,7 @@ export function createRecordedSessionFilters(
               !available() || pending || !chosen || chosen.profileId === null,
             )}
           </Stack>
-          {renderTaskControls?.(columns) ?? null}
+          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
           <Text text={line(status, columns)} style={rowStyle} />
           <Text
             text={line(
@@ -290,7 +285,8 @@ export function createRecordedSessionFilters(
             )}
             style={rowStyle}
           />
-        </Stack>
+        </Stack>,
+        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
       );
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {

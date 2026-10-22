@@ -87,6 +87,16 @@ void test("selected admission reader verifies the expected stored owner before e
   }
   try {
     assert.equal(requests.length, 0);
+    assert.deepEqual(
+      reader.getActionOrigins().filter((origin) => origin.commandId === "recordedMessages.load"),
+      [
+        {
+          commandId: "recordedMessages.load",
+          nodeId: renderer.screen.getByRole("button", { name: "Load" }).nodeId,
+        },
+      ],
+      "trusted origins come from the lowered native button, not its React element",
+    );
     for (const override of [
       { profileId: "wrong-profile" },
       { admissionSequence: "16" },

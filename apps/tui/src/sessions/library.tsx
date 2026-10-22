@@ -1,13 +1,9 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
 import {
-  Button,
-  Input,
-  List,
   ListController,
-  RichText,
-  Stack,
-  Text,
   TextInputController,
   createRichTextModel,
   dispatchControllerAction,
@@ -353,7 +349,11 @@ export function createRecordedSessionLibrary(
         Math.min(64, rows - fixedRows - excerptLines.length - Number(excerptTruncated)),
       );
       if (rows < 10) {
-        return (
+        entryOrigins = [];
+        admissionEntryOrigins = [];
+        searchEntryOrigins = [];
+        filtersEntryOrigins = [];
+        return renderReactLayout(
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Recorded session identities" className="bold" style={rowStyle} />
             <Text
@@ -363,7 +363,8 @@ export function createRecordedSessionLibrary(
             <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
             </Button>
-          </Stack>
+          </Stack>,
+          {},
         );
       }
       const readButton = (
@@ -371,7 +372,6 @@ export function createRecordedSessionLibrary(
           Read messages
         </Button>
       );
-      entryOrigins = hasSelection ? [...collectSceneNodeIds(readButton)] : [];
       const admissionButton = (
         <Button
           id={admissionEntryId}
@@ -382,7 +382,6 @@ export function createRecordedSessionLibrary(
           {columns < 60 ? "Choose admission" : "Choose saved admission"}
         </Button>
       );
-      admissionEntryOrigins = hasSelection ? [...collectSceneNodeIds(admissionButton)] : [];
       const searchButton = (
         <Button
           id={searchEntryId}
@@ -394,8 +393,6 @@ export function createRecordedSessionLibrary(
           {columns < 80 ? "Search text" : "Search saved messages"}
         </Button>
       );
-      searchEntryOrigins =
-        !disposed && !closed && context.connected ? [...collectSceneNodeIds(searchButton)] : [];
       const filtersButton = (
         <Button
           id={filtersEntryId}
@@ -407,9 +404,7 @@ export function createRecordedSessionLibrary(
           {columns < 80 ? "Filters" : "Filter recorded sessions"}
         </Button>
       );
-      filtersEntryOrigins =
-        !disposed && !closed && context.connected ? [...collectSceneNodeIds(filtersButton)] : [];
-      return (
+      const root = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Stack direction="row" gap={1} style={rowStyle}>
             <Text
@@ -608,8 +603,22 @@ export function createRecordedSessionLibrary(
               ) : null}
             </>
           ) : null}
-        </Stack>
+        </Stack>,
+        {},
       );
+      const committed = collectSceneNodeIds(root);
+      entryOrigins = hasSelection && committed.has(entryId) ? [entryId] : [];
+      admissionEntryOrigins =
+        hasSelection && committed.has(admissionEntryId) ? [admissionEntryId] : [];
+      searchEntryOrigins =
+        !disposed && !closed && context.connected && committed.has(searchEntryId)
+          ? [searchEntryId]
+          : [];
+      filtersEntryOrigins =
+        !disposed && !closed && context.connected && committed.has(filtersEntryId)
+          ? [filtersEntryId]
+          : [];
+      return root;
     },
   });
   const source = createControllerSource({ controllers: { filter, selection }, source: appSource });

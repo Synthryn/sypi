@@ -120,6 +120,18 @@ void test("user pages saved admissions and explicitly chooses verified messages"
   try {
     await renderer.user.idle();
     assert.deepEqual(requests, [], "mount must not fetch metadata or text");
+    assert.deepEqual(
+      browser
+        .getActionOrigins()
+        .filter((origin) => origin.commandId === "recordedAdmissions.refresh"),
+      [
+        {
+          commandId: "recordedAdmissions.refresh",
+          nodeId: renderer.screen.getByRole("button", { name: "Refresh" }).nodeId,
+        },
+      ],
+      "trusted origins come from the lowered native button, not its React element",
+    );
     await click(renderer, "Refresh");
     await browser.source.whenIdle();
     assert.deepEqual(requests, [undefined]);

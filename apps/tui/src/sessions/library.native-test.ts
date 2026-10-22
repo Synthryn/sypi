@@ -32,6 +32,56 @@ const replyPreview = (
   truncated: false,
   ...overrides,
 });
+void test("recorded React graph repeatedly mounts, resizes and retires child routes", async () => {
+  let catalogs = 0;
+  for (let mount = 0; mount < 2; mount++) {
+    const library = createRecordedSessionLibrary(
+      { connectionId: "connection", profileId: "current", generation: mount, connected: true },
+      {
+        async pageRecordedSessions() {
+          catalogs++;
+          return page("retained");
+        },
+      },
+      () => {},
+    );
+    const renderer = testRender(library.source, {
+      viewport: { columns: 80, rows: 24 },
+      actions: library.actions,
+    });
+    async function idle() {
+      await renderer.user.idle();
+      await library.source.whenIdle();
+    }
+    const { click } = createNativeJourney(renderer, idle);
+    try {
+      await click("button", "Refresh");
+      await click("listitem", "recorded-runtime / recorded-history / retained");
+      for (let reopen = 0; reopen < 2; reopen++) {
+        for (const [route, heading] of [
+          ["Read messages", "This admission's saved messages"],
+          ["Choose saved admission", "Canonical saved admissions"],
+          ["Search saved messages", "Search saved messages"],
+          ["Filter recorded sessions", "Filter saved sessions"],
+        ] as const) {
+          await click("button", route);
+          assert.ok(renderer.screen.captureText().includes(heading));
+          assert.ok((await renderer.user.resize({ columns: 60, rows: 18 })).ok);
+          await idle();
+          await click("button", "Close");
+          assert.ok((await renderer.user.resize({ columns: 80, rows: 24 })).ok);
+          await idle();
+          assert.match(renderer.screen.captureText(), /Selected identity:.*retained/u);
+          assert.equal(catalogs, mount + 1, "child close and resize retain the existing page");
+        }
+      }
+    } finally {
+      renderer.dispose();
+      library.dispose();
+      library.dispose();
+    }
+  }
+});
 
 void test("Library message search returns to its retained recorded selection", async () => {
   for (const columns of [80, 40]) {

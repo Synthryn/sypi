@@ -1,16 +1,9 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Button, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { createAppSource, type UIActionContext, type UIElement } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
-import {
-  Button,
-  RichText,
-  ScrollArea,
-  Stack,
-  Text,
-  createActionBinding,
-  createRichTextModel,
-  wrapRichTextLines,
-} from "sytui/ui";
+import { createActionBinding, createRichTextModel, wrapRichTextLines } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import {
@@ -199,7 +192,7 @@ export function createRecordedMessagesViewer(
           {label}
         </Button>
       );
-      const root = (
+      const root = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="This admission's saved messages" style={rowStyle} />
           <Text text="Read-only; not full history, request cut or resume." style={rowStyle} />
@@ -213,7 +206,7 @@ export function createRecordedMessagesViewer(
             {button("next", "Next", !available() || pending || !result?.nextCursor)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls?.(columns) ?? null}
+          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
           <Text text={status} style={rowStyle} />
           <Stack direction="row" gap={1} style={rowStyle}>
             {button("up", "Up", pending || capacity === 0 || line === 0)}
@@ -252,7 +245,8 @@ export function createRecordedMessagesViewer(
               ]}
             />
           </ScrollArea>
-        </Stack>
+        </Stack>,
+        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
       );
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {

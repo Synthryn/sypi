@@ -213,6 +213,7 @@ void test("saved message search fences stale owners and keeps compact controls r
         .getActionOrigins()
         .find((entry) => entry.commandId === "recordedMessageSearch.search");
       assert.ok(origin);
+      assert.equal(origin.nodeId, renderer.screen.getByRole("button", { name: "Search" }).nodeId);
       const stale = { ...origin, inputRoute: "pointer" } as UIActionContext;
       context = { ...context, generation: 2 };
       component.refresh();
