@@ -24,6 +24,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
+import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 type ActionMap = Record<string, () => void | Promise<void>>;
 type PendingApproval = NonNullable<ReturnType<PrivateNativeWorkspace["getPendingApproval"]>>;
@@ -187,7 +188,7 @@ function nativeReceiptSummary(receipt: InputInteractionReceipt): string {
 function activeWorkspaceTab(renderer: ReturnType<typeof testRender>): string {
   return (
     ["Session", "Profiles", "Approvals"].find(
-      (name) => renderer.screen.getByRole("button", { name: name }).node?.state.disabled,
+      (name) => renderer.screen.getByRole("button", { name }).node?.state.selected,
     ) ?? "unknown"
   );
 }
@@ -321,8 +322,12 @@ async function showSessionIfNeeded(
 ): Promise<string | undefined> {
   if (activeWorkspaceTab(renderer) === "Session") {
     assert.equal(
-      renderer.screen.getByRole("button", { name: "Session" }).node?.state.disabled,
+      renderer.screen.getByRole("button", { name: "Session" }).node?.state.selected,
       true,
+    );
+    assert.equal(
+      renderer.screen.getByRole("button", { name: "Session" }).node?.state.disabled,
+      false,
     );
     return undefined;
   }
@@ -970,6 +975,13 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.notEqual(afterNewIntent[1]?.submissionId, savedViews[0]?.submissionId);
           assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
 
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () =>
+              renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled === true,
+            "completed request Stop target clearing",
+          );
           await click(renderer, "button", "Profiles");
           await click(renderer, "button", "Delete profile");
           const deleteReceipt = await click(renderer, "button", "Confirm delete");
