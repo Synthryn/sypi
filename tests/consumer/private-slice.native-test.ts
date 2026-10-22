@@ -708,7 +708,12 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.ok("error" in wrongTarget, "wrong-target approval must be rejected");
           assert.equal(readFileSync(file, "utf8"), "before\n");
 
-          const decisionReceipt = await click(renderer, "button", "Approve this file edit");
+          await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
+          const decisionReceipt = await click(
+            renderer,
+            "button",
+            "Allow Once — this operation only",
+          );
           await waitForSourceRenderedText(
             workspace,
             renderer,
@@ -1121,7 +1126,12 @@ test("private native slice saves profiles streams approved file work and reopens
             assert.equal(approvalSignal.kind, "approval");
             if (approvalSignal.kind !== "approval")
               throw new Error("first attached client did not receive its file approval");
-            const approvalReceipt = await click(renderer, "button", "Approve this file edit");
+            await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
+            const approvalReceipt = await click(
+              renderer,
+              "button",
+              "Allow Once — this operation only",
+            );
             await waitForSourceRenderedText(
               ownerWorkspace,
               renderer,
@@ -1200,10 +1210,11 @@ test("private native slice saves profiles streams approved file work and reopens
             const decision = await allowSecondDecision.promise;
             const pending = secondWorkspace.getPendingApproval();
             if (pending) {
+              await waitForScreenText(renderer, "Allow Once — this operation only", undefined);
               const decisionReceipt = await click(
                 renderer,
                 "button",
-                decision === "approve" ? "Approve this file edit" : "Deny this file edit",
+                decision === "approve" ? "Allow Once — this operation only" : "Deny",
               );
               await waitForSourceRenderedText(
                 secondWorkspace,
