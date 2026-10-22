@@ -346,6 +346,12 @@ void test(
         new RegExp(`Profile: ${target.label}.*ID: ${target.id}`, "u"),
       );
       assert.ok(renderer.screen.captureText().includes(target.id));
+      await joinCurrentOpen(0);
+      await renderer.screen.waitFor(
+        () =>
+          renderer?.screen.getByRole("button", { name: "Show authentication controls" }).node?.state
+            .disabled === false,
+      );
       await clickButton("Show authentication controls", "profile.section.toggle");
       await joinProviderChoices(0);
       await renderer.screen.waitForText(/Primary configured provider/u);

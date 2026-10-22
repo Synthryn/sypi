@@ -1,6 +1,6 @@
 import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -157,7 +157,7 @@ function paintedControl(
 }
 
 void test("profile settings navigation preserves drafts across model and MCP preferences", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-settings-navigation-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-settings-navigation-"));
   const failures: unknown[] = [];
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
@@ -748,11 +748,14 @@ void test("profile settings navigation preserves drafts across model and MCP pre
     await collectFailure(failures, () => rmSync(root, { recursive: true, force: true }));
   }
   if (failures.length)
-    throw new AggregateError(failures, "Settings navigation and cleanup failures");
+    throw new AggregateError(
+      failures,
+      `Settings navigation and cleanup failures: ${failures.map(String).join("; ")}`,
+    );
 });
 
 void test("profile editor action origins reject replaced owner and delete prompt inputs", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-profile-origins-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-origins-"));
   const failures: unknown[] = [];
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
