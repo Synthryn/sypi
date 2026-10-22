@@ -311,6 +311,14 @@ export function createPluginsPage(options: {
           }}
         >
           <Text text={status} />
+          {binding ? (
+            <RichText
+              columns={Math.max(1, columns - 4)}
+              wrap
+              gap={0}
+              blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
+            />
+          ) : null}
           <ScrollArea
             id={scrollId}
             label="Plugin details and installation review"
@@ -326,7 +334,18 @@ export function createPluginsPage(options: {
                 pointerRoutes: [{ gesture: "scroll", button: null }],
               }),
             ]}
-            className="col grow min-h-0 w-full"
+            className="col min-h-0 w-full"
+            style={{
+              layout: {
+                height: {
+                  kind: "cells",
+                  value: Math.max(
+                    3,
+                    (context?.viewport.rows ?? 24) - (review ? 17 : item ? 23 : 14),
+                  ),
+                },
+              },
+            }}
           >
             {!review
               ? (installed?.packages ?? []).map((entry, index) =>

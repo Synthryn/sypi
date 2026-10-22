@@ -95,12 +95,38 @@ Registrations are isolated by host instance, including separate profiles. Comman
 hooks and portable views must fit their reviewed manifest declarations before handler
 installation. Other families without a manifest-bound check are refused.
 
+## TUI management
+
+Full navigation and Minimal's menu offer **Plugins**. The native page lists the
+runtime's active, disabled, failed or removal-incomplete state and remaining
+resources separately from effective enablement. Details include origin, artifact
+digest, generation, permission declaration and the project/global/inherit source.
+Full user access and unsigned-package warnings remain visible during review.
+
+Enter a local `.tgz` path and choose **Review local .tgz / update**. The client
+hashes the selected archive; the runtime inspects its declarations without running
+package code. Read the impact disclosure and choose **Approve reviewed
+installation** explicitly. Editing the path discards the review. Updates use the
+same review/approval flow and do not change the active generation during review.
+
+Choose **Edit scope** before Enable, Disable or Clear override / inherit. Project
+overrides still take precedence over global settings. Removal offers drain or
+cancel and requires a second confirmation. Incomplete removal lists unresolved
+resources and can be retried; cancel does not undo external effects. Failed
+mutations report an unknown outcome and require Refresh rather than claiming
+success. Sessions and composer drafts are not removed by this page.
+
+The portable renderer supports panels, forms, choices and notifications using
+attachment-local action handles. It is not yet connected to the workspace's
+subscription or command palette.
+
 ## Limits
 
-This API does not implement TUI Plugins navigation or portable rendering. Callers
-must provide the established attachment and negotiated mode; it does not establish
-a public handshake/session on their behalf. Executable local archives use the
-prepared process runtime; no runtime downloads or lifecycle scripts are supported.
+The TUI does not yet attach portable subscriptions or expose plugin commands in
+the palette. Command invocation requires a current runtime-issued configuration
+revision; that revision is not exposed by the current client snapshot API.
+Executable local archives use the prepared process runtime; no runtime downloads
+or lifecycle scripts are supported.
 Inherit-profile managed effects explicitly refuse with `approval support pending`
 until grant/approval integration is available. Strong same-account OS sandboxing and
 automatic restart/replay are not promised.

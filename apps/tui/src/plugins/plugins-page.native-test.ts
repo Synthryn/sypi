@@ -11,11 +11,19 @@ import {
   createPluginRuntime,
   portableContributionMode,
 } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import type { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
-import { createPluginsPage } from "./plugins-page.tsx";
+import { createPluginsPage, type PluginsPage } from "./plugins-page.tsx";
 
-void test("plugins page installs reviews and approves a local package by keyboard and pointer", async () => {
+interface Fixture {
+  page: PluginsPage;
+  renderer: ComponentTestRenderer;
+  management: PrivatePluginManagement;
+  generations: PluginGenerationRegistry;
+  artifactPath: string;
+}
+async function fixture(check: (input: Fixture) => Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugins-ui-")));
   const workspace = join(root, "workspace");
   const source = join(root, "source");
@@ -69,8 +77,8 @@ void test("plugins page installs reviews and approves a local package by keyboar
     peer: {
       listPlugins: async () => management.list(),
       reviewPlugin: (path, digest) => management.review("user", path, digest),
-      approvePlugin: (reviewId) => management.approve("user", reviewId),
       updatePlugin: (path, digest) => management.review("user", path, digest),
+      approvePlugin: (reviewId) => management.approve("user", reviewId),
       removePlugin: (origin, packageId, mode, uninstall) =>
         management.remove(origin, packageId, mode, uninstall),
       setPluginEnabled: (origin, packageId, scope, enabled) =>
@@ -82,36 +90,13 @@ void test("plugins page installs reviews and approves a local package by keyboar
   });
   let renderer: ComponentTestRenderer | undefined;
   try {
-    try {
-      renderer = testRender(page.source, {
-        viewport: { columns: 100, rows: 40 },
-        actions: page.actions,
-      });
-    } catch (error) {
-      assert.fail(inspect(error, { depth: 8 }));
-    }
+    renderer = testRender(page.source, {
+      viewport: { columns: 100, rows: 40 },
+      actions: page.actions,
+    });
     await page.refresh();
     await renderer.user.idle();
-    assert.equal(management.list().packages.length, 0);
-    const input = renderer.screen.getByRole("textbox", { name: "Local .tgz path" });
-    assert.ok((await renderer.user.clickTarget(input)).ok);
-    assert.ok((await renderer.user.fill(artifactPath)).ok);
-    assert.ok((await renderer.user.keyboard("Tab")).ok);
-    assert.ok((await renderer.user.keyboard("Enter")).ok);
-    await renderer.user.idle();
-    assert.equal(management.list().packages.length, 0, "Review cannot activate a package");
-    const approve = renderer.screen.getByRole("button", { name: "Approve reviewed installation" });
-    assert.ok((await renderer.user.clickTarget(approve)).ok);
-    await renderer.user.idle();
-    assert.equal(management.list().packages.length, 1);
-    assert.ok(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Disable" })))
-        .ok,
-    );
-    await renderer.user.idle();
-    assert.equal(management.list().packages[0]?.enabled, false);
-    assert.match(renderer.screen.captureText(), /disabled/u);
-    assert.match(renderer.screen.captureText(), /source: project/u);
+    await check({ page, renderer, management, generations: runtime.generations, artifactPath });
   } finally {
     renderer?.dispose();
     page.dispose();
@@ -119,4 +104,104 @@ void test("plugins page installs reviews and approves a local package by keyboar
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
+}
+async function click(renderer: ComponentTestRenderer, name: string) {
+  const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+  assert.ok(receipt.ok, inspect(receipt, { depth: 5 }));
+  await renderer.user.idle();
+}
+async function reviewLocal({ renderer, artifactPath }: Fixture) {
+  assert.ok(
+    (
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("textbox", { name: "Local .tgz path" }),
+      )
+    ).ok,
+  );
+  assert.ok((await renderer.user.fill(artifactPath)).ok);
+  assert.ok((await renderer.user.keyboard("Tab")).ok);
+  assert.ok((await renderer.user.keyboard("Enter")).ok);
+  await renderer.user.idle();
+}
+void test("plugins page installs reviews and approves a local package by keyboard and pointer", async () => {
+  await fixture(async (input) => {
+    const { management, renderer } = input;
+    await reviewLocal(input);
+    assert.equal(management.list().packages.length, 0, "Review cannot activate a package");
+    await click(renderer, "Approve reviewed installation");
+    assert.equal(management.list().packages[0]?.state, "active");
+    assert.match(renderer.screen.captureText(), /Origin: fixture/u);
+    assert.match(renderer.screen.captureText(), /Artifact digest: sha256:/u);
+    assert.match(renderer.screen.captureText(), /Generation:/u);
+    await click(renderer, "Review local .tgz / update");
+    assert.equal(
+      management.list().packages.length,
+      1,
+      "Update review preserves the installed generation",
+    );
+    await click(renderer, "Discard review");
+  });
+});
+void test("install review shows full access unsigned label permissions and impact", async () => {
+  await fixture(async (input) => {
+    await reviewLocal(input);
+    const { renderer, management } = input;
+    const text = renderer.screen.captureText();
+    assert.match(text, /Full user access.*unsigned/u);
+    assert.match(text, /Permissions:.*state.read/u);
+    // Scrolling is a real native interaction, not an invocation of a test-only render path.
+    const detail = renderer.screen.getByRole("region", {
+      name: "Plugin details and installation review",
+    });
+    assert.ok(detail);
+    assert.ok(detail.nodeId);
+    for (let index = 0; index < 8 && renderer.screen.queryFocused() !== detail.nodeId; index++) {
+      assert.ok((await renderer.user.keyboard("Tab")).ok);
+      await renderer.user.idle();
+    }
+    renderer.screen.assertFocus(detail.nodeId);
+    const paragraphs: string[] = [text];
+    for (let index = 0; index < 6; index++) {
+      assert.ok((await renderer.user.keyboard("PageDown")).ok);
+      paragraphs.push(renderer.screen.captureText());
+    }
+    assert.match(paragraphs.join("\n"), /Context bytes: measured/u);
+    assert.match(paragraphs.join("\n").replaceAll("\n", ""), /External overhead is unknown/u);
+    assert.equal(management.list().packages.length, 0);
+    await click(renderer, "Discard review");
+    assert.equal(management.list().packages.length, 0);
+  });
+});
+void test("disable and remove report truthful states", async () => {
+  await fixture(async (input) => {
+    const { renderer, management, generations } = input;
+    await reviewLocal(input);
+    await click(renderer, "Approve reviewed installation");
+    await click(renderer, "Disable");
+    assert.equal(management.list().packages[0]?.enabled, false);
+    assert.equal(management.list().packages[0]?.state, "disabled");
+    assert.match(renderer.screen.captureText(), /source: project/u);
+    await click(renderer, "Enable");
+    assert.equal(management.list().packages[0]?.state, "active");
+    const lease = generations.acquire(
+      management.list().generation,
+      "resource",
+      "native retained work",
+    );
+    try {
+      await click(renderer, "Remove package");
+      assert.equal(management.list().packages.length, 1, "Remove requires confirmation");
+      await click(renderer, "Confirm remove (drain)");
+      assert.equal(management.list().packages[0]?.state, "removal-incomplete");
+      assert.ok(management.list().packages[0]?.remaining.length);
+      assert.match(renderer.screen.captureText(), /Removal incomplete:.*generation lease/u);
+    } finally {
+      lease.release();
+    }
+    await click(renderer, "Removal mode: drain");
+    await click(renderer, "Remove package");
+    await click(renderer, "Confirm remove (cancel)");
+    assert.equal(management.list().packages.length, 0);
+    assert.match(renderer.screen.captureText(), /Package removed/u);
+  });
 });
