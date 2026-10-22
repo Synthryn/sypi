@@ -463,10 +463,9 @@ void test(
             let text = fallback.screen.captureText();
             assert.match(text, /<> Synthryn Workspace/u);
             assert.match(text, />Profiles/u);
-            assert.equal(
-              fallback.screen.getByRole("button", { name: "Profiles" }).node?.state.disabled,
-              true,
-            );
+            const selectedProfiles = fallback.screen.getByRole("button", { name: "Profiles" });
+            assert.equal(selectedProfiles.node?.state.selected, true);
+            assert.equal(selectedProfiles.node?.state.disabled, false);
             const asciiControls = captureControls(fallback, 40, 24);
             assertNoControlOverlap(asciiControls);
             captures.push({

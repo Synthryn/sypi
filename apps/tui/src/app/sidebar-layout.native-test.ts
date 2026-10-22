@@ -348,6 +348,26 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
             ?.bounds ?? null,
       });
     }
+    function hasPaintedActiveRun(): boolean {
+      const bounds = activeRenderer.screen.queryByRole("region", { name: "runtime context" })?.node
+        ?.bounds;
+      if (!bounds) return false;
+      // Match the sidebar row, not adjacent transcript or queue text on the same terminal row.
+      return Array.from({ length: bounds.height }, (_, index) => bounds.row + index).some(
+        (row) =>
+          activeRenderer.frame.spans
+            .filter(
+              (span) =>
+                span.row === row &&
+                span.startColumn >= bounds.column &&
+                span.startColumn + span.width <= bounds.column + bounds.width,
+            )
+            .toSorted((a, b) => a.startColumn - b.startColumn)
+            .map((span) => span.text)
+            .join("")
+            .trim() === "active run",
+      );
+    }
     assert.equal(
       peer.getSavedSidebar?.(profileId)?.state.status,
       "ready",
@@ -454,6 +474,7 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
       refreshEntered,
       refreshAfter,
       sidebarDiagnostic,
+      hasPaintedActiveRun,
       edit,
       save,
       holdNextRead() {
@@ -537,8 +558,9 @@ void test(
           f.profileId,
           f.sidebarDiagnostic("Full initial identity"),
         );
-        assert.ok(
-          f.renderer.screen.queryByText(/^\s*active run\s*$/u),
+        assert.equal(
+          f.hasPaintedActiveRun(),
+          true,
           f.sidebarDiagnostic("Full initial semantic paint"),
         );
         const left = f.renderer.screen.getByRole("region", { name: "runtime context" });
@@ -551,8 +573,9 @@ void test(
           left.node.bounds.column,
         );
         await f.refreshAfter(await f.save());
-        assert.ok(
-          f.renderer.screen.queryByText(/^\s*active run\s*$/u),
+        assert.equal(
+          f.hasPaintedActiveRun(),
+          true,
           f.sidebarDiagnostic("Full moved semantic paint"),
         );
         const moved = f.renderer.screen.getByRole("region", { name: "runtime context" });
@@ -562,11 +585,11 @@ void test(
         assert.ok(moved.node.bounds.column > currentComposer.node.bounds.column);
         await f.edit(layout(true, "right", false));
         await f.refreshAfter(await f.save());
-        assert.equal(f.renderer.screen.queryByText(/^\s*active run\s*$/u), null);
+        assert.equal(f.hasPaintedActiveRun(), false);
         assert.ok(f.renderer.screen.getByRole("button", { name: "Runtime context details" }));
         await f.edit(layout(false, "left"));
         await f.refreshAfter(await f.save());
-        assert.equal(f.renderer.screen.queryByText(/^\s*active run\s*$/u), null);
+        assert.equal(f.hasPaintedActiveRun(), false);
         assert.equal(
           f.renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
           composer.nodeId,
@@ -655,7 +678,7 @@ void test(
         f.workspace.disconnect();
         await f.renderer.user.idle();
         assert.match(f.renderer.screen.captureText(), /Saved sidebar unavailable/u);
-        assert.equal(f.renderer.screen.queryByText(/^\s*active run\s*$/u), null);
+        assert.equal(f.hasPaintedActiveRun(), false);
         await f.dispose();
         const readsAtDispose = f.reads.length;
         const refresh = f.peer.refreshSavedSidebar?.bind(f.peer);

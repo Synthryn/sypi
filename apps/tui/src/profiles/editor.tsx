@@ -1645,7 +1645,11 @@ export function createProfileEditor(
               : {}),
           }}
         >
-          <Stack direction="row" gap={1}>
+          <Stack
+            direction="row"
+            gap={1}
+            style={{ layout: { width: { kind: "cells", value: compactHeader ? 30 : 56 } } }}
+          >
             <Button
               id={profileActionId("profile.instructions.preview")}
               label="Preview composed instructions"
@@ -1694,44 +1698,44 @@ export function createProfileEditor(
               Search
             </Button>
             {!compactHeader ? (
-              <>
-                <Text
-                  className="fg-accent bold"
-                  text="SyPi"
-                  tone="accent"
-                  {...(palette
-                    ? {
-                        style: {
-                          paint: {
-                            foreground: appearanceTextColor(
-                              palette.indigo,
-                              palette.raised,
-                              palette.contrast,
-                            ),
-                          },
+              <Text
+                className="fg-accent bold"
+                text="SyPi"
+                tone="accent"
+                {...(palette
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.indigo,
+                            palette.raised,
+                            palette.contrast,
+                          ),
                         },
-                      }
-                    : {})}
-                />
-                <Text
-                  className="fg-muted"
-                  text="profile settings"
-                  tone="muted"
-                  {...(palette
-                    ? {
-                        style: {
-                          paint: {
-                            foreground: appearanceTextColor(
-                              palette.muted,
-                              palette.raised,
-                              palette.contrast,
-                            ),
-                          },
+                      },
+                    }
+                  : {})}
+              />
+            ) : null}
+            {!compactHeader ? (
+              <Text
+                className="fg-muted"
+                text="profile settings"
+                tone="muted"
+                {...(palette
+                  ? {
+                      style: {
+                        paint: {
+                          foreground: appearanceTextColor(
+                            palette.muted,
+                            palette.raised,
+                            palette.contrast,
+                          ),
                         },
-                      }
-                    : {})}
-                />
-              </>
+                      },
+                    }
+                  : {})}
+              />
             ) : null}
             <Button
               id={profileActionId("profile.close.request")}
