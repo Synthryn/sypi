@@ -20,7 +20,8 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
-import { prepareMinimalPresentation } from "../presentation/select.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 await prepareMinimalPresentation();
 

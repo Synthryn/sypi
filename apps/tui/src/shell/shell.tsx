@@ -26,13 +26,13 @@ import type { PrivateSavedSidebarRead } from "../../../../packages/runtime/src/p
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application.ts";
 import { selectSidebarModules } from "./sidebar-layout.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
-import { createTranscriptNavigation } from "../transcript/navigation.tsx";
+import type { MultilineComposerOptions } from "../composer/state.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
   appearanceTextColor,
   displayAppearanceText,
   preparedMinimalPresentation,
+  preparedFullPresentation,
   type PresentationPalette,
 } from "../presentation/select.ts";
 
@@ -137,7 +137,7 @@ export function createRuntimeClientShell(
   let snapshot = initial;
   const transcript = minimalModules
     ? minimalModules.createMinimalTranscriptNavigation(initial)
-    : createTranscriptNavigation(initial);
+    : preparedFullPresentation().createTranscriptNavigation(initial);
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
@@ -165,7 +165,8 @@ export function createRuntimeClientShell(
   let pendingAdmission:
     | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
     | undefined;
-  const composerFactory = minimalModules?.createMinimalComposer ?? createMultilineComposer;
+  const composerFactory =
+    minimalModules?.createMinimalComposer ?? preparedFullPresentation().createMultilineComposer;
   const composer = composerFactory({
     controller: draft,
     height: 3,

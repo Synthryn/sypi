@@ -576,6 +576,8 @@ choosing a presentation does not select a separate runtime or grant different
 permissions.
 
 Full and Minimal load only their selected presentation modules; both use React.
+The selected composer and transcript are prepared before the first frame; the
+packed consumer checks that neither mode loads the other mode's implementations.
 The headless runtime, client package, and plugin hosts remain React-free.
 Optional recorded-library and **Current admission metadata** routes load on
 navigation; closing or changing context discards pending loads and preview results

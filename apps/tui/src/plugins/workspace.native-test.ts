@@ -12,7 +12,8 @@ import type { PluginContributionClient } from "../../../../packages/client/src/p
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
-import { prepareMinimalPresentation } from "../presentation/select.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 void test("portable command and view detach while draft session and narrow actions survive", async () => {
   await prepareMinimalPresentation();

@@ -44,6 +44,8 @@ import {
   type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 type RuntimeClientSendResult = Awaited<
   ReturnType<ReturnType<typeof createRuntimeClientPeer>["sendFrame"]>

@@ -6,7 +6,11 @@ import { Stack, Text } from "sytui/ui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
-import type { WorkspacePresentation, WorkspacePresentationFrame } from "../presentation/select.ts";
+import {
+  prepareFullPresentation,
+  type WorkspacePresentation,
+  type WorkspacePresentationFrame,
+} from "../presentation/select.ts";
 import { createClientWorkspace, type ClientWorkspaceOptions } from "./client-app.tsx";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type {
@@ -21,6 +25,7 @@ import {
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+await prepareFullPresentation();
 
 function fixture(
   t: TestContext,

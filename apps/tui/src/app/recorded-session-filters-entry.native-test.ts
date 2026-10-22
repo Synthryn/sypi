@@ -10,7 +10,8 @@ import { parseRecordedSessionFilterPage } from "../../../../packages/runtime/src
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
-import { prepareMinimalPresentation } from "../presentation/select.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 await prepareMinimalPresentation();
 

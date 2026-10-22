@@ -24,6 +24,8 @@ import type {
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 function boundedNativeDiagnostic(context: TestContext, text: string | undefined): void {
   const diagnostic = text ?? "Native profile diagnostic unavailable";

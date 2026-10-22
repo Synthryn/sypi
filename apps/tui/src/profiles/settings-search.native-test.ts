@@ -14,6 +14,8 @@ import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/r
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const schemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },

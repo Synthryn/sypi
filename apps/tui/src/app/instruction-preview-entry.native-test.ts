@@ -9,6 +9,8 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 void test(
   "workspace instruction preview is user initiated and fences disconnection",

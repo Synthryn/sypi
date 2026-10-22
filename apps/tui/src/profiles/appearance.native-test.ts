@@ -21,9 +21,14 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { FULL_PALETTE, LIGHT_PALETTE } from "../presentation/full.tsx";
-import { selectPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import {
+  selectPresentation,
+  prepareFullPresentation,
+  prepareMinimalPresentation,
+} from "../presentation/select.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createProfileEditor } from "./editor.tsx";
+await prepareFullPresentation();
 
 await prepareMinimalPresentation();
 

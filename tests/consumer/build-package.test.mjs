@@ -1132,6 +1132,8 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
       (name) => dependency.startsWith(name + "/"),
     );
     const presentation = [
+      "composer/composer.js",
+      "transcript/navigation.js",
       "presentation/minimal.js",
       "composer/minimal-composer.js",
       "transcript/minimal-navigation.js",
@@ -1342,7 +1344,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
                 "shell/minimal-shell.js",
                 "transcript/minimal-navigation.js",
               ]
-            : []),
+            : ["composer/composer.js", "transcript/navigation.js"]),
           "react",
           "react-reconciler",
         ].toSorted((left, right) => left.localeCompare(right)),

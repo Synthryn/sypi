@@ -4,6 +4,8 @@ import type * as MinimalPresentation from "./minimal.tsx";
 import type * as MinimalComposer from "../composer/minimal-composer.tsx";
 import type * as MinimalNavigation from "../transcript/minimal-navigation.tsx";
 import type * as MinimalShell from "../shell/minimal-shell.tsx";
+import type * as FullComposer from "../composer/composer.tsx";
+import type * as FullNavigation from "../transcript/navigation.tsx";
 
 export type PresentationMode = "full" | "minimal";
 export type WorkspaceView = "session" | "profiles" | "approval";
@@ -111,6 +113,27 @@ type MinimalModules = typeof MinimalPresentation &
 
 let minimalModules: MinimalModules | undefined;
 let minimalPreparation: Promise<void> | undefined;
+
+type FullModules = typeof FullComposer & typeof FullNavigation;
+let fullModules: FullModules | undefined;
+let fullPreparation: Promise<void> | undefined;
+
+/** Load only the selected shell's renderer implementations before synchronous construction. */
+export function prepareFullPresentation(): Promise<void> {
+  return (fullPreparation ??= Promise.all([
+    import("../composer/composer.tsx"),
+    import("../transcript/navigation.tsx"),
+  ]).then(([composer, transcript]) => {
+    fullModules = { ...composer, ...transcript };
+    return undefined;
+  }));
+}
+
+export function preparedFullPresentation(): FullModules {
+  if (!fullModules)
+    throw new Error("Full presentation is not prepared; await prepareFullPresentation() first");
+  return fullModules;
+}
 
 /** Prepare the optional React runtime before creating a synchronous Minimal workspace. */
 export function prepareMinimalPresentation(): Promise<void> {

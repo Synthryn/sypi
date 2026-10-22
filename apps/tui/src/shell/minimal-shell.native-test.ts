@@ -8,10 +8,19 @@ import { Button, createRoot } from "@sytui/react";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
-import { prepareMinimalPresentation, selectPresentation } from "../presentation/select.ts";
+import {
+  prepareFullPresentation,
+  prepareMinimalPresentation,
+  selectPresentation,
+} from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import { createAppSource } from "sytui";
 import { createElement as nativeElement } from "@sytui/jsx";
+assert.throws(
+  () => createRuntimeClientShell(snapshot(), async () => {}),
+  /await prepareFullPresentation/u,
+);
+await prepareFullPresentation();
 
 assert.throws(() => selectPresentation("minimal"), /await prepareMinimalPresentation/u);
 assert.throws(

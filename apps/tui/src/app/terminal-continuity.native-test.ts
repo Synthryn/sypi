@@ -7,6 +7,8 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const identity = { runtimeId: "runtime-a", historyId: "history-a", sessionId: "session-a" };
 const execution = {

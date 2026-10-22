@@ -10,6 +10,8 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const execution = {
   profileId: "profile-work",

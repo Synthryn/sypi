@@ -10,7 +10,9 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
 import { createFileApprovalView } from "./approval.tsx";
+await prepareFullPresentation();
 
 type TestRenderer = ReturnType<typeof testRender>;
 type ClickResult = Awaited<ReturnType<TestRenderer["user"]["clickTarget"]>>;

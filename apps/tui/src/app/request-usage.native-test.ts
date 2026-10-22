@@ -19,8 +19,13 @@ import type {
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
-import { selectPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import {
+  selectPresentation,
+  prepareFullPresentation,
+  prepareMinimalPresentation,
+} from "../presentation/select.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+await prepareFullPresentation();
 
 await prepareMinimalPresentation();
 

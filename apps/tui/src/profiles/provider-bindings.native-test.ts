@@ -16,6 +16,8 @@ import {
   type PrivateRuntimeProvider,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 function assertProviderBindingChoiceCommand(commandId: string | undefined): void {
   const base = "profile.authReferences.binding.choose";

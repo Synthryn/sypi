@@ -24,10 +24,12 @@ import {
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import {
+  prepareFullPresentation,
   prepareMinimalPresentation,
   selectPresentation,
   type PresentationMode,
 } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 await prepareMinimalPresentation();
 

@@ -30,7 +30,8 @@ import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/h
 import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
-import { prepareMinimalPresentation } from "../presentation/select.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 for (const presentationMode of ["full", "minimal"] as const) {
   for (const decision of ["allow-once", "deny"] as const) {

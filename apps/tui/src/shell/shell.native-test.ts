@@ -17,6 +17,8 @@ import {
   type RuntimeClientSnapshot,
   type RuntimeTranscriptEntry,
 } from "./shell.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const firstExecution: ExecutionIdentity = {

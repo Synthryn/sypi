@@ -40,6 +40,7 @@ import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
   parsePresentationArguments,
   prepareMinimalPresentation,
+  prepareFullPresentation,
   selectPresentation,
   type PresentationMode,
 } from "./presentation/select.ts";
@@ -652,6 +653,7 @@ export async function runPrivateNativeApplication(
 ): Promise<unknown> {
   const presentationMode = options.presentation ?? "full";
   if (presentationMode === "minimal") await prepareMinimalPresentation();
+  else await prepareFullPresentation();
   const presentation = selectPresentation(presentationMode);
   let runtime: PrivateRuntimeApplication | undefined;
   let socketPath: string;

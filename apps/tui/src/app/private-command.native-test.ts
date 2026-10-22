@@ -22,6 +22,8 @@ import type {
 import type { RuntimeCommandSettingsSummary } from "../../../../packages/runtime/src/sessions/command-execution.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const identity: EventHistoryIdentity = {
   runtimeId: "runtime-command-ui",

@@ -16,6 +16,8 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 const identity: EventHistoryIdentity = {
   runtimeId: "runtime-chat-approval",

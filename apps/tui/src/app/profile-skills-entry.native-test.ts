@@ -10,6 +10,8 @@ import type {
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+await prepareFullPresentation();
 
 void test(
   "workspace profile Skills controls mutate only the visible current editor draft",
