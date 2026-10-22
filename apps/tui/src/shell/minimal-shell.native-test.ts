@@ -4,6 +4,10 @@ import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
+import { createRoot } from "@sytui/react";
+import { createElement, StrictMode } from "react";
+import { TextInputController } from "sytui/ui";
+import { createMinimalComposer } from "../composer/minimal-composer.tsx";
 
 function snapshot(content = "Runtime-owned answer"): RuntimeClientSnapshot {
   const result = replayEventProjection(
@@ -192,3 +196,89 @@ void test(
     }
   },
 );
+
+void test("Minimal React StrictMode remounts release subscriptions and retain controller ownership", async () => {
+  const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
+  const nativeSubscribe = draft.subscribe.bind(draft);
+  let subscriptions = 0;
+  draft.subscribe = (listener) => {
+    subscriptions++;
+    const release = nativeSubscribe(listener);
+    return () => {
+      subscriptions--;
+      release();
+    };
+  };
+  const sent: string[] = [];
+  const composer = createMinimalComposer({
+    controller: draft,
+    submit: () => {
+      sent.push(draft.snapshot.value);
+    },
+    getState: () => ({ disabled: false, status: "idle" }),
+  });
+  try {
+    for (let cycle = 0; cycle < 3; cycle++) {
+      const root = createRoot({ actions: composer.actions });
+      root.render(
+        createElement(StrictMode, null, createElement(composer.Component, { key: "draft" })),
+      );
+      root.flush();
+      assert.equal(subscriptions, 1, "StrictMode leaves exactly one draft subscriber");
+      const renderer = testRender(root.source, {
+        viewport: { columns: 80, rows: 24 },
+        actions: composer.actions,
+      });
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        assert.equal(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Message input" }),
+            )
+          ).ok,
+          true,
+        );
+        assert.equal((await renderer.user.text(`cycle-${cycle}`)).ok, true);
+        root.render(
+          createElement(StrictMode, null, createElement(composer.Component, { key: "draft" })),
+        );
+        root.flush();
+        assert.equal((await renderer.user.idle()).ok, true);
+        assert.equal(draft.snapshot.focused, true, "React commits retain native editor focus");
+        assert.equal(subscriptions, 2, "one React subscriber and one native controller observer");
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          draft.snapshot.value,
+        );
+        assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+        assert.equal(sent.length, cycle + 1, "one native activation sends once");
+        assert.equal(sent[cycle], draft.snapshot.value, "activation reads the current draft");
+      } finally {
+        try {
+          assert.equal(renderer.dispose().ok, true);
+          assert.equal(
+            subscriptions,
+            0,
+            "renderer disposal releases native and React subscriptions",
+          );
+        } finally {
+          root.unmount();
+        }
+      }
+      assert.equal(subscriptions, 0, "unmount releases the React draft subscription");
+      assert.equal(
+        root.actionRegistry.getHandler("message.submit"),
+        undefined,
+        "unmount releases its action lease",
+      );
+    }
+    const staleSubmit = composer.actions["message.submit"];
+    composer.dispose();
+    staleSubmit();
+    assert.equal(sent.length, 3, "disposed callbacks cannot send");
+  } finally {
+    composer.dispose();
+    draft.dispose();
+  }
+});

@@ -1,64 +1,19 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, createControllerSource } from "sytui";
-import {
-  Button,
-  Editor,
-  Stack,
-  Text,
-  createRichTextModel,
-  wrapRichTextLines,
-  type TextInputController,
-} from "sytui/ui";
-
-export interface MultilineComposerOptions {
-  readonly controller: TextInputController;
-  readonly submit: () => void;
-  readonly submitKey?: "enter" | "control-enter";
-  readonly getState: () => {
-    readonly disabled: boolean;
-    readonly status: "idle" | "error";
-    readonly message?: string;
-    readonly submitColors?: { readonly foreground: string; readonly background: string };
-  };
-  readonly height?: number;
-  readonly collapseThreshold?: number;
-}
+import { Button, Editor, Stack, Text } from "sytui/ui";
+import { createComposerState, type MultilineComposerOptions } from "./state.ts";
+export type { MultilineComposerOptions } from "./state.ts";
 
 export function createMultilineComposer(options: MultilineComposerOptions) {
-  const { submitKey = "enter" } = options;
-  if (submitKey !== "enter" && submitKey !== "control-enter") {
-    throw new TypeError("submitKey must be 'enter' or 'control-enter'");
-  }
-  const maximumHeight =
-    options.height === undefined || !Number.isFinite(options.height)
-      ? undefined
-      : Math.max(1, Math.trunc(options.height));
-  const collapseThreshold =
-    options.collapseThreshold === undefined || !Number.isFinite(options.collapseThreshold)
-      ? 2_000
-      : Math.max(1, Math.trunc(options.collapseThreshold));
-  const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  let countedDraft: string | undefined;
-  let characterCount = 0;
-  let expanded = false;
+  const model = createComposerState(options);
   let disposed = false;
 
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision) => {
-      const state = options.getState();
-      const submitHint = submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends";
-      const idleSubmitHint = state.status === "error" ? undefined : submitHint;
-      const draft = options.controller.snapshot.value;
-      if (draft !== countedDraft) {
-        characterCount = 0;
-        const segments = characters.segment(draft)[Symbol.iterator]();
-        while (!segments.next().done) characterCount++;
-        countedDraft = draft;
-      }
-      const largeDraft = characterCount >= collapseThreshold;
-      if (!largeDraft) expanded = false;
+      const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
+        model.read();
       if (largeDraft && !expanded) {
         return (
           <Stack direction="column" gap={0} label="Message draft">
@@ -102,21 +57,6 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
           </Stack>
         );
       }
-      const height =
-        maximumHeight === undefined
-          ? draft.includes("\n")
-            ? 2
-            : 1
-          : Math.min(
-              maximumHeight,
-              Math.max(
-                1,
-                wrapRichTextLines(
-                  createRichTextModel([{ text: draft }]),
-                  Math.max(1, options.controller.snapshot.viewport.width),
-                ).length,
-              ),
-            );
       return (
         <Stack direction="column" gap={0} label="Message draft">
           <Editor
@@ -185,12 +125,12 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
       "message.submit": submit,
       "message.expand": (): void => {
         if (disposed) return;
-        expanded = true;
+        model.expand(true);
         source.invalidate();
       },
       "message.collapse": (): void => {
         if (disposed) return;
-        expanded = false;
+        model.expand(false);
         source.invalidate();
       },
     },

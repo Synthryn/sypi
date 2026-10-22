@@ -1,0 +1,70 @@
+/** @jsxImportSource @sytui/react */
+import { Button, Stack, Text, Transcript, useSyncExternalStore } from "@sytui/react";
+import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { createPresentationStore } from "../presentation/react-store.ts";
+import { createTranscriptState } from "./state.ts";
+
+export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot) {
+  const store = createPresentationStore();
+  const model = createTranscriptState(initial, store.invalidate);
+  function Navigation({ columns, rows }: { readonly columns: number; readonly rows: number }) {
+    useSyncExternalStore(store.subscribe, store.getSnapshot);
+    const { generation, offset, total, last, following, windowSize, entries, message } = model.read(
+      columns,
+      rows,
+    );
+    if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
+    const buttonStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    return (
+      <Stack direction="column" gap={0} className="col overflow-clip">
+        <Stack direction="row" gap={1} className="row">
+          <Button
+            label="Earlier entries"
+            commandId={`transcript.earlier.${generation}`}
+            disabled={offset === 0}
+            style={buttonStyle}
+          >
+            Earlier
+          </Button>
+          <Button
+            label="Later entries"
+            commandId={`transcript.later.${generation}`}
+            disabled={last >= total}
+            style={buttonStyle}
+          >
+            Later
+          </Button>
+          <Button
+            label="Follow live tail"
+            commandId={`transcript.live.${generation}`}
+            disabled={following}
+            style={buttonStyle}
+          >
+            Live
+          </Button>
+        </Stack>
+        <Text tone="muted" text={message} />
+        <Transcript
+          columns={columns}
+          entries={entries}
+          maxMaterialized={windowSize}
+          label="Captured transcript"
+          emptyLabel="No captured messages"
+        />
+      </Stack>
+    );
+  }
+  return {
+    Component: Navigation,
+    subscribe: store.subscribe,
+    get actions() {
+      return model.actions;
+    },
+    revealCapturedEntry: model.revealCapturedEntry,
+    updateSnapshot: model.updateSnapshot,
+    dispose(): void {
+      model.dispose();
+      store.dispose();
+    },
+  };
+}

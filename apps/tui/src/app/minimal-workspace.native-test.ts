@@ -272,3 +272,57 @@ void test(
     }
   },
 );
+
+void test(
+  "Minimal remounts keep sends and targeted stops single and fence retired actions",
+  { timeout: 15_000 },
+  async () => {
+    for (let cycle = 0; cycle < 3; cycle++) {
+      const current = fixture();
+      const { renderer, workspace } = current;
+      let disposed = false;
+      try {
+        await current.click("textbox", "Message input");
+        assert.equal((await renderer.user.text(`mount-${cycle}`)).ok, true);
+        const send = await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "send" }),
+        );
+        assert.ok(send.ok && send.value.command);
+        await current.idle();
+        assert.equal(current.sent.length, 1);
+        const staleSubmit = workspace.actions["message.submit"];
+        await current.click("textbox", "Message input");
+        assert.equal((await renderer.user.text("draft kept on stop")).ok, true);
+        const stopResult = await renderer.user.keyboard({ key: "Escape" });
+        assert.ok(stopResult.ok && stopResult.value.command);
+        await current.idle();
+        assert.deepEqual(current.stops, [[identity, stop.submissionId, execution]]);
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          "draft kept on stop",
+        );
+        const staleStop = workspace.actions["workspace.stop"];
+        current.dispose();
+        disposed = true;
+        assert.ok(send.value.command.targetId !== null && send.value.command.actionId);
+        assert.ok(stopResult.value.command.targetId !== null && stopResult.value.command.actionId);
+        await staleSubmit?.({
+          nodeId: send.value.command.targetId.toString(),
+          actionId: send.value.command.actionId,
+          commandId: send.value.command.commandId,
+          inputRoute: send.value.command.inputRoute,
+        });
+        await staleStop?.({
+          nodeId: stopResult.value.command.targetId.toString(),
+          actionId: stopResult.value.command.actionId,
+          commandId: stopResult.value.command.commandId,
+          inputRoute: stopResult.value.command.inputRoute,
+        });
+        assert.equal(current.sent.length, 1, "retired submit cannot send");
+        assert.equal(current.stops.length, 1, "retired Stop cannot cancel again");
+      } finally {
+        if (!disposed) current.dispose();
+      }
+    }
+  },
+);

@@ -28,6 +28,9 @@ import { selectSidebarModules } from "./sidebar-layout.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
 import { createTranscriptNavigation } from "../transcript/navigation.tsx";
+import { createMinimalComposer } from "../composer/minimal-composer.tsx";
+import { createMinimalTranscriptNavigation } from "../transcript/minimal-navigation.tsx";
+import { createMinimalShell } from "./minimal-shell.tsx";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
   appearanceTextColor,
@@ -133,7 +136,10 @@ export function createRuntimeClientShell(
     }
   });
   let snapshot = initial;
-  const transcript = createTranscriptNavigation(initial);
+  const transcript =
+    presentation === "minimal"
+      ? createMinimalTranscriptNavigation(initial)
+      : createTranscriptNavigation(initial);
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
@@ -161,7 +167,9 @@ export function createRuntimeClientShell(
   let pendingAdmission:
     | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
     | undefined;
-  const composer = createMultilineComposer({
+  const composerFactory =
+    presentation === "minimal" ? createMinimalComposer : createMultilineComposer;
+  const composer = composerFactory({
     controller: draft,
     height: 3,
     ...(submitKey === undefined ? {} : { submitKey }),
@@ -194,460 +202,396 @@ export function createRuntimeClientShell(
     },
   });
 
-  const appSource = createAppSource({
-    initialState: null,
-    render: (_state, context) => {
-      const current = snapshot;
-      const selectedPalette = getPalette();
-      const palette = selectedPalette ?? FULL_PALETTE;
-      const applyPalette = fullBranding || selectedPalette !== undefined;
-      const spacing = palette.spacing;
-      const gap = spacing === "compact" ? 0 : spacing === "comfortable" ? 2 : 1;
-      const textProps = (
-        foreground: string,
-        fallbackClassName: string | undefined,
-        fallbackTone: "default" | "muted" | "accent" | undefined,
-        fullClassName?: string,
-      ): Pick<TextProps, "style" | "className" | "tone"> => {
-        const visibleForeground = appearanceTextColor(foreground, palette.raised, palette.contrast);
-        if (applyPalette) {
-          const className =
-            fullClassName ?? (fallbackClassName?.includes("bold") ? "bold" : undefined);
-          return {
-            style: { paint: { foreground: visibleForeground } },
-            ...(className === undefined ? {} : { className }),
-          };
-        }
-        return {
-          ...(fallbackClassName === undefined ? {} : { className: fallbackClassName }),
-          ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
-        };
-      };
-      const fullSurfaceStyle = (background: string): Pick<PanelProps, "style"> =>
-        applyPalette
-          ? {
-              style: {
-                paint: {
-                  background,
-                  foreground: appearanceTextColor(palette.mist, background, palette.contrast),
-                  border: palette.border,
-                },
-              },
-            }
-          : {};
-      const columns = context?.viewport.columns ?? 80;
-      const rows = context?.viewport.rows ?? 24;
-      const savedSidebar = getSavedSidebar?.();
-      const sidebarState = savedSidebar?.state;
-      const runtimeModule =
-        !getSavedSidebar || sidebarState?.status === "ready"
-          ? selectSidebarModules(
-              sidebarState?.status === "ready" ? sidebarState.value?.modules : undefined,
-            )[0]
-          : undefined;
-      const sidebarNotice =
-        getSavedSidebar && sidebarState?.status !== "ready"
-          ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
-          : undefined;
-      // Markdown wraps at the resolved viewport, not its container, so resolve it at the column width.
-      const fitTranscript = (width: number, height: number) =>
-        resolveViewportTree(transcript.view(width, height), {
-          viewport: { columns: width, rows: Math.max(1, height) },
-        });
-      const sidebarVisible = rows >= 20 && columns >= (spacing === "comfortable" ? 68 : 60);
-      const contentColumns = sidebarVisible ? columns - 20 : columns;
-      const execution = activeExecution(current.projection);
-      const pending = current.projection.waitingApprovals;
-      const firstPending = pending[0];
-      const infoPanelClass = sidebarVisible
-        ? cx("col", "gap-1", "p-1", "bg-raised", "border-border")
-        : columns <= 40
-          ? cx("col", "px-1", "bg-raised", "border-border")
-          : cx("col", "p-1", "bg-raised", "border-border");
-      const composerMessage =
-        pendingAdmission !== undefined
-          ? "Admission uncertain · reconcile"
-          : sending && !admissionObserved
-            ? "Sending message"
-            : current.connection === "disconnected"
-              ? "Disconnected · draft kept"
-              : execution === null
-                ? "No active run"
-                : current.profile.id !== execution.profileId
-                  ? "Select the active run profile to send"
-                  : sendError
-                    ? "Send failed · draft kept"
-                    : undefined;
-      const displayedComposerMessage =
-        composerMessage === undefined
-          ? undefined
-          : displayAppearanceText(composerMessage, palette.textDisplay);
+  function composerMessage(): string | undefined {
+    const execution = activeExecution(snapshot.projection);
+    return pendingAdmission !== undefined
+      ? "Admission uncertain · reconcile"
+      : sending && !admissionObserved
+        ? "Sending message"
+        : snapshot.connection === "disconnected"
+          ? "Disconnected · draft kept"
+          : execution === null
+            ? "No active run"
+            : snapshot.profile.id !== execution.profileId
+              ? "Select the active run profile to send"
+              : sendError
+                ? "Send failed · draft kept"
+                : undefined;
+  }
 
-      const runtimePanel = (
-        <Panel
-          {...fullSurfaceStyle(palette.raised)}
-          className={infoPanelClass}
-          label="runtime context"
-        >
-          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="profile" />
-          <Text
-            {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
-            text={current.profile.label}
-          />
-          <Text
-            {...textProps(palette.muted, "fg-muted", "muted")}
-            text={shortId(current.profile.id)}
-          />
-          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
-          <Text
-            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-            text={execution ? shortId(execution.runId) : "none"}
-          />
-          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
-          <Text
-            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-            text={execution ? shortId(execution.generation) : "none"}
-          />
-        </Panel>
-      );
-      const detailsButton = (
-        <Button
-          id={contextDetailsInvoker}
-          label="Runtime context details"
-          commandId="session.context.details"
-          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
-        />
-      );
-      const contextModule = runtimeModule?.effectiveVisible ? (
-        runtimeModule.preference.expanded && !contextDetailsOpen ? (
-          runtimePanel
-        ) : (
-          <Panel label="Runtime context">{detailsButton}</Panel>
+  const minimal =
+    "Component" in composer && "Component" in transcript
+      ? createMinimalShell(
+          () => {
+            const selectedPalette = getPalette();
+            const execution = activeExecution(snapshot.projection);
+            const sidebarState = getSavedSidebar?.()?.state;
+            return {
+              snapshot,
+              palette: selectedPalette ?? FULL_PALETTE,
+              applyPalette: fullBranding || selectedPalette !== undefined,
+              sidebarNotice:
+                getSavedSidebar && sidebarState?.status !== "ready"
+                  ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
+                  : undefined,
+              composerMessage: composerMessage(),
+              contextDetailsOpen,
+              profileId: shortId(snapshot.profile.id),
+              runId: execution ? shortId(execution.runId) : "none",
+              generation: execution ? shortId(execution.generation) : "none",
+            };
+          },
+          composer.Component,
+          transcript.Component,
+          contextDetailsInvoker,
         )
-      ) : null;
-      const detailsDialog = (
-        <Dialog
-          open={contextDetailsOpen}
-          label="Runtime context details"
-          title="Runtime context details"
-          columns={columns}
-          invokerId={contextDetailsInvoker}
-          closeCommandId="session.context.close"
-          closeOnEscape={true}
-        >
-          {runtimePanel}
-          <Button label="Close runtime context details" commandId="session.context.close" />
-        </Dialog>
-      );
-      const approvalsPanel = (
-        <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
-          <Text
-            {...textProps(
-              pending.length === 0 ? palette.muted : palette.indigo,
-              undefined,
-              pending.length === 0 ? "muted" : "accent",
-            )}
-            text={pending.length === 0 ? "No pending approvals" : `${pending.length} pending`}
-          />
-          {firstPending ? (
-            <Text
-              {...textProps(palette.indigo, undefined, "accent")}
-              text={
-                columns <= 40
-                  ? firstPending.approvalId
-                  : displayAppearanceText(
-                      `${firstPending.approvalId} · ${firstPending.execution.runId}`,
-                      palette.textDisplay,
-                    )
-              }
-            />
-          ) : null}
-          {firstPending && columns <= 40 ? (
-            <Text
-              {...textProps(palette.indigo, undefined, "accent")}
-              text={`run ${firstPending.execution.runId}`}
-            />
-          ) : null}
-          {pending.length > 1 ? (
-            <Text
-              {...textProps(palette.muted, undefined, "muted")}
-              text={`+${pending.length - 1} more`}
-            />
-          ) : null}
-          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
-        </Panel>
-      );
+      : undefined;
 
-      const queueRows =
-        current.queue?.rows.filter(
-          (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
-        ) ?? [];
-      const queueHeight = current.queue
-        ? Math.min(
-            Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
-            4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
-          )
-        : 0;
-      const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
-      const queueContentRows =
-        2 +
-        (current.queue?.paused ? 1 : 0) +
-        (columns < 60 ? 1 : 0) +
-        (queueError ? 1 : 0) +
-        (queueRows.some((row) => row.state === "running") ? 1 : 0) +
-        (columns >= 60 || queueExpanded
-          ? queueRows.reduce(
-              (total, row) =>
-                total + 1 + (row.state !== "running" ? 1 : 0) + (row.state === "suspended" ? 1 : 0),
-              0,
-            )
-          : 0);
-      queueScroll = queueScroll.resize(queueContentRows, queueHeight);
-      const queuePanel = current.queue ? (
-        <Stack
-          direction="column"
-          gap={0}
-          style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
-        >
-          <ScrollArea
-            label="queue items"
-            className="col grow min-h-0 min-w-0 w-full"
-            scrollbar={queueScroll}
-            scrollCommandId="queue.scroll"
-          >
-            <Text
-              style={queueLine}
-              text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
-            />
-            <Text
-              style={queueLine}
-              text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
-            />
-            {current.queue.paused ? (
-              <Button
-                style={queueLine}
-                label="Resume queue"
-                commandId="queue.continue"
-                disabled={!mutateQueue || current.connection !== "connected"}
-              />
-            ) : null}
-            {columns < 60 ? (
-              <Button
-                style={queueLine}
-                label={queueExpanded ? "Collapse queue" : "Expand queue"}
-                commandId="queue.expand"
-              />
-            ) : null}
-            {queueError ? <Text style={queueLine} text={queueError} /> : null}
-            {queueRows.some((row) => row.state === "running") ? (
-              <Button
-                style={queueLine}
-                label="Stop and continue queue"
-                commandId="workspace.stop-continue-pointer"
-                disabled={!mutateQueue || current.connection !== "connected"}
-              />
-            ) : null}
-            {columns >= 60 || queueExpanded
-              ? queueRows.map((row, index) => {
-                  const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
-                  return (
-                    <Stack direction="column" gap={0}>
-                      <Text
-                        style={queueLine}
-                        text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
-                      />
-                      {row.state !== "running" ? (
-                        <Button
-                          style={queueLine}
-                          label={`Remove ${index + 1}`}
-                          commandId={`queue.remove.${key}`}
-                          disabled={!mutateQueue || current.connection !== "connected"}
-                        />
-                      ) : null}
-                      {row.state === "suspended" ? (
-                        <Button
-                          style={queueLine}
-                          label={`Resume ${index + 1}`}
-                          commandId={`queue.resume.${key}`}
-                          disabled={!mutateQueue || current.connection !== "connected"}
-                        />
-                      ) : null}
-                    </Stack>
-                  );
-                })
-              : null}
-          </ScrollArea>
-        </Stack>
-      ) : null;
-      if (presentation === "minimal") {
-        return (
-          <Stack
-            {...fullSurfaceStyle(palette.canvas)}
-            className="col h-full overflow-clip"
-            direction="column"
-            label="Minimal session"
-          >
-            <Text
-              {...textProps(palette.muted, "fg-muted", "muted")}
-              text={displayAppearanceText(
-                `${current.connection} · ${current.profile.label}${pending.length ? ` · ${pending.length} approvals` : ""}`,
-                palette.textDisplay,
-              )}
-            />
-            {sidebarNotice ? <Text text={sidebarNotice} /> : null}
-            {detailsButton}
-            <Panel
-              {...fullSurfaceStyle(palette.canvas)}
-              className="col grow overflow-clip"
-              label="conversation"
-            >
-              {fitTranscript(
-                columns,
-                Math.max(0, rows - (rows <= 18 ? 7 : 10) - queueHeight - (sidebarNotice ? 1 : 0)),
-              )}
-            </Panel>
-            {queuePanel}
-            <Panel
-              {...fullSurfaceStyle(palette.surface)}
-              className="col gap-1 bg-surface border-border"
-              label="message composer"
-            >
-              {composer.source.render(composer.source.getSnapshot(), context)}
-              {displayedComposerMessage === undefined ? null : (
-                <Text
-                  {...textProps(palette.coral, undefined, "muted")}
-                  text={displayedComposerMessage}
-                />
-              )}
-            </Panel>
-            {detailsDialog}
-          </Stack>
-        );
-      }
-
-      const compactContent = !sidebarVisible && rows < 28;
-      const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
-      // Short terminals trade the redundant empty approvals summary for readable conversation space.
-      const transcriptRows = compactContent
-        ? Math.max(
-            0,
-            rows -
-              2 -
-              (rows <= 18 && pending.length === 0 ? 1 : 3) -
-              (rows <= 18 ? 5 : 8) -
-              queueHeight,
-          )
-        : Math.max(0, rows - (sidebarVisible ? 10 : 20) - queueHeight);
-
-      return (
-        <AppShell
-          {...(applyPalette
+  const appSource =
+    minimal?.source ??
+    createAppSource({
+      initialState: null,
+      render: (_state, context) => {
+        if (!("source" in composer) || !("view" in transcript)) {
+          throw new Error("Full shell requires its legacy composer and transcript views");
+        }
+        const current = snapshot;
+        const selectedPalette = getPalette();
+        const palette = selectedPalette ?? FULL_PALETTE;
+        const applyPalette = fullBranding || selectedPalette !== undefined;
+        const spacing = palette.spacing;
+        const gap = spacing === "compact" ? 0 : spacing === "comfortable" ? 2 : 1;
+        const textProps = (
+          foreground: string,
+          fallbackClassName: string | undefined,
+          fallbackTone: "default" | "muted" | "accent" | undefined,
+          fullClassName?: string,
+        ): Pick<TextProps, "style" | "className" | "tone"> => {
+          const visibleForeground = appearanceTextColor(
+            foreground,
+            palette.raised,
+            palette.contrast,
+          );
+          if (applyPalette) {
+            const className =
+              fullClassName ?? (fallbackClassName?.includes("bold") ? "bold" : undefined);
+            return {
+              style: { paint: { foreground: visibleForeground } },
+              ...(className === undefined ? {} : { className }),
+            };
+          }
+          return {
+            ...(fallbackClassName === undefined ? {} : { className: fallbackClassName }),
+            ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
+          };
+        };
+        const fullSurfaceStyle = (background: string): Pick<PanelProps, "style"> =>
+          applyPalette
             ? {
                 style: {
                   paint: {
-                    background: palette.canvas,
-                    foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
+                    background,
+                    foreground: appearanceTextColor(palette.mist, background, palette.contrast),
+                    border: palette.border,
                   },
                 },
               }
-            : {})}
-          className={cx(
-            "col",
-            compactContent || gap === 0 ? undefined : `gap-${gap}`,
-            "h-full",
-            "bg-canvas",
-          )}
-          columns={columns}
-          rows={rows}
-          label="SyPi runtime client"
-          sidebarLabel="session details"
-          sidebarOpen={false}
-          sidebarWidth={20}
-          sidebarNarrowMode="drawer"
-          contentLabel="runtime session content"
-          statusBar={
-            <StatusBar
-              {...(applyPalette
-                ? {
-                    style: { paint: { background: palette.surface } },
-                    partStyles: {
-                      item: {
-                        style: {
-                          paint: {
-                            foreground: appearanceTextColor(
-                              palette.muted,
-                              palette.surface,
-                              palette.contrast,
-                            ),
-                          },
-                        },
-                      },
-                      value: {
-                        style: {
-                          paint: {
-                            foreground: appearanceTextColor(
-                              palette.mist,
-                              palette.surface,
-                              palette.contrast,
-                            ),
-                          },
-                        },
-                      },
-                    },
-                  }
-                : {})}
-              columns={columns}
-              label="runtime status"
-              items={[
-                {
-                  id: "connection",
-                  label: "runtime",
-                  value: current.connection,
-                  ...(!applyPalette
-                    ? { tone: current.connection === "connected" ? "success" : "danger" }
-                    : {}),
-                  required: true,
-                },
-                {
-                  id: "profile",
-                  label: "profile",
-                  value: current.profile.label,
-                  ...(!applyPalette ? { tone: "accent" as const } : {}),
-                },
-                {
-                  id: "run",
-                  label: "run",
-                  value: execution ? shortId(execution.runId) : "none",
-                  ...(!applyPalette ? { tone: "muted" as const } : {}),
-                },
-              ]}
+            : {};
+        const columns = context?.viewport.columns ?? 80;
+        const rows = context?.viewport.rows ?? 24;
+        const savedSidebar = getSavedSidebar?.();
+        const sidebarState = savedSidebar?.state;
+        const runtimeModule =
+          !getSavedSidebar || sidebarState?.status === "ready"
+            ? selectSidebarModules(
+                sidebarState?.status === "ready" ? sidebarState.value?.modules : undefined,
+              )[0]
+            : undefined;
+        const sidebarNotice =
+          getSavedSidebar && sidebarState?.status !== "ready"
+            ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
+            : undefined;
+        // Markdown wraps at the resolved viewport, not its container, so resolve it at the column width.
+        const fitTranscript = (width: number, height: number) =>
+          resolveViewportTree(transcript.view(width, height), {
+            viewport: { columns: width, rows: Math.max(1, height) },
+          });
+        const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
+        const contentColumns = sidebarVisible ? columns - 20 : columns;
+        const execution = activeExecution(current.projection);
+        const pending = current.projection.waitingApprovals;
+        const firstPending = pending[0];
+        const infoPanelClass = sidebarVisible
+          ? cx("col", "gap-1", "p-1", "bg-raised", "border-border")
+          : columns <= 40
+            ? cx("col", "px-1", "bg-raised", "border-border")
+            : cx("col", "p-1", "bg-raised", "border-border");
+        const message = composerMessage();
+
+        const displayedComposerMessage =
+          message === undefined ? undefined : displayAppearanceText(message, palette.textDisplay);
+
+        const runtimePanel = (
+          <Panel
+            {...fullSurfaceStyle(palette.raised)}
+            className={infoPanelClass}
+            label="runtime context"
+          >
+            <Text {...textProps(palette.muted, "fg-muted", "muted")} text="profile" />
+            <Text
+              {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
+              text={current.profile.label}
             />
-          }
-          statusBarLabel="session status"
-        >
-          <Stack direction="row" className="row grow h-full overflow-clip">
-            {sidebarVisible && runtimeModule?.preference.side !== "right" ? (
-              <Stack direction="column" style={{ layout: { width: { kind: "cells", value: 20 } } }}>
-                {contextModule}
-                {approvalsPanel}
-              </Stack>
-            ) : null}
-            <Stack
-              className={cx(
-                "col",
-                "grow",
-                compactContent || gap === 0 ? undefined : `gap-${gap}`,
-                "h-full",
-                "overflow-clip",
+            <Text
+              {...textProps(palette.muted, "fg-muted", "muted")}
+              text={shortId(current.profile.id)}
+            />
+            <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
+            <Text
+              {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
+              text={execution ? shortId(execution.runId) : "none"}
+            />
+            <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
+            <Text
+              {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
+              text={execution ? shortId(execution.generation) : "none"}
+            />
+          </Panel>
+        );
+        const detailsButton = (
+          <Button
+            id={contextDetailsInvoker}
+            label="Runtime context details"
+            commandId="session.context.details"
+            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          />
+        );
+        const contextModule = runtimeModule?.effectiveVisible ? (
+          runtimeModule.preference.expanded && !contextDetailsOpen ? (
+            runtimePanel
+          ) : (
+            <Panel label="Runtime context">{detailsButton}</Panel>
+          )
+        ) : null;
+        const detailsDialog = (
+          <Dialog
+            open={contextDetailsOpen}
+            label="Runtime context details"
+            title="Runtime context details"
+            columns={columns}
+            invokerId={contextDetailsInvoker}
+            closeCommandId="session.context.close"
+            closeOnEscape={true}
+          >
+            {runtimePanel}
+            <Button label="Close runtime context details" commandId="session.context.close" />
+          </Dialog>
+        );
+        const approvalsPanel = (
+          <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
+            <Text
+              {...textProps(
+                pending.length === 0 ? palette.muted : palette.indigo,
+                undefined,
+                pending.length === 0 ? "muted" : "accent",
               )}
-              direction="column"
-              gap={compactContent ? 0 : gap}
-            >
-              {sidebarNotice ? <Text text={sidebarNotice} /> : null}
-              {compactContent ? (
-                <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
-                  {detailsButton}
-                  {rows > 18 || pending.length > 0 ? (
+              text={pending.length === 0 ? "No pending approvals" : `${pending.length} pending`}
+            />
+            {firstPending ? (
+              <Text
+                {...textProps(palette.indigo, undefined, "accent")}
+                text={
+                  columns <= 40
+                    ? firstPending.approvalId
+                    : displayAppearanceText(
+                        `${firstPending.approvalId} · ${firstPending.execution.runId}`,
+                        palette.textDisplay,
+                      )
+                }
+              />
+            ) : null}
+            {firstPending && columns <= 40 ? (
+              <Text
+                {...textProps(palette.indigo, undefined, "accent")}
+                text={`run ${firstPending.execution.runId}`}
+              />
+            ) : null}
+            {pending.length > 1 ? (
+              <Text
+                {...textProps(palette.muted, undefined, "muted")}
+                text={`+${pending.length - 1} more`}
+              />
+            ) : null}
+            <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
+          </Panel>
+        );
+
+        const queueRows = current.queue?.rows.filter(
+          (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
+        ) ?? [];
+        const queueHeight = current.queue ? Math.min(
+          Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
+          4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
+        ) : 0;
+        const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+        const queueContentRows = 2 + (current.queue?.paused ? 1 : 0) +
+          (columns < 60 ? 1 : 0) + (queueError ? 1 : 0) +
+          (queueRows.some((row) => row.state === "running") ? 1 : 0) +
+          (columns >= 60 || queueExpanded ? queueRows.reduce(
+            (total, row) => total + 1 + (row.state !== "running" ? 1 : 0) +
+              (row.state === "suspended" ? 1 : 0), 0,
+          ) : 0);
+        queueScroll = queueScroll.resize(queueContentRows, queueHeight);
+        const queuePanel = current.queue ? (
+          <Stack direction="column" gap={0} style={{ layout: { height: { kind: "cells", value: queueHeight } } }}>
+            <ScrollArea label="queue items" className="col grow min-h-0 min-w-0 w-full"
+              scrollbar={queueScroll} scrollCommandId="queue.scroll">
+              <Text style={queueLine} text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`} />
+              <Text style={queueLine} text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`} />
+              {current.queue.paused ? <Button style={queueLine} label="Resume queue" commandId="queue.continue"
+                disabled={!mutateQueue || current.connection !== "connected"} /> : null}
+              {columns < 60 ? <Button style={queueLine} label={queueExpanded ? "Collapse queue" : "Expand queue"} commandId="queue.expand" /> : null}
+              {queueError ? <Text style={queueLine} text={queueError} /> : null}
+              {queueRows.some((row) => row.state === "running") ? <Button style={queueLine}
+                label="Stop and continue queue" commandId="workspace.stop-continue-pointer"
+                disabled={!mutateQueue || current.connection !== "connected"} /> : null}
+              {columns >= 60 || queueExpanded ? queueRows.map((row, index) => {
+                const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
+                return <Stack direction="column" gap={0}>
+                  <Text style={queueLine} text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`} />
+                  {row.state !== "running" ? <Button style={queueLine} label={`Remove ${index + 1}`}
+                    commandId={`queue.remove.${key}`} disabled={!mutateQueue || current.connection !== "connected"} /> : null}
+                  {row.state === "suspended" ? <Button style={queueLine} label={`Resume ${index + 1}`}
+                    commandId={`queue.resume.${key}`} disabled={!mutateQueue || current.connection !== "connected"} /> : null}
+                </Stack>;
+              }) : null}
+            </ScrollArea>
+          </Stack>
+        ) : null;
+        const compactContent = !sidebarVisible && rows < 28;
+        const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
+        // Short terminals trade the redundant empty approvals summary for readable conversation space.
+        const transcriptRows = compactContent
+          ? Math.max(0, rows - 2 - (rows <= 18 && pending.length === 0 ? 1 : 3) -
+              (rows <= 18 ? 5 : 8) - queueHeight)
+          : Math.max(0, rows - (sidebarVisible ? 10 : 20) - queueHeight);
+
+        return (
+          <AppShell
+            {...(applyPalette
+              ? {
+                  style: {
+                    paint: {
+                      background: palette.canvas,
+                      foreground: appearanceTextColor(
+                        palette.mist,
+                        palette.canvas,
+                        palette.contrast,
+                      ),
+                    },
+                  },
+                }
+              : {})}
+            className={cx(
+              "col",
+              compactContent || gap === 0 ? undefined : `gap-${gap}`,
+              "h-full",
+              "bg-canvas",
+            )}
+            columns={columns}
+            rows={rows}
+            label="SyPi runtime client"
+            sidebarLabel="session details"
+            sidebarOpen={false}
+            sidebarWidth={20}
+            sidebarNarrowMode="drawer"
+            contentLabel="runtime session content"
+            statusBar={
+              <StatusBar
+                {...(applyPalette
+                  ? {
+                      style: { paint: { background: palette.surface } },
+                      partStyles: {
+                        item: {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.muted,
+                                palette.surface,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        },
+                        value: {
+                          style: {
+                            paint: {
+                              foreground: appearanceTextColor(
+                                palette.mist,
+                                palette.surface,
+                                palette.contrast,
+                              ),
+                            },
+                          },
+                        },
+                      },
+                    }
+                  : {})}
+                columns={columns}
+                label="runtime status"
+                items={[
+                  {
+                    id: "connection",
+                    label: "runtime",
+                    value: current.connection,
+                    ...(!applyPalette
+                      ? { tone: current.connection === "connected" ? "success" : "danger" }
+                      : {}),
+                    required: true,
+                  },
+                  {
+                    id: "profile",
+                    label: "profile",
+                    value: current.profile.label,
+                    ...(!applyPalette ? { tone: "accent" as const } : {}),
+                  },
+                  {
+                    id: "run",
+                    label: "run",
+                    value: execution ? shortId(execution.runId) : "none",
+                    ...(!applyPalette ? { tone: "muted" as const } : {}),
+                  },
+                ]}
+              />
+            }
+            statusBarLabel="session status"
+          >
+            <Stack direction="row" className="row grow h-full overflow-clip">
+              {sidebarVisible && runtimeModule?.preference.side !== "right" ? (
+                <Stack
+                  direction="column"
+                  style={{ layout: { width: { kind: "cells", value: 20 } } }}
+                >
+                  {contextModule}
+                  {approvalsPanel}
+                </Stack>
+              ) : null}
+              <Stack
+                className={cx(
+                  "col",
+                  "grow",
+                  compactContent || gap === 0 ? undefined : `gap-${gap}`,
+                  "h-full",
+                  "overflow-clip",
+                )}
+                direction="column"
+                gap={compactContent ? 0 : gap}
+              >
+                {sidebarNotice ? <Text text={sidebarNotice} /> : null}
+                {compactContent ? (
+                  <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
+                    {detailsButton}
+                    {rows > 18 || pending.length > 0 ? (
                     <Panel label="approvals">
                       <Text
                         style={compactLineStyle}
@@ -659,65 +603,74 @@ export function createRuntimeClientShell(
                         )}
                       />
                     </Panel>
-                  ) : null}
-                </Stack>
-              ) : !sidebarVisible ? (
-                <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
-                  {detailsButton}
+                    ) : null}
+                  </Stack>
+                ) : !sidebarVisible ? (
+                  <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
+                    {detailsButton}
+                    {approvalsPanel}
+                  </Stack>
+                ) : null}
+                <Panel
+                  {...fullSurfaceStyle(palette.surface)}
+                  className={cx(
+                    "col",
+                    compactContent ? undefined : "gap-1",
+                    compactContent ? undefined : "py-1",
+                    "bg-surface",
+                    "border-border",
+                    "grow",
+                    "overflow-clip",
+                  )}
+                  label="conversation"
+                >
+                  {fitTranscript(contentColumns, transcriptRows)}
+                </Panel>
+                {queuePanel}
+                <Panel
+                  {...fullSurfaceStyle(palette.surface)}
+                  className={cx(
+                    "col",
+                    compactContent ? undefined : "gap-1",
+                    compactContent ? undefined : "py-1",
+                    "bg-surface",
+                    "border-border",
+                  )}
+                  label="message composer"
+                >
+                  {composer.source.render(composer.source.getSnapshot(), context)}
+                  {displayedComposerMessage === undefined ? null : (
+                    <Text
+                      {...textProps(palette.coral, undefined, "muted")}
+                      text={displayedComposerMessage}
+                    />
+                  )}
+                </Panel>
+              </Stack>
+              {sidebarVisible && runtimeModule?.preference.side === "right" ? (
+                <Stack
+                  direction="column"
+                  style={{ layout: { width: { kind: "cells", value: 20 } } }}
+                >
+                  {contextModule}
                   {approvalsPanel}
                 </Stack>
               ) : null}
-              <Panel
-                {...fullSurfaceStyle(palette.surface)}
-                className={cx(
-                  "col",
-                  compactContent ? undefined : "gap-1",
-                  compactContent ? undefined : "py-1",
-                  "bg-surface",
-                  "border-border",
-                  "grow",
-                  "overflow-clip",
-                )}
-                label="conversation"
-              >
-                {fitTranscript(contentColumns, transcriptRows)}
-              </Panel>
-              {queuePanel}
-              <Panel
-                {...fullSurfaceStyle(palette.surface)}
-                className={cx(
-                  "col",
-                  compactContent ? undefined : "gap-1",
-                  compactContent ? undefined : "py-1",
-                  "bg-surface",
-                  "border-border",
-                )}
-                label="message composer"
-              >
-                {composer.source.render(composer.source.getSnapshot(), context)}
-                {displayedComposerMessage === undefined ? null : (
-                  <Text
-                    {...textProps(palette.coral, undefined, "muted")}
-                    text={displayedComposerMessage}
-                  />
-                )}
-              </Panel>
             </Stack>
-            {sidebarVisible && runtimeModule?.preference.side === "right" ? (
-              <Stack direction="column" style={{ layout: { width: { kind: "cells", value: 20 } } }}>
-                {contextModule}
-                {approvalsPanel}
-              </Stack>
-            ) : null}
-          </Stack>
-          {detailsDialog}
-        </AppShell>
-      );
-    },
-  });
+            {detailsDialog}
+          </AppShell>
+        );
+      },
+    });
   const source = createControllerSource({ controllers: { draft }, source: appSource });
-  const unsubscribeTranscript = transcript.source.subscribe(() => source.invalidate());
-  const unsubscribeComposer = composer.source.subscribe(() => source.invalidate());
+  const unsubscribeTranscript =
+    "subscribe" in transcript
+      ? transcript.subscribe(() => source.invalidate())
+      : transcript.source.subscribe(() => source.invalidate());
+  const unsubscribeComposer =
+    "subscribe" in composer
+      ? composer.subscribe(() => source.invalidate())
+      : composer.source.subscribe(() => source.invalidate());
 
   const submit = (): void => {
     if (disposed || sending || pendingAdmission !== undefined) return;
@@ -955,6 +908,7 @@ export function createRuntimeClientShell(
       unsubscribeTranscript();
       transcript.dispose();
       source.dispose();
+      minimal?.dispose();
       draft.dispose();
     },
   };
