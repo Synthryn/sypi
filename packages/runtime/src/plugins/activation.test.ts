@@ -20,6 +20,7 @@ import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manife
 import { activateLocalGraph, type LocalActivationInput } from "./activation.ts";
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
 import { ARCHIVE_LIMITS } from "./installer.ts";
+import { PluginGenerationRegistry, type GenerationBinding } from "./generations.ts";
 
 const writable = (path: string) => {
   if (!lstatSync(path).isDirectory()) return;
@@ -229,6 +230,79 @@ it("activation requires approval bound to the reviewed digest and permissions", 
     await expect(activateLocalGraph(f.store, mismatch)).rejects.toThrow("manifest differs");
     expect(f.store.currentGraphRevisionForAdmission()).toEqual(allowed.graph);
     expect(changed.packages[0]?.review.manifest).toEqual(f.manifest);
+  } finally {
+    f.cleanup();
+  }
+});
+
+it("old invocation retains generation while new admission selects its replacement", async () => {
+  const f = fixture();
+  try {
+    const registry = new PluginGenerationRegistry();
+    const config = { mode: "original" };
+    const bindings = (graph: GraphRevision): GenerationBinding[] => {
+      const selected = graph.packages[0];
+      if (!selected) throw new Error("Expected a selected package");
+      return [
+        {
+          instance: {
+            runtimeId: "runtime",
+            instanceId: graph.revision,
+            generation: graph.revision,
+            profileId: "profile",
+            configRevision: config.mode,
+            stateNamespace: `${config.mode}-state`,
+            package: {
+              ...f.manifest.identity,
+              version: { major: 1, minor: 0, patch: 0 },
+              digest: selected.review.sha256,
+            },
+          },
+          handlers: [{ id: "command", inputContract: config.mode, outputContract: "result-v1" }],
+          config,
+        },
+      ];
+    };
+    const first = await activateLocalGraph(f.store, {
+      ...f.input(),
+      generations: { registry, bindings },
+    });
+    const invocation = registry.acquire(first.graph.revision, "invocation");
+    config.mode = "replacement";
+    writeFileSync(join(f.workspaceDirectory, "replacement"), "replacement implementation");
+    const nextInput = f.input(f.pack(["plugin-manifest.json", "replacement"]));
+    const second = await activateLocalGraph(f.store, {
+      ...nextInput,
+      generations: { registry, bindings },
+      ready: async (graph) => {
+        expect(registry.current().graph.revision).toBe(first.graph.revision);
+        await nextInput.ready(graph);
+      },
+    });
+    const admission = registry.acquire(registry.current().graph.revision, "invocation");
+    expect(admission.generation.graph.revision).toBe(second.graph.revision);
+    expect(admission.generation.bindings[0]?.instance.package.digest).not.toBe(
+      invocation.generation.bindings[0]?.instance.package.digest,
+    );
+    expect(admission.generation.bindings[0]?.instance.stateNamespace).toBe("replacement-state");
+    expect(admission.generation.bindings[0]?.config).toEqual({ mode: "replacement" });
+    const callback = registry.acquire(invocation.generation.graph.revision, "callback");
+    expect(callback.generation).toEqual(invocation.generation);
+    expect(callback.generation.bindings[0]).toMatchObject({
+      instance: {
+        generation: first.graph.revision,
+        stateNamespace: "original-state",
+        configRevision: "original",
+        package: { digest: first.graph.packages[0]?.review.sha256 },
+      },
+      handlers: [{ id: "command", inputContract: "original", outputContract: "result-v1" }],
+      config: { mode: "original" },
+    });
+    expect(() => registry.retire(first.graph.revision)).toThrow("not drained");
+    callback.release();
+    invocation.release();
+    expect(registry.retire(first.graph.revision).status).toBe("retired");
+    admission.release();
   } finally {
     f.cleanup();
   }

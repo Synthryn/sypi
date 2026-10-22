@@ -3,6 +3,7 @@ import type { PluginManifestIdentity } from "../../../protocol/src/schemas/plugi
 import { validatePluginManifestGraph, type PluginManifestQualificationInput } from "./manifest.ts";
 import { stageLocalArtifact } from "./installer.ts";
 import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./install-receipts.ts";
+import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
 
 export interface LocalActivationInput {
   readonly packages: readonly {
@@ -14,6 +15,11 @@ export interface LocalActivationInput {
   readonly qualification: PluginManifestQualificationInput;
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
   readonly ready: (graph: GraphRevision) => Promise<void>;
+  /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
+  readonly generations?: {
+    readonly registry: PluginGenerationRegistry;
+    readonly bindings: (graph: GraphRevision) => readonly GenerationBinding[];
+  };
 }
 /** Selection changes apply only to new admissions; admitted graph snapshots are never mutated. */
 export async function activateLocalGraph(
@@ -46,8 +52,12 @@ export async function activateLocalGraph(
     })),
   };
   const transactionId = store.prepare(base, graph);
+  const generations = input.generations;
   // Readiness may retain its own graph, but may not mutate what will be committed.
   await input.ready(structuredClone(graph));
   for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-  return { transactionId, graph: store.commit(transactionId) };
+  if (!generations) return { transactionId, graph: store.commit(transactionId) };
+  const bindings = generations.bindings(structuredClone(graph));
+  const selected = generations.registry.commit(graph, bindings, () => store.commit(transactionId));
+  return { transactionId, graph: selected.graph };
 }
