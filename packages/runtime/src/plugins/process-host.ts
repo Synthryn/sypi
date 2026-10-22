@@ -348,6 +348,7 @@ export class ProcessPluginHost {
         invocationId,
         Math.floor(performance.now()),
         occurrenceId,
+        65536 - this.pendingNormalBytes,
       );
     } catch (error) {
       if (occurrenceId) this.input.effects?.close(occurrenceId);

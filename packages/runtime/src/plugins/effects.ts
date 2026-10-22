@@ -104,7 +104,6 @@ export type EffectSettlementSink = (
 /** Connection-owned, bounded, non-replayable authority; never exported through the SDK. */
 export class PluginEffectLedger {
   private readonly occurrences = new Map<string, Occurrence>();
-  private readonly incarnation = randomUUID();
   private readonly authority: EffectAuthority;
   private readonly backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>;
   private readonly now: () => number;
@@ -132,7 +131,8 @@ export class PluginEffectLedger {
       (input.permissionMode === "inherit-profile" && input.requestedCapabilities.length)
     )
       throw new EffectRefusal("occurrence-conflict");
-    const id = `${this.incarnation}:${randomUUID()}`;
+    // One fresh UUID fits the minimum negotiated 64-byte identifier bound.
+    const id = randomUUID();
     this.occurrences.set(id, { input: structuredClone(input), actions: new Map(), closed: false });
     return id;
   }

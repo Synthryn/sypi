@@ -400,6 +400,7 @@ export class PluginHostStateModel {
     method: M,
     params: PluginHostMethodMap[M]["params"],
     deadline: number,
+    outputCapacity = this.limits.frameBytes,
   ): PluginHostRequest {
     if (this.transportClosed) refuse("transport closed");
     const request = { jsonrpc: "2.0", id: this.id(), method, params } as PluginHostRequest;
@@ -408,6 +409,8 @@ export class PluginHostStateModel {
       limits: this.limits,
       ...this.decodeContext,
     });
+    if (bytes.length > outputCapacity)
+      refuse("plugin output backpressure exceeded normal capacity");
     const allocation = this.allocation(`request:${request.id}`);
     this.ledger.allocate(
       this.instance.instanceId,
@@ -542,6 +545,7 @@ export class PluginHostStateModel {
     if (!this.initializationWaiters.delete(waiter)) refuse("unknown initialization waiter");
     this.ledger.unreference(this.instance.instanceId);
   }
+  /** Check current transport output capacity before retaining invocation references or waiters. */
   invoke(
     invocationId: string,
     scope: PluginHostScope,
@@ -552,6 +556,7 @@ export class PluginHostStateModel {
     waiter: string,
     now: number,
     occurrenceId?: string,
+    outputCapacity = this.limits.frameBytes,
   ): PluginHostRequest {
     this.clock(now);
     if (
@@ -608,6 +613,7 @@ export class PluginHostStateModel {
           ...(occurrenceId ? { occurrenceId } : {}),
         },
         now + remainingMs,
+        outputCapacity,
       );
     } catch (cause) {
       this.ledger.releaseAllocation(this.instance.instanceId, historyAllocation);

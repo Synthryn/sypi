@@ -176,6 +176,22 @@ it("wire saturation refuses atomically and capacity recovers", async () => {
   });
 }, 5000);
 
+it("byte saturation refuses without stranding admission and the permitted invocation completes", async () => {
+  await peers(async (start) => {
+    const host = await start("echo");
+    const input = Array.from({ length: 50 }, () => "x".repeat(1024));
+    const permitted = host.invoke("permitted", scope, handler, input);
+    expect(() => host.invoke("refused-bytes", scope, handler, input)).toThrow("backpressure");
+    expect(await permitted).toEqual({ status: "completed", output: input });
+    // Reusing the refused identity proves no invocation or waiter survived refusal.
+    expect(await host.invoke("refused-bytes", scope, handler, "recovered")).toEqual({
+      status: "completed",
+      output: "recovered",
+    });
+    expect((await host.shutdown()).cleanup.status).toBe("complete");
+  });
+}, 5000);
+
 it("construction failure releases shared admission", async () => {
   await peers(async (start) => {
     for (let attempt = 0; attempt < 5; attempt++)
@@ -238,7 +254,7 @@ it("wall-clock reversal does not corrupt invocation or failure handling", async 
   });
 }, 5000);
 
-it("bidirectional effects complete during an invocation with reserved cancellation capacity", async () => {
+it("bidirectional effects complete with 64-byte identifiers and reserved cancellation capacity", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-duplex-"));
   const submitted: string[] = [];
   let waiting = 0;
@@ -275,7 +291,7 @@ it("bidirectional effects complete during an invocation with reserved cancellati
     send({jsonrpc:"2.0",id:"p:handshake",method:"host.handshake",params:{
       protocols:[{major:1,minor:1}],applicationVersion:{major:0,minor:1,patch:0},
       package:pkg,requiredFeatures:["host.supervision.v1","host.effects.v1"],
-      optionalFeatures:["host.observation.v1","host.contributions.v1"],limits:{frameBytes:65536,nesting:16,identifierBytes:256,collectionEntries:128}}});
+      optionalFeatures:["host.observation.v1","host.contributions.v1"],limits:{frameBytes:65536,nesting:16,identifierBytes:64,collectionEntries:128}}});
     require("node:readline").createInterface({input:process.stdin}).on("line", line => {
       const frame = JSON.parse(line);
       if(frame.id === "p:handshake") {
