@@ -234,6 +234,11 @@ void test("Escape stops running work while queued rows remain explicitly paused"
 void test("shift escape stops and continues the queue", async () => {
   const f = fixture();
   try {
+    const queue = queued();
+    f.publish({
+      ...queue,
+      rows: queue.rows.map((row, index) => (index === 0 ? { ...row, state: "running" } : row)),
+    });
     await f.renderer.user.idle();
     await f.renderer.user.clickTarget(
       f.renderer.screen.getByRole("textbox", { name: "Message input" }),

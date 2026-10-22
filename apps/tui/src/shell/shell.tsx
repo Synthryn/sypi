@@ -421,7 +421,7 @@ export function createRuntimeClientShell(
             <Button
               style={queueLine}
               label="Stop and continue queue"
-              commandId="workspace.stop-continue"
+              commandId="workspace.stop-continue-pointer"
               disabled={!mutateQueue || current.connection !== "connected"}
             />
           ) : null}

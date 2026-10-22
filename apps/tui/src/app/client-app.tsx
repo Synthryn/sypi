@@ -3580,8 +3580,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
-    "workspace.stop": requestStop,
+    "workspace.stop": () => requestStop(),
     "workspace.stop-continue": () => requestStop(true),
+    "workspace.stop-continue-pointer": () => requestStop(true),
     "profile.close.request": () => {
       if (!disposed) editor.requestClose();
     },
