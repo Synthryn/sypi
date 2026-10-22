@@ -362,52 +362,12 @@ async function waitForSourceRenderedText(
   text: string,
   nativeReceipt: string | undefined,
 ): Promise<void> {
-  if (!renderer.screen.captureText().includes(text)) {
-    await new Promise<void>((resolve, reject) => {
-      let unsubscribe: (() => void) | undefined;
-      let checking = false;
-      let settled = false;
-      const finish = (error?: Error): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        unsubscribe?.();
-        if (error) reject(error);
-        else resolve();
-      };
-      const timeout = setTimeout(
-        () =>
-          finish(
-            new Error(
-              `runtime source did not render ${JSON.stringify(text)}\nnative receipt: ${nativeReceipt ?? "<none>"}\nscreen:\n${renderer.screen.captureText()}`,
-            ),
-          ),
-        5_000,
-      );
-      const check = (): void => {
-        if (settled || checking) return;
-        checking = true;
-        void renderer.user.idle().then(
-          (idle) => {
-            checking = false;
-            if (!idle.ok) {
-              finish(new Error(idle.error.received.join(", ")));
-              return null;
-            }
-            if (renderer.screen.captureText().includes(text)) finish();
-            return null;
-          },
-          (cause: unknown) => {
-            checking = false;
-            finish(cause instanceof Error ? cause : new Error(String(cause)));
-            return null;
-          },
-        );
-      };
-      unsubscribe = workspace.source.subscribe(check);
-      check();
-    });
-  }
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () => renderer.screen.captureText().includes(text),
+    `runtime source text ${JSON.stringify(text)}; native receipt: ${nativeReceipt ?? "<none>"}`,
+  );
   await waitForScreenText(renderer, text, nativeReceipt, false);
 }
 
@@ -617,7 +577,6 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.equal(provider.requests(), 1);
           provider.releaseFirstResponse();
           await allowFixtureRead(runtime);
-
           const approvalWatcher = watchRuntimeCleanup(workspace, previousSubmissionIds);
           let approvalSignal: RuntimeCleanupSignal;
           try {
@@ -729,11 +688,11 @@ test("private native slice saves profiles streams approved file work and reopens
             "button",
             "Allow Once — this operation only",
           );
-          await waitForSourceRenderedText(
+          await waitForNativeWorkspace(
             workspace,
             renderer,
-            "No pending file approval",
-            decisionReceipt,
+            () => workspace.getPendingApproval() === null,
+            `file approval cleared; native receipt: ${decisionReceipt}`,
           );
           assert.equal(workspace.getPendingApproval(), null);
           const duplicate = parseRpcEnvelope(
@@ -974,7 +933,6 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.ok(newProviderEffect.resultSequence);
           assert.notEqual(afterNewIntent[1]?.submissionId, savedViews[0]?.submissionId);
           assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
-
           await waitForNativeWorkspace(
             workspace,
             renderer,
@@ -1034,7 +992,8 @@ test("private native slice saves profiles streams approved file work and reopens
       workspaceDirectory: quitWorkspace,
       provider: quitProvider,
       grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
-      runUi: async (workspace) => {
+      runUi: async (workspace, runtime) => {
+        if (!runtime) throw new Error("quit slice requires an owned headless runtime");
         const renderer = testRender(workspace.source, {
           viewport: { columns: 100, rows: 42 },
           actions: workspace.actions,
@@ -1061,6 +1020,9 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.equal(quitProvider.requests(), 1);
           assert.equal(workspace.getPendingApproval(), null);
           assert.equal(readFileSync(quitFile, "utf8"), "before\n");
+          // Read now needs separate G2 consent; retain the quit-before-edit contract.
+          quitProvider.releaseFirstResponse();
+          await allowFixtureRead(runtime);
         } finally {
           renderer.dispose();
           workspace.source.dispose();
@@ -1148,17 +1110,17 @@ test("private native slice saves profiles streams approved file work and reopens
             assert.equal(approvalSignal.kind, "approval");
             if (approvalSignal.kind !== "approval")
               throw new Error("first attached client did not receive its file approval");
-            await waitForScreenText(renderer, "Allow Once", undefined);
+            await waitForSourceRenderedText(ownerWorkspace, renderer, "Allow Once", undefined);
             const approvalReceipt = await click(
               renderer,
               "button",
               "Allow Once — this operation only",
             );
-            await waitForSourceRenderedText(
+            await waitForNativeWorkspace(
               ownerWorkspace,
               renderer,
-              "No pending file approval",
-              approvalReceipt,
+              () => ownerWorkspace.getPendingApproval() === null,
+              `file approval cleared; native receipt: ${approvalReceipt}`,
             );
             const terminalWatcher = watchRuntimeCleanup(ownerWorkspace, before);
             let terminalSignal: RuntimeCleanupSignal;
@@ -1187,7 +1149,7 @@ test("private native slice saves profiles streams approved file work and reopens
         },
       });
 
-      await ownerTurnCompleted.promise;
+      await Promise.race([ownerTurnCompleted.promise, ownerApp]);
       secondApp = runPrivateNativeApplication({
         attach: {
           socketPath: staleRuntime.socketPath,
@@ -1232,17 +1194,17 @@ test("private native slice saves profiles streams approved file work and reopens
             const decision = await allowSecondDecision.promise;
             const pending = secondWorkspace.getPendingApproval();
             if (pending) {
-              await waitForScreenText(renderer, "Allow Once", undefined);
+              await waitForSourceRenderedText(secondWorkspace, renderer, "Allow Once", undefined);
               const decisionReceipt = await click(
                 renderer,
                 "button",
                 decision === "approve" ? "Allow Once — this operation only" : "Deny",
               );
-              await waitForSourceRenderedText(
+              await waitForNativeWorkspace(
                 secondWorkspace,
                 renderer,
-                "No pending file approval",
-                decisionReceipt,
+                () => secondWorkspace.getPendingApproval() === null,
+                `file approval cleared; native receipt: ${decisionReceipt}`,
               );
             }
             const terminalWatcher = watchRuntimeCleanup(secondWorkspace, before);
@@ -1268,7 +1230,12 @@ test("private native slice saves profiles streams approved file work and reopens
         },
       });
 
-      const secondApproval = await secondApprovalObserved.promise;
+      const secondApproval = await Promise.race([
+        secondApprovalObserved.promise,
+        secondApp.then(() => {
+          throw new Error("second attached client exited without requesting approval");
+        }),
+      ]);
       assert.equal(staleProvider.requests(), 5);
       assert.equal(readFileSync(staleSecondFile, "utf8"), "before second file\n");
       ownerUiExit.resolve(undefined);

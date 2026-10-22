@@ -86,6 +86,12 @@ SYPI-486). Unknown effects must remain visibly distinct. The Stop consumer also
 checks pending acknowledgement, abort delivery, unchanged file bytes, preserved
 draft, original effect receipts, and reopen without producer replay.
 
+Quit keeps this client's admitted queue submissions alive through their terminal
+notifications, not just the submission RPC acknowledgement. Read and edit consent
+that arrives during shutdown is denied without stranding the turn; an old attached
+client's approval notice cannot deny another client's later approval. The private
+slice explicitly consents to the read before exercising quit-before-edit.
+
 In Full and Minimal, Escape dismisses an open dialog or overlay first; otherwise
 it stops the running task, including from Minimal's Menu and approval view.
 Stop remains a separate keyboard- and pointer-accessible action. After a matching

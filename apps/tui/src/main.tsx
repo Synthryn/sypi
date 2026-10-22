@@ -681,6 +681,7 @@ export async function runPrivateNativeApplication(
   let transportAvailable = true;
   const pendingRequests = new Set<Promise<Uint8Array>>();
   const pendingApprovalDecisions = new Set<Promise<Uint8Array>>();
+  const pendingSubmissions = new Map<string, () => void>();
   const approvalNotifications = createApprovalNotificationSignal();
   const commandApprovalNotifications = createCommandApprovalNotificationSignal();
   let result: unknown;
@@ -689,6 +690,7 @@ export async function runPrivateNativeApplication(
   const markDisconnected = (): void => {
     if (!transportAvailable) return;
     transportAvailable = false;
+    for (const settle of pendingSubmissions.values()) settle();
     workspace?.disconnect();
   };
   try {
@@ -801,24 +803,44 @@ export async function runPrivateNativeApplication(
         } catch (error) {
           return Promise.reject(error);
         }
-        return trackedClientConnection.sendFrame(frame).then((responseFrame) => {
-          const response = parseRpcEnvelope(responseFrame);
-          if (response.kind !== "response") throw new Error("private runtime omitted its response");
-          if ("error" in response) throw new Error(response.error.message);
-          if (!isControlObject(response.result))
-            throw new Error("private runtime returned an invalid submission outcome");
-          if (response.result["status"] === "reconciliation-required") {
-            return {
-              status: "reconciliation-required" as const,
-              sequenceId,
-            };
-          }
-          if (response.result["status"] === "admitted")
-            return { status: "admitted" as const, sequenceId };
-          if (response.result["status"] === "conflict")
-            throw new Error("private runtime rejected the request as a submission conflict");
-          throw new Error("private runtime did not acknowledge the session submission");
+        // Queue admission ends the RPC, not the turn that may still need consent during quit.
+        let resolveSubmission!: (frame: Uint8Array) => void;
+        const submission = new Promise<Uint8Array>((accept) => {
+          resolveSubmission = accept;
         });
+        const settleSubmission = (): void => {
+          pendingSubmissions.delete(sequenceId);
+          pendingRequests.delete(submission);
+          resolveSubmission(frame);
+        };
+        pendingSubmissions.set(sequenceId, settleSubmission);
+        pendingRequests.add(submission);
+        return trackedClientConnection
+          .sendFrame(frame)
+          .then((responseFrame) => {
+            const response = parseRpcEnvelope(responseFrame);
+            if (response.kind !== "response")
+              throw new Error("private runtime omitted its response");
+            if ("error" in response) throw new Error(response.error.message);
+            if (!isControlObject(response.result))
+              throw new Error("private runtime returned an invalid submission outcome");
+            if (response.result["status"] === "reconciliation-required") {
+              settleSubmission();
+              return {
+                status: "reconciliation-required" as const,
+                sequenceId,
+              };
+            }
+            if (response.result["status"] === "admitted")
+              return { status: "admitted" as const, sequenceId };
+            if (response.result["status"] === "conflict")
+              throw new Error("private runtime rejected the request as a submission conflict");
+            throw new Error("private runtime did not acknowledge the session submission");
+          })
+          .catch((error: unknown) => {
+            settleSubmission();
+            throw error;
+          });
       },
       approvalPeer,
       mcpPeer: profilePeer,
@@ -840,6 +862,16 @@ export async function runPrivateNativeApplication(
         const commandNotice = commandApprovalNotice(frame);
         if (commandNotice) commandApprovalNotifications.notify(commandNotice);
         workspace?.receiveNotification(frame);
+        const envelope = parseRpcEnvelope(frame);
+        if (
+          envelope.kind === "notification" &&
+          envelope.method === "runtime.session.terminal" &&
+          envelope.params !== undefined &&
+          isControlObject(envelope.params) &&
+          typeof envelope.params["submissionId"] === "string"
+        ) {
+          pendingSubmissions.get(envelope.params["submissionId"])?.();
+        }
       });
     }
     if (initial.runtime.queue && profilePeer.followQueue) {
