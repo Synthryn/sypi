@@ -79,6 +79,11 @@ void test(
       "opaque-credential-secondary",
       "opaque-model-secondary",
     );
+    // Both configured bindings address the same fixture account and model.
+    const providerChoice = Object.assign(Object.create(null), {
+      kind: "core",
+      bindingId: "b70dfbe5a2232c53f85eab58d31dd279b61130b3036de3f125c981e26203cf92",
+    });
     let application: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;
     let workspace: ReturnType<typeof createClientWorkspace> | undefined;
@@ -393,6 +398,7 @@ void test(
         {
           credentialReference: second.credentialReference,
           modelReference: second.modelReference,
+          providerChoice,
         },
       );
       assert.equal(peer.hasUnsavedChanges(target.id), true);
@@ -425,6 +431,7 @@ void test(
         {
           credentialReference: second.credentialReference,
           modelReference: second.modelReference,
+          providerChoice,
         },
       );
       const otherAfterSave = await peer.loadDraft(other.id);
@@ -457,6 +464,7 @@ void test(
         {
           credentialReference: first.credentialReference,
           modelReference: first.modelReference,
+          providerChoice,
         },
       );
       assert.equal(peer.hasUnsavedChanges(target.id), true);
@@ -492,6 +500,7 @@ void test(
         {
           credentialReference: second.credentialReference,
           modelReference: second.modelReference,
+          providerChoice,
         },
       );
       const otherAfterDiscard = await peer.loadDraft(other.id);
@@ -518,6 +527,7 @@ void test(
         {
           credentialReference: first.credentialReference,
           modelReference: first.modelReference,
+          providerChoice,
         },
       );
       const otherAfterRecoverySave = await peer.loadDraft(other.id);
