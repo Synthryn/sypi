@@ -210,7 +210,7 @@ async function fixture() {
       payload: { text },
       selectionRevision: selected["selectionRevision"],
     });
-    expect(result["status"]).toBe("admitted");
+    expect(result["status"], JSON.stringify(result)).toBe("admitted");
     return object(result["receipt"]);
   }
   function hold(index: number) {

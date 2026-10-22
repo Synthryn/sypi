@@ -489,6 +489,7 @@ export function createPluginRuntime(input: {
       for (const item of disabledPackages) disabled.add(packageKey(item.origin, item.id));
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) {
+        generations.commit(graph, [], () => graph);
         input.activate();
         return;
       }

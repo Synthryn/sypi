@@ -4,6 +4,8 @@ The production application constructs its plugin runtime and management owner. O
 an authenticated private-user connection can manage packages; model and plugin
 principals cannot approve, install or change enablement. No executable package code
 is imported into the client.
+An installation with no packages still selects an empty generation so ordinary
+session admissions can acquire and release their generation leases.
 
 ## Client API
 
