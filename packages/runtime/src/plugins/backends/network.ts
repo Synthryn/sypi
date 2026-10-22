@@ -12,7 +12,12 @@ import type {
   PluginHostEffectSpec,
   PluginHostJson,
 } from "../../../../protocol/src/plugin-host-contract.ts";
-import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "../effects.ts";
+import {
+  EffectFailure,
+  EffectRefusal,
+  type EffectBackend,
+  type EffectBackendContext,
+} from "../effects.ts";
 import type { PrivateNetworkDestinations, NetworkDestination } from "./destinations.ts";
 
 const REQUEST_BYTES = 16 * 1024;
@@ -59,7 +64,7 @@ export type NetworkCredentialResolver = (
 function safeHeaders(headers: Readonly<Record<string, string>>): void {
   for (const [name, value] of Object.entries(headers)) {
     if (
-      /^(?:host|authorization|cookie|set-cookie|x-api-key|api-key|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
+      /^(?:host|authorization|cookie|set-cookie|x-api-key|api-key|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
         name,
       )
     )
@@ -90,6 +95,7 @@ export class NetworkRequestBackend implements EffectBackend {
     let destination: NetworkDestination;
     let address: { address: string; family: number };
     let headers: Record<string, string>;
+    const secrets = new Set<string>();
     const controller = new AbortController();
     const stop = () => controller.abort();
     context.signal.addEventListener("abort", stop, { once: true });
@@ -158,10 +164,21 @@ export class NetworkRequestBackend implements EffectBackend {
           this.credentials(destination.credentialReference, destination, context),
         );
         for (const [name, value] of Object.entries(secret)) {
+          secrets.add(value);
+          const authorization = /^(Bearer|Basic)\s+(.+)$/iu.exec(value);
+          const token = authorization?.[2];
+          if (token) {
+            secrets.add(token);
+            if (authorization?.[1]?.toLowerCase() === "basic") {
+              const decoded = Buffer.from(token, "base64").toString("utf8");
+              secrets.add(decoded);
+              secrets.add(decoded.slice(decoded.indexOf(":") + 1));
+            }
+          }
           validateHeaderName(name);
           validateHeaderValue(name, value);
           if (
-            /^(?:host|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
+            /^(?:host|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
               name,
             )
           )
@@ -181,6 +198,18 @@ export class NetworkRequestBackend implements EffectBackend {
       throw error instanceof EffectRefusal ? error : new EffectRefusal("unavailable");
     }
     let used = false;
+    const redactions = [
+      ...new Set(
+        [...secrets].flatMap((secret) => [
+          secret,
+          Buffer.from(secret).toString("base64"),
+          Buffer.from(secret).toString("base64url"),
+          encodeURIComponent(secret),
+        ]),
+      ),
+    ]
+      .filter(Boolean)
+      .toSorted((a, b) => b.length - a.length);
     return {
       dispatch: (): Promise<PluginHostJson> => {
         if (used || controller.signal.aborted || performance.now() >= context.deadline)
@@ -201,7 +230,12 @@ export class NetworkRequestBackend implements EffectBackend {
             if (settled) return;
             settled = true;
             if (value !== undefined) resolve(value);
-            else reject(sent ? new Error("delivery unknown") : new EffectRefusal("unavailable"));
+            else
+              reject(
+                sent
+                  ? new Error("delivery unknown")
+                  : new EffectFailure({ effects: "none", reason: "not-delivered" }),
+              );
           };
           const url = new URL(destination.url);
           try {
@@ -211,6 +245,8 @@ export class NetworkRequestBackend implements EffectBackend {
                 method: "POST",
                 headers,
                 agent: false,
+                rejectUnauthorized: true,
+                ...(destination.ca === undefined ? {} : { ca: destination.ca }),
                 family: address.family,
                 signal: controller.signal,
                 // The URL still owns Host and TLS server identity; DNS cannot change this connection.
@@ -230,6 +266,7 @@ export class NetworkRequestBackend implements EffectBackend {
                 const complete = () => {
                   const decoder = new StringDecoder("utf8");
                   let body = decoder.write(Buffer.concat(chunks));
+                  for (const secret of redactions) body = body.split(secret).join("[redacted]");
                   if (Buffer.byteLength(body) > RESPONSE_BYTES) {
                     const boundedDecoder = new StringDecoder("utf8");
                     body = boundedDecoder.write(Buffer.from(body).subarray(0, RESPONSE_BYTES));

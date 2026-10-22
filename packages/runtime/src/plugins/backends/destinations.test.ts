@@ -39,15 +39,23 @@ it("user destination edits revoke old revisions and retain private ownership", (
     expect(() => store.setFromUser({ ...input, method: "GET" as "POST" })).toThrow(
       "invalid destination",
     );
+    for (const ca of ["", 42, "x".repeat(16385)]) {
+      expect(() => store.setFromUser({ ...input, ca: ca as string })).toThrow(
+        "invalid destination",
+      );
+    }
+    const configured = reopened.setFromUser({ ...input, ca: "test CA" });
+    expect(store.resolve(configured.id, configured.revision).ca).toBe("test CA");
+    const withoutCA = reopened.setFromUser({ ...input, credentialReference: null });
     const path = join(state, "network-destinations", "destinations.json");
     expect(statSync(path).mode & 0o777).toBe(0o600);
     chmodSync(path, 0o644);
-    expect(() => store.resolve(second.id, second.revision)).toThrow(
+    expect(() => store.resolve(withoutCA.id, withoutCA.revision)).toThrow(
       "owner-owned regular mode 0600",
     );
     chmodSync(path, 0o600);
-    store.removeFromUser(second.id);
-    expect(() => reopened.resolve(second.id, second.revision)).toThrow("missing or revised");
+    store.removeFromUser(withoutCA.id);
+    expect(() => reopened.resolve(withoutCA.id, withoutCA.revision)).toThrow("missing or revised");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

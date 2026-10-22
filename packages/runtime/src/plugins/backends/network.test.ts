@@ -1,10 +1,12 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer, type ServerOptions } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../protocol/src/plugin-host-contract.ts";
-import { EffectRefusal, type EffectBackendContext } from "../effects.ts";
+import { EffectFailure, EffectRefusal, type EffectBackendContext } from "../effects.ts";
 import { PrivateNetworkDestinations } from "./destinations.ts";
 import {
   NetworkRequestBackend,
@@ -22,12 +24,16 @@ function gate() {
 }
 const resolver: NetworkResolver = async () => [{ address: "127.0.0.1", family: 4 }];
 const credential: NetworkCredentialResolver = async () => ({});
-async function setup(handler: (req: IncomingMessage, res: ServerResponse) => void) {
+async function setup(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  tls?: (root: string) => ServerOptions,
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-network-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   const store = new PrivateNetworkDestinations(join(root, "private"), workspace);
-  const server = createServer(handler);
+  const options = tls?.(root);
+  const server = options ? createHttpsServer(options, handler) : createServer(handler);
   const listening = gate();
   server.listen(0, "127.0.0.1", listening.resolve);
   await listening.promise;
@@ -35,7 +41,7 @@ async function setup(handler: (req: IncomingMessage, res: ServerResponse) => voi
   if (!address || typeof address === "string") throw new Error("missing address");
   const input = {
     id: "webhook",
-    url: `http://localhost:${address.port}/`,
+    url: `${options ? "https" : "http"}://pinned-destination.test:${address.port}/`,
     method: "POST" as const,
     allowPrivateAddresses: true,
     loopbackDevelopment: true,
@@ -61,6 +67,7 @@ async function setup(handler: (req: IncomingMessage, res: ServerResponse) => voi
     context,
     resolver,
     credential,
+    options,
     async close() {
       server.closeAllConnections();
       const closed = gate();
@@ -166,6 +173,10 @@ it("credential headers cannot be supplied by the package", async () => {
       "Proxy-Test",
       "x-api-key",
       "Content-Length",
+      "fOrWaRdEd",
+      "X-FoRwArDeD-For",
+      "x-forwarded-HOST",
+      "X-Forwarded-Proto",
     ]) {
       await expect(
         backend.prepare({ ...effect, headers: { [name]: "injected" } }, s.context),
@@ -184,7 +195,7 @@ it("dns rebinding cannot change the pinned address", async () => {
   let resolutions = 0;
   const s = await setup((req, res) => {
     deliveries++;
-    expect(req.headers.host).toContain("localhost:");
+    expect(req.headers.host).toContain("pinned-destination.test:");
     res.end("pinned");
   });
   try {
@@ -250,6 +261,144 @@ it("response size and deadline are bounded", async () => {
       dns.resolve();
     }
     expect(deliveries).toBe(3);
+  } finally {
+    await s.close();
+  }
+});
+
+it("TLS verification cannot be disabled by the environment and accepts a configured CA", async () => {
+  let deliveries = 0;
+  const s = await setup(
+    (_req, res) => {
+      deliveries++;
+      res.end("trusted");
+    },
+    (root) => {
+      const key = join(root, "key.pem");
+      const cert = join(root, "cert.pem");
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-keyout",
+          key,
+          "-out",
+          cert,
+          "-days",
+          "1",
+          "-subj",
+          "/CN=pinned-destination.test",
+          "-addext",
+          "subjectAltName=DNS:pinned-destination.test",
+        ],
+        { stdio: "ignore", timeout: 10000 },
+      );
+      return { key: readFileSync(key), cert: readFileSync(cert) };
+    },
+  );
+  const previous = process.env["NODE_TLS_REJECT_UNAUTHORIZED"];
+  process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0";
+  try {
+    const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+    const refused = await backend.prepare(s.effect, s.context);
+    try {
+      const result = refused.dispatch();
+      await expect(result).rejects.toBeInstanceOf(EffectFailure);
+      await expect(result).rejects.toMatchObject({
+        effects: "none",
+        message: "not-delivered",
+      });
+      expect(deliveries).toBe(0);
+    } finally {
+      refused.release();
+    }
+    const ca = s.options?.cert?.toString();
+    if (!ca) throw new Error("missing test CA");
+    const destination = s.store.setFromUser({
+      ...s.input,
+      ca,
+    });
+    const trusted = await backend.prepare(
+      {
+        ...s.effect,
+        destinationRevision: destination.revision,
+      },
+      s.context,
+    );
+    try {
+      expect(await trusted.dispatch()).toEqual({ statusCode: 200, body: "trusted" });
+      expect(deliveries).toBe(1);
+    } finally {
+      trusted.release();
+    }
+  } finally {
+    if (previous === undefined) delete process.env["NODE_TLS_REJECT_UNAUTHORIZED"];
+    else process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = previous;
+    await s.close();
+  }
+});
+
+it("reflected host credentials are redacted without changing response settlement", async () => {
+  let deliveries = 0;
+  const token = "host-secret+private";
+  const basic = `account:${token}`;
+  const s = await setup((req, res) => {
+    deliveries++;
+    if (deliveries === 2) {
+      req.socket.destroy(new Error(token));
+      return;
+    }
+    res.end(
+      JSON.stringify({
+        authorization: req.headers.authorization,
+        basic: req.headers["x-basic"],
+        token,
+        encoded: Buffer.from(token).toString("base64"),
+        urlEncoded: encodeURIComponent(token),
+        decodedBasic: basic,
+        public: "nonsecret response",
+      }),
+    );
+  });
+  try {
+    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({
+        Authorization: `Bearer ${token}`,
+        "X-Basic": `Basic ${Buffer.from(basic).toString("base64")}`,
+      }),
+      s.resolver,
+    );
+    const effect = { ...s.effect, destinationRevision: destination.revision };
+    const slot = await backend.prepare(effect, s.context);
+    try {
+      expect(await slot.dispatch()).toEqual({
+        statusCode: 200,
+        body: JSON.stringify({
+          authorization: "[redacted]",
+          basic: "[redacted]",
+          token: "[redacted]",
+          encoded: "[redacted]",
+          urlEncoded: "[redacted]",
+          decodedBasic: "[redacted]",
+          public: "nonsecret response",
+        }),
+      });
+    } finally {
+      slot.release();
+    }
+    const uncertain = await backend.prepare(effect, s.context);
+    try {
+      await expect(uncertain.dispatch()).rejects.toEqual(new Error("delivery unknown"));
+    } finally {
+      uncertain.release();
+    }
+    expect(deliveries).toBe(2);
   } finally {
     await s.close();
   }
