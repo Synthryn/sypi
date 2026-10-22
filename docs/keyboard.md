@@ -26,8 +26,11 @@ that UI launch; it does not persist to profiles or change later launches.
 Full and Minimal show the shared runtime queue above the message composer, including
 work admitted under profiles not currently displayed. Rows show FIFO position, origin
 profile and queued, running, paused or suspended status. Below 60 columns, **Expand queue**
-opens the list from its count. Tab to row **Remove** / **Resume** buttons and activate with
-Enter or Space, or click them. Resume revalidates a suspended item's original selection;
+opens the list from its count. The list has a bounded height even in short terminals,
+preserving the composer and conversation. Focus **queue items** and use Up/Down,
+PageUp/PageDown or Home/End to scroll; mouse-wheel scrolling is also available.
+Tab to visible row **Remove** / **Resume** buttons and activate with Enter or Space,
+or click them. Resume revalidates a suspended item's original selection;
 a refusal stays visible and never sends the item automatically.
 
 Escape first dismisses the active dialog or browser; it does not stop work behind one.
@@ -35,6 +38,11 @@ Otherwise Escape stops the running task and pauses the queue. **Resume queue** i
 explicit user action. Shift+Escape instead stops and continues the queue. Configure that
 shortcut with `--stop-continue-key 'Control+Shift+X'`, using SyTUI keymap notation.
 Terminals must report modified Escape distinctly to use the default shortcut.
+The configured stop-and-continue shortcut takes precedence over focused composer
+editing bindings, but still does not act behind a modal or another workspace view.
+Escape, Enter, Ctrl+Enter, Tab, Shift+Tab and F4 are reserved for stopping,
+submission, navigation and draft expansion; conflicting shortcuts (including aliases
+or key-sequence prefixes) are rejected with a configuration error.
 
 Admission acknowledgment clears only the submitted, unchanged draft, so another message
 can be entered immediately. A disconnected or uncertain submission keeps the draft.

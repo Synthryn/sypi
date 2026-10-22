@@ -1,7 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { resolveViewportTree } from "@sytui/jsx";
-import { createAppSource, createControllerSource } from "sytui";
+import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import {
   AppShell,
@@ -14,6 +14,7 @@ import {
   Text,
   TextInputController,
   cx,
+  createScrollBarModel,
   type AgentStreamProps,
   type TextProps,
   type PanelProps,
@@ -141,6 +142,7 @@ export function createRuntimeClientShell(
   let contextDetailsOpen = false;
   let queueExpanded = false;
   let queueError = "";
+  let queueScroll = createScrollBarModel({ contentSize: 0, viewportSize: 0 });
   const changeQueue = (
     action: "remove" | "resume" | "continue",
     row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
@@ -252,7 +254,7 @@ export function createRuntimeClientShell(
         resolveViewportTree(transcript.view(width, height), {
           viewport: { columns: width, rows: Math.max(1, height) },
         });
-      const sidebarVisible = columns >= (spacing === "comfortable" ? 68 : 60);
+      const sidebarVisible = rows >= 20 && columns >= (spacing === "comfortable" ? 68 : 60);
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
       const pending = current.projection.waitingApprovals;
@@ -382,55 +384,74 @@ export function createRuntimeClientShell(
         ) ?? [];
       const queueHeight = current.queue
         ? Math.min(
-            Math.max(4, Math.floor(rows / 3)),
+            Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
             4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
           )
         : 0;
       const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+      const queueContentRows =
+        2 +
+        (current.queue?.paused ? 1 : 0) +
+        (columns < 60 ? 1 : 0) +
+        (queueError ? 1 : 0) +
+        (queueRows.some((row) => row.state === "running") ? 1 : 0) +
+        (columns >= 60 || queueExpanded
+          ? queueRows.reduce(
+              (total, row) =>
+                total + 1 + (row.state !== "running" ? 1 : 0) + (row.state === "suspended" ? 1 : 0),
+              0,
+            )
+          : 0);
+      queueScroll = queueScroll.resize(queueContentRows, queueHeight);
       const queuePanel = current.queue ? (
         <Stack
           direction="column"
           gap={0}
           style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
         >
-          <Text
-            style={queueLine}
-            text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
-          />
-          <Text
-            style={queueLine}
-            text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
-          />
-          {current.queue.paused ? (
-            <Button
+          <ScrollArea
+            label="queue items"
+            className="col grow min-h-0 min-w-0 w-full"
+            scrollbar={queueScroll}
+            scrollCommandId="queue.scroll"
+          >
+            <Text
               style={queueLine}
-              label="Resume queue"
-              commandId="queue.continue"
-              disabled={!mutateQueue || current.connection !== "connected"}
+              text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
             />
-          ) : null}
-          {columns < 60 ? (
-            <Button
+            <Text
               style={queueLine}
-              label={queueExpanded ? "Collapse queue" : "Expand queue"}
-              commandId="queue.expand"
+              text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
             />
-          ) : null}
-          {queueError ? <Text style={queueLine} text={queueError} /> : null}
-          {queueRows.some((row) => row.state === "running") ? (
-            <Button
-              style={queueLine}
-              label="Stop and continue queue"
-              commandId="workspace.stop-continue-pointer"
-              disabled={!mutateQueue || current.connection !== "connected"}
-            />
-          ) : null}
-          <ScrollArea label="queue items" className="col grow min-h-0 min-w-0 w-full">
+            {current.queue.paused ? (
+              <Button
+                style={queueLine}
+                label="Resume queue"
+                commandId="queue.continue"
+                disabled={!mutateQueue || current.connection !== "connected"}
+              />
+            ) : null}
+            {columns < 60 ? (
+              <Button
+                style={queueLine}
+                label={queueExpanded ? "Collapse queue" : "Expand queue"}
+                commandId="queue.expand"
+              />
+            ) : null}
+            {queueError ? <Text style={queueLine} text={queueError} /> : null}
+            {queueRows.some((row) => row.state === "running") ? (
+              <Button
+                style={queueLine}
+                label="Stop and continue queue"
+                commandId="workspace.stop-continue-pointer"
+                disabled={!mutateQueue || current.connection !== "connected"}
+              />
+            ) : null}
             {columns >= 60 || queueExpanded
               ? queueRows.map((row, index) => {
                   const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
                   return (
-                    <Stack direction="column">
+                    <Stack direction="column" gap={0}>
                       <Text
                         style={queueLine}
                         text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
@@ -482,7 +503,7 @@ export function createRuntimeClientShell(
             >
               {fitTranscript(
                 columns,
-                Math.max(0, rows - 10 - queueHeight - (sidebarNotice ? 1 : 0)),
+                Math.max(0, rows - (rows <= 18 ? 7 : 10) - queueHeight - (sidebarNotice ? 1 : 0)),
               )}
             </Panel>
             {queuePanel}
@@ -506,9 +527,16 @@ export function createRuntimeClientShell(
 
       const compactContent = !sidebarVisible && rows < 28;
       const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
-      // Reserve two shell rows, three information rows, and eight ordinary composer rows.
+      // Short terminals trade the redundant empty approvals summary for readable conversation space.
       const transcriptRows = compactContent
-        ? Math.max(0, rows - 2 - 3 - 8 - queueHeight)
+        ? Math.max(
+            0,
+            rows -
+              2 -
+              (rows <= 18 && pending.length === 0 ? 1 : 3) -
+              (rows <= 18 ? 5 : 8) -
+              queueHeight,
+          )
         : Math.max(0, rows - (sidebarVisible ? 10 : 20) - queueHeight);
 
       return (
@@ -619,17 +647,19 @@ export function createRuntimeClientShell(
               {compactContent ? (
                 <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
                   {detailsButton}
-                  <Panel label="approvals">
-                    <Text
-                      style={compactLineStyle}
-                      text={displayAppearanceText(
-                        pending.length === 0
-                          ? "No pending approvals · Info only"
-                          : `${pending.length} pending · ${firstPending?.approvalId ?? "unknown"} · run ${firstPending?.execution.runId ?? "unknown"}${pending.length > 1 ? ` · +${pending.length - 1} more` : ""} · Info only`,
-                        palette.textDisplay,
-                      )}
-                    />
-                  </Panel>
+                  {rows > 18 || pending.length > 0 ? (
+                    <Panel label="approvals">
+                      <Text
+                        style={compactLineStyle}
+                        text={displayAppearanceText(
+                          pending.length === 0
+                            ? "No pending approvals · Info only"
+                            : `${pending.length} pending · ${firstPending?.approvalId ?? "unknown"} · run ${firstPending?.execution.runId ?? "unknown"}${pending.length > 1 ? ` · +${pending.length - 1} more` : ""} · Info only`,
+                          palette.textDisplay,
+                        )}
+                      />
+                    </Panel>
+                  ) : null}
                 </Stack>
               ) : !sidebarVisible ? (
                 <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
@@ -855,6 +885,27 @@ export function createRuntimeClientShell(
         ...transcript.actions,
         ...composer.actions,
         ...queueActions,
+        "queue.scroll": (context?: UIActionContext) => {
+          if (disposed || !context) return;
+          const key = context.key?.toLowerCase();
+          queueScroll =
+            key === "home"
+              ? queueScroll.home()
+              : key === "end"
+                ? queueScroll.end()
+                : key === "pageup"
+                  ? queueScroll.pageUp()
+                  : key === "pagedown"
+                    ? queueScroll.pageDown()
+                    : queueScroll.scrollBy(
+                        context.pointer?.wheel?.direction === "up" ||
+                          key === "arrowup" ||
+                          key === "up"
+                          ? -1
+                          : 1,
+                      );
+          source.invalidate();
+        },
         "queue.continue": () => changeQueue("continue"),
         "queue.expand": () => {
           queueExpanded = !queueExpanded;

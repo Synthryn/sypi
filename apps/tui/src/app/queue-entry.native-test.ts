@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import {
+  encodeRpcRequest,
+  encodeRpcNotification,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { parsePrivateNativeArguments } from "../main.tsx";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
-import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -40,7 +52,13 @@ function queued(): Queue {
     })),
   };
 }
-function fixture(mode: "full" | "minimal" = "full", columns = 110, initial = queued()) {
+function fixture(
+  mode: "full" | "minimal" = "full",
+  columns = 110,
+  initial = queued(),
+  rows = 50,
+  stopContinueKey?: string,
+) {
   const frame = new TextEncoder().encode(
     JSON.stringify({
       kind: "snapshot",
@@ -71,7 +89,14 @@ function fixture(mode: "full" | "minimal" = "full", columns = 110, initial = que
     connection: "connected",
     profile: { id: "work", label: "Work" },
     projection: replay.projection,
-    transcript: [],
+    transcript: [
+      {
+        id: "retained",
+        kind: "assistant",
+        status: "completed",
+        content: "Queue transcript retained",
+      },
+    ],
     selectionRevision: "selection",
     queue: initial,
   };
@@ -107,6 +132,7 @@ function fixture(mode: "full" | "minimal" = "full", columns = 110, initial = que
   let queue = initial;
   const workspace = createClientWorkspace({
     presentationMode: mode,
+    ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
     initialSnapshot: snapshot,
     initialSnapshotFrame: frame,
     initialStopTarget: { identity, execution, submissionId: "running", status: "active" },
@@ -154,7 +180,7 @@ function fixture(mode: "full" | "minimal" = "full", columns = 110, initial = que
     workspace.receiveNotification(encodeRpcNotification("runtime.queue.changed", queue as never));
   }
   const renderer = testRender(workspace.source, {
-    viewport: { columns, rows: 50 },
+    viewport: { columns, rows },
     actions: workspace.actions,
     keymap: workspace.keymap,
   });
@@ -317,3 +343,219 @@ void test("late old-profile terminal events preserve selected profile and queued
     f.dispose();
   }
 });
+
+void test("short narrow queue preserves the composer and scrolls to queued controls", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const initial = queued();
+    const first = initial.rows[0];
+    assert.ok(first);
+    const f = fixture(
+      mode,
+      60,
+      {
+        ...initial,
+        rows: Array.from({ length: 12 }, (_, index) => ({
+          ...first,
+          scope: { ...first.scope, submissionId: `short-${index}` },
+          text: `Short draft ${index + 1}`,
+        })),
+      },
+      16,
+    );
+    try {
+      await f.renderer.user.idle();
+      const editor = f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.bounds;
+      assert.ok(
+        editor && editor.width > 0 && editor.height > 0 && editor.row + editor.height <= 16,
+        f.renderer.screen.captureText(),
+      );
+      assert.match(f.renderer.screen.captureText(), /Queue transcript retained/u);
+      const region = f.renderer.screen.getByRole("region", { name: "queue items" });
+      for (let tabs = 0; tabs < 32 && f.renderer.screen.queryFocused() !== region.nodeId; tabs++) {
+        assert.ok((await f.renderer.user.keyboard({ key: "Tab" })).ok);
+        await f.renderer.user.idle();
+      }
+      assert.equal(f.renderer.screen.queryFocused(), region.nodeId);
+      assert.ok((await f.renderer.user.keyboard({ key: "End" })).ok);
+      await f.renderer.user.idle();
+      assert.match(f.renderer.screen.captureText(), /Remove 12/u);
+      await f.click("Remove 12");
+      await f.renderer.user.idle();
+      assert.deepEqual(f.removed, ["short-11"]);
+    } finally {
+      f.dispose();
+    }
+  }
+});
+
+void test("stop shortcut rejects reserved keys and takes precedence over focused composer editing", async () => {
+  const base = ["--state-directory", "/tmp/sypi-keymap-state"];
+  for (const keys of ["Escape", "Esc", "Enter", "Ctrl+Enter", "Tab", "Shift+Tab", "F4"]) {
+    assert.throws(
+      () => parsePrivateNativeArguments([...base, "--stop-continue-key", keys]),
+      /conflicts.*composer\/navigation/u,
+    );
+    assert.throws(
+      () => fixture("full", 110, queued(), 50, keys),
+      /conflicts.*composer\/navigation/u,
+    );
+  }
+  const f = fixture("full", 110, queued(), 50, "Shift+Enter");
+  try {
+    await f.renderer.user.idle();
+    assert.ok(
+      (
+        await f.renderer.user.clickTarget(
+          f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+        )
+      ).ok,
+    );
+    assert.ok((await f.renderer.user.keyboard({ key: "Enter", modifiers: ["shift"] })).ok);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.calls, ["continue"]);
+  } finally {
+    f.dispose();
+  }
+});
+
+void test(
+  "two private-runtime clients converge on FIFO order and remote removal",
+  { timeout: 20_000 },
+  async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sq-"));
+    const directory = join(root, "w");
+    mkdirSync(directory, { mode: 0o700 });
+    mkdirSync(join(root, "s"), { mode: 0o700 });
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory: join(root, "s"),
+      workspaceDirectory: directory,
+      provider: {
+        kind: "responses",
+        label: "Held queue",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-queue-key", model: "model" },
+        fetcher: async (_url, init) => {
+          started();
+          return new Promise<Response>((_resolve, reject) => {
+            const abort = () => reject(new Error("stopped"));
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener("abort", abort, { once: true });
+          });
+        },
+      },
+    });
+    const clients: Awaited<ReturnType<typeof connectPrivateLocalService>>[] = [];
+    const views: ReturnType<typeof fixture>["renderer"][] = [];
+    const workspaces: ReturnType<typeof createClientWorkspace>[] = [];
+    const detach: (() => void)[] = [];
+    try {
+      for (const [index, mode] of (["full", "minimal"] as const).entries()) {
+        const connection = await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+          clientInstanceId: `native-${index}`,
+        });
+        clients.push(connection);
+        const peer = createRemoteProfilePeer(connection);
+        const opened = await peer.openWorkspace();
+        const workspace = createClientWorkspace({
+          presentationMode: mode,
+          initialSnapshot: opened.runtime,
+          initialSnapshotFrame: opened.snapshotFrame,
+          profilePeer: peer,
+          queuePeer: peer,
+          sendFrame: async (frame) => {
+            await connection.sendFrame(frame);
+          },
+          requestResync: (reason) => {
+            throw new Error(reason);
+          },
+        });
+        workspaces.push(workspace);
+        detach.push(connection.onFrame((frame) => workspace.receiveNotification(frame)));
+        views.push(
+          testRender(workspace.source, {
+            viewport: { columns: 110, rows: 50 },
+            actions: workspace.actions,
+            keymap: workspace.keymap,
+          }),
+        );
+        assert.ok(opened.runtime.queue);
+        const followed = await peer.followQueue?.(opened.runtime.queue);
+        assert.ok(followed);
+        workspace.updateQueue(followed);
+      }
+      let request = 0;
+      const submit = async (index: number, text: string) => {
+        const connection = clients[index];
+        assert.ok(connection);
+        const opened = await createRemoteProfilePeer(connection).openWorkspace();
+        assert.ok(opened.runtime.selectionRevision);
+        const reply = parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.session.submit", `native-submit-${++request}`, {
+              sequenceId: text,
+              payload: { text },
+              selectionRevision: opened.runtime.selectionRevision,
+            }),
+          ),
+        );
+        assert.ok(reply.kind === "response" && "result" in reply, JSON.stringify(reply));
+        assert.ok(reply.result && typeof reply.result === "object" && "status" in reply.result);
+        assert.equal(reply.result["status"], "admitted");
+      };
+      await submit(0, "Held active");
+      await entered;
+      await submit(0, "From first");
+      await submit(1, "From second");
+      for (const [index, view] of views.entries()) {
+        const workspace = workspaces[index];
+        assert.ok(workspace);
+        await waitForNativeWorkspace(
+          workspace,
+          view,
+          () => view.screen.captureText().includes("From second"),
+          "shared queued rows",
+        );
+        const text = view.screen.captureText();
+        assert.match(text, /2\. queued.*From first/u);
+        assert.match(text, /3\. queued.*From second/u);
+        assert.deepEqual(
+          workspace.session.snapshot?.queue?.rows.map((row) => row.text),
+          ["Held active", "From first", "From second"],
+        );
+      }
+      const second = views[1];
+      assert.ok(second);
+      assert.ok(
+        (await second.user.clickTarget(second.screen.getByRole("button", { name: "Remove 2" }))).ok,
+      );
+      for (const [index, view] of views.entries()) {
+        const workspace = workspaces[index];
+        assert.ok(workspace);
+        await waitForNativeWorkspace(
+          workspace,
+          view,
+          () =>
+            workspace.session.snapshot?.queue?.rows.find((row) => row.text === "From first")
+              ?.state === "removed",
+          "shared remote removal",
+        );
+        assert.doesNotMatch(view.screen.captureText(), /From first/u);
+        assert.match(view.screen.captureText(), /2\. queued.*From second/u);
+      }
+    } finally {
+      for (const unsubscribe of detach) unsubscribe();
+      for (const view of views) assert.ok(view.dispose().ok);
+      for (const workspace of workspaces) workspace.source.dispose();
+      for (const client of clients) await client.close();
+      await application.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

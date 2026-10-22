@@ -1,6 +1,6 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
+import { compileKeymap, createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
 import {
   Button,
   Dialog,
@@ -680,8 +680,35 @@ function currentProfileInput(
   );
 }
 
+export function stopContinueKeymap(keys = "Shift+Escape") {
+  const binding = {
+    id: "workspace.stop-continue",
+    title: "Stop and continue queue",
+    source: "explicit-user" as const,
+    keys,
+  };
+  const compiled = compileKeymap(
+    [
+      binding,
+      ...["Escape", "Enter", "Control+Enter", "Tab", "Shift+Tab", "F4"].map((key, index) => ({
+        id: `reserved.${index}`,
+        title: `Reserved composer or navigation shortcut ${key}`,
+        source: "explicit-user" as const,
+        keys: key,
+      })),
+    ],
+    { prefixConflicts: "reject" },
+  );
+  if (!compiled.ok)
+    throw new Error(
+      "Invalid --stop-continue-key: conflicts with a composer/navigation shortcut or is not a valid key sequence",
+    );
+  return [binding];
+}
+
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
+  const keymap = stopContinueKeymap(options.stopContinueKey);
   const presentation =
     options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
@@ -3753,7 +3780,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const current = shell.actions;
     transcriptCommands = Object.keys(current);
     for (const [commandId, action] of Object.entries(current)) {
-      actions[commandId] = () => {
+      actions[commandId] = (context?: UIActionContext) => {
         if (
           !disposed &&
           view === "session" &&
@@ -3765,7 +3792,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           !approval &&
           !commandApproval
         )
-          action();
+          action(context);
       };
     }
   }
@@ -3793,14 +3820,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
   return {
     actions,
-    keymap: [
-      {
-        id: "workspace.stop-continue",
-        title: "Stop and continue queue",
-        source: "application" as const,
-        keys: options.stopContinueKey ?? "Shift+Escape",
-      },
-    ],
+    keymap,
     session,
     source,
     getPendingApproval: () => approval,

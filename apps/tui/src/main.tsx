@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { compileKeymap, runApp } from "sytui";
+import { runApp } from "sytui";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,7 +32,7 @@ import type {
   PrivateRuntimeCommandApprovalTarget,
 } from "../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/managed-files.ts";
-import { createClientWorkspace } from "./app/client-app.tsx";
+import { createClientWorkspace, stopContinueKeymap } from "./app/client-app.tsx";
 import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
   parsePresentationArguments,
@@ -460,15 +460,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     } else if (option === "--stop-continue-key") {
       if (stopContinueKey !== undefined || !value || value.startsWith("--"))
         throw new Error("--stop-continue-key requires one keymap shortcut");
-      const compiled = compileKeymap([
-        {
-          id: "workspace.stop-continue",
-          title: "Stop and continue queue",
-          source: "application",
-          keys: value,
-        },
-      ]);
-      if (!compiled.ok) throw new Error("Invalid --stop-continue-key shortcut");
+      stopContinueKeymap(value);
       stopContinueKey = value;
       index++;
     } else if (option === "--submit-key") {
