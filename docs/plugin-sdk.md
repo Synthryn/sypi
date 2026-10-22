@@ -124,8 +124,10 @@ billing/account or self-grant. Admission freezes effective selections and exact
 registration/digest/revision bindings with the execution snapshot. Ordinary edits
 affect later admissions, not queued work. Missing loop/layout selections retain
 the saved preference but resolve to core with an explicitly SyPi-labelled warning
-in runtime progress and the saved display. A missing provider refuses admission;
-there is no account/model fallback.
+in runtime progress and the saved display. A missing provider refuses admission
+before a provider request or enqueue receipt is created; the client must review
+its profile selections rather than reconcile an uncertain submission. There is
+no account/model fallback.
 
 ## Loop, provider and layout ABI (part 2)
 

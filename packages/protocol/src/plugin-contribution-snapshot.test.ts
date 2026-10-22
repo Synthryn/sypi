@@ -110,7 +110,20 @@ it("contribution records enforce package identity and feature selected descripto
       label: "Provider",
       family: "responses",
       capabilities: [{ name: "text-output", status: "unknown" }],
-      adapterContract: "adapter",
+      adapterContract: "provider.normalized.v1",
+      prepare: {
+        id: "prepare",
+        inputContract: "provider.prepare.input.v1",
+        outputContract: "provider.prepare.output.v1",
+      },
+      complete: {
+        id: "complete",
+        inputContract: "provider.complete.input.v1",
+        outputContract: "provider.complete.output.v1",
+      },
+      models: [
+        { id: "model", label: "Model", contextTokens: 4096, maxOutputTokens: 1024, efforts: [] },
+      ],
     },
   };
   expect(isContributionRecord(provider, mode)).toBe(true);

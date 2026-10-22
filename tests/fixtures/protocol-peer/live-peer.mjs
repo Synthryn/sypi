@@ -99,12 +99,17 @@ if (mode === "runtime-parent") {
       instanceId,
       invocationId: frame.params.invocationId,
       status: "completed",
-      output: {
-        scope: frame.params.scope,
-        input: frame.params.input?.saturate ? null : frame.params.input,
-        observations,
-        closed,
-      },
+      output: declarations.some(
+        (descriptor) =>
+          descriptor.kind === "tool" && descriptor.handler.id === frame.params.handler.id,
+      )
+        ? { marker: "executed" }
+        : {
+            scope: frame.params.scope,
+            input: frame.params.input?.saturate ? null : frame.params.input,
+            observations,
+            closed,
+          },
     });
   const observe = (frame) =>
     reply(frame, {
@@ -267,6 +272,7 @@ if (mode === "runtime-parent") {
           }
           return;
         }
+        if (frame.params.input?.nested === true) await effect(frame);
         if (frame.params.input === "release") {
           for (const original of held.values()) {
             if (original.method === "plugin.observe") observe(original);

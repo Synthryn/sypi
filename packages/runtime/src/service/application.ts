@@ -2094,16 +2094,6 @@ export async function startPrivateRuntimeApplication(
         host: managedPlugins.host,
       }),
     };
-  if (managedPlugins && options.pluginManagement)
-    await managedPlugins.initialize(
-      options.pluginManagement
-        .list()
-        .packages.filter((item) => !item.enabled)
-        .map(({ binding }) => ({
-          origin: binding.manifest.identity.origin,
-          id: binding.manifest.identity.id,
-        })),
-    );
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
   function sessionPluginEvent(
     sessionId: string,
@@ -2711,6 +2701,16 @@ export async function startPrivateRuntimeApplication(
       return commitApproval(approvalId, controlValue(target), decision);
     },
   });
+  if (managedPlugins && options.pluginManagement)
+    await managedPlugins.initialize(
+      options.pluginManagement
+        .list()
+        .packages.filter((item) => !item.enabled)
+        .map(({ binding }) => ({
+          origin: binding.manifest.identity.origin,
+          id: binding.manifest.identity.id,
+        })),
+    );
   options.pluginRoute?.bindConsent?.(grantService.enforcement, requestPluginConsent);
   const contextControl = createContextControl({
     journal,
@@ -6296,6 +6296,20 @@ export async function startPrivateRuntimeApplication(
             }
             let untransferredLease: GenerationLease | undefined;
             try {
+              if (!prior) {
+                try {
+                  resolvePluginCustomization(
+                    profileCatalog.resolve(connectionId, current.profile.id),
+                    options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],
+                  );
+                } catch {
+                  return rpcError(
+                    call,
+                    -32012,
+                    "selected customization is unavailable; review profile selections before submitting",
+                  );
+                }
+              }
               const submit = createClientSubmitHandler({
                 runtime,
                 trusted,

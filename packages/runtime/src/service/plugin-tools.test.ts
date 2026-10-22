@@ -1,0 +1,467 @@
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, it, vi } from "vitest";
+import { pluginToolFixture, toolSelector } from "../../../../tests/helpers/plugin-tools.ts";
+import { startAdmitted, notification } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  type PluginApproval,
+} from "../../../client/src/remote-profile-peer.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { PluginCommandDispatcher, pluginConsentPreparation } from "../plugins/dispatch.ts";
+import { ContributionRegistry } from "../plugins/contribution-registry.ts";
+import { PluginGenerationRegistry } from "../plugins/generations.ts";
+import { PluginEventPublisher } from "../plugins/hooks.ts";
+import { PluginEffectLedger } from "../plugins/effects.ts";
+import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
+import type { GrantEnforcement } from "./grants.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { resolvePluginCustomization } from "../profiles/customization.ts";
+import { selectPluginTools } from "../plugins/tools.ts";
+import { openJournal } from "../storage/journal.ts";
+import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
+import { openPrivateProfileStore } from "../profiles/private-store.ts";
+
+it("admitted model tools require per-tool consent, persist Always across restart and fence revoke with separate nested effects", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-tool-consent-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  let grants!: GrantEnforcement;
+  let request!: Parameters<PluginCommandDispatcher["bindToolConsent"]>[1];
+  const mode = {
+    protocol: { major: 1 as const, minor: 1 as const },
+    features: ["contribution.registry.v1" as const],
+    interactions: [],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  const options = {
+    stateDirectory,
+    workspaceDirectory,
+    pluginRoute: {
+      dispatcher: new PluginCommandDispatcher(
+        new ContributionRegistry("consent", mode),
+        new PluginGenerationRegistry(),
+      ),
+      events: new PluginEventPublisher(),
+      authenticateAttachment: () => false,
+      permissions: () => [],
+      bindConsent(g: GrantEnforcement, r: typeof request) {
+        grants = g;
+        request = r;
+      },
+    },
+  };
+  let app = await startPrivateRuntimeApplication(options);
+  let client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  let peer = createRemoteProfilePeer(client);
+  const opened = parseRpcEnvelope(
+    await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+  );
+  if (opened.kind !== "response" || "error" in opened) throw new Error("runtime open failed");
+  const profileId = ((opened.result as ControlObject)["profile"] as ControlObject)["id"] as string;
+  let database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), { readOnly: true });
+  let nestedEffects = 0;
+  const ledger = new PluginEffectLedger(
+    {
+      prepare: (effect, context, epoch) =>
+        pluginConsentPreparation(grants, request)(effect, context, epoch),
+      current(occurrence) {
+        const snapshot = applyGrantCommand(database, {
+          kind: "read",
+          profileId: occurrence.instance.profileId,
+        }) as AuthoritySnapshot;
+        return { epoch: snapshot.epoch, allowed: true };
+      },
+    },
+    {
+      "state.read": {
+        capMs: 10000,
+        async prepare() {
+          return {
+            async dispatch() {
+              nestedEffects++;
+              return { value: null };
+            },
+            release() {},
+          };
+        },
+      },
+    },
+  );
+  const fixture = await pluginToolFixture(profileId, ledger);
+  fixture.dispatcher.bindToolConsent(grants, request);
+  const journal = await openJournal(join(fixture.root, "admission.sqlite"));
+  const { scope } = fixture;
+  const identity = {
+    runtimeId: scope.runtimeId,
+    historyId: scope.historyId,
+    sessionId: scope.sessionId,
+  };
+  const execution = {
+    profileId,
+    configRevision: scope.configRevision,
+    generation: scope.generation,
+    runId: scope.runId,
+  };
+  const profiles = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        profileId,
+        {
+          status: "available",
+          definition: {
+            id: profileId,
+            displayName: "Profile",
+            revision: "saved",
+            sections: {
+              pluginConfiguration: {
+                local: { hostSelections: { loop: { kind: "core" }, tools: [toolSelector] } },
+              },
+            },
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: join(fixture.root, "workspace"),
+    profiles,
+    journal,
+    generations: fixture.generations,
+    policy: { grants: [] },
+    owner: {
+      requestEdit: async () => undefined,
+      requestWrite: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    },
+    captureCustomization: (snapshot) =>
+      resolvePluginCustomization(snapshot.profile, fixture.dispatcher.discover(profileId)),
+  });
+  const submit = createClientSubmitHandler({
+    runtime,
+    trusted: { identity, execution, clientId: "client" },
+  });
+  const calls = vi.spyOn(fixture.host, "invoke");
+  let serial = 0;
+  const notices: PluginApproval[] = [];
+  let notify!: (value: PluginApproval) => void;
+  const listen = () =>
+    peer.onPluginApproval((value) => {
+      notices.push(value);
+      notify(value);
+    });
+  let detach = listen();
+  const next = () =>
+    new Promise<PluginApproval>((resolve) => {
+      notify = resolve;
+    });
+  const turn = async (nested = false) => {
+    const id = `turn-${++serial}`;
+    const submitted = await submit(
+      encodeRpcRequest("client.session.submit", id, {
+        sequenceId: id,
+        selectionRevision: issueClientSelectionToken({ identity, execution, clientId: "client" }),
+        payload: { text: "Use the selected tool" },
+      }),
+    );
+    if (!submitted.admitted) throw new Error("tool turn not admitted");
+    const admitted = await startAdmitted(journal, submitted.admitted);
+    const tools = selectPluginTools({
+      dispatcher: fixture.dispatcher,
+      selectors: admitted.customization?.tools ?? [],
+      bindings: admitted.customization?.bindings ?? [],
+      scope: { ...scope, ...admitted.execution },
+      owner: {
+        identity,
+        profileId,
+        configRevision: admitted.execution.configRevision,
+        submissionId: id,
+        clientId: "client",
+        admittedConfig: {},
+        permissionCeiling: ["state.read"],
+      },
+    });
+    let round = 0;
+    return runAdmittedMessagesFileLoop({
+      admitted,
+      journal,
+      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+      maxModelRequests: 2,
+      maxOutputTokens: 32,
+      mcpTools: tools,
+      fetcher: async () => {
+        const tool = round++ === 0;
+        const events = [
+          {
+            type: "message_start",
+            message: {
+              id,
+              type: "message",
+              role: "assistant",
+              model: "synthetic-model",
+              content: [],
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          ...(tool
+            ? [
+                {
+                  type: "content_block_start",
+                  index: 0,
+                  content_block: {
+                    type: "tool_use",
+                    id: `call-${id}`,
+                    name: tools[0]?.alias,
+                    input: {},
+                  },
+                },
+                {
+                  type: "content_block_delta",
+                  index: 0,
+                  delta: { type: "input_json_delta", partial_json: JSON.stringify({ nested }) },
+                },
+                { type: "content_block_stop", index: 0 },
+              ]
+            : []),
+          {
+            type: "message_delta",
+            delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
+            usage: { output_tokens: 1 },
+          },
+          { type: "message_stop" },
+        ];
+        return new Response(
+          events
+            .map((value) => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+  };
+  try {
+    let notice = next();
+    const once = turn();
+    const first = await notice;
+    expect(first.selector.capability).toBe("tool.invoke");
+    expect(calls).toHaveBeenCalledTimes(0);
+    await peer.decidePluginApproval(first, "allow-once");
+    expect((await once).status).toBe("completed");
+    expect(calls).toHaveBeenCalledTimes(1);
+    notice = next();
+    const denied = turn();
+    await peer.decidePluginApproval(await notice, "deny");
+    expect((await denied).status).toBe("completed");
+    expect(calls).toHaveBeenCalledTimes(1);
+    notice = next();
+    const always = turn();
+    const approval = await notice;
+    const offers = await peer.getPluginApprovalOffers(approval);
+    const all = offers.offers.find((offer) => offer.scope.kind === "all-workspaces");
+    if (!all) throw new Error("Always offer missing");
+    await peer.decidePluginApproval(approval, "always-all", {
+      displayed: offers,
+      offerId: all.id,
+      highRiskConfirmed: true,
+    });
+    expect((await always).status).toBe("completed");
+    expect(calls).toHaveBeenCalledTimes(2);
+    const saved = await peer.listProfileGrants(profileId);
+    expect(saved.grants).toHaveLength(1);
+    detach();
+    await client.close();
+    database.close();
+    await app.close();
+    app = await startPrivateRuntimeApplication(options);
+    database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), { readOnly: true });
+    client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    peer = createRemoteProfilePeer(client);
+    detach = listen();
+    fixture.dispatcher.bindToolConsent(grants, request);
+    expect((await peer.listProfileGrants(profileId)).grants).toEqual(saved.grants);
+    expect((await turn()).status).toBe("completed");
+    expect(calls).toHaveBeenCalledTimes(3);
+    expect(notices).toHaveLength(3);
+    notice = next();
+    const nested = turn(true);
+    const separate = await notice;
+    expect(separate.selector.capability).toBe("state.read");
+    expect(nestedEffects).toBe(0);
+    await peer.decidePluginApproval(separate, "allow-once");
+    await nested;
+    expect(nestedEffects).toBe(1);
+    expect(calls).toHaveBeenCalledTimes(4);
+    const current = await peer.listProfileGrants(profileId);
+    const remembered = current.grants[0];
+    if (!remembered) throw new Error("remembered tool grant missing");
+    await peer.revokeProfileGrant(current, remembered);
+    notice = next();
+    const revoked = turn();
+    await peer.decidePluginApproval(await notice, "deny");
+    await revoked;
+    expect(calls).toHaveBeenCalledTimes(4);
+    expect(nestedEffects).toBe(1);
+  } finally {
+    detach();
+    calls.mockRestore();
+    await journal.close();
+    await fixture.close();
+    await client.close();
+    database.close();
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20000);
+
+it.each(["core", "fallback", "provider"] as const)(
+  "missing customization %s preserves the provider boundary and visible fallback",
+  async (selection) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-missing-customization-")));
+    const stateDirectory = join(root, "state");
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(workspaceDirectory);
+    const selector = { origin: "fixture", packageId: "missing", contributionId: "custom" };
+    const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+    expect(
+      store.create(
+        {
+          id: "profile",
+          displayName: "Profile",
+          revision: "saved",
+          sections: {
+            pluginConfiguration: {
+              local: {
+                hostSelections: {
+                  loop:
+                    selection === "fallback" ? { kind: "extension", selector } : { kind: "core" },
+                  tools: [],
+                },
+              },
+            },
+            appearance: {
+              local: {
+                hostLayout:
+                  selection === "fallback"
+                    ? [{ slot: "main-replacement", contents: [selector], collapsed: false }]
+                    : [],
+              },
+            },
+            authReferences: {
+              local: {
+                credentialReference: "credential",
+                modelReference: "model",
+                ...(selection === "provider"
+                  ? { providerChoice: { kind: "extension", selector, bindingId: "account" } }
+                  : {}),
+              },
+            },
+          },
+        },
+        [],
+      ),
+    ).toEqual([]);
+    let providerCalls = 0;
+    const app = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: {
+        kind: "messages",
+        label: "Offline",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        fetcher: async () => {
+          providerCalls++;
+          return new Response("{}", { status: 400 });
+        },
+      },
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    const progress: string[] = [];
+    const detach = client.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind === "notification" && notice.method === "runtime.session.progress") {
+        const text = (notice.params as ControlObject)["text"];
+        if (typeof text !== "string") throw new Error("progress text missing");
+        progress.push(text);
+      }
+    });
+    try {
+      const opened = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
+      const terminal =
+        selection === "provider" ? undefined : notification(client, "runtime.session.terminal");
+      const submitted = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.session.submit", "submit", {
+            sequenceId: "submit",
+            selectionRevision: (opened.result as ControlObject)["selectionRevision"],
+            payload: { text: "Use selected configuration" },
+          }),
+        ),
+      );
+      await terminal;
+      expect("error" in submitted).toBe(selection === "provider");
+      expect(providerCalls).toBe(selection === "provider" ? 0 : 1);
+      const persisted = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        expect(
+          persisted.prepare("SELECT count(*) AS count FROM journal_submissions").get()?.["count"],
+        ).toBe(selection === "provider" ? 0 : 1);
+      } finally {
+        persisted.close();
+      }
+      expect(
+        progress.join("").includes("[SyPi warning] Selected loop missing/custom is unavailable"),
+      ).toBe(selection === "fallback");
+      expect(progress.join("").includes("Selected layout missing/custom is unavailable")).toBe(
+        selection === "fallback",
+      );
+    } finally {
+      detach();
+      await client.close();
+      await app.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

@@ -99,7 +99,9 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
   ] as const) {
     for (const [name, owners] of names) {
       if (owners.length > 1)
-        lines.push(`Declared ${kind} name collision: ${name}; owners: ${owners.join(", ")}`);
+        lines.push(
+          `Declared ${kind} ${kind === "tool" ? "ID" : "name"} collision: ${name}; owners: ${owners.join(", ")}`,
+        );
     }
   }
   return lines;

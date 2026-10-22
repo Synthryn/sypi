@@ -312,7 +312,10 @@ void test("user inspects declared installation impact without authorizing effect
       "managed true",
       "Registry collisions",
       "Declared command name collision: Inspect",
-      "Declared tool name collision: Read",
+      "Declared tool ID collision: read",
+      'input {"type":"object","properties":{},"required":[],"additionalProperties":false}',
+      'output {"type":"object","properties":{},"required":[],"additionalProperties":false}',
+      "consent plugin/tool.invoke",
       "whole-request",
     ])
       assert.ok(firstText.exact.replaceAll(/\s/gu, "").includes(text.replaceAll(/\s/gu, "")), text);
