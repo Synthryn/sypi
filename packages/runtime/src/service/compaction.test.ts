@@ -14,6 +14,8 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeProvider } from "./application.ts";
 import { openJournal } from "../storage/journal.ts";
 import { UNKNOWN_MODEL_LIMITS, type ModelContextLimits } from "../context/capacity.ts";
+import { createOriginalCollector, createOriginalStore } from "../artifacts/originals.ts";
+import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
 
 const older = "Older factual conversation. ".repeat(500);
 const customPrompt = "Preserve the unique acceptance task and decisions.";
@@ -298,6 +300,9 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
   try {
     const terminal = f.submit("Cancel this preparation.");
     await f.summarizing;
+    const preparing = await f.peer.getContextState(f.profileId);
+    const plan = preparing?.offer?.plan;
+    if (!plan) throw new Error("Preparing checkpoint plan missing");
     const snapshot = object(result(await f.rpc(f.control, "client.runtime.open", {})));
     const activeStop = object(snapshot["activeStop"]);
     result(
@@ -310,10 +315,21 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
     expect((await terminal).params).toMatchObject({ status: "stopped" });
     expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "cancelled" });
     expect(f.requests).toHaveLength(2);
-    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 100 } });
-    result(await f.rpc(f.control, "client.queue.continue", {}));
-    await f.submit("History remains available.");
-    expect(JSON.stringify(f.requests[2])).toContain(older);
+    await f.client.close();
+    await f.control.close();
+    await f.application.close();
+    const journal = await openJournal(join(f.root, "state", "journal.sqlite"));
+    try {
+      expect(await journal.compaction.latest(plan.scope)).toBeUndefined();
+      expect(
+        JSON.stringify(await journal.conversation.readRequestCut(plan.scope, plan.requestId)),
+      ).toContain(older);
+      expect((await journal.compaction.attempts(plan.scope, plan.requestId)).at(-1)?.status).toBe(
+        "cancelled",
+      );
+    } finally {
+      await journal.close();
+    }
   } finally {
     await f.close();
   }
@@ -369,7 +385,166 @@ it("next-run preparation happens once even when the creating run makes another t
     expect(f.requests).toHaveLength(3);
     expect(JSON.stringify(f.requests[2])).toContain(older);
     expect(JSON.stringify(f.requests[2])).toContain("Retained original output.");
+    await f.peer.setContextSettings(f.profileId, {
+      updates: { compaction: "ask", method: "summary", boundary: "next-request" },
+    });
+    const pending = notification(f.control, "runtime.context.consent.pending");
+    const following = f.submit("Summarize the previous original reference.");
+    const consent = parseContextConsent((await pending).params);
+    expect(consent.offer.originals).toHaveLength(1);
+    const original = consent.offer.originals[0];
+    if (!original || original.expiresAt === null) throw new Error("Original expiry missing");
+    const expiresAt = original.expiresAt;
+    expect(original).toMatchObject({ pinned: false, expired: false });
+    expect(original.expiresAt).toEqual(expect.any(Number));
+    expect(consent.offer.plan.originalReferences).toContain(original.effectId);
+    expect(consent.offer.disclosure).toContain("do not pin bytes");
+    await f.peer.decideContextConsent(consent.target, "once");
+    expect((await following).params).toMatchObject({ status: "completed" });
+    await f.client.close();
+    await f.control.close();
+    await f.application.close();
+    const journal = await openJournal(join(f.root, "state", "journal.sqlite"));
+    try {
+      expect(
+        (await journal.compaction.latest(consent.offer.plan.scope))?.plan.originalReferences,
+      ).toContain(original.effectId);
+      const submission = await journal.readSubmission(original.scope);
+      const effect = submission?.effects.find((entry) => entry.effectId === original.effectId);
+      if (!effect) throw new Error("Referenced original receipt missing");
+      const directory = join(f.root, "state", "originals");
+      const collector = createOriginalCollector({
+        directory,
+        journal,
+        retentionDays: () => 7,
+        now: () => expiresAt + ORIGINAL_DAY_MS,
+        protectedNow: () => false,
+      });
+      expect(await collector.collect()).toBeGreaterThan(0);
+      expect(
+        await createOriginalStore({ directory, journal, scope: original.scope }).lifetime(effect),
+      ).toMatchObject({ pinned: false, expired: true });
+    } finally {
+      await journal.close();
+    }
   } finally {
     await f.close();
+  }
+});
+
+it("admitted queued work keeps its Context snapshot after ordinary settings edits", async () => {
+  const f = await fixture();
+  try {
+    const firstPending = notification(f.control, "runtime.context.consent.pending");
+    const first = f.submit("Hold for the first consent.");
+    const firstConsent = parseContextConsent((await firstPending).params);
+    const opened = object(result(await f.rpc(f.control, "client.runtime.open", {})));
+    expect(
+      result(
+        await f.rpc(f.control, "client.session.submit", {
+          sequenceId: "queued-snapshot",
+          payload: { text: "Queued with ask and summary." },
+          selectionRevision: opened["selectionRevision"],
+        }),
+      ),
+    ).toMatchObject({ status: "admitted" });
+    await f.peer.setContextSettings(f.profileId, {
+      updates: { compaction: "auto", method: "truncate" },
+    });
+    const queuedPending = notification(f.control, "runtime.context.consent.pending");
+    await f.peer.decideContextConsent(firstConsent.target, "decline");
+    expect((await first).params).toMatchObject({ status: "completed" });
+    const queuedConsent = parseContextConsent((await queuedPending).params);
+    expect(queuedConsent.offer.plan).toMatchObject({
+      method: "summary",
+      scope: { submissionId: "queued-snapshot" },
+    });
+    expect(f.requests).toHaveLength(2);
+    const terminal = notification(f.client, "runtime.session.terminal");
+    await f.peer.decideContextConsent(queuedConsent.target, "once");
+    expect((await terminal).params).toMatchObject({
+      status: "completed",
+      submissionId: "queued-snapshot",
+    });
+    expect(JSON.stringify(f.requests[2])).toContain(customPrompt);
+    expect(f.sentinelCalls()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+it("known overflow refuses Send unchanged and prevents a provider request", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-known-overflow-"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  mkdirSync(join(root, "workspace"));
+  let calls = 0;
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory: join(root, "state"),
+    workspaceDirectory: join(root, "workspace"),
+    provider: {
+      kind: "messages",
+      label: "Known output boundary",
+      credentialReference: "known-credential",
+      modelReference: "known-model",
+      selection: { accountId: "known-account", apiKey: "known-key", model: "known" },
+      maxOutputTokens: 100,
+      contextLimits: {
+        contextWindow: 10000,
+        maxInputTokens: null,
+        maxOutputTokens: 50,
+        source: "known output maximum",
+      },
+      fetcher: async () => {
+        calls++;
+        throw new Error("Known overflow must not dispatch");
+      },
+    },
+  });
+  const client = await connectPrivateLocalService({
+    clientInstanceId: "known-user",
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  const control = await connectPrivateLocalService({
+    clientInstanceId: "known-user",
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  try {
+    const opened = object(
+      result(
+        parseRpcEnvelope(
+          await client.sendFrame(encodeRpcRequest("client.runtime.open", "known-open", {})),
+        ),
+      ),
+    );
+    const pending = notification(control, "runtime.context.consent.pending");
+    const terminal = notification(client, "runtime.session.terminal");
+    result(
+      parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.session.submit", "known-submit", {
+            sequenceId: "known-overflow",
+            payload: { text: "Cannot fit required output." },
+            selectionRevision: opened["selectionRevision"],
+          }),
+        ),
+      ),
+    );
+    const consent = parseContextConsent((await pending).params);
+    expect(consent.offer.capacity.trigger).toBe("known-overflow");
+    const peer = createRemoteProfilePeer(control);
+    await expect(peer.decideContextConsent(consent.target, "send-unchanged")).rejects.toThrow(
+      "invalid, stale or not offered",
+    );
+    expect(calls).toBe(0);
+    await peer.decideContextConsent(consent.target, "decline");
+    expect((await terminal).params).toMatchObject({ status: "failed" });
+    expect(calls).toBe(0);
+  } finally {
+    await client.close();
+    await control.close();
+    await application.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

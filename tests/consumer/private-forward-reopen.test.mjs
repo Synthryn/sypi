@@ -414,6 +414,15 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     assert.equal(sequenceBeforeReopen, "5");
     assert.equal(sequenceBeforeReopen, receiptBeforeReopen.queue.terminalSequence);
     await releaseJournal();
+    const beforeUpgrade = new DatabaseSync(join(stateDirectory, "journal.sqlite"));
+    try {
+      assert.equal(
+        beforeUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
+        "journal-candidate-v5-profile-settings",
+      );
+    } finally {
+      beforeUpgrade.close();
+    }
 
     currentApplication = await current.runtime.startPrivateRuntimeApplication({
       stateDirectory,
@@ -473,6 +482,15 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       jsonData(receiptBeforeReopen),
     );
     await releaseJournal();
+    const afterUpgrade = new DatabaseSync(join(stateDirectory, "journal.sqlite"));
+    try {
+      assert.equal(
+        afterUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
+        "journal-candidate-v6-context",
+      );
+    } finally {
+      afterUpgrade.close();
+    }
     assert.equal(provider.requests(), 1, "reopening adds no provider call or journal receipt");
 
     const unsupportedDirectory = join(temporary, "unsupported-format-control");
@@ -502,7 +520,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const unsupportedBytes = readFileSync(unsupportedJournalPath);
     await assert.rejects(
       current.journal.openJournal(unsupportedJournalPath),
-      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 5; refusing downgrade/u,
+      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 6; refusing downgrade/u,
     );
     assert.deepEqual(readFileSync(unsupportedJournalPath), unsupportedBytes);
 
