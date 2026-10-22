@@ -23,7 +23,8 @@ interface StagedState {
   staged: string;
   backup: string;
   existed: boolean;
-  release: () => void;
+  release: (published?: boolean) => void;
+  incompatible: boolean;
 }
 interface MigrationTransaction {
   states: StagedState[];
@@ -42,6 +43,7 @@ export async function withStateMigrationPublication<T>(
     let restoreFailed = false;
     let result!: T;
     const operationErrors: unknown[] = [];
+    let committed = false;
     try {
       result = await operation((commit) => {
         transaction.closed = true;
@@ -52,7 +54,9 @@ export async function withStateMigrationPublication<T>(
             published.push(state);
             renameSync(state.staged, state.path);
           }
-          return commit();
+          const selection = commit();
+          committed = true;
+          return selection;
         } catch (error) {
           const errors = [error];
           for (const state of published) {
@@ -86,7 +90,7 @@ export async function withStateMigrationPublication<T>(
         } catch (error) {
           operationErrors.push(error);
         }
-        if (!restoreFailed) state.release();
+        if (!restoreFailed) state.release(committed && state.incompatible);
       }
     }
     if (operationErrors.length === 1) throw operationErrors[0];
@@ -110,19 +114,21 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
   const path = resolve(input.path);
   const transaction = activation.getStore();
   if (transaction?.closed) throw new Error("state migration activation closed");
+  const incompatible =
+    !input.previous.concurrentGenerationWrites || !input.next.concurrentGenerationWrites;
   const release =
-    transaction ||
-    !input.previous.concurrentGenerationWrites ||
-    !input.next.concurrentGenerationWrites
+    transaction || incompatible
       ? await input.registry.quiesceWriters(input.generation, path, input.waitMs)
       : () => {};
   let retained = false;
+  let published = false;
   try {
     if (transaction?.closed) throw new Error("state migration activation closed");
     const old = readPrivateJson(path, input.maxBytes) as PluginHostJson | undefined;
     const next = input.transform(old);
     if (!transaction) {
       writePrivateJsonAtomic(path, next, input.maxBytes);
+      published = true;
       return;
     }
     const staged = `${path}.migration-${randomUUID()}`;
@@ -133,9 +139,10 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
       backup: `${staged}.backup`,
       existed: old !== undefined,
       release,
+      incompatible,
     });
     retained = true;
   } finally {
-    if (!retained) release();
+    if (!retained) release(published && incompatible);
   }
 }

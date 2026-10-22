@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import type * as NodeFs from "node:fs";
 import {
   chmodSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
   symlinkSync,
   readdirSync,
   lstatSync,
+  unlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +25,11 @@ import { ARCHIVE_LIMITS } from "./installer.ts";
 import { PluginGenerationRegistry, type GenerationBinding } from "./generations.ts";
 import { migratePluginState } from "./state-migration.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof NodeFs>();
+  return { ...fs, unlinkSync: vi.fn<typeof NodeFs.unlinkSync>(fs.unlinkSync) };
+});
 
 const writable = (path: string) => {
   if (!lstatSync(path).isDirectory()) return;
@@ -379,6 +386,9 @@ it.each(["readiness", "binding", "receipt"] as const)(
       const control = await attempt(false);
       expect(registry.current().graph).toEqual(control.graph);
       expect(readPrivateJson(path, 4096)).toEqual({ newFormat: { oldFormat: "original" } });
+      expect(() =>
+        registry.acquire(first.graph.revision, "state-writer", "retained old writer", path),
+      ).toThrow("incompatible");
       const nextWriter = registry.acquire(
         control.graph.revision,
         "state-writer",
@@ -389,6 +399,73 @@ it.each(["readiness", "binding", "receipt"] as const)(
       nextWriter.release();
     } finally {
       receiptFailure?.mockRestore();
+      f.cleanup();
+    }
+  },
+);
+
+it.each([true, false])(
+  "preserves published migrated state after lock cleanup failure with live registry %s",
+  async (live) => {
+    const f = fixture();
+    const registry = new PluginGenerationRegistry();
+    const selection = live ? { generations: { registry, bindings: () => [] } } : {};
+    const unlink = vi.mocked(unlinkSync);
+    try {
+      const first = await activateLocalGraph(f.store, { ...f.input(), ...selection });
+      if (!live) registry.commit(first.graph, [], () => first.graph);
+      const held = registry.acquire(first.graph.revision, "invocation");
+      const path = join(f.root, "state.json");
+      writePrivateJsonAtomic(path, { oldFormat: true }, 4096);
+      const input = f.input();
+      const realUnlink = (await vi.importActual<typeof NodeFs>("node:fs")).unlinkSync;
+      let injected = false;
+      let revisionAtCleanup: string | undefined;
+      await expect(
+        activateLocalGraph(f.store, {
+          ...input,
+          ...selection,
+          ready: async () => {
+            await migratePluginState({
+              registry,
+              generation: first.graph.revision,
+              path,
+              maxBytes: 4096,
+              previous: { schema: 1, concurrentGenerationWrites: false },
+              next: { schema: 2, concurrentGenerationWrites: false },
+              transform: (old) => ({ newFormat: old ?? null }),
+            });
+            unlink.mockImplementation((file) => {
+              if (String(file).endsWith(".json.lock")) {
+                // Only receipt commit runs after readiness; prepare/approval already finished.
+                injected = true;
+                revisionAtCleanup = f.store.currentGraphRevisionForAdmission().revision;
+                throw new Error("receipt lock cleanup failed");
+              }
+              realUnlink(file);
+            });
+          },
+        }),
+      ).rejects.toThrow("receipt lock cleanup failed");
+      unlink.mockImplementation(realUnlink);
+      expect(injected).toBe(true);
+      const published = f.store.currentGraphRevisionForAdmission();
+      expect(published.revision).not.toBe(first.graph.revision);
+      expect(revisionAtCleanup).toBe(published.revision);
+      expect(readPrivateJson(path, 4096)).toEqual({ newFormat: { oldFormat: true } });
+      expect(() =>
+        registry.acquire(held.generation.graph.revision, "state-writer", "old writer", path),
+      ).toThrow("incompatible");
+      if (!live) registry.commit(published, [], () => published);
+      expect(registry.current().graph).toEqual(published);
+      const writer = registry.acquire(published.revision, "state-writer", "new writer", path);
+      writePrivateJsonAtomic(path, { newFormat: "writable" }, 4096);
+      writer.release();
+      expect(readPrivateJson(path, 4096)).toEqual({ newFormat: "writable" });
+      held.release();
+    } finally {
+      unlink.mockReset();
+      unlink.mockImplementation((await vi.importActual<typeof NodeFs>("node:fs")).unlinkSync);
       f.cleanup();
     }
   },

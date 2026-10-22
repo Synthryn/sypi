@@ -38,6 +38,7 @@ interface Entry {
     { owner: string; purpose: GenerationPurpose; stateIdentity: string | undefined; since: number }
   >;
   writerWaiters: Set<() => void>;
+  incompatibleStores: Set<string>;
 }
 
 /** Runtime-owned graph selections. Retirement is explicit; zero references alone never unload code. */
@@ -77,6 +78,7 @@ export class PluginGenerationRegistry {
       references: new Map(),
       leases: new Map(),
       writerWaiters: new Set(),
+      incompatibleStores: new Set(),
     });
     this.selected = graph.revision;
     return structuredClone(snapshot);
@@ -101,6 +103,8 @@ export class PluginGenerationRegistry {
       throw new Error("state writer requires a state identity");
     if (purpose === "state-writer" && stateIdentity && this.fences.has(stateIdentity))
       throw new Error("state writers fenced for migration");
+    if (purpose === "state-writer" && stateIdentity && entry.incompatibleStores.has(stateIdentity))
+      throw new Error("generation incompatible with migrated state");
     const id = randomUUID();
     entry.leases.set(id, { owner, purpose, stateIdentity, since: Date.now() });
     entry.references.set(purpose, (entry.references.get(purpose) ?? 0) + 1);
@@ -144,20 +148,22 @@ export class PluginGenerationRegistry {
     return { generation, status: "retired" };
   }
 
-  /** Fence one runtime-owned store across all retained generations until the caller publishes or discards. */
+  /** Fence a store temporarily; successful incompatible publication excludes retained old writers. */
   async quiesceWriters(
     generation: string,
     stateIdentity: string,
     waitMs = 1000,
-  ): Promise<() => void> {
+  ): Promise<(published?: boolean) => void> {
     if (this.entry(generation).retired) throw new Error("generation writers unavailable");
     if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("invalid writer wait");
+    stateIdentity = resolvePath(stateIdentity);
     if (this.fences.has(stateIdentity)) throw new Error("state migration in progress");
     this.fences.add(stateIdentity);
     this.migrating++;
     const entries = [...this.entries.entries()].filter(([, entry]) => !entry.retired);
     const retained = entries.map(([id]) => this.acquire(id, "resource", "state migration"));
-    const release = () => {
+    const release = (published = false) => {
+      if (published) for (const [, entry] of entries) entry.incompatibleStores.add(stateIdentity);
       this.fences.delete(stateIdentity);
       for (const lease of retained) lease.release();
     };

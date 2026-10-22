@@ -65,8 +65,9 @@ it("incompatible state waits for late writer and failed migration preserves old 
       transform: (state) => ({ migrated: state ?? null }),
     });
     expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial", "late"] } });
-    const afterSuccess = f.registry.acquire("one", "state-writer", "test writer", f.path);
-    afterSuccess.release();
+    expect(() => f.registry.acquire("one", "state-writer", "old writer", f.path)).toThrow(
+      "incompatible",
+    );
   } finally {
     f.cleanup();
   }
@@ -163,6 +164,11 @@ it("isolates two stores and permits sequential migrations against the same prede
     await pending;
     expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial"] } });
     expect(readPrivateJson(other, 4096)).toEqual({ unaffectedWrite: true });
+    expect(() => f.registry.acquire("one", "state-writer", "old A", f.path)).toThrow(
+      "incompatible",
+    );
+    const stillPermitted = f.registry.acquire("one", "state-writer", "still compatible B", other);
+    stillPermitted.release();
     permitted.release();
     await migrate(other);
     await migrate(f.path);
@@ -170,8 +176,16 @@ it("isolates two stores and permits sequential migrations against the same prede
     expect(readPrivateJson(f.path, 4096)).toEqual({
       migrated: { migrated: { writes: ["initial"] } },
     });
-    const resumed = f.registry.acquire("one", "state-writer", "resumed A", f.path);
-    resumed.release();
+    for (const path of [f.path, other])
+      expect(() => f.registry.acquire("one", "state-writer", "old store", path)).toThrow(
+        "incompatible",
+      );
+    const next = { revision: "three", packages: [] };
+    f.registry.commit(next, [], () => next);
+    for (const path of [f.path, other]) {
+      const writer = f.registry.acquire("three", "state-writer", "new store", path);
+      writer.release();
+    }
   } finally {
     f.cleanup();
   }

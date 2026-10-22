@@ -58,11 +58,29 @@ export async function activateLocalGraph(
     // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
     await input.ready(structuredClone(graph));
     for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-    if (!generations) return { transactionId, graph: publish(() => store.commit(transactionId)) };
-    const bindings = generations.bindings(structuredClone(graph));
-    const selected = generations.registry.commit(graph, bindings, () =>
-      publish(() => store.commit(transactionId)),
-    );
-    return { transactionId, graph: selected.graph };
+    let cleanupFailure: unknown;
+    let cleanupFailed = false;
+    const commit = () => {
+      let published: GraphRevision | undefined;
+      try {
+        return store.commit(transactionId, (selected) => {
+          published = selected;
+        });
+      } catch (error) {
+        if (!published) throw error;
+        cleanupFailure = error;
+        cleanupFailed = true;
+        return published;
+      }
+    };
+    let selected: GraphRevision;
+    if (!generations) selected = publish(commit);
+    else {
+      const bindings = generations.bindings(structuredClone(graph));
+      selected = generations.registry.commit(graph, bindings, () => publish(commit)).graph;
+    }
+    // A published graph must keep its migrated state and live selection even if cleanup failed.
+    if (cleanupFailed) throw cleanupFailure;
+    return { transactionId, graph: selected };
   });
 }

@@ -124,11 +124,12 @@ export class InstallReceiptStore {
       throw new Error("invalid installation receipts");
     return state;
   }
-  private update<T>(action: (state: State) => T): T {
+  private update<T>(action: (state: State) => T, published?: (result: T) => void): T {
     return withPrivateFileLock(this.path, () => {
       const state = this.read();
       const result = action(state);
       writePrivateJsonAtomic(this.path, state, LIMIT);
+      published?.(result);
       return result;
     });
   }
@@ -158,7 +159,8 @@ export class InstallReceiptStore {
     });
     return id;
   }
-  commit(id: string): GraphRevision {
+  /** Record publication before lock cleanup; cleanup failure cannot authorize a state rollback. */
+  commit(id: string, published?: (graph: GraphRevision) => void): GraphRevision {
     return this.update((state) => {
       const transaction = state.transactions.find((item) => item.id === id);
       if (
@@ -170,7 +172,7 @@ export class InstallReceiptStore {
       transaction.status = "committed";
       state.active = transaction.graph;
       return structuredClone(state.active);
-    });
+    }, published);
   }
   acknowledge(id: string): void {
     this.update((state) => {
