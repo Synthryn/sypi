@@ -18,12 +18,13 @@ async function retireReadinessHost(host: ProcessPluginHost): Promise<void> {
 }
 
 export interface ActivationResources {
-  /** Readiness must retain each start promise before awaiting it, even before bind/ready. */
   readonly signal: AbortSignal;
+  /** Readiness must retain each start promise before awaiting it, even before bind/ready. */
   retainHost(host: Promise<ProcessPluginHost>): Promise<ProcessPluginHost>;
 }
 
 export interface RemovalResources {
+  /** Pending readiness or effect resources produce an incomplete removal, never byte deletion. */
   settle(): Promise<readonly string[]>;
   release(): void;
 }
@@ -78,6 +79,8 @@ export class InstallReceiptStore {
     keys: readonly string[];
     controller: AbortController;
     stops: Promise<void>[];
+    hosts: Set<ProcessPluginHost>;
+    settled: boolean;
   }>();
   private readonly removals = new Set<string>();
   constructor(options: { stateDirectory: string; workspaceDirectory: string }) {
@@ -172,17 +175,25 @@ export class InstallReceiptStore {
       throw new Error("approval does not match reviewed artifact and permissions");
   }
   beginActivation(reviews: readonly ReviewedArtifact[]): ActivationResources & {
+    /** False retires readiness children; unsettled effects continue to retain the installation. */
     release(committed: boolean): Promise<void>;
   } {
     const keys = reviews.map(stagedPackageKey);
     if (keys.some((key) => this.removals.has(key))) throw new Error("package removal in progress");
-    const entry = { keys, controller: new AbortController(), stops: [] as Promise<void>[] };
+    const entry = {
+      keys,
+      controller: new AbortController(),
+      stops: [] as Promise<void>[],
+      hosts: new Set<ProcessPluginHost>(),
+      settled: false,
+    };
     this.activations.add(entry);
     return {
       signal: entry.controller.signal,
       retainHost: (pending) => {
         const retain = async () => {
           const host = await pending;
+          entry.hosts.add(host);
           if (entry.controller.signal.aborted) return retireReadinessHost(host);
           entry.controller.signal.addEventListener(
             "abort",
@@ -200,9 +211,11 @@ export class InstallReceiptStore {
         return pending;
       },
       release: async (committed) => {
+        entry.settled = true;
         if (!committed) entry.controller.abort();
         await Promise.all(entry.stops);
-        this.activations.delete(entry);
+        if (committed || [...entry.hosts].every((host) => !host.removalStatus().pendingEffects))
+          this.activations.delete(entry);
       },
     };
   }
@@ -217,6 +230,13 @@ export class InstallReceiptStore {
     return {
       settle: async () => {
         const results = await Promise.allSettled(pending.flatMap((entry) => entry.stops));
+        if (results.every((result) => result.status === "fulfilled"))
+          for (const entry of pending)
+            if (
+              entry.settled &&
+              [...entry.hosts].every((host) => !host.removalStatus().pendingEffects)
+            )
+              this.activations.delete(entry);
         return [
           ...pending
             .filter((entry) => this.activations.has(entry))

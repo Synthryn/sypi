@@ -419,6 +419,16 @@ it("stale draft retains readiness child resources until removed activation settl
       },
     });
     const host = await entered;
+    const preparing = { ...f.instance, instanceId: "preparing" };
+    const occurrenceId = f.effects.issue(f.occurrence(preparing));
+    const admitted = f.effects.admit({
+      instanceId: preparing.instanceId,
+      occurrenceId,
+      remainingMs: 10000,
+      effect: { kind: "desktop.submit", title: "Readiness", body: "Body" },
+    });
+    const effect = f.effects.execute({ ...admitted, remainingMs: 10000 });
+    await f.dispatched;
     const removal = await f.controller.remove({
       review: f.review,
       mode: "cancel",
@@ -431,6 +441,16 @@ it("stale draft retains readiness child resources until removed activation settl
     release();
     await expect(prepared).rejects.toThrow(/approval/);
     await expect(activateLocalGraph(f.store, draft)).rejects.toThrow(/approval/);
+    expect((await effect).effects).toBe("unknown");
+    const retained = await f.controller.remove({
+      review: f.review,
+      mode: "cancel",
+      uninstall: true,
+    });
+    expect(retained.status).toBe("removal-incomplete");
+    expect(retained.remaining).toContain("activation resource lease");
+    expect(existsSync(f.installedDirectory)).toBe(true);
+    f.release();
     expect(
       await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true }),
     ).toEqual({ status: "removed", remaining: [] });
