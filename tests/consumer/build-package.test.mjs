@@ -538,7 +538,7 @@ test("private pack retrieves retained file reads without reopening the producer"
       Array.isArray(recent) && recent.length > 0,
       "runtime should expose a ready execution",
     );
-    const execution = packedControlObject(
+    packedControlObject(
       packedControlObject(packedControlObject(recent.at(-1))["event"])["execution"],
     );
     let terminalResolve;
@@ -559,7 +559,7 @@ test("private pack retrieves retained file reads without reopening the producer"
           await result("client.session.submit", {
             sequenceId: "read",
             payload: { text: "Read the file once." },
-            execution,
+            selectionRevision: opened["selectionRevision"],
           })
         )["status"],
         "admitted",

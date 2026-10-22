@@ -146,6 +146,7 @@ it("standard envelopes preserve correlation and notification identity", () => {
     summary: 'quote " slash \\ newline\n control\u0001 emoji 😀',
     event: {
       kind: "submission.accepted",
+      clientId: "client:1",
       submissionId: "submission:1",
       disposition: "queued",
       execution: {

@@ -289,7 +289,7 @@ async function run() {
         terminalResolve?.(notice.params);
       }
     });
-    const submit = async (submissionId, text, execution) => {
+    const submit = async (submissionId, text) => {
       const terminalPromise = new Promise((resolve, reject) => {
         terminalResolve = resolve;
         terminalReject = reject;
@@ -300,7 +300,7 @@ async function run() {
       const admitted = await rpc("client.session.submit", {
         sequenceId: submissionId,
         payload: { text },
-        execution,
+        selectionRevision: (await rpc("client.runtime.open", {})).selectionRevision,
       });
       assert.equal(admitted.status, "admitted");
       const terminal = await terminalPromise;

@@ -109,9 +109,9 @@ it("private recorded-session pages preserve scope without replay", async () => {
         const submitted = await rpc(user, "client.session.submit", {
           sequenceId: `recorded-${index}`,
           payload: { text: "Record this response." },
-          selectionRevision: object(rpcResult(await rpc(user, "client.runtime.open", {})))[
-            "selectionRevision"
-          ],
+          selectionRevision: (
+            rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject
+          )["selectionRevision"],
         });
         expect(submitted.kind === "response" && "result" in submitted).toBe(true);
         expect(object(await terminal)["status"]).toBe("completed");
