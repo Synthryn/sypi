@@ -612,7 +612,8 @@ async function withAppearanceFixture(
 
 void test(
   "profile appearance inheritance and user edits stay isolated through Discard",
-  { timeout: 30_000 },
+  // The guarded multi-profile native journey measures 16.1s; allow bounded host variance.
+  { timeout: 25_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("open Full with the existing Default profile");

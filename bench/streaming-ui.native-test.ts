@@ -8,8 +8,12 @@ import {
   createRuntimeClientShell,
   type RuntimeClientSnapshot,
 } from "../apps/tui/src/shell/shell.tsx";
-import { prepareFullPresentation } from "../apps/tui/src/presentation/select.ts";
+import {
+  prepareFullPresentation,
+  prepareMinimalPresentation,
+} from "../apps/tui/src/presentation/select.ts";
 await prepareFullPresentation();
+await prepareMinimalPresentation();
 
 const viewport = { columns: 80, rows: 24 };
 const trace = {

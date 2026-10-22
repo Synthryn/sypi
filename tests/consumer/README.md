@@ -118,8 +118,23 @@ no independently prepared, hash-bound historical baseline package or baseline
 artifact input. This case therefore remains local-only; using the candidate twice
 would not prove forward compatibility.
 
-Prepare both packages with their canonical builds and the matching pinned SDK,
-then supply canonical absolute archive paths and their actual SHA-256 identities:
+The baseline for the v5 → v6 journal migration is dev revision
+`600694da17a7340c82122982092b6bf8ff06b662`. Older e348a116d-era archives
+produce v3 journals and do not exercise this fixture's v5 migration contract.
+Prepare the baseline in a separate detached worktree, install its pinned offline
+dependency closure, and run its canonical build/pack:
+
+```sh
+git worktree add --detach .cache/forward-baseline 600694da17a7340c82122982092b6bf8ff06b662
+# In that worktree, prepare .cache/sytui from the matching admitted SDK bundle.
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm run build
+```
+
+Use prepared Node 22.23.2 for both builds. Build the candidate separately with
+`npm run build`; each archive is emitted at `.cache/package/sypi-0.5.0.tgz`
+inside its own worktree. Supply canonical absolute paths and actual SHA-256
+identities (`shasum -a 256 <archive>`):
 
 ```sh
 SYPI_BASELINE_ARCHIVE=/absolute/historical/sypi-0.5.0.tgz \
