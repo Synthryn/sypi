@@ -1,4 +1,5 @@
 import { pluginManagementMethods } from "../../../client/src/plugins.ts";
+import { parsePluginApproval } from "../../../client/src/remote-profile-peer.ts";
 import { createHash } from "node:crypto";
 import { c } from "tar";
 import { createPluginRuntime, portableContributionMode } from "../plugins/runtime.ts";
@@ -624,6 +625,7 @@ it.each([false, true])(
             configRevision: "config",
           });
           expect(pending.target.execution.runId === null).toBe(!run);
+          expect(parsePluginApproval(pending.target.target)).toEqual(pending.target.target);
           // A later profile edit cannot transfer the admitted request's ownership.
           otherProfile.configRevision = "later-other-config";
           const displayed = await consent.offers(pending.target);

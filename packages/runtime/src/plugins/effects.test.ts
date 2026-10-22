@@ -614,7 +614,9 @@ it("inherit profile effect waits for original profile consent and revocation fen
   const root = mkdtempSync(join(tmpdir(), "sypi-plugin-consent-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   const database = new DatabaseSync(join(root, "journal.sqlite"), { readOnly: true });
-  let pending: { target: PluginConsentTarget; resolve(value: boolean): void } | undefined;
+  let pending:
+    | { target: PluginConsentTarget; resolve(this: void, value: boolean): void }
+    | undefined;
   let requested = gate();
   let selectedProfile = "original";
   const grants = createGrantService({
@@ -751,3 +753,72 @@ it("inherit profile effect waits for original profile consent and revocation fen
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ["state.read", "Read plugin state in namespace private"],
+  ["state.write", "Write plugin state in namespace private"],
+  ["presentation.publish", "Publish presentation exact-target"],
+  ["desktop.submit", "desktop notification to target exact-target"],
+  ["network.request", "https://notify.example.test/events"],
+])(
+  "plugin consent discloses %s risk and preserves all-workspace confirmation",
+  async (capability, disclosure) => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-plugin-disclosure-"));
+    const journal = await openJournal(join(root, "journal.sqlite"));
+    try {
+      const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });
+      const target = {
+        approvalId: "disclosure",
+        execution: {
+          profileId: "original",
+          runId: null,
+          generation: "generation",
+          configRevision: "config",
+        },
+        target: { occurrenceId: "non-run-occurrence", actionId: "exact-action" },
+        networkDestination: "https://notify.example.test/events",
+        selectors: [
+          {
+            family: "plugin" as const,
+            origin: "local",
+            packageId: "fixture",
+            digest: "digest",
+            capability,
+            namespace: "private",
+            targetId: "exact-target",
+            destinationId: "destination",
+            revision: "exact-revision",
+          },
+        ],
+      };
+      const offers = await grants.offers(target);
+      expect(offers.offers.map((offer) => offer.risk)).toEqual([
+        expect.stringContaining(disclosure),
+        expect.stringContaining(disclosure),
+      ]);
+      const workspace = offers.offers.find((offer) => offer.scope.kind === "workspace");
+      const all = offers.offers.find((offer) => offer.scope.kind === "all-workspaces");
+      expect(workspace?.highRisk).toBe(false);
+      expect(all?.highRisk).toBe(true);
+      if (!all) throw new Error("all-workspace offer missing");
+      await expect(
+        grants.decide(
+          target.approvalId,
+          target.target,
+          {
+            decision: "always-all",
+            offerId: all.id,
+            expectedEpoch: offers.epoch,
+            revision: offers.revision,
+            highRiskConfirmed: false,
+          },
+          () => true,
+        ),
+      ).rejects.toThrow("consent scope or risk changed");
+      expect((await journal.grants.read("original")).grants).toEqual([]);
+    } finally {
+      await journal.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
