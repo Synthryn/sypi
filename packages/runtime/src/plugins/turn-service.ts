@@ -1,0 +1,97 @@
+import { isDeepStrictEqual } from "node:util";
+import type {
+  LoopInput,
+  PluginTurnEffectSpec,
+  PluginTurnEffectValue,
+  ToolTarget,
+} from "../../../protocol/src/plugin-customization-contract.ts";
+import type {
+  PluginHostEffectSpec,
+  PluginHostJson,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
+
+export interface RuntimeTurnService {
+  readonly snapshot: LoopInput;
+  model(
+    effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
+    signal: AbortSignal,
+  ): Promise<PluginTurnEffectValue>;
+  tool(
+    effect: Extract<PluginTurnEffectSpec, { kind: "tool.call" }>,
+    signal: AbortSignal,
+  ): Promise<PluginTurnEffectValue>;
+}
+/** Only an admitted loop operation can reach its frozen model/tool bindings. */
+export class PluginTurnBackend implements EffectBackend {
+  readonly capMs = 120000;
+  private readonly turns = new Map<
+    string,
+    {
+      service: RuntimeTurnService;
+      modelCalls: number;
+      toolCalls: number;
+      calls: Set<string>;
+      busy: boolean;
+    }
+  >();
+  bind(operationId: string, service: RuntimeTurnService): () => void {
+    if (this.turns.has(operationId)) throw new EffectRefusal("occurrence-conflict");
+    this.turns.set(operationId, {
+      service,
+      modelCalls: 0,
+      toolCalls: 0,
+      calls: new Set(),
+      busy: false,
+    });
+    return () => {
+      this.turns.delete(operationId);
+    };
+  }
+  async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
+    if (effect.kind !== "model.request" && effect.kind !== "tool.call")
+      throw new EffectRefusal("unavailable");
+    const turn = context.occurrence.operationId
+      ? this.turns.get(context.occurrence.operationId)
+      : undefined;
+    if (!turn || effect.turnId !== turn.service.snapshot.turnId)
+      throw new EffectRefusal("stale-scope");
+    const selected = (target: ToolTarget) =>
+      turn.service.snapshot.tools.some((offer) => isDeepStrictEqual(offer.target, target));
+    if (effect.kind === "model.request") {
+      if (
+        effect.contextRevision !== turn.service.snapshot.contextRevision ||
+        effect.tools.some((target) => !selected(target)) ||
+        new Set(effect.tools.map((target) => JSON.stringify(target))).size !==
+          effect.tools.length ||
+        effect.options.maxOutputTokens > turn.service.snapshot.model.options.maxOutputTokens ||
+        (effect.options.effort !== null &&
+          !turn.service.snapshot.model.options.effort.includes(effect.options.effort))
+      )
+        throw new EffectRefusal("revision-conflict");
+    } else if (!selected(effect.tool)) throw new EffectRefusal("revision-conflict");
+    return {
+      dispatch: async (): Promise<PluginHostJson> => {
+        context.assertCurrent();
+        if (turn.busy) throw new EffectRefusal("occurrence-conflict");
+        const kind = effect.kind === "model.request" ? "modelCalls" : "toolCalls";
+        if (
+          turn[kind] >= turn.service.snapshot.limits[kind] ||
+          (effect.kind === "tool.call" && turn.calls.has(effect.callId))
+        )
+          throw new EffectRefusal("limit-exceeded");
+        turn[kind]++;
+        if (effect.kind === "tool.call") turn.calls.add(effect.callId);
+        turn.busy = true;
+        try {
+          return (await (effect.kind === "model.request"
+            ? turn.service.model(effect, context.signal)
+            : turn.service.tool(effect, context.signal))) as unknown as PluginHostJson;
+        } finally {
+          turn.busy = false;
+        }
+      },
+      release() {},
+    };
+  }
+}

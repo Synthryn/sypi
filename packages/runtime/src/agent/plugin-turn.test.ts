@@ -1,0 +1,274 @@
+import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { expect, it, vi } from "vitest";
+import { pluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { resolvePluginCustomization } from "../profiles/customization.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { createRuntimeClientPeer } from "../sessions/client-turn-peer.ts";
+import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
+import { openJournal } from "../storage/journal.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+
+const selector = (contributionId: string) => ({
+  origin: "fixture",
+  packageId: "route",
+  contributionId,
+});
+it.each([false, true])(
+  "plugin loop uses host transport, asks Once and retains disabled work (adapter=%s)",
+  async (adapter) => {
+    const fixture = await pluginToolFixture("profile", undefined, "runtime", true);
+    const journal = await openJournal(join(fixture.root, "journal.sqlite"));
+    const profiles = new ProfileDraftCatalog({
+      profiles: new Map([
+        [
+          "profile",
+          {
+            status: "available",
+            definition: {
+              id: "profile",
+              displayName: "Profile",
+              revision: "saved",
+              sections: {
+                pluginConfiguration: {
+                  local: {
+                    hostSelections: {
+                      loop: { kind: "extension", selector: selector("loop") },
+                      tools: [],
+                    },
+                  },
+                },
+                ...(adapter
+                  ? {
+                      authReferences: {
+                        local: {
+                          providerChoice: {
+                            kind: "extension",
+                            bindingId: "account",
+                            selector: selector("provider"),
+                          },
+                        },
+                      },
+                    }
+                  : {}),
+              },
+            },
+          },
+        ],
+      ]),
+      schemas: {
+        authReferences: {
+          kind: "object",
+          fields: { providerChoice: { kind: "customization", selection: "provider" } },
+        },
+        appearance: { kind: "object", fields: {} },
+        permissionRequests: { kind: "object", fields: {} },
+        pluginConfiguration: { kind: "namespaces" },
+      },
+      builtin: {
+        revision: "builtin",
+        sections: {
+          authReferences: {},
+          appearance: {},
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(), model: new Set() },
+    });
+    const { scope } = fixture;
+    const identity = {
+      runtimeId: scope.runtimeId,
+      historyId: scope.historyId,
+      sessionId: scope.sessionId,
+    };
+    const execution = {
+      profileId: scope.profileId,
+      runId: scope.runId,
+      generation: scope.generation,
+      configRevision: scope.configRevision,
+    };
+    let consent!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      consent = resolve;
+    });
+    let approve!: () => void;
+    const approved = new Promise<void>((resolve) => {
+      approve = resolve;
+    });
+    let asks = 0;
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: join(fixture.root, "workspace"),
+      profiles,
+      journal,
+      generations: fixture.generations,
+      policy: { grants: [{ id: "workspace", directory: ".", operations: ["read", "edit"] }] },
+      owner: {
+        requestEdit: async (request) => {
+          asks++;
+          consent();
+          await approved;
+          return { approvalId: `once-${request.callId}` };
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      captureCustomization: (snapshot) =>
+        resolvePluginCustomization(snapshot.profile, fixture.dispatcher.discover("profile")),
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity, execution, clientId: "client" },
+    });
+    const file = join(fixture.root, "workspace", "note.txt");
+    writeFileSync(file, "before");
+    const invokes = vi.spyOn(fixture.host, "invoke");
+    const bodies: ControlObject[] = [];
+    const credential = "KEY_SENTINEL_NEVER_PLUGIN_BYTES";
+    const fetcher: typeof fetch = async (_url, init) => {
+      expect(new Headers(init?.headers).get("x-api-key")).toBe(credential);
+      if (typeof init?.body !== "string") throw new Error("expected serialized provider body");
+      bodies.push(JSON.parse(init.body) as ControlObject);
+      const events = [
+        {
+          type: "message_start",
+          message: {
+            id: "reply",
+            type: "message",
+            role: "assistant",
+            model: "synthetic-model",
+            content: [],
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "host reply" },
+        },
+        { type: "content_block_stop", index: 0 },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: { output_tokens: 2 },
+        },
+        { type: "message_stop" },
+      ];
+      return new Response(
+        events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    };
+    const outcomes: unknown[] = [];
+    const peer = createRuntimeClientPeer({
+      journal,
+      provider: "messages",
+      selection: { accountId: "account", apiKey: credential, model: "synthetic-model" },
+      maxOutputTokens: 32,
+      maxModelRequests: 3,
+      pluginDispatcher: fixture.dispatcher,
+      fetcher,
+      publish: (result) => {
+        outcomes.push(result);
+        return true;
+      },
+    });
+    try {
+      expect(fixture.dispatcher.discover("profile").map((item) => item.descriptor.kind)).toEqual([
+        "tool",
+        "loop",
+        "provider",
+      ]);
+      const submission = await submit(
+        encodeRpcRequest("client.session.submit", "first", {
+          sequenceId: "first",
+          payload: { text: "Edit note with consent" },
+          selectionRevision: issueClientSelectionToken({ identity, execution, clientId: "client" }),
+        }),
+      );
+      if (!submission.admitted)
+        throw new Error(`missing admission: ${new TextDecoder().decode(submission.response)}`);
+      const admitted = await startAdmitted(journal, submission.admitted);
+      const running = peer.runAdmitted(admitted);
+      await Promise.race([
+        waiting,
+        running.then(async () => {
+          throw new Error(
+            `turn ended before consent: ${JSON.stringify(outcomes)}; replies=${JSON.stringify(await Promise.all(invokes.mock.results.map((result) => result.value)))}`,
+          );
+        }),
+      ]);
+      expect(readFileSync(file, "utf8")).toBe("before");
+      fixture.setEnabled(false);
+      expect(fixture.dispatcher.discover("profile")).toEqual([]);
+      approve();
+      await running;
+      expect(asks).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe("after");
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          status: "completed",
+          text: expect.stringContaining('"staleRefused":true'),
+        }),
+      ]);
+      expect(JSON.stringify(outcomes)).toContain("staleModelRefused");
+      expect(bodies).toHaveLength(1);
+      for (const call of invokes.mock.calls) expect(JSON.stringify(call)).not.toContain(credential);
+      expect(invokes.mock.calls.some((call) => call[2].id === "normalize-prepare")).toBe(adapter);
+      expect(invokes.mock.calls.some((call) => call[2].id === "normalize-complete")).toBe(adapter);
+      let postDisable: unknown;
+      if (adapter) {
+        let message: string | undefined;
+        try {
+          resolvePluginCustomization(
+            profiles.resolve("client", "profile"),
+            fixture.dispatcher.discover("profile"),
+          );
+        } catch (error) {
+          message = error instanceof Error ? error.message : String(error);
+        }
+        postDisable = { providerError: message };
+      } else {
+        const next = await submit(
+          encodeRpcRequest("client.session.submit", "next", {
+            sequenceId: "next",
+            payload: { text: "Next uses core" },
+            selectionRevision: issueClientSelectionToken({
+              identity,
+              execution,
+              clientId: "client",
+            }),
+          }),
+        );
+        const nextLoop = next.admitted?.customization?.loop;
+        const nextWarnings = next.admitted?.customization?.warnings.join();
+        if (!next.admitted) throw new Error("next admission missing");
+        await peer.runAdmitted(await startAdmitted(journal, next.admitted));
+        postDisable = { loop: nextLoop, warnings: nextWarnings, outcome: outcomes[1] };
+      }
+      expect(bodies).toHaveLength(adapter ? 1 : 2);
+      const providerError = expect.stringContaining("Selected provider");
+      const warnings = expect.stringContaining("core loop for this admission");
+      const outcome = expect.objectContaining({ status: "completed", text: "host reply" });
+      expect(postDisable).toEqual(
+        adapter
+          ? { providerError }
+          : {
+              loop: { kind: "core" },
+              warnings,
+              outcome,
+            },
+      );
+    } finally {
+      approve();
+      peer.dispose();
+      invokes.mockRestore();
+      await journal.close();
+      await fixture.close();
+    }
+  },
+);

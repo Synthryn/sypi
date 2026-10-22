@@ -1055,7 +1055,7 @@ function providerBindingFor(
   if (choice !== undefined) {
     if (
       !isRecord(choice) ||
-      choice["kind"] !== "core" ||
+      (choice["kind"] !== "core" && choice["kind"] !== "extension") ||
       choice["bindingId"] !== providerBindingIdentity(selected)
     )
       return undefined;
@@ -3229,6 +3229,7 @@ export async function startPrivateRuntimeApplication(
         text: warningPrefix,
       });
     const peerOptions = {
+      ...(options.pluginRoute ? { pluginDispatcher: options.pluginRoute.dispatcher } : {}),
       ...(mcpTools === undefined
         ? {}
         : {
@@ -6371,6 +6372,11 @@ export async function startPrivateRuntimeApplication(
                       })
                     : [];
                 const capturedTools = [...(capturedMcpTools ?? []), ...pluginTools];
+                const releaseCustomization = route?.dispatcher.retainCustomizationRun(
+                  admitted.execution.runId,
+                  admitted.execution.profileId,
+                  admitted.customization?.bindings ?? [],
+                );
                 queue.set(key, {
                   receipt,
                   ...(admitted.admission.generationLease
@@ -6384,7 +6390,7 @@ export async function startPrivateRuntimeApplication(
                       fanout,
                       approvalSettingsForRequest,
                       capturedTools,
-                    ),
+                    ).finally(() => releaseCustomization?.()),
                 });
                 untransferredLease = undefined;
                 if (pluginLifecycleActive) pluginOwners.set(key, admitted);

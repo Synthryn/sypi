@@ -27,7 +27,9 @@ export type EffectCapability =
   | "state.write"
   | "presentation.publish"
   | "desktop.submit"
-  | "network.request";
+  | "network.request"
+  | "model.request"
+  | "tool.call";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;
   readonly configRevision?: string;

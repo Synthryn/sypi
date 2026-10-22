@@ -65,6 +65,7 @@ export const portableContributionMode: ContributionMode = {
     "contribution.portable.v1",
     "contribution.observers.v1",
     "contribution.hooks.v1",
+    "contribution.metadata.v1",
   ],
   interactions: ["text", "group", "choice", "input", "button"],
   limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
@@ -163,6 +164,7 @@ export function createPluginRuntime(input: {
     (effects ??= createPluginEffectLedger({
       ...input,
       mode: portableContributionMode,
+      turns: dispatcher.turns,
       presentation,
       destinations,
       credentials: async () => {
@@ -173,6 +175,8 @@ export function createPluginRuntime(input: {
           ? {
               prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
                 const consent = input.consent;
+                if (args[0].kind === "model.request" || args[0].kind === "tool.call")
+                  return Promise.resolve({ epoch: args[2], current: () => true });
                 if (!consent) throw new EffectRefusal("not-authorized");
                 return pluginConsentPreparation(
                   consent.enforcement,
@@ -193,10 +197,14 @@ export function createPluginRuntime(input: {
           return {
             epoch: snapshot.epoch,
             allowed:
-              enabled(occurrence.instance) &&
+              (enabled(occurrence.instance) ||
+                dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
               hosts.has(occurrence.instance.instanceId) &&
               profile !== undefined &&
-              (profile.permissions === undefined || profile.permissions.includes(capability)) &&
+              (capability === "model.request" ||
+                capability === "tool.call" ||
+                profile.permissions === undefined ||
+                profile.permissions.includes(capability)) &&
               (occurrence.permissionMode === "inherit-profile" ||
                 granted(occurrence.instance, capability, snapshot)),
           };
@@ -462,7 +470,11 @@ export function createPluginRuntime(input: {
     disable(origin, id) {
       disabled.add(packageKey(origin, id));
       for (const target of hosts.values())
-        if (target.instance.package.origin === origin && target.instance.package.id === id)
+        if (
+          target.instance.package.origin === origin &&
+          target.instance.package.id === id &&
+          !dispatcher.retainsLoop(target.instance.instanceId)
+        )
           target.host.fence();
       activate();
     },
@@ -497,6 +509,16 @@ export function createPluginRuntime(input: {
           ) ?? removing.get(key);
       if (!selected) throw new Error("package not installed");
       removing.set(key, selected);
+      disabled.add(key);
+      activate();
+      await Promise.all(
+        [...hosts.values()]
+          .filter(
+            (target) =>
+              target.instance.package.origin === origin && target.instance.package.id === id,
+          )
+          .map((target) => dispatcher.settleLoops(target.instance.instanceId, mode === "cancel")),
+      );
       const result = await removal.remove({ review: selected.review, mode, uninstall });
       if (result.status === "removed" && uninstall) removing.delete(key);
       activate();

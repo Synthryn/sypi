@@ -206,6 +206,24 @@ if (mode === "runtime-parent") {
           barriers.push(frame);
           return;
         }
+        if (
+          declarations.some(
+            (descriptor) =>
+              (descriptor.kind === "loop" && descriptor.handler.id === frame.params.handler.id) ||
+              (descriptor.kind === "provider" &&
+                [descriptor.prepare.id, descriptor.complete.id].includes(frame.params.handler.id)),
+          )
+        ) {
+          const { customize } = await import("./customization.mjs");
+          const output = await customize(frame, request, instanceId);
+          reply(frame, {
+            instanceId,
+            invocationId: frame.params.invocationId,
+            status: "completed",
+            output,
+          });
+          return;
+        }
         if (frame.params.input?.arguments?.effectBarrier) {
           const result = await effectBarrier(frame.params.input.arguments.effectBarrier).admitted;
           reply(frame, {

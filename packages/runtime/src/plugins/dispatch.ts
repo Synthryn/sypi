@@ -1,3 +1,4 @@
+import { PluginTurnBackend, type RuntimeTurnService } from "./turn-service.ts";
 import { matchesToolSchema } from "../../../protocol/src/plugin-customization-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -182,6 +183,66 @@ export interface CommandDispatch {
 export class PluginCommandDispatcher {
   private readonly hosts = new Map<string, BoundHost>();
   private readonly submissions = new Set<string>();
+  readonly turns = new PluginTurnBackend();
+  private readonly admittedCustomizations = new Map<
+    string,
+    readonly { record: ContributionRecord; binding: BoundHost }[]
+  >();
+  retainCustomizationRun(
+    runId: string,
+    profileId: string,
+    references: readonly { registrationId: string; revision: string }[],
+  ): () => void {
+    const selected = this.discover(profileId).filter(
+      (record) =>
+        (record.descriptor.kind === "loop" || record.descriptor.kind === "provider") &&
+        references.some(
+          (reference) =>
+            reference.registrationId === record.registrationId &&
+            reference.revision === record.revision,
+        ),
+    );
+    const retained = selected.map((record) => {
+      const binding = [...this.hosts.values()].find(
+        (candidate) =>
+          candidate.instance.profileId === profileId &&
+          this.registry.ownedBy(record.registrationId, candidate.instance.instanceId),
+      );
+      if (!binding) throw new EffectRefusal("not-authorized");
+      return { record: structuredClone(record), binding };
+    });
+    const first = retained[0];
+    const lease = first
+      ? this.generations.acquire(first.record.key.generation, "invocation", runId)
+      : undefined;
+    this.admittedCustomizations.set(runId, retained);
+    return () => {
+      this.admittedCustomizations.delete(runId);
+      lease?.release();
+    };
+  }
+  private readonly loopOperations = new Set<string>();
+  private readonly loopSettlements = new Map<
+    string,
+    { done: Promise<void>; settle(): void; cancel(): void }
+  >();
+  async settleLoops(instanceId: string, cancel: boolean): Promise<void> {
+    const loops = [...this.loopSettlements]
+      .filter(([id]) => this.operations.get(id)?.instanceId === instanceId)
+      .map(([, value]) => value);
+    if (cancel) for (const loop of loops) loop.cancel();
+    await Promise.all(loops.map((loop) => loop.done));
+  }
+  retainsLoop(instanceId: string): boolean {
+    return (
+      [...this.admittedCustomizations.values()].some((records) =>
+        records.some(
+          ({ record, binding }) =>
+            record.descriptor.kind === "loop" && binding.instance.instanceId === instanceId,
+        ),
+      ) || [...this.loopOperations].some((id) => this.operations.get(id)?.instanceId === instanceId)
+    );
+  }
   private toolConsent:
     | {
         grants: GrantEnforcement;
@@ -196,7 +257,7 @@ export class PluginCommandDispatcher {
   }
   private readonly operations = new Map<
     string,
-    { owner: CommandOwner; scope: PluginHostScope; registryLease: string }
+    { owner: CommandOwner; scope: PluginHostScope; registryLease: string; instanceId?: string }
   >();
   readonly registry: ContributionRegistry;
   readonly generations: PluginGenerationRegistry;
@@ -316,6 +377,104 @@ export class PluginCommandDispatcher {
       throw error;
     }
     return { status: "admitted", operationId, invocationId, completed };
+  }
+  async invokeCustomization(
+    reference: ContributionReference,
+    input: PluginHostJson,
+    owner: CommandOwner,
+    runId: string,
+    phase: "loop" | "prepare" | "complete",
+    signal?: AbortSignal,
+    turn?: RuntimeTurnService,
+  ): Promise<PluginInvocationResult> {
+    const retained = this.admittedCustomizations
+      .get(runId)
+      ?.find(
+        ({ record }) =>
+          record.registrationId === reference.registrationId &&
+          record.revision === reference.expectedRevision,
+      );
+    const record =
+      retained?.record ??
+      this.registry
+        .discover()
+        .find(
+          (item) =>
+            item.registrationId === reference.registrationId &&
+            item.revision === reference.expectedRevision,
+        );
+    if (
+      !record ||
+      (phase === "loop" ? record.descriptor.kind !== "loop" : record.descriptor.kind !== "provider")
+    )
+      throw new EffectRefusal("revision-conflict");
+    const binding =
+      retained?.binding ??
+      [...this.hosts.values()].find(
+        (candidate) =>
+          candidate.instance.profileId === owner.profileId &&
+          candidate.instance.runtimeId === owner.identity.runtimeId &&
+          this.registry.ownedBy(record.registrationId, candidate.instance.instanceId) &&
+          (candidate.eligible(record) ||
+            [...this.loopOperations].some(
+              (id) =>
+                this.operations.get(id)?.scope.runId === runId &&
+                this.operations.get(id)?.instanceId === candidate.instance.instanceId,
+            )),
+      );
+    if (!binding) throw new EffectRefusal("not-authorized");
+    const descriptor = record.descriptor;
+    const handler =
+      descriptor.kind === "loop"
+        ? descriptor.handler
+        : descriptor.kind === "provider"
+          ? descriptor[phase === "prepare" ? "prepare" : "complete"]
+          : undefined;
+    if (!handler) throw new EffectRefusal("undeclared-contribution");
+    const operationId = randomUUID(),
+      invocationId = randomUUID();
+    const lease = this.generations.acquire(record.key.generation, "invocation", operationId);
+    const scope: PluginHostScope = {
+      ...owner.identity,
+      profileId: owner.profileId,
+      configRevision: owner.configRevision,
+      generation: record.key.generation,
+      runId,
+      operationId,
+    };
+    this.operations.set(operationId, {
+      owner: structuredClone(owner),
+      scope,
+      registryLease: lease.id,
+      instanceId: binding.instance.instanceId,
+    });
+    const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
+    if (phase === "loop") {
+      this.loopOperations.add(operationId);
+      let settle!: () => void;
+      const done = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+      this.loopSettlements.set(operationId, {
+        done,
+        settle,
+        cancel: () => binding.host.cancel(invocationId, scope),
+      });
+    }
+    const abort = () => binding.host.cancel(invocationId, scope);
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      if (signal?.aborted) return { status: "cancelled" };
+      return await binding.host.invoke(invocationId, scope, handler, input);
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      releaseTurn?.();
+      this.loopSettlements.get(operationId)?.settle();
+      this.loopSettlements.delete(operationId);
+      this.loopOperations.delete(operationId);
+      this.operations.delete(operationId);
+      lease.release();
+    }
   }
   async invokeTool(
     reference: ContributionReference,
@@ -525,7 +684,17 @@ export class PluginCommandDispatcher {
       admittedConfig: operation.owner.admittedConfig,
       permissionCeiling: operation.owner.permissionCeiling,
       registryLease: operation.registryLease,
-      ...permissions,
+      ...(this.loopOperations.has(scope.operationId)
+        ? {
+            permissionMode: "inherit-profile" as const,
+            requestedCapabilities: [],
+            permissionCeiling: [
+              ...operation.owner.permissionCeiling,
+              "model.request" as const,
+              "tool.call" as const,
+            ],
+          }
+        : permissions),
     };
   }
 }
@@ -665,6 +834,7 @@ export async function createPluginEffectLedger(input: {
   readonly presentation: PluginPresentationBackend;
   readonly destinations: PrivateNetworkDestinations;
   readonly credentials: NetworkCredentialResolver;
+  readonly turns?: PluginTurnBackend;
 }): Promise<PluginEffectLedger> {
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
@@ -677,6 +847,7 @@ export async function createPluginEffectLedger(input: {
       "desktop.submit": createDesktopBackend(),
       "network.request": new NetworkRequestBackend(input.destinations, input.credentials),
       "presentation.publish": input.presentation,
+      ...(input.turns ? { "model.request": input.turns, "tool.call": input.turns } : {}),
     },
     () => performance.now(),
     input.mode,

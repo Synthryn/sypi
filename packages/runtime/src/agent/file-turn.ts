@@ -239,7 +239,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
 
 type FileTurnMode = "bounded" | "loop";
 
-function toolDefinitionsWithDescriptions(
+export function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,

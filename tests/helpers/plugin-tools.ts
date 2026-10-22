@@ -29,12 +29,15 @@ export async function pluginToolFixture(
   profileId = "profile",
   effects?: PluginEffectLedger,
   runtimeId = "runtime",
+  customization = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
   const mode: ContributionMode = {
     protocol: { major: 1, minor: 1 },
-    features: ["contribution.registry.v1"],
+    features: customization
+      ? ["contribution.registry.v1", "contribution.hooks.v1", "contribution.metadata.v1"]
+      : ["contribution.registry.v1"],
     interactions: [],
     limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
   };
@@ -62,6 +65,56 @@ export async function pluginToolFixture(
     },
     consent: { family: "plugin", capability: "tool.invoke" },
   };
+  const descriptors: ContributionDescriptor[] = [
+    descriptor,
+    ...(customization
+      ? [
+          {
+            kind: "loop" as const,
+            contributionId: "loop",
+            label: "Fixture loop",
+            handler: {
+              id: "loop",
+              inputContract: "turn.loop.input.v1",
+              outputContract: "turn.loop.output.v1",
+            },
+            inputContract: "turn.loop.input.v1" as const,
+            outputContract: "turn.loop.output.v1" as const,
+          },
+          {
+            kind: "provider" as const,
+            contributionId: "provider",
+            label: "Fixture adapter",
+            family: "messages" as const,
+            capabilities: [
+              { name: "text-input" as const, status: "claimed" as const },
+              { name: "text-output" as const, status: "claimed" as const },
+              { name: "tool-calls" as const, status: "claimed" as const },
+            ],
+            adapterContract: "provider.normalized.v1" as const,
+            prepare: {
+              id: "normalize-prepare",
+              inputContract: "provider.prepare.input.v1",
+              outputContract: "provider.prepare.output.v1",
+            },
+            complete: {
+              id: "normalize-complete",
+              inputContract: "provider.complete.input.v1",
+              outputContract: "provider.complete.output.v1",
+            },
+            models: [
+              {
+                id: "synthetic-model",
+                label: "Fixture model",
+                contextTokens: 8192,
+                maxOutputTokens: 4096,
+                efforts: [],
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
   const instance = {
     runtimeId,
     instanceId: "tool-instance",
@@ -76,7 +129,19 @@ export async function pluginToolFixture(
       version: { major: 1, minor: 0, patch: 0 },
     },
   };
-  await activatePluginFixture(root, instance, [descriptor], [handler], generations);
+  await activatePluginFixture(
+    root,
+    instance,
+    descriptors,
+    descriptors.flatMap((item) =>
+      item.kind === "provider"
+        ? [item.prepare, item.complete]
+        : "handler" in item
+          ? [item.handler]
+          : [],
+    ),
+    generations,
+  );
   const events = new PluginEventPublisher();
   let enabled = true;
   const host = await ProcessPluginHost.start({
@@ -85,7 +150,7 @@ export async function pluginToolFixture(
       fileURLToPath(new URL("../fixtures/protocol-peer/live-peer.mjs", import.meta.url)),
       "route",
       JSON.stringify(instance.package),
-      JSON.stringify([descriptor]),
+      JSON.stringify(descriptors),
       JSON.stringify(mode),
       registry.revision,
     ],
@@ -95,17 +160,33 @@ export async function pluginToolFixture(
     instance,
     grants: { revision: "grants", actions: ["handler.invoke"] },
     readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
-    handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+    handlers: descriptors
+      .flatMap((item) =>
+        item.kind === "provider"
+          ? [item.prepare, item.complete]
+          : "handler" in item
+            ? [item.handler]
+            : [],
+      )
+      .map((registered) => ({
+        handler: registered,
+        validators: { input: () => true, output: () => true },
+      })),
     ledger: new PluginHostReservationModel(),
     effects:
       effects ??
-      new PluginEffectLedger({ current: () => ({ epoch: 0, allowed: true }) }, {}, undefined, mode),
+      new PluginEffectLedger(
+        { current: () => ({ epoch: 0, allowed: true }) },
+        { "model.request": dispatcher.turns, "tool.call": dispatcher.turns },
+        undefined,
+        mode,
+      ),
     events,
     contributionMode: mode,
     generations,
     contributions: {
       registry,
-      reviewed: [descriptor],
+      reviewed: descriptors,
       eligible: () => enabled,
       associated: () => true,
     },

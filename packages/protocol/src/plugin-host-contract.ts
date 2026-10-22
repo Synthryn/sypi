@@ -1,3 +1,8 @@
+import type {
+  PluginTurnEffectSpec,
+  PluginTurnEffectValue,
+} from "./plugin-customization-contract.ts";
+import { isPluginTurnEffectSpec } from "./plugin-turn-validation.ts";
 import { types as runtimeTypes } from "node:util";
 import { parseControlFrame } from "./session-contract.ts";
 import {
@@ -141,6 +146,7 @@ export interface PluginHostMutation {
   readonly afterRevision: PluginHostRevision;
 }
 export type PluginHostEffectSpec =
+  | PluginTurnEffectSpec
   | { readonly kind: "state.read"; readonly key: PluginHostId }
   | {
       readonly kind: "state.compare-exchange";
@@ -164,6 +170,7 @@ export type PluginHostEffectSpec =
       readonly body: string;
     };
 export type PluginHostEffectValue =
+  | PluginTurnEffectValue
   | {
       readonly revision: PluginHostRevision | null;
       readonly value: PluginHostJson;
@@ -655,6 +662,7 @@ const actionValue: Guard = (value) =>
   shape(value, { kind: oneOf("input"), text: (item) => text(item, 65536) });
 function effectSpec(value: unknown, mode?: ContributionMode): boolean {
   return (
+    isPluginTurnEffectSpec(value) ||
     shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {
       kind: oneOf("state.compare-exchange"),

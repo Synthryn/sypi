@@ -133,22 +133,24 @@ no account/model fallback.
 
 ## Loop, provider and layout ABI (part 2)
 
-The SDK defines these types now, but this part does **not** advertise an executable
-turn service, provider adapter or layout renderer. Such selections are currently
-unavailable: loop/layout choices use the warned core fallback; extension providers
-refuse. Do not mistake typed declarations for an enabled runtime facility.
+Selected loop and provider contributions execute in the isolated plugin host.
+Selection never grants credentials or replaces host consent, transport or effect
+receipts. Layout presentation is owned by the client.
 
 A loop descriptor uses `kind:"loop"`, a label/handler and the exact contracts
 `turn.loop.input.v1` / `turn.loop.output.v1`. `LoopInput` contains normalized
 conversation, admitted `ToolOffer`s, secret-free `ModelOffer`, context revision
 and host-counted limits. `LoopOutput` is completed/needs-input/failed.
-`PluginTurnEffectSpec`, `PluginTurnEffectValue`, `PluginTurnMethodMap` and
-`PluginCustomizationHandlerMap` define the model request, delegated tool call and
-`host.turn.snapshot` shapes. The host owns canonical history, usage, receipts,
-context revisions and tool identities. Projected plugin text is extension
-context, never a user instruction or permission receipt. Part 2 must retain an
-admitted loop generation until its work finishes (explicit cancel remains
-available); new admissions use warned core after removal, never mid-run handover.
+`PluginTurnEffectSpec` and `PluginTurnEffectValue` define managed `model.request`
+and `tool.call` effects through `host.effect.admit` / `host.effect.execute`.
+The loop's invocation input is its per-run snapshot; `host.turn.snapshot` remains
+a reserved ABI shape, not a negotiated route. The runtime checks the turn/context
+identity, counts model/tool calls, and prevents replayed actions from executing
+twice. Tool calls use the same consent and effect journal as core execution.
+Projected plugin text is extension context, never a user instruction or permission
+receipt. Disabling a loop detaches new admissions but retains the running loop;
+removal drains it unless explicitly cancelled. New admissions use warned core,
+never a mid-run handover.
 
 `model.request.tools` is a list of `ToolTarget`s, not registration references:
 core targets use `{kind:"core",id}`, MCP targets use
@@ -173,6 +175,12 @@ SyPi owns credentials, transport, endpoints, codec, streaming and receipts.
 Unknown capabilities are not support; adapters cannot replace admitted tool
 schemas or choose an unselected model/account. New wire/auth families require a
 separate host contract. A provider failure must not select a replacement account.
+
+The host invokes `prepare` before transport and `complete` only over normalized
+output. `prepare` cannot change the selected model, tool schemas or credential
+binding. `complete` never receives raw response events or authentication headers.
+An unavailable selection refuses before transport; neither callback failure nor
+missing registration chooses a fallback provider.
 
 Layout descriptors contain placement slot/position, bounded row/column style,
 package-local component contribution ids and text fallback. At activation, SyPi

@@ -1,3 +1,5 @@
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { runPluginTurn } from "../agent/plugin-turn.ts";
 import type { RecordContributors } from "../usage/contributors.ts";
 import {
   responsesUsageCalls,
@@ -156,6 +158,7 @@ export function createRuntimeClientPeer(
     readonly fetcher?: typeof fetch;
     readonly toolDescriptions?: FileToolDescriptions;
     readonly commandExecutor?: CommandToolExecutor;
+    readonly pluginDispatcher?: PluginCommandDispatcher;
     readonly selectMcpTools?: (context: {
       readonly execution: ManagedFileExecution;
       readonly scope: JournalScope;
@@ -339,7 +342,27 @@ export function createRuntimeClientPeer(
         throw new TypeError("Admitted MCP selection was refused");
       const mcpTools = mcpSelection.tools;
       await appendAdmittedUserMessage(journal, admitted);
-      if (provider === "chat-completions") {
+      if (
+        admitted.customization?.loop.kind === "extension" ||
+        admitted.customization?.provider?.kind === "extension"
+      ) {
+        if (!input.pluginDispatcher) throw new TypeError("plugin turn dispatcher is unavailable");
+        const turn = await runPluginTurn({
+          admitted,
+          journal,
+          dispatcher: input.pluginDispatcher,
+          tools: mcpTools,
+          provider,
+          selection,
+          maxModelRequests,
+          maxOutputTokens: maxOutputTokens ?? 4096,
+          ...(chatCompletionsOptions ? { chat: chatCompletionsOptions } : {}),
+          ...(commandExecutor ? { commandExecutor } : {}),
+          ...(fetcher ? { fetcher } : {}),
+          ...(signal ? { signal } : {}),
+        });
+        outcome = turnOutcome(turn, signal);
+      } else if (provider === "chat-completions") {
         const { runAdmittedChatCompletionsFileLoop } =
           await import("../agent/chat-completions-file-turn.ts");
         const turn = await runAdmittedChatCompletionsFileLoop({
