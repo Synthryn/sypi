@@ -25,6 +25,7 @@ import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/h
 import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
 
 for (const presentationMode of ["full", "minimal"] as const) {
   for (const decision of ["allow-once", "deny"] as const) {
@@ -32,6 +33,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
       `plugin consent ${presentationMode} ${decision} executes only the approved effect and fences stale controls`,
       { timeout: 15000 },
       async () => {
+        if (presentationMode === "minimal") await prepareMinimalPresentation();
         const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-consent-ui-")));
         const stateDirectory = join(root, "state");
         const workspaceDirectory = join(root, "workspace");
@@ -226,19 +228,25 @@ for (const presentationMode of ["full", "minimal"] as const) {
             notice = resolve;
           });
           const nextEffect = ledger.execute(action());
-          await nextNotice;
+          const nextApproval = await nextNotice;
           await ready();
           await workspace.actions["consent.activate"]?.(stale);
           assert.equal(effects, decision === "deny" ? 0 : 1);
-          await click("Deny");
+          await peer.decidePluginApproval(nextApproval, "deny");
           assert.equal((await nextEffect).status, "refused");
           assert.equal(effects, decision === "deny" ? 0 : 1);
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () => !renderer.screen.captureText().includes("Host-owned plugin approval"),
+            "trusted resolution from another consumer",
+          );
         } finally {
           detach();
           unsubscribe();
           renderer.dispose();
           workspace.source.dispose?.();
-          connection.close();
+          await connection.close();
           await application.close();
           rmSync(root, { recursive: true, force: true });
         }

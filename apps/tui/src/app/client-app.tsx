@@ -4255,10 +4255,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !retainedWorkspaceNodeIds.has(context.nodeId)
       )
         return;
-      if (pluginApproval && pluginApprovalView)
-        return pluginApprovalView.actions["consent.activate"](context);
       if (mcpApproval && mcpApprovalView)
         return mcpApprovalView.actions["consent.activate"](context);
+      if (pluginApproval && pluginApprovalView)
+        return pluginApprovalView.actions["consent.activate"](context);
       return approval === null && commandApprovalViewSelected
         ? commandApprovalView.actions["consent.activate"]?.(context)
         : approvalView.actions["consent.activate"]?.(context);

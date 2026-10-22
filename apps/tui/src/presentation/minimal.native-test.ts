@@ -63,7 +63,7 @@ function buttonVisual(renderer: ReturnType<typeof testRender>, name: string) {
 
 void test(
   "minimal presentation retains complete shared controls",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-minimal-presentation-"));
     const stateDirectory = join(temporary, "state");
@@ -223,7 +223,7 @@ void test(
             assert.equal(renderer.screen.queryFocused(), button.nodeId);
           }
 
-          function waitForApproval(): Promise<void> {
+          function waitForApproval(operation: "read" | "edit"): Promise<void> {
             return new Promise((resolve, reject) => {
               let unsubscribe: (() => void) | undefined;
               let checking = false;
@@ -253,6 +253,7 @@ void test(
                       const idle = await renderer.user.idle();
                       if (!idle.ok) throw new Error("native renderer did not become idle");
                       if (
+                        workspace.getPendingApproval()?.operation === operation &&
                         renderer.screen.queryByRole("button", {
                           name: "Allow Once — this operation only",
                         })
@@ -321,11 +322,25 @@ void test(
             visualEvidence.push(`--- wide active session ---\n${assertControls(100, 32)}`);
             await focusStop();
 
-            const approvalReady = waitForApproval();
+            const approvalReady = waitForApproval("read");
             provider.releaseFirstResponse();
             await approvalReady;
+            assert.equal(workspace.getPendingApproval()?.operation, "read");
+            const editReady = waitForApproval("edit");
+            assert.equal(
+              (
+                await renderer.user.clickTarget(
+                  renderer.screen.getByRole("button", {
+                    name: "Allow Once — this operation only",
+                  }),
+                )
+              ).ok,
+              true,
+            );
+            await editReady;
+            assert.equal(workspace.getPendingApproval()?.operation, "edit");
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /Review the requested file change/u);
+            assert.match(renderer.screen.captureText(), /SyPi file approval/u);
             assert.match(renderer.screen.captureText(), /Requested replacement/u);
             const captureApproval = (columns: number, rows: number): string => {
               const approvalActions = ["Allow Once — this operation only", "Deny"] as const;
@@ -497,7 +512,7 @@ void test(
               );
             }
             assert.equal(placement.scrollOffset.rows, 0);
-            assert.match(renderer.screen.captureText(), /Review the requested file change/u);
+            assert.match(renderer.screen.captureText(), /SyPi file approval/u);
             visualEvidence.push(
               `--- compact approval disclosure at top ---${JSON.stringify({
                 scrollOffset: placement.scrollOffset,
