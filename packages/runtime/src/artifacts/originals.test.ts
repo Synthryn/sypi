@@ -64,8 +64,9 @@ try {
   const completed = before.effects.find((item) => item.effectId === "original");
   assert.deepEqual({ ...await store.read(completed) }, original);
   unlinkSync(sourcePath);
-  const files = readdirSync(directory);
+  const files = readdirSync(directory).filter((name) => name.endsWith(".json"));
   assert.equal(files.length, 1);
+  assert.equal(readdirSync(directory).filter((name) => name.endsWith(".lifetime")).length, 1);
   const path = join(directory, files[0]);
   unlinkSync(path);
   const fifo = spawnSync("/usr/bin/mkfifo", [path], {

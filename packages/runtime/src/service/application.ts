@@ -1942,7 +1942,13 @@ export async function startPrivateRuntimeApplication(
         (turn) => turn.identity.sessionId === scope.identity.sessionId,
       ),
   });
-  await originalCollector.collect();
+  try {
+    await originalCollector.collect();
+  } catch (error) {
+    await originalCollector.close().catch(() => undefined);
+    await journal.close().catch(() => undefined);
+    throw error;
+  }
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
   let queuePaused = false;
@@ -5820,7 +5826,12 @@ export async function startPrivateRuntimeApplication(
             (params["expectedRevision"] as number) < 0
           )
             return rpcError(call, -32602, "invalid parameters");
-          const days = retentionDays(params["retentionDays"]);
+          let days: number;
+          try {
+            days = retentionDays(params["retentionDays"]);
+          } catch {
+            return rpcError(call, -32602, "invalid retention days");
+          }
           return serializeQueue(async () =>
             response(
               call,

@@ -3806,7 +3806,8 @@ export function createRemoteProfilePeer(
       );
       if (
         Object.keys(value).length !== 1 ||
-        !["pinned", "unpinned", "expired", "unavailable"].includes(String(value["status"]))
+        typeof value["status"] !== "string" ||
+        !["pinned", "unpinned", "expired", "unavailable"].includes(value["status"])
       )
         throw new Error("private runtime returned invalid original pin state");
       return value;
@@ -3855,7 +3856,8 @@ export function createRemoteProfilePeer(
         await call("client.originals.settings.set", { expectedRevision, retentionDays }),
       );
       if (
-        !["updated", "conflict"].includes(String(value["status"])) ||
+        typeof value["status"] !== "string" ||
+        !["updated", "conflict"].includes(value["status"]) ||
         !Number.isSafeInteger(value["revision"]) ||
         (value["revision"] as number) < 0 ||
         !Number.isSafeInteger(value["retentionDays"]) ||

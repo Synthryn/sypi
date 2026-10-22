@@ -124,9 +124,9 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
     };
     try {
       await operation(current);
-    } catch (error) {
+    } catch {
       if (current()) {
-        message = `Original output action failed: ${String(error)}`;
+        message = "Original output action failed. Refresh before retrying.";
         text = "";
         selected = undefined;
       }
@@ -180,7 +180,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           message = "Original unavailable.";
           return;
         }
-        text = String(value["text"]);
+        if (typeof value["text"] !== "string") throw new Error("invalid original text");
+        text = value["text"];
         message = value["truncated"] ? "Stored original preview (partial)." : "Stored original.";
         const lifetime = await peer.getSessionOriginalLifetime?.(submissionId, effectId);
         if (current() && lifetime?.["status"] === "available")
@@ -225,7 +226,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         const result = await save(expected, Number(days.snapshot.value));
         if (!current()) return;
         settingsRevision = result["revision"] as number;
-        days.setValue(String(result["retentionDays"]));
+        days.setValue(String(result["retentionDays"] as number));
         message =
           result["status"] === "updated"
             ? "Retention saved. Applies at the next maintenance boundary; expired bytes cannot be restored."

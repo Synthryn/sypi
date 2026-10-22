@@ -533,6 +533,33 @@ Retrieval validates the stored command and journal receipt and never reruns the
 command or its reviewer. Producer executable/working-directory removal does not
 invalidate stored output; revoked, mismatched, or incomplete originals are unavailable.
 
+### Original output retention
+
+Inactive original output bytes expire after **7 days** by default. Open **Original
+outputs** in the session toolbar to retrieve an original by request/tool-call ID,
+pin or unpin the displayed original, or change **Original retention days**
+(1–36500). Pins persist across restarts. Queued, running and suspended work protects
+its conversation's originals, including predecessor results; collection starts
+only after reconstructing those durable roots. Transcripts, conversation history,
+usage records and replay receipts are never deleted by this policy.
+
+Collection examines at most 32 directory entries at startup and once per minute.
+Age starts at capture (existing originals use their file modification time).
+Increasing retention does not restore expired bytes; unpinning makes an old
+original eligible at the next maintenance boundary. Reads return the distinct
+`expired` state, not an empty result or a producer retry. Current grants still apply
+to both available and expired original retrieval. Model search-result retrieval
+also reports `expired` without rerunning the search.
+
+Private authenticated-user APIs: `getOriginalRetentionSettings()` and
+`setOriginalRetentionSettings(expectedRevision, retentionDays)` use revision-checked
+settings in `original-retention.json`. `pinSessionOriginal(submissionId, effectId,
+pinned)` and `getSessionOriginalLifetime(submissionId, effectId)` control/read the
+original's lifetime. Their RPC methods are `client.originals.settings.get`/`.set`,
+`client.session.original.pin` and `client.session.original.lifetime.get`.
+Lifetime sidecars retain timestamps, pin/expired flags and operation provenance,
+not original result bytes. The SQLite journal schema is unchanged.
+
 ### Choose the terminal presentation
 
 Launch mode and presentation are separate choices: the combined command starts
