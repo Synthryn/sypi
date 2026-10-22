@@ -108,3 +108,29 @@ Its native readiness check requires Full's `<> Synthryn Workspace` brand header
 (SYPI-244), or Minimal's `Menu`, alongside the connected session and submission
 hint. The package and runtime commands retain their SyPi names; those names are
 not Full's visible brand header.
+
+## Historical forward reopen (local-only)
+
+`private-forward-reopen.test.mjs` opens a real historical package's stored state
+with the candidate and asserts profile/history retention without replaying work.
+The Linux qualification job currently prepares only the candidate archive: it has
+no independently prepared, hash-bound historical baseline package or baseline
+artifact input. This case therefore remains local-only; using the candidate twice
+would not prove forward compatibility.
+
+Prepare both packages with their canonical builds and the matching pinned SDK,
+then supply canonical absolute archive paths and their actual SHA-256 identities:
+
+```sh
+SYPI_BASELINE_ARCHIVE=/absolute/historical/sypi-0.5.0.tgz \
+SYPI_BASELINE_ARCHIVE_SHA256="$BASELINE_SHA256" \
+SYPI_CURRENT_ARCHIVE=/absolute/candidate/sypi-0.5.0.tgz \
+SYPI_CURRENT_ARCHIVE_SHA256="$CANDIDATE_SHA256" \
+timeout --signal=TERM --kill-after=10s 120s \
+  node --test --test-concurrency=1 tests/consumer/private-forward-reopen.test.mjs
+```
+
+Use prepared Node 22.23.2; set `BASELINE_SHA256` and `CANDIDATE_SHA256` from the
+prepared archives. On macOS, use the installed GNU `timeout` equivalent. Keep
+baseline and candidate identities distinct in qualification evidence; archive
+hashes bind the inputs, not release approval.

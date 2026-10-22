@@ -173,9 +173,15 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.match(forgejo.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
     "run maintained protocol and measurement tests",
+    "run plugin and permission boundaries",
+    "run notifications protocol and policy boundaries",
+    "run notifications installed SDK consumer",
     "verify exact selected-test isolation",
     "qualify pinned Linux native inputs",
     "build private package",
+    "prepare the notifications local SDK and archive",
+    "prepare emitted plugin and grants native tests",
+    "run emitted plugin and grants native cases",
     "qualify packed runtime closure and native presentations",
   ]) {
     assert.ok(findNamed(forgejo, "package", name).run);
