@@ -102,8 +102,8 @@ power-loss durability. Presentation, desktop and network are injected backend
 ports; missing ports refuse before dispatch. Network ports must check configured
 destination/revision, resolved-address policy and credential scope, refuse
 redirects and never retry automatically. Credential and Host header overrides are
-refused at effect admission. These ports do not themselves provide native
-desktop/network implementations, contribution registration or live service dispatch.
+refused at effect admission. These ports do not themselves provide contribution
+registration or live service dispatch.
 
 Backend authors return JSON from `EffectBackendSlot.dispatch()` for
 `completed/known`. Throw `EffectRefusal(kind)` only when no effect occurred
@@ -115,6 +115,32 @@ Other dispatch exceptions remain `unknown/unknown`; other acquisition exceptions
 remain `refused/none`. Do not convert an interrupted or unobserved external
 operation into a definite failure or cancellation. Every acquired slot must still
 release its resources; cleanup failure remains incomplete.
+
+### Desktop backend availability
+
+The runtime-only `createDesktopBackend` adapter implements `desktop.submit`
+(title at most 128 UTF-8 bytes; body at most 512, enforced by effect admission).
+macOS requires executable `/usr/bin/osascript`; a fixed `on run argv` script
+receives title/body as arguments, never script source. Linux requires a configured
+`DBUS_SESSION_BUS_ADDRESS` and executable `notify-send` on the trusted runtime PATH,
+or `gdbus` when `notify-send` is absent. Availability checks do not send a
+notification or guarantee that the session service will accept a later request.
+Windows, missing tools and missing Linux session buses refuse `unavailable`
+before dispatch. There is no fallback after a selected tool fails and no retry.
+
+Execution uses the owned command runner without a shell, with a five-second
+ceiling (including cleanup), bounded stdout/stderr, and no inherited environment
+on macOS. Linux passes only the session bus address, display variables and
+`XDG_RUNTIME_DIR`, not credentials or the parent environment. Trusted runtime
+options may supply platform/environment and an absolute macOS executable path;
+plugins cannot select executable paths or environment.
+
+Exit zero with complete owned-process cleanup returns `{status: "submitted"}`;
+this proves neither visibility nor reading. Failure before process creation is
+`failed/none`; confirmed pre-spawn cancellation is `cancelled/none`. A timeout,
+signal, nonzero exit or incomplete cleanup after process creation is
+`unknown/unknown`: a utility failure cannot prove that the service received nothing.
+The adapter is injected by its runtime caller, not exported through the data SDK.
 
 Scoped observation uses subscribe/unsubscribe, observe/cancel and events.closed.
 The host observation envelope includes occurrence, stream, canonical decimal
