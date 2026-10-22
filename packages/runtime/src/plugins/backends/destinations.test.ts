@@ -1,0 +1,54 @@
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { PrivateNetworkDestinations } from "./destinations.ts";
+
+it("user destination edits revoke old revisions and retain private ownership", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-destinations-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  const state = join(root, "private");
+  try {
+    const store = new PrivateNetworkDestinations(state, workspace);
+    const input = {
+      id: "alerts",
+      url: "https://example.invalid/notify",
+      method: "POST" as const,
+      allowPrivateAddresses: false,
+      loopbackDevelopment: false,
+      credentialReference: "profile-token",
+    };
+    const first = store.setFromUser(input);
+    const reopened = new PrivateNetworkDestinations(state, workspace);
+    expect(reopened.resolve(first.id, first.revision)).toEqual(first);
+    const second = reopened.setFromUser({ ...input, credentialReference: null });
+    expect(second.revision).not.toBe(first.revision);
+    expect(() => store.resolve(first.id, first.revision)).toThrow("missing or revised");
+    expect(store.resolve(second.id, second.revision).credentialReference).toBeNull();
+    for (const url of [
+      "http://example.invalid/",
+      "https://user:secret@example.invalid/",
+      "file:///tmp/secret",
+      "https://example.invalid/#hidden",
+    ]) {
+      expect(() => store.setFromUser({ ...input, url })).toThrow(
+        "invalid destination URL or policy",
+      );
+    }
+    expect(() => store.setFromUser({ ...input, method: "GET" as "POST" })).toThrow(
+      "invalid destination",
+    );
+    const path = join(state, "network-destinations", "destinations.json");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    chmodSync(path, 0o644);
+    expect(() => store.resolve(second.id, second.revision)).toThrow(
+      "owner-owned regular mode 0600",
+    );
+    chmodSync(path, 0o600);
+    store.removeFromUser(second.id);
+    expect(() => reopened.resolve(second.id, second.revision)).toThrow("missing or revised");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

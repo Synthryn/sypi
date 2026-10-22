@@ -98,12 +98,46 @@ and atomic JSON publication. Namespace keys derive from authenticated
 profile/origin/package/state namespace, not plugin paths. Deletion retains its
 CAS revision and host-stamped mutation provenance. Publication uncertainty is
 unknown, never permission to retry blindly; atomic publication does not promise
-power-loss durability. Presentation, desktop and network are injected backend
-ports; missing ports refuse before dispatch. Network ports must check configured
-destination/revision, resolved-address policy and credential scope, refuse
-redirects and never retry automatically. Credential and Host header overrides are
-refused at effect admission. These ports do not themselves provide contribution
-registration or live service dispatch.
+power-loss durability. Missing presentation, desktop and network ports refuse
+before dispatch. The runtime's `NetworkRequestBackend` implements the network port;
+it is host-injected, not a package export or automatic service registration.
+Credential and Host header overrides are refused at effect admission. These ports
+do not themselves provide contribution registration or live service dispatch.
+
+### Network backend
+
+Trusted user configuration uses `PrivateNetworkDestinations(stateRoot, workspace)`
+and `setFromUser({id, url, method: "POST", allowPrivateAddresses,
+loopbackDevelopment, credentialReference})`. Its private, locked, atomic version-1
+JSON store is `network-destinations/destinations.json` beneath the runtime state
+root (outside the workspace, owner-only directories/files). Every edit creates a
+new revision; removal or revision mismatch refuses pending dispatch. These write
+methods have no plugin route. A credential reference is an opaque host key, never
+a secret. The injected credential resolver must authorize that reference against
+the original profile/occurrence and exact destination before returning headers;
+missing or out-of-scope credentials must reject, never borrow another profile.
+
+`NetworkRequestBackend(store, credentialResolver[, dnsResolver])` checks the exact
+destination revision during acquisition and again immediately before send.
+HTTPS is required; HTTP additionally requires explicit `loopbackDevelopment`,
+`allowPrivateAddresses` and loopback-only resolved addresses. Otherwise private,
+loopback, link-local, multicast and reserved addresses are denied unless the user
+explicitly allows private addresses for that destination. All DNS answers are
+checked and one address is pinned for the connection while preserving URL Host
+and TLS identity. The optional resolver is only a DNS-boundary test seam.
+
+Package headers cannot override credentials, Host, Cookie, Proxy-* or transport
+framing. Host credential headers never enter the result. Requests (body plus
+serialized headers) and response bodies are capped at 16 KiB; oversized requests
+are refused, responses are truncated without following redirects. A 3xx response
+is returned as `{statusCode, body}`, not followed. Incomplete UTF-8 tails are
+omitted. The monotonic effect deadline bounds DNS, credential acquisition and
+transport (120-second backend cap); cancellation destroys the owned connection.
+The backend makes one POST attempt, with no automatic retry or connection reuse.
+Observed bounded responses complete; transport failure after handing bytes to the
+socket is unknown. Proven pre-send failures use `EffectRefusal` (the current ledger
+projects these as `refused`/`none`, not a distinct `failed` status). A plugin must
+never automatically replay an unknown delivery.
 
 Backend authors return JSON from `EffectBackendSlot.dispatch()` for
 `completed/known`. Throw `EffectRefusal(kind)` only when no effect occurred
