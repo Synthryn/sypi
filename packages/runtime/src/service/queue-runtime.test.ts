@@ -86,7 +86,7 @@ async function fixture() {
   const notices = new Map<PrivateLocalConnection, ControlObject[]>();
   const listeners = new Map<PrivateLocalConnection, Set<() => void>>();
   let requestId = 0;
-  let provider: PrivateRuntimeProvider = {
+  let provider: Extract<PrivateRuntimeProvider, { readonly kind: "messages" }> = {
     kind: "messages",
     label: "Offline queue",
     credentialReference: "queue-credential",
