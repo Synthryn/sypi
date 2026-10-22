@@ -115,7 +115,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
             envelope.kind === "notification" &&
             envelope.method === "runtime.plugin.approval.resolved"
           )
-            settlements.push(envelope.params);
+            settlements.push(JSON.parse(JSON.stringify(envelope.params)));
           workspace.receiveNotification(frame);
         });
         let notice!: (approval: PluginApproval) => void;
