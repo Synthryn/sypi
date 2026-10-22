@@ -425,7 +425,9 @@ export function negotiateContributions(
     !requiredInteractions.every((item) => oneOf(item, interactions)) ||
     !optionalInteractions.every((item) => oneOf(item, interactions)) ||
     !unique([...requiredInteractions, ...optionalInteractions]) ||
-    (peer === "plugin" && requiredInteractions.length + optionalInteractions.length !== 0)
+    (minor === 0 &&
+      peer === "plugin" &&
+      requiredInteractions.length + optionalInteractions.length !== 0)
   )
     return { status: "rejected", reason: "invalid-descriptor" };
   const supported = available.features.filter(

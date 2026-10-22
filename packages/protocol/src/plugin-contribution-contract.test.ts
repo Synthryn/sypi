@@ -75,10 +75,20 @@ it("portable contribution negotiation refuses unsupported required capabilities"
       "plugin",
     ),
   ).toEqual({ status: "rejected", reason: "unsupported-required-feature" });
-  expect(negotiateContributions(handshake, mode, "plugin")).toEqual({
-    status: "rejected",
-    reason: "invalid-descriptor",
+  expect(negotiateContributions(handshake, mode, "plugin")).toMatchObject({
+    status: "selected",
+    mode: { interactions: ["text", "input"] },
   });
+  expect(
+    negotiateContributions(
+      {
+        ...handshake,
+        protocols: [{ major: 1, minor: 0 }],
+      },
+      mode,
+      "plugin",
+    ),
+  ).toEqual({ status: "rejected", reason: "invalid-descriptor" });
   expect(
     negotiateContributions(
       { ...handshake, protocols: [{ major: 1, minor: 0 }], optionalInteractions: [] },

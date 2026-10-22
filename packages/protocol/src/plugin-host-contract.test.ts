@@ -820,3 +820,65 @@ it("review R1 bounds observation identifiers by the selected limit", () => {
     ).toThrow("invalid plugin host frame");
   }
 });
+
+it("portable contribution negotiation accepts declared interactions and rejects unknown controls", () => {
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1", "contribution.portable.v1"],
+    interactions: ["group", "text", "input", "button"],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+  };
+  const context: PluginHostDecodeContext = {
+    direction: "plugin-to-host",
+    protocol: { major: 1, minor: 1 },
+    features: ["host.supervision.v1", "host.contributions.v1"],
+    contributionMode: mode,
+  };
+  const request = (required: unknown[], optional: unknown[]) => ({
+    jsonrpc: "2.0",
+    id: "p:portable",
+    method: "host.contributions.negotiate",
+    params: {
+      instanceId: instance.instanceId,
+      handshake: {
+        protocols: [mode.protocol],
+        requiredFeatures: mode.features,
+        optionalFeatures: [],
+        requiredInteractions: required,
+        optionalInteractions: optional,
+        limits: mode.limits,
+      },
+    },
+  });
+  for (const interactions of [[], mode.interactions]) {
+    const permitted = request([...interactions], []);
+    expect(decodePluginHostFrame(frame(permitted), context)).toEqual(permitted);
+  }
+  expect(
+    decodePluginHostFrame(frame(request(["group", "text"], ["input", "button"])), context),
+  ).toMatchObject({ method: "host.contributions.negotiate" });
+  for (const [required, optional] of [
+    [["unknown"], []],
+    [["button", "button"], []],
+    [["text"], ["text"]],
+    [[], [null]],
+  ] satisfies [unknown[], unknown[]][])
+    expect(() => decodePluginHostFrame(frame(request(required, optional)), context)).toThrow(
+      "invalid plugin host frame",
+    );
+  const response = {
+    jsonrpc: "2.0",
+    id: "p:portable",
+    result: {
+      instanceId: instance.instanceId,
+      negotiation: { status: "selected", mode },
+    },
+  };
+  expect(
+    decodePluginHostFrame(frame(response), {
+      ...context,
+      direction: "host-to-plugin",
+      responseMethod: "host.contributions.negotiate",
+    }),
+  ).toEqual(response);
+});

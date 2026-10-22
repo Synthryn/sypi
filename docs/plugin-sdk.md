@@ -270,6 +270,14 @@ closes pending waiting/blocked occurrences before resolution delivery. Presentat
 targets must match the captured runtime, history, session and operation identity.
 Independent permission-checked effects remain available during observer callbacks.
 
+Portable host 1.1 negotiation accepts the same `group`, `text`, `choice`, `input`
+and `button` interaction set as the contribution contract. Required and optional
+sets must be unique and disjoint; legacy plugin 1.0 interaction rules are unchanged.
+`presentation.publish` returns `{deliveryId, revision, status}`. Echo the returned
+host-issued `revision` as `expectedRevision` when replacing that operation/run's
+view; the initial publish uses the registration revision. Replacement invalidates
+the previous attachment action bindings.
+
 The private application accepts a trusted `pluginRoute` binding for the dispatcher,
 publisher, attachment authentication and profile permission capture. Command admission
 checks that binding, the selected profile and expected configuration revision; client

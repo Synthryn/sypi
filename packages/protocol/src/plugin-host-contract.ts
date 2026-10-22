@@ -26,7 +26,7 @@ import {
   captureContributionDelivery,
   type ContributionDelivery,
 } from "./plugin-contribution-snapshot.ts";
-import { type PublicActionValue } from "./public-session-contract.ts";
+import { isPublicClientInteraction, type PublicActionValue } from "./public-session-contract.ts";
 
 // These shape checks establish no authority, registration, or executable readiness.
 export type PluginHostId = string;
@@ -170,7 +170,11 @@ export type PluginHostEffectValue =
       readonly mutation: PluginHostMutation | null;
     }
   | { readonly revision: PluginHostRevision; readonly mutation: PluginHostMutation }
-  | { readonly deliveryId: PluginHostId; readonly status: "accepted" | "unavailable" }
+  | {
+      readonly deliveryId: PluginHostId;
+      readonly revision: PluginHostRevision;
+      readonly status: "accepted" | "unavailable";
+    }
   | { readonly status: "submitted" }
   | { readonly statusCode: number; readonly body: string };
 export interface PluginHostOccurrenceReference {
@@ -722,14 +726,17 @@ function contributionHandshake(value: unknown): boolean {
       protocols: (items) => list(items, protocol, 16, true) && items.length > 0,
       requiredFeatures: contributionFeatures,
       optionalFeatures: contributionFeatures,
-      requiredInteractions: (items) => list(items, () => false, 0),
-      optionalInteractions: (items) => list(items, () => false, 0),
+      requiredInteractions: (items) => list(items, isPublicClientInteraction, 5, true),
+      optionalInteractions: (items) => list(items, isPublicClientInteraction, 5, true),
       limits: contributionLimits,
     }) &&
     Array.isArray(value["requiredFeatures"]) &&
     Array.isArray(value["optionalFeatures"]) &&
     !value["requiredFeatures"].some((item) =>
       (value["optionalFeatures"] as unknown[]).includes(item),
+    ) &&
+    !(value["requiredInteractions"] as unknown[]).some((item) =>
+      (value["optionalInteractions"] as unknown[]).includes(item),
     )
   );
 }
@@ -885,7 +892,7 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
                 !shape(selected, {
                   protocol: (candidate) => shape(candidate, { major: oneOf(1), minor: oneOf(1) }),
                   features: contributionFeatures,
-                  interactions: (items) => list(items, () => false, 0),
+                  interactions: (items) => list(items, isPublicClientInteraction, 5, true),
                   limits: contributionLimits,
                 }) ||
                 !Array.isArray(selected["features"]) ||
@@ -897,7 +904,7 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
                   protocols: [selected["protocol"]],
                   requiredFeatures: selected["features"],
                   optionalFeatures: [],
-                  requiredInteractions: [],
+                  requiredInteractions: selected["interactions"],
                   optionalInteractions: [],
                   limits: selected["limits"],
                 },
@@ -908,7 +915,7 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
               return (
                 result.status === "selected" &&
                 Array.isArray(selected["interactions"]) &&
-                selected["interactions"].length === 0 &&
+                selected["interactions"].length === result.mode.interactions.length &&
                 object(limits) &&
                 Object.entries(result.mode.limits).every(([key, entry]) => limits[key] === entry) &&
                 Array.isArray(selected["features"]) &&

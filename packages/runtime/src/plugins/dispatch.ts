@@ -389,7 +389,7 @@ export class PluginPresentationBackend implements EffectBackend {
           delivery: captured,
         });
         for (const listener of this.listeners) queueMicrotask(listener);
-        return { deliveryId, status: "accepted" };
+        return { deliveryId, revision, status: "accepted" };
       },
       release() {},
     };
