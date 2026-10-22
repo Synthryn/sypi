@@ -31,6 +31,7 @@ const RUNTIME_PACKAGES = [
   "@sytui/ui",
   "eventsource-parser",
   "sytui",
+  "tar",
   "yaml",
 ];
 const TERMINAL_CONTROL = new RegExp(

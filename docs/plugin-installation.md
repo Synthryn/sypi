@@ -35,7 +35,8 @@ application admission integration are separate consumers of this private API.
 
 The archive contains `plugin-manifest.json` at its root, exactly equal to the
 reviewed manifest. Hash verification precedes decompression/extraction. The runtime
-uses maintained `tar`, never lifecycle scripts, downloads or package-manager hooks.
+uses maintained `tar`, bundled with its runtime dependencies for offline installation,
+never lifecycle scripts, downloads or package-manager hooks.
 Limits: 32 MiB compressed archive, 32 MiB total file payload, 8 MiB per entry,
 2,048 entries, and bounded decompressed headers/metadata. Absolute, traversal,
 non-normalized, duplicate, case-insensitive/Unicode-normalization-equivalent,

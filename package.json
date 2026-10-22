@@ -79,6 +79,7 @@
     "@sytui/ui",
     "eventsource-parser",
     "sytui",
+    "tar",
     "yaml"
   ],
   "overrides": {
