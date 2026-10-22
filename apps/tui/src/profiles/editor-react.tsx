@@ -1,6 +1,11 @@
 /** @jsxImportSource @sytui/react */
 
-import { createControllerSource, type UIActionContext, type UIElement } from "sytui";
+import {
+  createControllerSource,
+  createInputAttachment,
+  type UIActionContext,
+  type UIElement,
+} from "sytui";
 import { collectSceneNodeIds, createElement } from "@sytui/jsx";
 import {
   AppShell,
@@ -19,6 +24,11 @@ import {
   Text,
 } from "@sytui/react";
 import {
+  Button as NativeButton,
+  Input as NativeInput,
+  List as NativeList,
+  Stack as NativeStack,
+  Text as NativeText,
   Dialog as NativeDialog,
   ListController,
   TextInputController,
@@ -619,7 +629,9 @@ export function createProfileEditor(
   let settingsSearchGeneration = 0;
   let settingsSearchQueryRevision = 0;
   let settingsSearchSelection: string | undefined;
+  let settingsSearchContent: UIElement = createElement("fragment", {}, []);
   const settingsSearch = new TextInputController({ maxLength: 128 });
+  const settingsSearchAttachment = createInputAttachment(settingsSearch);
   const settingsSearchResults = new ListController({ items: [], controlled: true });
   type SearchField = {
     id: string;
@@ -1535,6 +1547,56 @@ export function createProfileEditor(
         );
       }
       const searchSelection = matchingFields.find((field) => field.id === settingsSearchSelection);
+      // SYTUI-3131: native Dialog plus explicit attachment avoids losing invokerId on input discovery.
+      const searchTaskControls = renderTaskControls?.(columns);
+      settingsSearchContent = NativeStack({
+        direction: "column",
+        gap: 0,
+        children: [
+          ...(searchTaskControls ? [searchTaskControls] : []),
+          settingsSearchAttachment.attach(
+            NativeInput({ label: "Search fields", controller: settingsSearch }),
+          ),
+          NativeList({
+            id: profileActionId(`profile.search.results.${settingsSearchGeneration}`),
+            label: "Matching profile fields",
+            controller: settingsSearchResults,
+            navigation: false,
+            maxVisibleItems: 5,
+            scrollCommandId: "profile.search.navigate",
+            bindings: [
+              createActionBinding({
+                commandId: "profile.search.navigate",
+                title: "Navigate matching profile fields",
+                keyboardRoutes: ["ArrowUp", "ArrowDown", "Home", "End"].map((key) => ({
+                  keys: [key],
+                })),
+                pointerRoutes: [{ gesture: "scroll", button: null }],
+              }),
+            ],
+            emptyLabel: "No matching profile fields",
+            items: matchingFields.map((field) => ({
+              id: field.id,
+              label: field.label,
+              commandId: `profile.search.select.${field.id}`,
+            })),
+          }),
+          ...(searchSelection
+            ? [
+                NativeText({ text: `${searchSelection.label}: ${searchSelection.value}` }),
+                NativeText({ text: `Source: ${searchSelection.source}` }),
+                NativeButton({
+                  id: profileActionId(`profile.search.show.${settingsSearchGeneration}`),
+                  label: "Show section",
+                  commandId: "profile.search.show",
+                }),
+              ]
+            : [NativeText({ text: "Choose a field to inspect its effective value and source" })]),
+          NativeText({
+            text: "Exact-field focus is unavailable; Show section does not focus or edit the field.",
+          }),
+        ],
+      });
       for (const field of matchingFields)
         settingsActions[`profile.search.select.${field.id}`] = (input) => {
           if (!input || !settingsSearchOpen) return;
@@ -1905,50 +1967,6 @@ export function createProfileEditor(
                 }}
               />
             ) : null}
-            <Stack id={profileActionId(`profile.search.dialog.${settingsSearchGeneration}`)}>
-              <Stack direction="column" gap={0}>
-                {legacyReactSlot(renderTaskControls?.(columns))}
-                <Input label="Search fields" controller={settingsSearch} />
-                <List
-                  id={profileActionId(`profile.search.results.${settingsSearchGeneration}`)}
-                  label="Matching profile fields"
-                  controller={settingsSearchResults}
-                  navigation={false}
-                  maxVisibleItems={5}
-                  scrollCommandId="profile.search.navigate"
-                  bindings={[
-                    createActionBinding({
-                      commandId: "profile.search.navigate",
-                      title: "Navigate matching profile fields",
-                      keyboardRoutes: ["ArrowUp", "ArrowDown", "Home", "End"].map((key) => ({
-                        keys: [key],
-                      })),
-                      pointerRoutes: [{ gesture: "scroll", button: null }],
-                    }),
-                  ]}
-                  emptyLabel="No matching profile fields"
-                  items={matchingFields.map((field) => ({
-                    id: field.id,
-                    label: field.label,
-                    commandId: `profile.search.select.${field.id}`,
-                  }))}
-                />
-                {searchSelection ? (
-                  <>
-                    <Text text={`${searchSelection.label}: ${searchSelection.value}`} />
-                    <Text text={`Source: ${searchSelection.source}`} />
-                    <Button
-                      id={profileActionId(`profile.search.show.${settingsSearchGeneration}`)}
-                      label="Show section"
-                      commandId="profile.search.show"
-                    />
-                  </>
-                ) : (
-                  <Text text="Choose a field to inspect its effective value and source" />
-                )}
-                <Text text="Exact-field focus is unavailable; Show section does not focus or edit the field." />
-              </Stack>
-            </Stack>
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Text
                 className="fg-accent bold"
@@ -2075,7 +2093,9 @@ export function createProfileEditor(
                   placeholder="Profile name"
                   {...compactInputProps}
                 />
-                {peer.getStarterOffer && peer.confirmStarter ? (
+                {peer.getStarterOffer &&
+                peer.confirmStarter &&
+                (!compact || !showInstructionsControls || starterOffer || starterStatus) ? (
                   <Stack direction="column" gap={0}>
                     <Text text="Starters request permissions; no local grants exist until you confirm setup." />
                     <Stack direction={compact ? "row" : "column"} gap={0}>
@@ -2977,7 +2997,7 @@ export function createProfileEditor(
                   placeholder="No profile-specific instructions"
                   style={{
                     layout: {
-                      height: { kind: "cells", value: compact ? 4 : 6 },
+                      height: { kind: "cells", value: compact ? 2 : 6 },
                       padding: compact ? 0 : 1,
                     },
                   }}
@@ -4465,33 +4485,24 @@ export function createProfileEditor(
       reconcileSettings();
       reconcileProfileOrigins();
       settingsColumns = context?.viewport.columns ?? 80;
-      const rawEditorView = source.render(source.getSnapshot(), context);
-      // SYTUI-3131: attach the native Dialog after React so invokerId survives input attachment.
-      function restoreSearchDialog(node: UIElement): UIElement {
-        if (
-          node.props["id"] === profileActionId(`profile.search.dialog.${settingsSearchGeneration}`)
-        ) {
-          return NativeDialog({
-            id: profileActionId(`profile.search.dialog.${settingsSearchGeneration}`),
-            label: "Search profile settings",
-            title: "Search profile settings",
-            open: settingsSearchOpen,
-            columns: settingsColumns,
-            dismissible: true,
-            closeCommandId: "profile.search.close",
-            closeLabel: "Close search",
-            closeId: profileActionId(`profile.search.close.${settingsSearchGeneration}`),
-            invokerId: profileActionId("profile.search.open"),
-            children: node.children,
-          });
-        }
-        if (node.children.length === 0) return node;
-        const children = node.children.map(restoreSearchDialog);
-        return children.every((child, index) => child === node.children[index])
-          ? node
-          : createElement(node.kind, node.props, children, node.key);
-      }
-      const editorView = restoreSearchDialog(rawEditorView);
+      const editor = source.render(source.getSnapshot(), context);
+      // SYTUI-3131: keep the native Dialog outside React's automatic input attachment.
+      const editorView = createElement("fragment", {}, [
+        editor,
+        NativeDialog({
+          id: profileActionId(`profile.search.dialog.${settingsSearchGeneration}`),
+          label: "Search profile settings",
+          title: "Search profile settings",
+          open: settingsSearchOpen,
+          columns: settingsColumns,
+          dismissible: true,
+          closeCommandId: "profile.search.close",
+          closeLabel: "Close search",
+          closeId: profileActionId(`profile.search.close.${settingsSearchGeneration}`),
+          invokerId: profileActionId("profile.search.open"),
+          children: settingsSearchContent,
+        }),
+      ]);
       const childView =
         settingsDialog === "models" && models
           ? models.source.render(models.source.getSnapshot(), context)

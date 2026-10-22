@@ -586,9 +586,13 @@ never resumes or replays work.
 
 Stateless React/native layouts are lowered through `renderReactLayout`; typed
 factories own controllers and asynchronous fencing. Host task-control slots retain
-native provenance. Consent views and Full's composer/transcript use the React
-facade with caller-owned state. Usage retains a legacy native `Dialog` because
-of SYTUI-3131; no view loads both legacy and React renderers.
+native provenance. Consent views, Full's composer/transcript, and the lazy-loaded
+profile editor use the React facade with caller-owned state. Model and MCP
+preferences use React content inside native Dialog shells. Usage and profile
+settings search retain native Dialog surfaces because of SYTUI-3131; search
+attaches its input explicitly to preserve invoker focus. Compact instructions
+keep editing and follow/freeze/detach controls visible; starter creation remains
+available from the full settings section.
 
 Performance notes: ten interleaved local Darwin arm64 startup pairs measured Full
 median readiness at 1011.32 ms before the React migration and 1074.50 ms after it
