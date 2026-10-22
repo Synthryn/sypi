@@ -15,6 +15,7 @@ import type { PluginGenerationRegistry } from "../../../../packages/runtime/src/
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { createPluginsPage, type PluginsPage } from "./plugins-page.tsx";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 
 interface Fixture {
   page: PluginsPage;
@@ -59,10 +60,13 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
     "plugin-manifest.json",
     "peer.mjs",
   ]);
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  const journal = await openJournal(join(root, "state", "journal.sqlite"));
   const runtime = createPluginRuntime({
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
     runtimeId: "runtime",
+    grants: journal.grants,
     profiles: () => [
       { profileId: "profile", configRevision: "config", config: {}, permissions: [] },
     ],
@@ -78,7 +82,7 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
       listPlugins: async () => management.list(),
       reviewPlugin: (path, digest) => management.review("user", path, digest),
       updatePlugin: (path, digest) => management.review("user", path, digest),
-      approvePlugin: (reviewId) => management.approve("user", reviewId),
+      approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
       removePlugin: (origin, packageId, mode, uninstall) =>
         management.remove(origin, packageId, mode, uninstall),
       setPluginEnabled: (origin, packageId, scope, enabled) =>
@@ -101,6 +105,7 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
     renderer?.dispose();
     page.dispose();
     await runtime.close();
+    await journal.close();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
@@ -168,6 +173,33 @@ void test("install review shows full access unsigned label permissions and impac
     assert.match(paragraphs.join("\n"), /Context bytes: measured/u);
     assert.match(paragraphs.join("\n").replaceAll("\n", ""), /External overhead is unknown/u);
     assert.equal(management.list().packages.length, 0);
+    for (const columns of [36, 24]) {
+      assert.ok((await renderer.user.resize({ columns, rows: 28 })).ok);
+      await renderer.user.idle();
+      assert.ok(renderer.screen.getByRole("button", { name: "Approve reviewed installation" }));
+      const narrowDetail = renderer.screen.getByRole("region", {
+        name: "Plugin details and installation review",
+      });
+      for (
+        let index = 0;
+        index < 12 && renderer.screen.queryFocused() !== narrowDetail.nodeId;
+        index++
+      ) {
+        assert.ok((await renderer.user.keyboard("Tab")).ok);
+      }
+      renderer.screen.assertFocus(narrowDetail.nodeId);
+      const pages: string[] = [];
+      const moved = await renderer.user.keyboard("Home");
+      assert.ok(moved.ok && moved.value.command, inspect(moved, { depth: 5 }));
+      assert.match(inspect(moved.value.command), /plugins.scroll.Home/u);
+      for (let index = 0; index < 60; index++) {
+        pages.push(renderer.screen.captureText());
+        assert.ok((await renderer.user.keyboard("PageDown")).ok);
+      }
+      assert.match(pages.join("\n").replaceAll("\n", ""), /Full user access.*unsigned/u);
+      assert.match(pages.join("\n").replaceAll("\n", ""), /Permissions:.*state.read/u);
+      assert.match(pages.join("\n").replaceAll("\n", ""), /External overhead is unknown/u);
+    }
     await click(renderer, "Discard review");
     assert.equal(management.list().packages.length, 0);
   });

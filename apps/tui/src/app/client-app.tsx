@@ -11,6 +11,7 @@ import {
   Button,
   Dialog,
   RichText,
+  ScrollArea,
   Stack,
   Text,
   createActionBinding,
@@ -27,6 +28,13 @@ import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
+import { randomUUID } from "node:crypto";
+import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
+import type { PublicResult } from "../../../../packages/protocol/src/public-session-contract.ts";
+import {
+  createPortableContributionView,
+  type PortableContributionView,
+} from "../plugins/views.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { parseControlFrame } from "../../../../packages/protocol/src/session-contract.ts";
@@ -91,6 +99,7 @@ import {
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
+  readonly pluginClient?: PluginContributionClient;
   readonly profilePeer: ProfileEditorPeer &
     Pick<
       RemoteProfilePeer,
@@ -973,6 +982,204 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let pluginsIdentity = "";
   const pluginsInvokerId = allocateNodeId();
   const pluginsActions = new Map<string, (input?: UIActionContext) => void>();
+  let contributionOwner = "";
+  let contributionAttachment = "";
+  let contributionGeneration = 0;
+  let contributionReplacement: PublicResult<"client.contributions.snapshot"> | undefined;
+  let unsubscribeContributions: (() => Promise<void>) | undefined;
+  let portableViews: PortableContributionView[] = [];
+  let portableSubscriptions: (() => void)[] = [];
+  let contributionStatus = "";
+  const portableScrollId = allocateNodeId();
+  let portableOffset = 0;
+  const portableActions = new Map<string, (input?: UIActionContext) => void>();
+  let paletteReplacement: PublicResult<"client.contributions.snapshot"> | undefined;
+  let pluginPaletteCommands: {
+    id: string;
+    label: string;
+    owner: string;
+    available: boolean;
+    navigate: () => void;
+  }[] = [];
+
+  function clearPortableViews(): void {
+    portableOffset = 0;
+    portableSubscriptions.forEach((unsubscribe) => unsubscribe());
+    portableSubscriptions = [];
+    portableViews.forEach((instance) => instance.dispose());
+    portableViews = [];
+    for (const [id, action] of portableActions)
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    portableActions.clear();
+  }
+
+  function detachContributions(): void {
+    contributionGeneration++;
+    contributionReplacement = undefined;
+    clearPortableViews();
+    const unsubscribe = unsubscribeContributions;
+    unsubscribeContributions = undefined;
+    if (unsubscribe) void unsubscribe().catch(() => {});
+  }
+
+  function reconcileContributions(): void {
+    const peer = options.pluginClient;
+    const identity = runtimeSnapshot.projection.identity;
+    const connected = transportAvailable && runtimeSnapshot.connection === "connected" && !disposed;
+    const owner = connected && peer ? JSON.stringify([identity, runtimeSnapshot.profile.id]) : "";
+    if (owner === contributionOwner) return;
+    detachContributions();
+    contributionOwner = owner;
+    contributionStatus = "";
+    if (!owner || !peer) return;
+    contributionAttachment = randomUUID();
+    const attachmentId = contributionAttachment;
+    const generation = contributionGeneration;
+    void peer
+      .subscribeContributions(
+        { attachmentId, identity, afterCursor: "0" },
+        (replacement) => {
+          if (disposed || generation !== contributionGeneration) return;
+          if (JSON.stringify(replacement.snapshot.identity) !== JSON.stringify(identity)) return;
+          const prior = contributionReplacement?.snapshot.cursor;
+          const next = replacement.snapshot.cursor;
+          if (prior?.streamId === next.streamId && BigInt(prior.sequence) > BigInt(next.sequence))
+            return;
+          clearPortableViews();
+          contributionReplacement = replacement;
+          portableViews = replacement.snapshot.deliveries.map(({ delivery }) =>
+            createPortableContributionView({
+              delivery,
+              attachmentId,
+              binding:
+                delivery.kind === "notification"
+                  ? null
+                  : (replacement.viewBindings.find(
+                      ({ scope }) =>
+                        scope.viewId === delivery.view.scope.viewId &&
+                        scope.viewRevision === delivery.view.scope.viewRevision &&
+                        scope.pluginId === delivery.view.scope.pluginId &&
+                        scope.pluginGeneration === delivery.view.scope.pluginGeneration,
+                    ) ?? null),
+              dispatch: (action) => peer.pluginViewAction(action),
+            }),
+          );
+          portableSubscriptions = portableViews.map((instance) =>
+            instance.source.subscribe(invalidate),
+          );
+          invalidate();
+        },
+        () => {
+          if (disposed || generation !== contributionGeneration) return;
+          contributionReplacement = undefined;
+          clearPortableViews();
+          contributionStatus = "Plugin contributions unavailable";
+          invalidate();
+        },
+      )
+      .then((unsubscribe) => {
+        if (disposed || generation !== contributionGeneration) return unsubscribe();
+        unsubscribeContributions = unsubscribe;
+        return undefined;
+      })
+      .catch(() => {
+        if (disposed || generation !== contributionGeneration) return;
+        contributionStatus = "Plugin contributions unavailable";
+        invalidate();
+      });
+  }
+
+  function refreshPortableActions(): void {
+    for (const [id, action] of portableActions)
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    portableActions.clear();
+    if (view !== "session" || globalSearch?.isOpen() || pluginsPage || approval || commandApproval)
+      return;
+    for (const instance of portableViews) {
+      for (const [id, childAction] of Object.entries(instance.actions)) {
+        const action = (input?: UIActionContext) => {
+          if (
+            input &&
+            actions[id] === action &&
+            portableViews.includes(instance) &&
+            retainedWorkspaceNodeIds.has(input.nodeId) &&
+            !globalSearch?.isOpen()
+          )
+            void childAction(input);
+        };
+        actions[id] = action;
+        portableActions.set(id, action);
+      }
+    }
+    const scroll = (input?: UIActionContext) => {
+      if (
+        !input ||
+        input.nodeId !== portableScrollId ||
+        !retainedWorkspaceNodeIds.has(input.nodeId) ||
+        (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+        globalSearch?.isOpen() ||
+        !portableViews.length
+      )
+        return;
+      const key = input.key?.toLowerCase();
+      portableOffset = Math.max(
+        0,
+        portableOffset +
+          (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
+      );
+      invalidate();
+    };
+    actions["workspace.plugin-scroll"] = scroll;
+    portableActions.set("workspace.plugin-scroll", scroll);
+  }
+
+  function renderSessionContributions(
+    context: Parameters<AppSource<number>["render"]>[1],
+  ): UIElement {
+    if (!portableViews.length) return shell.source.render(shell.source.getSnapshot(), context);
+    const viewport = context?.viewport ?? { columns: 80, rows: 24 };
+    const contributionRows = Math.max(1, Math.floor(viewport.rows / 3));
+    const sessionRows = Math.max(1, viewport.rows - contributionRows);
+    return (
+      <Stack direction="column" className="col grow min-h-0">
+        <Stack
+          direction="column"
+          className="col overflow-clip"
+          style={{ layout: { height: { kind: "cells", value: sessionRows } } }}
+        >
+          {shell.source.render(shell.source.getSnapshot(), {
+            ...context,
+            viewport: { ...viewport, rows: sessionRows },
+          })}
+        </Stack>
+        <ScrollArea
+          id={portableScrollId}
+          label="Plugin contributions"
+          offsetRow={portableOffset}
+          scrollCommandId="workspace.plugin-scroll"
+          bindings={[
+            createActionBinding({
+              commandId: "workspace.plugin-scroll",
+              title: "Scroll plugin contributions",
+              keyboardRoutes: ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].map((key) => ({
+                keys: [key],
+              })),
+              pointerRoutes: [{ gesture: "scroll", button: null }],
+            }),
+          ]}
+          className="col min-h-0 w-full"
+          style={{ layout: { height: { kind: "cells", value: contributionRows } } }}
+        >
+          {portableViews.map((instance) =>
+            instance.source.render(instance.source.getSnapshot(), {
+              ...context,
+              viewport: { ...viewport, rows: contributionRows },
+            }),
+          )}
+        </ScrollArea>
+      </Stack>
+    );
+  }
   let admissionPreview:
     | {
         readonly instance: ReturnType<typeof createAdmissionPreview>;
@@ -2279,30 +2486,84 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function searchNavigationCommands() {
-    return (
-      [
+    return [
+      ...(
         [
-          "workspace.session",
-          "Session",
-          view !== "session" || !!recordedLibrary || !!admissionPreview,
-        ],
-        [
-          "workspace.admission-preview",
-          "Current admission metadata",
-          currentAdmissionPreviewTarget() !== undefined,
-        ],
-        ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
-        ["workspace.models", "Model destinations", configuredModelPeer() !== undefined],
-        ["workspace.mcp-settings", "MCP preferences", !mcpSettingsOpen],
-        ["workspace.plugins", "Plugins", !!options.profilePeer.listPlugins && !pluginsPage],
-        ["workspace.profiles", "Profiles", view !== "profiles"],
-        ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
-        ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
-      ] as const
-    ).flatMap(([id, label, available]) => {
-      const navigate = actions[id];
-      return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
-    });
+          [
+            "workspace.session",
+            "Session",
+            view !== "session" || !!recordedLibrary || !!admissionPreview,
+          ],
+          [
+            "workspace.admission-preview",
+            "Current admission metadata",
+            currentAdmissionPreviewTarget() !== undefined,
+          ],
+          ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
+          ["workspace.models", "Model destinations", configuredModelPeer() !== undefined],
+          ["workspace.mcp-settings", "MCP preferences", !mcpSettingsOpen],
+          ["workspace.plugins", "Plugins", !!options.profilePeer.listPlugins && !pluginsPage],
+          ["workspace.profiles", "Profiles", view !== "profiles"],
+          ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
+          ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
+        ] as const
+      ).flatMap(([id, label, available]) => {
+        const navigate = actions[id];
+        return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
+      }),
+      ...pluginNavigationCommands(),
+    ];
+  }
+
+  function pluginNavigationCommands() {
+    const replacement = contributionReplacement;
+    if (replacement === paletteReplacement) return pluginPaletteCommands;
+    paletteReplacement = replacement;
+    const peer = options.pluginClient;
+    const attachmentId = contributionAttachment;
+    const generation = contributionGeneration;
+    pluginPaletteCommands =
+      replacement && peer
+        ? replacement.snapshot.records.flatMap((contribution) => {
+            if (contribution.state !== "eligible" || contribution.descriptor.kind !== "command")
+              return [];
+            return [
+              {
+                id: `plugin.command.${contribution.registrationId}`,
+                label: contribution.descriptor.name,
+                owner: `${contribution.package.origin}/${contribution.package.id}`,
+                available: true,
+                navigate: () => {
+                  if (
+                    disposed ||
+                    generation !== contributionGeneration ||
+                    contributionReplacement !== replacement
+                  )
+                    return;
+                  void peer
+                    .invokePluginCommand({
+                      attachmentId,
+                      command: {
+                        registrationId: contribution.registrationId,
+                        expectedRevision: contribution.revision,
+                      },
+                      profileId: runtimeSnapshot.profile.id,
+                      expectedConfigRevision: replacement.snapshot.configRevision,
+                      submissionId: randomUUID(),
+                      arguments: null,
+                    })
+                    .catch(() => {
+                      if (disposed || generation !== contributionGeneration) return;
+                      contributionStatus =
+                        "Plugin command refused or outcome unknown; refresh before retrying";
+                      invalidate();
+                    });
+                },
+              },
+            ];
+          })
+        : [];
+    return pluginPaletteCommands;
   }
 
   function showGlobalSearch(input?: UIActionContext): void {
@@ -2430,6 +2691,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function invalidate(): void {
     if (disposed) return;
+    reconcileContributions();
     updateProfileOwner();
     updateSavedUsageContext();
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
@@ -3205,13 +3467,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                               recordedLibrary.source.getSnapshot(),
                               renderContext,
                             )
-                          : shell.source.render(shell.source.getSnapshot(), renderContext)
+                          : renderSessionContributions(renderContext)
                   : commandViewSelected
                     ? commandApprovalView.source.render(
                         commandApprovalView.source.getSnapshot(),
                         renderContext,
                       )
                     : approvalView.source.render(approvalView.source.getSnapshot(), renderContext)}
+                {contributionStatus ? <Text text={contributionStatus} /> : null}
               </Stack>
             );
           };
@@ -3592,6 +3855,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       refreshModelBrowserActions();
       refreshMcpSettingsActions();
       refreshPluginsActions();
+      refreshPortableActions();
       refreshSavedUsageActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
@@ -3623,6 +3887,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      detachContributions();
       detachSavedUsage();
       closeRecordedLibrary();
       closeAdmissionPreview();
@@ -3924,6 +4189,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   createEditor();
   savedSidebarReady = true;
   refreshSavedSidebar();
+  reconcileContributions();
 
   function applyQueue(queue: NonNullable<RuntimeClientSnapshot["queue"]>): void {
     if (disposed || !transportAvailable) return;

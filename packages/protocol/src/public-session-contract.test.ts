@@ -620,6 +620,7 @@ it("public generic command and contribution methods require explicit selected fe
     identity,
     cursor: { streamId: "stream", sequence: "0" },
     registryRevision: "registry",
+    configRevision: "config",
     records: [],
     deliveries: [{ deliveryId: "delivery", delivery: { kind: "panel" as const, view } }],
   };

@@ -382,6 +382,7 @@ function readInputReceipt(path, baseline, deadlineAt, nativeTools = [], retireme
       if (
         isWithin(ROOT, item.id) &&
         !isDependencyPath(item.id) &&
+        !item.preparedExternal &&
         /(?:^|\/)(?:dist|build|out|coverage)(?:\/|$)/u.test(relativePath)
       ) {
         fail(`generated output lacks prepared provenance: ${relativePath}`);

@@ -17,7 +17,7 @@ import {
 } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
-import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import {
   connectPrivateLocalService,
@@ -693,6 +693,10 @@ async function withApplicationCommand(
     pluginRoute: {
       dispatcher,
       events,
+      contributions: {
+        mode,
+        presentation: new PluginPresentationBackend(registry, mode, () => true),
+      },
       authenticateAttachment(connectionId, attachmentId) {
         if (attachmentId !== "owned-attachment") return false;
         ownerConnection ??= connectionId;
@@ -924,7 +928,22 @@ async function withApplicationCommand(
 }
 
 it("authenticated application command invokes a declared child under admitted profile and generation", async () => {
-  await withApplicationCommand(async ({ invoke, calls, scope }) => {
+  await withApplicationCommand(async ({ invoke, calls, scope, client }) => {
+    const replacement = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.contributions.snapshot", "configuration", {
+          attachmentId: "owned-attachment",
+        }),
+      ),
+    );
+    expect(replacement).toMatchObject({
+      kind: "response",
+      result: { snapshot: { configRevision: scope["configRevision"] } },
+    });
+    expect(
+      await invoke({ expectedConfigRevision: "stale-configuration", submissionId: "stale" }),
+    ).toMatchObject({ kind: "response", error: { code: -32008 } });
+    expect(calls).not.toHaveBeenCalled();
     const result = await invoke();
     expect(result, JSON.stringify(result)).toMatchObject({
       kind: "response",

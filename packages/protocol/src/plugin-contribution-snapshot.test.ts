@@ -76,6 +76,7 @@ function snapshot(count = 1): ContributionSnapshot {
     identity,
     cursor: { streamId: "stream", sequence: "0" },
     registryRevision: "registry",
+    configRevision: "config",
     records: Array.from({ length: count }, (_, index) => record(index)),
     deliveries: [
       {

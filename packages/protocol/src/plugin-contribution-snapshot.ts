@@ -68,6 +68,7 @@ export interface ContributionSnapshot {
   readonly identity: ContributionIdentity;
   readonly cursor: ContributionCursor;
   readonly registryRevision: string;
+  readonly configRevision: string;
   readonly records: readonly ContributionRecord[];
   readonly deliveries: readonly {
     readonly deliveryId: string;
@@ -295,10 +296,18 @@ export function isContributionDelivery(
 function snapshot(value: unknown, mode: ContributionMode): value is ContributionSnapshot {
   if (
     !object(value) ||
-    !exact(value, ["identity", "cursor", "registryRevision", "records", "deliveries"]) ||
+    !exact(value, [
+      "identity",
+      "cursor",
+      "registryRevision",
+      "configRevision",
+      "records",
+      "deliveries",
+    ]) ||
     !identity(value["identity"]) ||
     !cursor(value["cursor"]) ||
     !isPluginHostId(value["registryRevision"]) ||
+    !isPluginHostId(value["configRevision"]) ||
     !Array.isArray(value["records"]) ||
     value["records"].length > 128 ||
     !value["records"].every((item): item is ContributionRecord => record(item, mode)) ||

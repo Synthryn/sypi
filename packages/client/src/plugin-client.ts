@@ -14,6 +14,20 @@ import {
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import { pluginManagementMethods } from "./plugins.ts";
 
+export interface PluginContributionClient {
+  invokePluginCommand(
+    params: PublicParams<"client.command.invoke">,
+  ): Promise<PublicResult<"client.command.invoke">>;
+  pluginViewAction(
+    params: PublicParams<"client.view.action">,
+  ): Promise<PublicResult<"client.view.action">>;
+  subscribeContributions(
+    params: PublicParams<"client.session.subscribe">,
+    listener: (replacement: PublicResult<"client.contributions.snapshot">) => void,
+    onError: (error: unknown) => void,
+  ): Promise<() => Promise<void>>;
+}
+
 /** Uses the already authenticated private connection; never imports executable plugin code. */
 export function createPluginClient(connection: PrivateLocalConnection, mode: ContributionMode) {
   const context: PublicDecodeContext = {

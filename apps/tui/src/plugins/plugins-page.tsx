@@ -136,6 +136,14 @@ export function createPluginsPage(options: {
       const item = installed?.packages[selected];
       const binding = review?.binding ?? item?.binding;
       const manifest = binding?.manifest;
+      const detailRows = Math.max(
+        1,
+        (context?.viewport.rows ?? 24) -
+          (review ? 17 : item ? 23 : 14) -
+          (binding
+            ? Math.ceil((review?.label ?? item?.label ?? "").length / Math.max(1, columns - 6)) + 1
+            : 0),
+      );
       const details =
         binding && manifest
           ? [
@@ -313,7 +321,7 @@ export function createPluginsPage(options: {
           <Text text={status} />
           {binding ? (
             <RichText
-              columns={Math.max(1, columns - 4)}
+              columns={Math.max(1, columns - 6)}
               wrap
               gap={0}
               blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
@@ -328,21 +336,23 @@ export function createPluginsPage(options: {
               createActionBinding({
                 commandId: "plugins.scroll",
                 title: "Scroll plugin details",
-                keyboardRoutes: ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].map((key) => ({
-                  keys: [key],
-                })),
+                keyboardRoutes: [],
                 pointerRoutes: [{ gesture: "scroll", button: null }],
               }),
+              ...["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].map((key) =>
+                createActionBinding({
+                  commandId: `plugins.scroll.${key}`,
+                  title: "Scroll plugin details",
+                  keyboardRoutes: [{ keys: [key] }],
+                }),
+              ),
             ]}
             className="col min-h-0 w-full"
             style={{
               layout: {
                 height: {
                   kind: "cells",
-                  value: Math.max(
-                    3,
-                    (context?.viewport.rows ?? 24) - (review ? 17 : item ? 23 : 14),
-                  ),
+                  value: detailRows,
                 },
               },
             }}
@@ -375,14 +385,19 @@ export function createPluginsPage(options: {
         </Dialog>
       );
       bind("plugins.close", () => options.onClose());
-      bind("plugins.scroll", (input) => {
-        const key = input?.key?.toLowerCase();
-        offset = Math.max(
-          0,
-          offset + (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
-        );
-        app.invalidate();
-      });
+      for (const [key, delta] of [
+        ["", 1],
+        [".ArrowUp", -1],
+        [".ArrowDown", 1],
+        [".PageUp", -Math.min(10, detailRows)],
+        [".PageDown", Math.min(10, detailRows)],
+        [".Home", 0],
+      ] as const) {
+        bind(`plugins.scroll${key}`, () => {
+          offset = key === ".Home" ? 0 : Math.max(0, offset + delta);
+          app.invalidate();
+        });
+      }
       const nextOrigins: { commandId: string; nodeId: string }[] = [];
       function visit(node: typeof rendered): void {
         const bindings = node.props["bindings"];

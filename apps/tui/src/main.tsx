@@ -14,6 +14,8 @@ import {
   type PrivateLocalConnection,
 } from "../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
+import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
+import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import {
   loadPrivateFixtureProvider,
   startPrivateRuntimeApplication,
@@ -723,6 +725,7 @@ export async function runPrivateNativeApplication(
     let resyncing = false;
     let commandResyncing = false;
     workspace = createClientWorkspace({
+      pluginClient: createPluginClient(trackedClientConnection, portableContributionMode),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
       ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),

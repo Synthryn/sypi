@@ -17,6 +17,7 @@ it("plugin client validates command and snapshot responses and subscribes before
       identity,
       cursor: { streamId: "stream", sequence: "0" },
       registryRevision: "registry",
+      configRevision: "config",
       records: [] as ContributionRecord[],
       deliveries: [],
     },

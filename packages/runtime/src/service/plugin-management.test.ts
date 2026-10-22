@@ -75,7 +75,7 @@ it("portable action consumes current attachment binding and fences replaced view
     () => 0,
     mode,
   );
-  const joiner = new AttachmentContributions(dispatcher, presentation, mode);
+  const joiner = new AttachmentContributions(dispatcher, presentation, mode, () => "config");
   const scope = {
     ...identity,
     profileId: "profile",

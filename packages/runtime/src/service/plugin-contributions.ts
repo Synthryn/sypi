@@ -36,14 +36,17 @@ export class AttachmentContributions {
   private readonly dispatcher: PluginCommandDispatcher;
   private readonly presentation: PluginPresentationBackend;
   private readonly mode: ContributionMode;
+  private readonly configRevision: (profileId: string) => string;
   constructor(
     dispatcher: PluginCommandDispatcher,
     presentation: PluginPresentationBackend,
     mode: ContributionMode,
+    configRevision: (profileId: string) => string,
   ) {
     this.dispatcher = dispatcher;
     this.presentation = presentation;
     this.mode = mode;
+    this.configRevision = configRevision;
     const changed = () => this.changed();
     this.unsubscribe = [dispatcher.registry.subscribe(changed), presentation.subscribe(changed)];
   }
@@ -118,6 +121,7 @@ export class AttachmentContributions {
       identity: entry.identity,
       cursor: { streamId: this.streamId, sequence: String(this.sequence) },
       registryRevision: this.dispatcher.registry.revision,
+      configRevision: this.configRevision(entry.profileId),
       records,
       deliveries: deliveries.map(({ deliveryId, delivery }) => ({ deliveryId, delivery })),
     };

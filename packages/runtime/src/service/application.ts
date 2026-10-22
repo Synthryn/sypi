@@ -1905,11 +1905,25 @@ export async function startPrivateRuntimeApplication(
     }
   >();
   const pluginAttachments = new Map<string, Set<string>>();
+  function pluginConfigRevision(profileId: string): string {
+    const captured = profileCatalog.admit("plugin-contributions", profileId);
+    if (captured.status !== "admitted") throw new Error("profile changed");
+    return `sha256:${digest(
+      JSON.stringify([
+        profileId,
+        captured.snapshot.revisions,
+        captured.snapshot.profile.sections,
+        skillSettingsStore.read().revision,
+        workspaceIdentity,
+      ]),
+    )}`;
+  }
   let portable = options.pluginRoute?.contributions
     ? new AttachmentContributions(
         options.pluginRoute.dispatcher,
         options.pluginRoute.contributions.presentation,
         options.pluginRoute.contributions.mode,
+        pluginConfigRevision,
       )
     : undefined;
   const managedPlugins =
@@ -1960,6 +1974,7 @@ export async function startPrivateRuntimeApplication(
               managedPlugins.dispatcher,
               managedPlugins.contributions.presentation,
               managedPlugins.contributions.mode,
+              pluginConfigRevision,
             );
             for (const current of sessions.values()) rememberSession(current.profile.id, current);
           },

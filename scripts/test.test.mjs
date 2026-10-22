@@ -1046,6 +1046,48 @@ void test("invalidates the result when imported production input changes", async
   }
 });
 
+void test("generated inputs require frozen prepared provenance", async () => {
+  const dir = fixtureDirectory();
+  const file = join(dir, "generated.test.ts");
+  const generated = join(dir, "dist", "value.js");
+  const closure = join(dir, "prepared.json");
+  try {
+    await mkdir(join(dir, "dist"));
+    writeFileSync(generated, "export const value = 42;\n");
+    const source = (mutate = false) =>
+      testSource(
+        `it("reads generated input", () => {
+        if (value !== 42) throw Error("wrong generated value");
+        ${mutate ? `writeFileSync(${JSON.stringify(generated)}, "export const value = 43;\\n");` : ""}
+      });`,
+        'import { value } from "./dist/value.js";',
+      );
+    writeFileSync(file, source());
+    const args = ["--files", file, "--deadline-ms", "20000"];
+    const missing = await runHelper(args);
+    assert.notEqual(missing.code, 0);
+    assert.match(missing.stderr, /generated output lacks prepared provenance/u);
+    writeFileSync(
+      closure,
+      JSON.stringify([
+        {
+          id: generated,
+          sha256: createHash("sha256").update(readFileSync(generated)).digest("hex"),
+        },
+      ]),
+    );
+    const prepared = [...args, "--external-inputs", closure];
+    const permitted = await runHelper(prepared);
+    assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
+    writeFileSync(file, source(true));
+    const changed = await runHelper(prepared);
+    assert.notEqual(changed.code, 0);
+    assert.match(changed.stderr, /imported input changed or vanished during execution/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("requires reviewed external closure and fingerprints inner CommonJS inputs", async (t) => {
   const dir = fixtureDirectory();
   const file = join(dir, "external.test.ts");

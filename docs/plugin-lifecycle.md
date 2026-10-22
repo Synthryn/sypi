@@ -116,15 +116,22 @@ resources and can be retried; cancel does not undo external effects. Failed
 mutations report an unknown outcome and require Refresh rather than claiming
 success. Sessions and composer drafts are not removed by this page.
 
-The portable renderer supports panels, forms, choices and notifications using
-attachment-local action handles. It is not yet connected to the workspace's
-subscription or command palette.
+The workspace subscribes to profile-scoped portable contributions over its
+authenticated connection. Full and Minimal render panels, forms, choices and
+notifications in a bounded scroll area. Eligible plugin commands appear under
+`@commands` in Search. Invocation passes the snapshot's runtime-issued
+`configRevision`; stale configuration is refused without invoking the plugin.
+Replacement, disable, removal, profile/session changes and disconnect detach
+old views and callbacks without deleting session or composer drafts.
+
+Installation disclosure scrolls with PageUp/PageDown; Home returns to its start.
+Narrow layouts reserve space for the unsigned/full-user-access warning and controls.
 
 ## Limits
 
-The TUI does not yet attach portable subscriptions or expose plugin commands in
-the palette. Command invocation requires a current runtime-issued configuration
-revision; that revision is not exposed by the current client snapshot API.
+Prepared generated test inputs must be listed with exact SHA-256 identities in
+the selected runner's `--external-inputs` closure; undeclared or changed generated
+inputs remain refused.
 Executable local archives use the prepared process runtime; no runtime downloads
 or lifecycle scripts are supported.
 Inherit-profile managed effects explicitly refuse with `approval support pending`
