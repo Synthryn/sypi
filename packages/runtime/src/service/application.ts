@@ -1013,7 +1013,7 @@ function resolvedView(
   clientId: string,
   profileId: string,
   providers: readonly PrivateRuntimeProvider[],
-  selectionRevision: string,
+  selectionToken: (profileId: string, clientId: string) => string,
 ) {
   const editorState = catalog.getEditorState(clientId, profileId);
   if (editorState?.sidebar.status === "invalid")
@@ -1023,7 +1023,7 @@ function resolvedView(
     };
   return {
     editorState,
-    selectionRevision,
+    selectionRevision: selectionToken(profileId, clientId),
     profile: catalog.resolve(clientId, profileId),
     nextDestination: nextMessageDestination(catalog, clientId, profileId, providers),
     draftName: catalog.getDraftName(clientId, profileId),
@@ -2891,13 +2891,7 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result: { status, editorState: profileCatalog.getEditorState(connectionId, profileId) },
             view: {
-              ...resolvedView(
-                profileCatalog,
-                connectionId,
-                profileId,
-                providers,
-                selectionToken(profileId, connectionId),
-              ),
+              ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
               ...(savedResult
                 ? {
                     result: savedResult,
@@ -2935,7 +2929,7 @@ export async function startPrivateRuntimeApplication(
               connectionId,
               params["profileId"],
               providers,
-              selectionToken(params["profileId"], connectionId),
+              selectionToken,
             ),
           );
       }
@@ -3415,24 +3409,12 @@ export async function startPrivateRuntimeApplication(
           if (profileCatalog.getEditorState(connectionId, profileId)?.sidebar.status === "invalid")
             return response(
               call,
-              resolvedView(
-                profileCatalog,
-                connectionId,
-                profileId,
-                providers,
-                selectionToken(profileId, connectionId),
-              ),
+              resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
             );
           profileCatalog.openDraft(connectionId, profileId);
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.authReferences.select": {
@@ -3476,13 +3458,7 @@ export async function startPrivateRuntimeApplication(
           });
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.name.set": {
@@ -3504,13 +3480,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.theme.set": {
@@ -3535,13 +3505,7 @@ export async function startPrivateRuntimeApplication(
           });
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.appearance.settings.set": {
@@ -3599,13 +3563,7 @@ export async function startPrivateRuntimeApplication(
           });
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.authReferences.follow": {
@@ -3622,13 +3580,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.authReferences.freeze": {
@@ -3640,13 +3592,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.authReferences.detach": {
@@ -3658,13 +3604,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachAuthReferencesSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.appearance.follow": {
@@ -3681,13 +3621,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.appearance.freeze": {
@@ -3699,13 +3633,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAppearance(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.appearance.detach": {
@@ -3719,13 +3647,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.pluginConfiguration.follow": {
@@ -3742,13 +3664,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.pluginConfiguration.freeze": {
@@ -3760,13 +3676,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.pluginConfiguration.detach": {
@@ -3778,13 +3688,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.instructions.set": {
@@ -3806,13 +3710,7 @@ export async function startPrivateRuntimeApplication(
           });
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.instructions.preview": {
@@ -3919,13 +3817,7 @@ export async function startPrivateRuntimeApplication(
           skillSettingsGeneration++;
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.skills.clear": {
@@ -3942,13 +3834,7 @@ export async function startPrivateRuntimeApplication(
           if (!Object.hasOwn(previous.local ?? {}, "selectedSkillIds"))
             return response(
               call,
-              resolvedView(
-                profileCatalog,
-                connectionId,
-                profileId,
-                providers,
-                selectionToken(profileId, connectionId),
-              ),
+              resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
             );
           const local = { ...previous.local };
           Reflect.deleteProperty(local, "selectedSkillIds");
@@ -3962,13 +3848,7 @@ export async function startPrivateRuntimeApplication(
           skillSettingsGeneration++;
           return response(
             call,
-            resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           );
         }
         case "client.profile.skills.follow": {
@@ -3987,13 +3867,7 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "updated") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.skills.freeze": {
@@ -4011,13 +3885,7 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "frozen") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.skills.detach": {
@@ -4035,13 +3903,7 @@ export async function startPrivateRuntimeApplication(
           if (result.status === "detached") skillSettingsGeneration++;
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.instructions.follow": {
@@ -4058,13 +3920,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.instructions.freeze": {
@@ -4076,13 +3932,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedInstructions(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.instructions.detach": {
@@ -4094,13 +3944,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachInstructionsSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.theme.revert": {
@@ -4127,13 +3971,7 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             changed,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.discard": {
@@ -4148,13 +3986,7 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             discarded,
-            ...resolvedView(
-              profileCatalog,
-              connectionId,
-              profileId,
-              providers,
-              selectionToken(profileId, connectionId),
-            ),
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
           });
         }
         case "client.profile.save": {
@@ -4177,7 +4009,7 @@ export async function startPrivateRuntimeApplication(
               connectionId,
               params["profileId"],
               providers,
-              selectionToken(params["profileId"], connectionId),
+              selectionToken,
             ),
           });
         }

@@ -530,6 +530,9 @@ the same runtime behavior, profile and session state, and permission checks;
 choosing a presentation does not select a separate runtime or grant different
 permissions.
 
+An unsupported saved sidebar layout is reported as invalid before issuing a
+message-selection token. Unrelated profile edits cannot overwrite its saved bytes.
+
 Presentation polish is still in progress, and physical-terminal qualification
 is not complete. Approval layout and composer keyboard focus remain areas of
 work, so these selectable presentations should not be treated as finished UI.
