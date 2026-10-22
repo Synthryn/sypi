@@ -289,6 +289,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
         let admittedExecutionA: ExecutionIdentity | undefined;
         const admittedProjection = deferred();
         const firstAProgress = deferred();
+        const readPresented = deferred();
         const approvalPresented = deferred();
         const terminalPresented = deferred();
         const progressNotifications: Record<string, unknown>[] = [];
@@ -418,7 +419,8 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
               pending.path === pendingApprovalEvent.path &&
               pending.resourcePath === pendingApprovalEvent.resourcePath
             ) {
-              approvalPresented.resolve();
+              if (pending.operation === "read") readPresented.resolve();
+              else approvalPresented.resolve();
             }
           }
           if (
@@ -571,6 +573,15 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           releaseFirstResponseDelivery.resolve();
           releasedFirstResponse = true;
           await firstAProgress.promise;
+          await readPresented.promise;
+          const readApproval = workspace.getPendingApproval();
+          assert.ok(readApproval);
+          assert.equal(readApproval.operation, "read");
+          assert.equal(readApproval.path, "allowed/notes.txt");
+          assert.equal(readApproval.resourcePath, file);
+          assert.ok(sameExecutionIdentity(readApproval.execution, executionA));
+          assert.equal(provider.requests(), 1, "read consent must precede provider continuation");
+          await currentObserverPeer.decideApproval(readApproval, "allow-once");
           await secondRequestStarted.promise;
           await aProgressRendered;
           t.diagnostic("original progress rendered after profile switches");

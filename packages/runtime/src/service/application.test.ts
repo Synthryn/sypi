@@ -1669,6 +1669,11 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
             },
           ]
         : []),
+      {
+        name: "command",
+        description:
+          "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.",
+      },
     ]),
   );
 }
@@ -2734,6 +2739,14 @@ it("private runtime binds selected native provider and approved file continuatio
 
       mutate(provider, format === "messages" ? "responses" : "messages");
       held.release();
+      const readApproval = object((await notifications.wait("runtime.approval.pending")).params);
+      expect(readApproval).toMatchObject({ operation: "read", path: filePath });
+      expect(
+        await rpc(approvalClient, "client.approval.decide", {
+          approval: readApproval,
+          decision: "allow-once",
+        }),
+      ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
       approval = object((await notifications.wait("runtime.approval.pending")).params);
       expect(approval).toMatchObject({
         path: filePath,
@@ -3141,10 +3154,20 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     );
     const firstTarget = firstTurn.target;
 
+    const readApproval = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(readApproval).toMatchObject({ operation: "read", path: filePath });
+    expect(
+      await rpc(approvalClient, "client.approval.decide", {
+        approval: readApproval,
+        decision: "allow-once",
+      }),
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
     pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
     expect(pendingApproval).toMatchObject({
       operation: "create",
-      grantId: "main",
+      grantId: `consent:sha256:${createHash("sha256")
+        .update(JSON.stringify(["write", "write-before", createdBeforeRevoke]))
+        .digest("hex")}`,
       path: "allowed/created.txt",
     });
     for (const nonUser of [modelClient, pluginClient]) {
@@ -3179,7 +3202,13 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
 
     pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
-    expect(pendingApproval).toMatchObject({ operation: "edit", grantId: "main", path: filePath });
+    expect(pendingApproval).toMatchObject({
+      operation: "edit",
+      grantId: `consent:sha256:${createHash("sha256")
+        .update(JSON.stringify(["edit", "edit-before-revoke", note]))
+        .digest("hex")}`,
+      path: filePath,
+    });
     expect(
       await rpc(approvalClient, "client.approval.decide", {
         approval: pendingApproval,
@@ -3231,7 +3260,9 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
     expect(pendingApproval).toMatchObject({
       operation: "create",
-      grantId: "main",
+      grantId: `consent:sha256:${createHash("sha256")
+        .update(JSON.stringify(["write", "write-pending-revoke", pendingPath]))
+        .digest("hex")}`,
       path: "allowed/pending.txt",
     });
     expect(
@@ -3293,6 +3324,14 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
       unrelatedId,
       "Read using the unrelated grant.",
     );
+    const unrelatedRead = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(unrelatedRead).toMatchObject({ operation: "read", path: "other/notes.txt" });
+    expect(
+      await rpc(approvalClient, "client.approval.decide", {
+        approval: unrelatedRead,
+        decision: "allow-once",
+      }),
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
     expect(object((await unrelatedTurn.terminal).params)).toMatchObject({ status: "completed" });
     expect(result(parseRpcEnvelope(await unrelatedTurn.submission))).toMatchObject({
       status: "admitted",
@@ -3310,6 +3349,14 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
       otherId,
       "Read the selected file from this separate runtime.",
     );
+    const otherRead = object((await otherNotifications.wait("runtime.approval.pending")).params);
+    expect(otherRead).toMatchObject({ operation: "read", path: filePath });
+    expect(
+      await rpc(otherApprovalClient, "client.approval.decide", {
+        approval: otherRead,
+        decision: "allow-once",
+      }),
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
     expect(object((await otherTurn.terminal).params)).toMatchObject({ status: "completed" });
     expect(result(parseRpcEnvelope(await otherTurn.submission))).toMatchObject({
       status: "admitted",

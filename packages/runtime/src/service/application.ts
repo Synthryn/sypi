@@ -64,7 +64,7 @@ import {
 } from "../mcp/settings.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import {
   replayEventProjection,
   MAX_PROJECTION_ENTRIES,
@@ -2617,6 +2617,20 @@ export async function startPrivateRuntimeApplication(
     for (const pending of pendingCommandApprovals.values()) return pending.request;
     return undefined;
   };
+  const fileApprovalCeiling = (
+    target: Pick<ManagedFileApprovalRequest, "grantId" | "resourcePath">,
+    operation: PrivateRuntimeApprovalOperation,
+  ): string | undefined => {
+    if (!target.grantId.startsWith("consent:")) return target.grantId;
+    const permission = operation === "read" ? "read" : operation === "edit" ? "edit" : "write";
+    return filePolicy.grants.find((grant) => {
+      const directory = resolve(workspaceDirectory, grant.directory);
+      return (
+        grant.operations.includes(permission) &&
+        (target.resourcePath === directory || target.resourcePath.startsWith(`${directory}${sep}`))
+      );
+    })?.id;
+  };
   const requestApproval = (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
@@ -2629,7 +2643,8 @@ export async function startPrivateRuntimeApplication(
     const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
     return new Promise((resolveApproval) => {
       const channel = approvalChannels.get(target.execution.runId);
-      if (!channel || channel.signal.aborted || revokedFileGrantIds.has(target.grantId)) {
+      const ceiling = fileApprovalCeiling(target, operation);
+      if (!channel || channel.signal.aborted || !ceiling || revokedFileGrantIds.has(ceiling)) {
         resolveApproval(undefined);
         return;
       }
@@ -5244,7 +5259,8 @@ export async function startPrivateRuntimeApplication(
           revokedFileGrantIds.add(grantId);
           await serializeQueue(async () => {
             for (const [approvalId, pending] of pendingApprovals) {
-              if (pending.request.target.grantId !== grantId) continue;
+              const target = pending.request.target;
+              if (fileApprovalCeiling(target, pending.request.operation) !== grantId) continue;
               const entry = approvalRecords.get(approvalId);
               if (entry) await commitApproval(approvalId, entry.target, "denied");
             }

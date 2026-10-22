@@ -131,6 +131,8 @@ workspace and authority epoch at admission. A matching persistent file grant ski
 only the consent prompt, never symlink/resource, parent or expected revision guards.
 An otherwise eligible read without consent uses the same four-choice channel.
 Configured file policy remains an admission ceiling; consent cannot expand it.
+Revoking a configured file ceiling also denies its pending consent-bound requests,
+including requests still registering after a filesystem check.
 Selected Skill reads also require matching read consent before model consumption.
 Persistent commands skip the prompt in Always ask, still use the independent
 reviewer in Auto-approve, and remain permission-bound in Approve all.

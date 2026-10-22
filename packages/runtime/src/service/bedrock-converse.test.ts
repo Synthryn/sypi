@@ -392,10 +392,23 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     );
     expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
     await approvalPending;
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(1);
     expect(readFileSync(allowedFile, "utf8")).toBe(initialText);
 
     const approvalPeer = createRemoteProfilePeer(approvalClient);
+    const readWorkspace = await approvalPeer.openWorkspace();
+    const readApproval = readWorkspace.pendingApproval;
+    if (!readApproval) throw new Error("Bedrock read approval was not projected to the user");
+    expect(readApproval).toMatchObject({
+      operation: "read",
+      path: allowedPath,
+      resourcePath: allowedFile,
+      principal: { kind: "model", provider: "bedrock-converse", model },
+    });
+    const editPending = notification(client, "runtime.approval.pending");
+    await approvalPeer.decideApproval(readApproval, "allow-once");
+    await editPending;
+    expect(requests).toHaveLength(2);
     const workspace = await approvalPeer.openWorkspace();
     expect(workspace.nextDestination).toMatchObject({
       profileId,
