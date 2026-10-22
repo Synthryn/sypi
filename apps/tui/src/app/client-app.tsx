@@ -72,6 +72,7 @@ import type {
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
   privateRuntimeActiveStop,
+  privateRuntimeQueue,
   privateRuntimeCommandApproval,
   privateRuntimeCommandResult,
   privateRuntimeCommandSettings,
@@ -129,6 +130,8 @@ export interface ClientWorkspaceOptions {
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
+  readonly queuePeer?: Pick<RemoteProfilePeer, "mutateQueue" | "stopAndContinue">;
+  readonly stopContinueKey?: string;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -682,6 +685,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation =
     options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
+  let workspaceDialogOpen = false;
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView =
     options.initialApproval || options.initialCommandState?.pendingApproval
@@ -762,6 +766,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approvalOwnerResyncRequested = false;
   let stopProjectionNeedsResync = false;
   let approvalProjectionNeedsResync = false;
+  const mutateQueue = options.queuePeer?.mutateQueue;
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
     options.sendFrame,
@@ -803,6 +808,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       session.updateRuntimeSnapshot({ ...runtimeSnapshot, transcript: entries.slice(-32) });
     },
     () => options.profilePeer.getSelectionRevision?.(runtimeSnapshot.profile.id),
+    mutateQueue
+      ? async (action, row) => {
+          const queue = await mutateQueue(action, row);
+          applyQueue(queue);
+        }
+      : undefined,
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;
@@ -2762,12 +2773,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
   }
 
-  function requestStop(): void {
+  function requestStop(continueQueue = false): void {
     const target = activeStop;
     const peer = options.approvalPeer;
     if (
       disposed ||
       globalSearch?.isOpen() ||
+      (continueQueue && workspaceDialogOpen) ||
       !transportAvailable ||
       !target ||
       target.status !== "active" ||
@@ -2782,7 +2794,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       return;
     stopRequest = { target, status: "sending" };
     invalidate();
-    void peer.stopSession(target.identity, target.submissionId, target.execution).then(
+    const stop = continueQueue ? options.queuePeer?.stopAndContinue : peer.stopSession.bind(peer);
+    if (!stop) {
+      stopRequest = undefined;
+      invalidate();
+      return;
+    }
+    void stop(target.identity, target.submissionId, target.execution).then(
       () => {
         if (
           disposed ||
@@ -2896,6 +2914,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         keyboardRoutes: [{ keys: ["Escape"] }],
         pointerRoutes: [],
       });
+      actions["workspace.stop-continue"] = () => {
+        if (stopTarget && activeStop && sameStopTarget(stopTarget, activeStop)) requestStop(true);
+      };
       const commandViewSelected =
         view === "approval" && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
@@ -3413,6 +3434,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         collectingPresentation = false;
       }
       retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
+      workspaceDialogOpen = hasDialog(rendered);
       const profileContentRetained = retainsProfileContent(rendered);
       if (profileContentVisible !== profileContentRetained) {
         profileContentVisible = profileContentRetained;
@@ -3559,6 +3581,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
     "workspace.stop": requestStop,
+    "workspace.stop-continue": () => requestStop(true),
     "profile.close.request": () => {
       if (!disposed) editor.requestClose();
     },
@@ -3756,12 +3779,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   savedSidebarReady = true;
   refreshSavedSidebar();
 
+  function applyQueue(queue: NonNullable<RuntimeClientSnapshot["queue"]>): void {
+    if (disposed || !transportAvailable) return;
+    const previous = runtimeSnapshot.queue;
+    if (
+      previous &&
+      previous.epoch === queue.epoch &&
+      BigInt(previous.cursor) > BigInt(queue.cursor)
+    )
+      return;
+    session.updateRuntimeSnapshot({ ...runtimeSnapshot, queue });
+  }
   return {
     actions,
+    keymap: [
+      {
+        id: "workspace.stop-continue",
+        title: "Stop and continue queue",
+        source: "application" as const,
+        keys: options.stopContinueKey ?? "Shift+Escape",
+      },
+    ],
     session,
     source,
     getPendingApproval: () => approval,
     disconnect,
+    updateQueue: applyQueue,
     receiveNotification(frame: Uint8Array): void {
       if (disposed || !transportAvailable) return;
       let envelope;
@@ -3773,7 +3816,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }
       if (envelope.kind !== "notification" || !record(envelope.params)) return;
       const params = envelope.params;
-      if (envelope.method === "runtime.session.event") {
+      if (envelope.method === "runtime.queue.changed") {
+        try {
+          applyQueue(privateRuntimeQueue(params));
+        } catch {
+          options.requestResync("invalid-runtime-queue");
+        }
+      } else if (envelope.method === "runtime.session.event") {
         if (typeof params["frame"] !== "string") {
           options.requestResync("invalid-runtime-event-notification");
           return;

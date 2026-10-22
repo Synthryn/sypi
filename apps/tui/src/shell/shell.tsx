@@ -2,13 +2,14 @@
 
 import { resolveViewportTree } from "@sytui/jsx";
 import { createAppSource, createControllerSource } from "sytui";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   AppShell,
   Button,
   Dialog,
   Panel,
   Stack,
+  ScrollArea,
   StatusBar,
   Text,
   TextInputController,
@@ -21,6 +22,7 @@ import type { EventProjection } from "../../../../packages/protocol/src/event-co
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import type { PrivateSavedSidebarRead } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application.ts";
 import { selectSidebarModules } from "./sidebar-layout.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createMultilineComposer, type MultilineComposerOptions } from "../composer/composer.tsx";
@@ -48,6 +50,7 @@ export interface RuntimeClientSnapshot {
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
   readonly selectionRevision?: string;
+  readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
 }
 
 /** The runtime accepted this exact submitted text for the captured profile and session. */
@@ -114,6 +117,10 @@ export function createRuntimeClientShell(
   getSavedSidebar?: () => PrivateSavedSidebarRead | undefined,
   onUserAdmitted?: (admitted: RuntimeUserAdmission) => void,
   getSelectionRevision?: () => string | undefined,
+  mutateQueue?: (
+    action: "remove" | "resume" | "continue",
+    row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
+  ) => Promise<void>,
 ) {
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
   let draftContentRevision = 0;
@@ -132,6 +139,20 @@ export function createRuntimeClientShell(
   let sending = false;
   let disposed = false;
   let contextDetailsOpen = false;
+  let queueExpanded = false;
+  let queueError = "";
+  const changeQueue = (
+    action: "remove" | "resume" | "continue",
+    row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
+  ) => {
+    if (disposed || !mutateQueue || snapshot.connection !== "connected") return;
+    queueError = "";
+    void mutateQueue(action, row).catch((error: unknown) => {
+      if (disposed) return;
+      queueError = error instanceof Error ? error.message : "Queue action failed";
+      source.invalidate();
+    });
+  };
   const contextDetailsInvoker = allocateNodeId();
   let admissionObserved = false;
   let observeAdmission: ((next: RuntimeClientSnapshot) => void) | undefined;
@@ -152,8 +173,8 @@ export function createRuntimeClientShell(
           sending ||
           pendingAdmission !== undefined ||
           snapshot.connection !== "connected" ||
-          execution === null ||
-          snapshot.profile.id !== execution.profileId,
+          (snapshot.queue === undefined &&
+            (execution === null || snapshot.profile.id !== execution.profileId)),
         status: sendError ? "error" : "idle",
         ...(fullBranding || selectedPalette !== undefined
           ? {
@@ -355,6 +376,88 @@ export function createRuntimeClientShell(
         </Panel>
       );
 
+      const queueRows =
+        current.queue?.rows.filter(
+          (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
+        ) ?? [];
+      const queueHeight = current.queue
+        ? Math.min(
+            Math.max(4, Math.floor(rows / 3)),
+            4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
+          )
+        : 0;
+      const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+      const queuePanel = current.queue ? (
+        <Stack
+          direction="column"
+          gap={0}
+          style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
+        >
+          <Text
+            style={queueLine}
+            text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
+          />
+          <Text
+            style={queueLine}
+            text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
+          />
+          {current.queue.paused ? (
+            <Button
+              style={queueLine}
+              label="Resume queue"
+              commandId="queue.continue"
+              disabled={!mutateQueue || current.connection !== "connected"}
+            />
+          ) : null}
+          {columns < 60 ? (
+            <Button
+              style={queueLine}
+              label={queueExpanded ? "Collapse queue" : "Expand queue"}
+              commandId="queue.expand"
+            />
+          ) : null}
+          {queueError ? <Text style={queueLine} text={queueError} /> : null}
+          {queueRows.some((row) => row.state === "running") ? (
+            <Button
+              style={queueLine}
+              label="Stop and continue queue"
+              commandId="workspace.stop-continue"
+              disabled={!mutateQueue || current.connection !== "connected"}
+            />
+          ) : null}
+          <ScrollArea label="queue items" className="col grow min-h-0 min-w-0 w-full">
+            {columns >= 60 || queueExpanded
+              ? queueRows.map((row, index) => {
+                  const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
+                  return (
+                    <Stack direction="column">
+                      <Text
+                        style={queueLine}
+                        text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
+                      />
+                      {row.state !== "running" ? (
+                        <Button
+                          style={queueLine}
+                          label={`Remove ${index + 1}`}
+                          commandId={`queue.remove.${key}`}
+                          disabled={!mutateQueue || current.connection !== "connected"}
+                        />
+                      ) : null}
+                      {row.state === "suspended" ? (
+                        <Button
+                          style={queueLine}
+                          label={`Resume ${index + 1}`}
+                          commandId={`queue.resume.${key}`}
+                          disabled={!mutateQueue || current.connection !== "connected"}
+                        />
+                      ) : null}
+                    </Stack>
+                  );
+                })
+              : null}
+          </ScrollArea>
+        </Stack>
+      ) : null;
       if (presentation === "minimal") {
         return (
           <Stack
@@ -377,8 +480,12 @@ export function createRuntimeClientShell(
               className="col grow overflow-clip"
               label="conversation"
             >
-              {fitTranscript(columns, Math.max(0, rows - 10 - (sidebarNotice ? 1 : 0)))}
+              {fitTranscript(
+                columns,
+                Math.max(0, rows - 10 - queueHeight - (sidebarNotice ? 1 : 0)),
+              )}
             </Panel>
+            {queuePanel}
             <Panel
               {...fullSurfaceStyle(palette.surface)}
               className="col gap-1 bg-surface border-border"
@@ -401,8 +508,8 @@ export function createRuntimeClientShell(
       const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
       // Reserve two shell rows, three information rows, and eight ordinary composer rows.
       const transcriptRows = compactContent
-        ? Math.max(0, rows - 2 - 3 - 8)
-        : Math.max(0, rows - (sidebarVisible ? 10 : 20));
+        ? Math.max(0, rows - 2 - 3 - 8 - queueHeight)
+        : Math.max(0, rows - (sidebarVisible ? 10 : 20) - queueHeight);
 
       return (
         <AppShell
@@ -545,6 +652,7 @@ export function createRuntimeClientShell(
               >
                 {fitTranscript(contentColumns, transcriptRows)}
               </Panel>
+              {queuePanel}
               <Panel
                 {...fullSurfaceStyle(palette.surface)}
                 className={cx(
@@ -589,9 +697,9 @@ export function createRuntimeClientShell(
     const selectionRevision = getSelectionRevision?.() ?? captured.selectionRevision;
     if (
       captured.connection !== "connected" ||
-      !execution ||
       !selectionRevision ||
-      captured.profile.id !== execution.profileId ||
+      (captured.queue === undefined &&
+        (!execution || captured.profile.id !== execution.profileId)) ||
       text.trim().length === 0
     ) {
       return;
@@ -623,7 +731,7 @@ export function createRuntimeClientShell(
           submission.submissionId === submissionId &&
           (submission.disposition === "started" || submission.disposition === "queued") &&
           submission.execution !== null &&
-          submission.execution.profileId === execution.profileId,
+          submission.execution.profileId === captured.profile.id,
       );
       if (!accepted) return;
       // Admission allocates its own execution; the trusted history and submission key bind it to this request.
@@ -708,7 +816,7 @@ export function createRuntimeClientShell(
         if (
           contextRevision === contextAtSubmit &&
           snapshot.connection === "connected" &&
-          snapshot.profile.id === execution.profileId &&
+          snapshot.profile.id === captured.profile.id &&
           sameExecution(latestExecution, execution) &&
           draftContentRevision === draftRevisionAtSubmit &&
           draft.snapshot.value === text
@@ -735,9 +843,23 @@ export function createRuntimeClientShell(
       transcript.revealCapturedEntry(entry),
     source,
     get actions() {
+      const queueActions: Record<string, () => void> = {};
+      for (const row of snapshot.queue?.rows ?? []) {
+        const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
+        if (row.state === "queued" || row.state === "suspended")
+          queueActions[`queue.remove.${key}`] = () => changeQueue("remove", row);
+        if (row.state === "suspended")
+          queueActions[`queue.resume.${key}`] = () => changeQueue("resume", row);
+      }
       return {
         ...transcript.actions,
         ...composer.actions,
+        ...queueActions,
+        "queue.continue": () => changeQueue("continue"),
+        "queue.expand": () => {
+          queueExpanded = !queueExpanded;
+          source.invalidate();
+        },
         "session.context.details": () => {
           if (!disposed) {
             contextDetailsOpen = true;

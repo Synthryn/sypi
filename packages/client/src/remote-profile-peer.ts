@@ -191,6 +191,18 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer {
+  followQueue?(
+    queue: NonNullable<RuntimeClientSnapshot["queue"]>,
+  ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
+  mutateQueue?(
+    action: "remove" | "resume" | "continue",
+    row?: NonNullable<RuntimeClientSnapshot["queue"]>["rows"][number],
+  ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
+  stopAndContinue?(
+    identity: EventHistoryIdentity,
+    submissionId: string,
+    execution: ExecutionIdentity,
+  ): Promise<void>;
   getSavedSidebar?(profileId: string): PrivateSavedSidebarRead | undefined;
   refreshSavedSidebar?(
     owner: Readonly<{ runtimeId: string; profileId: string }>,
@@ -429,6 +441,42 @@ export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSnapshot["queue"]> {
+  if (
+    !record(value) ||
+    !text(value["epoch"]) ||
+    typeof value["cursor"] !== "string" ||
+    !/^(0|[1-9]\d*)$/u.test(value["cursor"]) ||
+    value["providerCapacity"] !== 1 ||
+    typeof value["paused"] !== "boolean" ||
+    !["fifo", "single-controller"].includes(String(value["mode"])) ||
+    (value["controller"] !== null && !text(value["controller"])) ||
+    !Array.isArray(value["rows"]) ||
+    !Array.isArray(value["approvals"]) ||
+    !Array.isArray(value["waitingApprovals"]) ||
+    value["rows"].some((row: unknown) => {
+      if (!record(row) || !record(row["scope"]) || !record(row["scope"]["identity"])) return true;
+      const identity = row["scope"]["identity"];
+      return (
+        !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) ||
+        !text(row["scope"]["clientId"]) ||
+        !text(row["scope"]["submissionId"]) ||
+        !text(row["version"]) ||
+        !text(row["profileId"]) ||
+        typeof row["text"] !== "string" ||
+        row["text"].length > 200 ||
+        typeof row["admissionSequence"] !== "string" ||
+        !/^[1-9]\d*$/u.test(row["admissionSequence"]) ||
+        !["queued", "running", "suspended", "removed", "completed", "failed", "cancelled"].includes(
+          String(row["state"]),
+        )
+      );
+    })
+  )
+    throw new Error("private runtime returned an invalid queue");
+  return value as unknown as NonNullable<RuntimeClientSnapshot["queue"]>;
 }
 
 function privateOmissions(value: unknown): readonly "appearance.sidebar"[] {
@@ -2171,6 +2219,7 @@ export function createRemoteProfilePeer(
       profile: { id: profile["id"], label: profile["label"] },
       projection: replay.projection,
       transcript: transcriptEntries(snapshot["transcript"]),
+      ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
       ...(text(snapshot["selectionRevision"])
         ? { selectionRevision: snapshot["selectionRevision"] }
         : {}),
@@ -2215,6 +2264,38 @@ export function createRemoteProfilePeer(
   }
 
   return {
+    async followQueue(queue) {
+      const result = resultObject(
+        await call("client.queue.follow", { epoch: queue.epoch, cursor: queue.cursor }),
+      );
+      if (result["status"] === "resync-required") {
+        const next = privateRuntimeQueue(result["snapshot"]);
+        const followed = resultObject(
+          await call("client.queue.follow", { epoch: next.epoch, cursor: next.cursor }),
+        );
+        if (followed["status"] !== "following") throw new Error("Queue follow unavailable");
+        return next;
+      }
+      if (result["status"] !== "following") throw new Error("Queue follow unavailable");
+      return queue;
+    },
+    async mutateQueue(action, row) {
+      return privateRuntimeQueue(
+        await call(
+          `client.queue.${action}`,
+          row ? { scope: row.scope, expectedVersion: row.version } : {},
+        ),
+      );
+    },
+    async stopAndContinue(identity, submissionId, execution) {
+      const result = await call("client.session.stopAndContinue", {
+        identity,
+        submissionId,
+        execution,
+      });
+      if (!stopAcknowledged(result, identity, submissionId, execution))
+        throw new Error("private runtime returned an invalid stop acknowledgement");
+    },
     async openWorkspace(): Promise<RemoteWorkspaceSnapshot> {
       return foreground(async () => workspace(await call("client.runtime.open", {})));
     },

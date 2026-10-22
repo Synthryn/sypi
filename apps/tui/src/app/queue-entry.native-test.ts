@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { createClientWorkspace } from "./client-app.tsx";
+import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+
+const identity = { runtimeId: "runtime", historyId: "history", sessionId: "work" };
+const execution = {
+  profileId: "work",
+  runId: "run",
+  generation: "generation",
+  configRevision: "revision",
+};
+type Queue = NonNullable<RuntimeClientSnapshot["queue"]>;
+function queued(): Queue {
+  return {
+    epoch: "epoch",
+    cursor: "1",
+    providerCapacity: 1,
+    paused: false,
+    mode: "fifo",
+    controller: null,
+    approvals: [],
+    waitingApprovals: [],
+    rows: ["work", "personal"].map((profileId, index) => ({
+      scope: {
+        identity: { ...identity, sessionId: profileId },
+        clientId: "client",
+        submissionId: `message-${index}`,
+      },
+      admissionSequence: String(index + 1),
+      state: "queued",
+      version: "1",
+      profileId,
+      text: `Draft ${index + 1}`,
+    })),
+  };
+}
+function fixture(mode: "full" | "minimal" = "full", columns = 110, initial = queued()) {
+  const frame = new TextEncoder().encode(
+    JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity,
+      cursor: "0",
+      state: {
+        submissions: [
+          {
+            clientId: "client",
+            submissionId: "running",
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    }) + "\n",
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("Invalid queue fixture");
+  const snapshot: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: "work", label: "Work" },
+    projection: replay.projection,
+    transcript: [],
+    selectionRevision: "selection",
+    queue: initial,
+  };
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "work",
+        {
+          status: "available",
+          definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const calls: string[] = [];
+  const removed: string[] = [];
+  let queue = initial;
+  const workspace = createClientWorkspace({
+    presentationMode: mode,
+    initialSnapshot: snapshot,
+    initialSnapshotFrame: frame,
+    initialStopTarget: { identity, execution, submissionId: "running", status: "active" },
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, "queue-client"),
+      async listReportedModels() {
+        throw new Error("Unexpected models request");
+      },
+    },
+    requestResync(reason) {
+      throw new Error(reason);
+    },
+    sendFrame: async () => {
+      calls.push("provider");
+    },
+    approvalPeer: {
+      async decideApproval() {},
+      async stopSession() {
+        calls.push("stop");
+        publish({ ...queue, paused: true });
+      },
+    },
+    queuePeer: {
+      async stopAndContinue() {
+        calls.push("continue");
+        publish({ ...queue, paused: false });
+      },
+      async mutateQueue(action, row) {
+        if (action === "resume") throw new Error("Admitted profile was deleted");
+        if (row) removed.push(row.scope.submissionId);
+        const next = {
+          ...queue,
+          paused: action === "continue" ? false : queue.paused,
+          rows: row
+            ? queue.rows.filter((entry) => entry.scope.submissionId !== row.scope.submissionId)
+            : queue.rows,
+        };
+        publish(next);
+        return queue;
+      },
+    },
+  });
+  function publish(next: Queue) {
+    queue = { ...next, cursor: String(Number(queue.cursor) + 1) };
+    workspace.receiveNotification(encodeRpcNotification("runtime.queue.changed", queue as never));
+  }
+  const renderer = testRender(workspace.source, {
+    viewport: { columns, rows: 50 },
+    actions: workspace.actions,
+    keymap: workspace.keymap,
+  });
+  return {
+    workspace,
+    renderer,
+    calls,
+    removed,
+    snapshot,
+    frame,
+    publish,
+    async click(name: string) {
+      const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+      assert.ok(
+        result.ok,
+        result.ok
+          ? ""
+          : `${name}: ${JSON.stringify(result.error)}\n${renderer.screen.captureText()}`,
+      );
+      await renderer.user.idle();
+    },
+    dispose() {
+      assert.ok(renderer.dispose().ok);
+      workspace.source.dispose();
+    },
+  };
+}
+
+void test("both clients show queued order and targeted remove by keyboard and pointer", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const a = fixture(mode);
+    const b = fixture(mode);
+    try {
+      for (const f of [a, b]) {
+        await f.renderer.user.idle();
+        const text = f.renderer.screen.captureText();
+        assert.match(text, /1\. queued.*work.*Draft 1/u);
+        assert.match(text, /2\. queued.*personal.*Draft 2/u);
+      }
+      await a.click("Remove 2");
+      assert.deepEqual(a.removed, ["message-1"]);
+      const button = b.renderer.screen.getByRole("button", { name: "Remove 1" });
+      for (let tabs = 0; tabs < 32 && b.renderer.screen.queryFocused() !== button.nodeId; tabs++) {
+        assert.ok((await b.renderer.user.keyboard({ key: "Tab" })).ok);
+        await b.renderer.user.idle();
+      }
+      assert.equal(b.renderer.screen.queryFocused(), button.nodeId);
+      assert.ok((await b.renderer.user.keyboard({ key: "Enter" })).ok);
+      await b.renderer.user.idle();
+      assert.deepEqual(b.removed, ["message-0"]);
+      assert.deepEqual(a.calls, []);
+      assert.deepEqual(b.calls, []);
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
+  }
+});
+void test("Escape stops running work while queued rows remain explicitly paused", async () => {
+  const f = fixture();
+  try {
+    await f.renderer.user.idle();
+    await f.renderer.user.clickTarget(
+      f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+    );
+    assert.ok((await f.renderer.user.keyboard({ key: "Escape" })).ok);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.calls, ["stop"]);
+    assert.match(f.renderer.screen.captureText(), /Queue PAUSED/u);
+    assert.match(f.renderer.screen.captureText(), /1\. paused/u);
+    await f.click("Resume queue");
+    assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
+  } finally {
+    f.dispose();
+  }
+});
+void test("shift escape stops and continues the queue", async () => {
+  const f = fixture();
+  try {
+    await f.renderer.user.idle();
+    await f.renderer.user.clickTarget(
+      f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+    );
+    assert.ok((await f.renderer.user.keyboard({ key: "Escape", modifiers: ["shift"] })).ok);
+    await f.renderer.user.idle();
+    assert.deepEqual(f.calls, ["continue"]);
+    assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
+  } finally {
+    f.dispose();
+  }
+});
+void test("narrow terminal shows queue count and expands", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const f = fixture(mode, 48);
+    try {
+      await f.renderer.user.idle();
+      assert.match(f.renderer.screen.captureText(), /2 items/u);
+      assert.doesNotMatch(f.renderer.screen.captureText(), /Draft 2/u);
+      await f.click("Expand queue");
+      assert.match(f.renderer.screen.captureText(), /Draft 2/u);
+      await f.click("Remove 2");
+      assert.deepEqual(f.removed, ["message-1"]);
+    } finally {
+      f.dispose();
+    }
+  }
+});
+void test("reopen shows suspended queued items without sending a provider request", async () => {
+  const initial = queued();
+  const f = fixture("minimal", 110, {
+    ...initial,
+    rows: initial.rows.map((row) => ({ ...row, state: "suspended" })),
+  });
+  try {
+    await f.renderer.user.idle();
+    assert.match(f.renderer.screen.captureText(), /suspended/u);
+    assert.deepEqual(f.calls, []);
+    await f.click("Resume 2");
+    assert.match(f.renderer.screen.captureText(), /profile was deleted/u);
+    assert.deepEqual(f.calls, []);
+    await f.click("Remove 2");
+    assert.deepEqual(f.removed, ["message-1"]);
+  } finally {
+    f.dispose();
+  }
+});
+void test("late old-profile terminal events preserve selected profile and queued ownership", async () => {
+  const f = fixture();
+  try {
+    await f.renderer.user.idle();
+    f.workspace.updateSnapshot(
+      { ...f.snapshot, profile: { id: "personal", label: "Personal" } },
+      f.frame,
+      undefined,
+      undefined,
+    );
+    f.workspace.receiveNotification(
+      encodeRpcNotification("runtime.session.terminal", {
+        identity: { ...identity, sessionId: "old" },
+        execution,
+        submissionId: "old",
+        status: "completed",
+        text: "OLD RESULT",
+        snapshot: {},
+      }),
+    );
+    await f.renderer.user.idle();
+    assert.equal(f.workspace.session.snapshot?.profile.id, "personal");
+    assert.deepEqual(
+      f.workspace.session.snapshot?.queue?.rows.map((row) => row.profileId),
+      ["work", "personal"],
+    );
+    assert.doesNotMatch(f.renderer.screen.captureText(), /OLD RESULT/u);
+  } finally {
+    f.dispose();
+  }
+});

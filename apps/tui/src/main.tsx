@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { runApp } from "sytui";
+import { compileKeymap, runApp } from "sytui";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -406,6 +406,7 @@ export interface PrivateNativeApplicationOptions {
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
   readonly presentation?: PresentationMode;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
+  readonly stopContinueKey?: string;
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
     workspace: PrivateNativeWorkspace,
@@ -416,6 +417,7 @@ export interface PrivateNativeApplicationOptions {
 interface ParsedApplicationCommand {
   readonly presentation: PresentationMode;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
+  readonly stopContinueKey?: string;
   readonly runtime:
     | {
         readonly stateDirectory: string;
@@ -443,6 +445,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let userCredentialPath: string | undefined;
   let fixtureProvider = false;
   let submitKey: MultilineComposerOptions["submitKey"];
+  let stopContinueKey: string | undefined;
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
   let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
@@ -453,6 +456,20 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     const option = args[index];
     const value = args[index + 1];
     if (option === "--ui") {
+      index++;
+    } else if (option === "--stop-continue-key") {
+      if (stopContinueKey !== undefined || !value || value.startsWith("--"))
+        throw new Error("--stop-continue-key requires one keymap shortcut");
+      const compiled = compileKeymap([
+        {
+          id: "workspace.stop-continue",
+          title: "Stop and continue queue",
+          source: "application",
+          keys: value,
+        },
+      ]);
+      if (!compiled.ok) throw new Error("Invalid --stop-continue-key shortcut");
+      stopContinueKey = value;
       index++;
     } else if (option === "--submit-key") {
       if (submitKey !== undefined) throw new Error("--submit-key may be specified only once");
@@ -544,6 +561,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     return {
       presentation,
       ...(submitKey === undefined ? {} : { submitKey }),
+      ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
       runtime: { socketPath, userCredentialPath },
       fixtureProvider: false,
     };
@@ -621,6 +639,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   return {
     presentation,
     ...(submitKey === undefined ? {} : { submitKey }),
+    ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
     runtime: {
       stateDirectory,
       workspaceDirectory,
@@ -722,6 +741,7 @@ export async function runPrivateNativeApplication(
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       initialCommandState,
       commandPeer: approvalPeer,
+      queuePeer: profilePeer,
       requestResync: (reason) => {
         if (resyncing || !transportAvailable) return;
         resyncing = true;
@@ -805,6 +825,9 @@ export async function runPrivateNativeApplication(
       },
       approvalPeer,
       presentationMode,
+      ...(options.stopContinueKey === undefined
+        ? {}
+        : { stopContinueKey: options.stopContinueKey }),
       presentation,
       ...(initial.pendingApproval === undefined
         ? {}
@@ -821,6 +844,9 @@ export async function runPrivateNativeApplication(
         workspace?.receiveNotification(frame);
       });
     }
+    if (initial.runtime.queue && profilePeer.followQueue) {
+      workspace.updateQueue(await profilePeer.followQueue(initial.runtime.queue));
+    }
     const activeWorkspace = workspace;
     result = options.runUi
       ? await options.runUi(activeWorkspace, runtime)
@@ -828,10 +854,7 @@ export async function runPrivateNativeApplication(
           runApp({
             source: activeWorkspace.source,
             actions: activeWorkspace.actions,
-            // The terminal parser holds a lone Escape for its 5 s default before delivering it, which
-            // makes Escape-to-stop unusable. SyTUI only applies the transport timeout when a keymap
-            // is configured, so an empty keymap is passed to select it.
-            keymap: [],
+            keymap: activeWorkspace.keymap,
             keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
           }),
         );
@@ -933,6 +956,9 @@ async function main(): Promise<void> {
         attach: parsed.runtime,
         presentation: parsed.presentation,
         ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
+        ...(parsed.stopContinueKey === undefined
+          ? {}
+          : { stopContinueKey: parsed.stopContinueKey }),
       }),
     );
     return;
@@ -944,6 +970,7 @@ async function main(): Promise<void> {
       workspaceDirectory: parsed.runtime.workspaceDirectory,
       presentation: parsed.presentation,
       ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
+      ...(parsed.stopContinueKey === undefined ? {} : { stopContinueKey: parsed.stopContinueKey }),
       ...(provider === undefined ? {} : { provider }),
       ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
       ...(parsed.runtime.commandPolicy === undefined

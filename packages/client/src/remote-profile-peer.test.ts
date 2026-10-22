@@ -5,7 +5,7 @@ import {
   parseRpcEnvelope,
 } from "../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
-import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
+import { createRemoteProfilePeer, privateRuntimeQueue } from "./remote-profile-peer.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 
 const view = (profileId: string, name: string, revision: string): ControlObject => ({
@@ -1018,4 +1018,36 @@ it("sidebar late read cannot overwrite newer accepted profile cache", async () =
   settle(10, view("layout", "Old connection", "draft:4"));
   expect(await beforeDisconnect).toEqual({ status: "stale" });
   expect(peer.getProfileEditorState("layout")).toBeUndefined();
+});
+
+it("validates shared queue ownership and preserves cancelled terminal rows", () => {
+  const queue = {
+    epoch: "epoch",
+    cursor: "2",
+    providerCapacity: 1,
+    paused: true,
+    mode: "single-controller",
+    controller: "client",
+    approvals: [],
+    waitingApprovals: [],
+    rows: [
+      {
+        scope: {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "old-profile" },
+          clientId: "client",
+          submissionId: "submission",
+        },
+        admissionSequence: "1",
+        state: "cancelled",
+        version: "2",
+        profileId: "old-profile",
+        text: "kept text",
+      },
+    ],
+  };
+  expect(privateRuntimeQueue(queue)).toEqual(queue);
+  expect(() => privateRuntimeQueue({ ...queue, cursor: "-1" })).toThrow("invalid queue");
+  expect(() => privateRuntimeQueue({ ...queue, rows: [{ ...queue.rows[0], scope: {} }] })).toThrow(
+    "invalid queue",
+  );
 });

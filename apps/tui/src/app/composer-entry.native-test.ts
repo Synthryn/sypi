@@ -722,3 +722,34 @@ void test("submission key option reaches both presentation composers", async () 
     }
   }
 });
+
+void test("queued acknowledgment clears only the submitted draft and permits another message", async () => {
+  const captured = capture();
+  const requests: Uint8Array[] = [];
+  const shell = createRuntimeClientShell(captured.snapshot, async (frame) => {
+    requests.push(frame);
+    return { status: "admitted", sequenceId: request(frame).sequenceId };
+  });
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 100, rows: 40 },
+    actions: shell.actions,
+  });
+  try {
+    shell.draft.setValue("first queued message");
+    shell.submit();
+    await renderer.user.idle();
+    assert.equal(shell.draft.snapshot.value, "");
+    shell.draft.setValue("second queued message");
+    shell.submit();
+    shell.draft.setValue("newer unsubmitted draft");
+    await renderer.user.idle();
+    assert.equal(shell.draft.snapshot.value, "newer unsubmitted draft");
+    assert.deepEqual(
+      requests.map((frame) => request(frame).payload.text),
+      ["first queued message", "second queued message"],
+    );
+  } finally {
+    assert.ok(renderer.dispose().ok);
+    shell.dispose();
+  }
+});

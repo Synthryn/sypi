@@ -20,3 +20,24 @@ The shortcut applies while the message editor is focused. Pointer activation and
 normal focused-button activation of **Send** remain available. Pasting or
 expanding and collapsing a long draft never submits it. The choice is local to
 that UI launch; it does not persist to profiles or change later launches.
+
+## Queue and stopping work
+
+Full and Minimal show the shared runtime queue above the message composer, including
+work admitted under profiles not currently displayed. Rows show FIFO position, origin
+profile and queued, running, paused or suspended status. Below 60 columns, **Expand queue**
+opens the list from its count. Tab to row **Remove** / **Resume** buttons and activate with
+Enter or Space, or click them. Resume revalidates a suspended item's original selection;
+a refusal stays visible and never sends the item automatically.
+
+Escape first dismisses the active dialog or browser; it does not stop work behind one.
+Otherwise Escape stops the running task and pauses the queue. **Resume queue** is an
+explicit user action. Shift+Escape instead stops and continues the queue. Configure that
+shortcut with `--stop-continue-key 'Control+Shift+X'`, using SyTUI keymap notation.
+Terminals must report modified Escape distinctly to use the default shortcut.
+
+Admission acknowledgment clears only the submitted, unchanged draft, so another message
+can be entered immediately. A disconnected or uncertain submission keeps the draft.
+The runtime has one global provider-turn slot, disclosed with the queue. Single-controller
+mode, when selected, also displays its controller; other clients do not gain admission authority.
+Reopening never automatically resumes suspended queued items.
