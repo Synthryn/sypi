@@ -74,6 +74,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
       pending = false;
       message = next === null ? "" : "Loading runtime consent offers…";
       nodes.clear();
+      ids.clear();
       const captured = ++generation;
       if (next === null) return;
       void options.load(next).then(

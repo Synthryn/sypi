@@ -135,7 +135,9 @@ export function createFileApprovalView(
           ? "file creation"
           : operation === "replace"
             ? "file replacement"
-            : "file edit";
+            : operation === "read"
+              ? "file read"
+              : "file edit";
       const queuedScroll = pendingScroll;
       pendingScroll = null;
       const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
