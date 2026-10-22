@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -410,6 +411,7 @@ it("trusted contributor readback identifies only included private profile instru
       const opened = result(await rpc(user, "client.runtime.open", {}));
       const profileId = object(opened["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("missing profile");
+      await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
       const projection = object(
         parseControlFrame(new TextEncoder().encode(opened["frame"] as string)).value,
       );
@@ -840,6 +842,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
     const opened = result(await rpc(user, "client.runtime.open", {})),
       profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("missing profile");
+    await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
     const peer = createRemoteProfilePeer(control);
     for (const [submissionId, expected] of [
       ["permitted", "completed"],

@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -1880,6 +1881,11 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     });
     notifications = notificationReader(client);
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    await confirmReadConsent(
+      stateDirectory,
+      workspaceDirectory,
+      object(opened["profile"])["id"] as string,
+    );
     const terminalNotice = notifications.wait("runtime.session.terminal");
     const submitted = await rpc(client, "client.session.submit", {
       sequenceId: "selected-skill-provider-rounds",
@@ -2283,6 +2289,8 @@ it("live Skill settings govern future admissions without rewriting captured work
     const profileB = object(openedB["profile"])["id"];
     if (typeof profileA !== "string" || typeof profileB !== "string")
       throw new Error("runtime omitted its profile identity");
+    await confirmReadConsent(stateA, workspaceA, profileA);
+    await confirmReadConsent(stateB, workspaceB, profileB);
     const settingRead = async (client: PrivateLocalConnection, profileId: string) =>
       object(
         result(
@@ -2615,6 +2623,11 @@ it("admitted requests publish only transient reported usage", async () => {
       });
       notifications = notificationReader(client);
       const opened = object(result(await rpc(client, "client.runtime.open", {})));
+      await confirmReadConsent(
+        stateDirectory,
+        workspaceDirectory,
+        object(opened["profile"])["id"] as string,
+      );
       const submissionId = `usage-${format}`;
       const admittedTarget = waitForAdmittedTarget(notifications, submissionId);
       const usageNotice = notifications.wait("runtime.session.usage");

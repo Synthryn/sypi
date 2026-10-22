@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -383,6 +384,7 @@ it("trusted usage readback binds all native request receipts without replay", as
       const opened = result(await rpc(user, "client.runtime.open", {}));
       const profileId = object(opened["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("missing profile");
+      await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
       const submissionId = "usage-native-submission";
       for (const denied of [model, plugin])
         expect(
