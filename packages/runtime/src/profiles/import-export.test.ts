@@ -14,6 +14,8 @@ import { openPrivateProfileCatalog } from "./private-store.ts";
 import { REMOVE, type SectionSchemas } from "./resolve.ts";
 import { ProfileDraftCatalog } from "./drafts.ts";
 import { resolveEffectiveSkillSettings, type SkillSettingsSnapshot } from "../skills/settings.ts";
+import { openJournal } from "../storage/journal.ts";
+import { createGrantService } from "../service/grants.ts";
 
 it("sidebar valid private layout saves and portable v1 omits it explicitly", () => {
   const catalog = new ProfileDraftCatalog({
@@ -285,6 +287,82 @@ it("portable core profiles remain independent and exclude local authority", () =
       ),
     ).toThrow("invalid portable core profile");
   } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("profile copy and export cannot transfer persistent consent", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-consent-copy-"));
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  try {
+    const catalog = new ProfileDraftCatalog({
+      profiles: new Map(),
+      schemas: {
+        authReferences: { kind: "object", fields: {} },
+        appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+        permissionRequests: { kind: "object", fields: {} },
+        pluginConfiguration: { kind: "namespaces" },
+      },
+      builtin: {
+        revision: "builtin",
+        sections: {
+          authReferences: {},
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(), model: new Set() },
+    });
+    expect(catalog.createProfile("original", "Original", {}).status).toBe("created");
+    const service = createGrantService({
+      store: journal.grants,
+      workspaceId: "workspace",
+      notify() {},
+    });
+    const target = {
+      approvalId: "consent-original",
+      target: { operation: "read" },
+      execution: { profileId: "original", runId: "run", generation: "g", configRevision: "c" },
+      selectors: [
+        {
+          family: "file" as const,
+          operations: ["read" as const],
+          resource: { kind: "exact" as const, path: "src/note" },
+        },
+      ],
+    };
+    const offers = await service.offers(target);
+    await service.decide(
+      target.approvalId,
+      target.target,
+      {
+        decision: "always-workspace",
+        offerId: offers.defaultOfferId,
+        expectedEpoch: offers.epoch,
+        revision: offers.revision,
+        highRiskConfirmed: false,
+      },
+      () => true,
+    );
+    expect((await service.read("original")).grants).toHaveLength(1);
+    catalog.openDraft("editor", "original");
+    expect(catalog.saveDraftAsCopy("editor", "original", "copied", "Copy").status).toBe("copied");
+    const exported = exportCoreProfile(catalog.resolve("editor", "original"));
+    expect(JSON.stringify(exported.document)).not.toContain("consent-original");
+    const originalGrants = (await service.read("original")).grants;
+    expect(() =>
+      parsePortableCoreProfile({ ...exported.document, grants: originalGrants }),
+    ).toThrow("invalid portable core profile");
+    expect(
+      catalog.createProfile("imported", "Imported", importedCoreProfileSections(exported.document))
+        .status,
+    ).toBe("created");
+    expect((await service.read("copied")).grants).toEqual([]);
+    expect((await service.read("imported")).grants).toEqual([]);
+    expect((await service.read("original")).grants).toHaveLength(1);
+  } finally {
+    await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 });

@@ -40,6 +40,7 @@ import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope
 import { parseControlFrame } from "../../../../packages/protocol/src/session-contract.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
+import type { GrantDecision } from "../../../../packages/runtime/src/service/grants.ts";
 import type { MultilineComposerOptions } from "../composer/composer.tsx";
 import {
   createCommandApprovalView,
@@ -94,6 +95,7 @@ import {
   type RemoteActiveStopTarget,
   type RemoteProfilePeer,
   type RemoteWorkspaceSnapshot,
+  type DisplayedGrantChoice,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 export interface ClientWorkspaceOptions {
@@ -144,11 +146,13 @@ export interface ClientWorkspaceOptions {
   readonly initialApproval?: PrivateRuntimeApproval;
   readonly initialCommandState?: PrivateRuntimeCommandState;
   readonly initialStopTarget?: RemoteActiveStopTarget;
-  readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
+  readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession"> &
+    Partial<Pick<RemoteProfilePeer, "getApprovalOffers">>;
   readonly commandPeer?: Pick<
     RemoteProfilePeer,
     "decideCommandApproval" | "setCommandApprovalMode" | "revokeCommandGrant"
-  >;
+  > &
+    Partial<Pick<RemoteProfilePeer, "getCommandApprovalOffers">>;
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
@@ -1264,6 +1268,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     {
       approve: (target) => decideApproval("approve", target),
       deny: (target) => decideApproval("deny", target),
+      ...(options.approvalPeer?.getApprovalOffers
+        ? {
+            consent: {
+              load: options.approvalPeer.getApprovalOffers,
+              decide: async (
+                target: PrivateRuntimeApproval,
+                decision: GrantDecision,
+                choice: DisplayedGrantChoice,
+              ) => {
+                const peer = options.approvalPeer;
+                if (!peer) throw new Error("Approval connection unavailable");
+                if (
+                  !transportAvailable ||
+                  approvalPending ||
+                  !sameFileApprovalTarget(approval, target)
+                )
+                  throw new Error("Displayed approval changed");
+                await peer.decideApproval(target, decision, choice);
+                if (sameFileApprovalTarget(approval, target))
+                  setApproval(null, "Runtime accepted the displayed consent choice");
+              },
+              invalidate,
+            },
+          }
+        : {}),
     },
   );
   const unsubscribeApproval = approvalView.source.subscribe(invalidate);
@@ -1280,6 +1309,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       deny: (target) => decideCommandApproval("deny", target),
       selectMode: (mode) => setCommandApprovalMode(mode),
       revokeGrant: (grantId) => revokeCommandGrant(grantId),
+      ...(options.commandPeer?.getCommandApprovalOffers
+        ? {
+            consent: {
+              load: options.commandPeer.getCommandApprovalOffers,
+              decide: async (
+                target: CommandApprovalDecisionTarget,
+                decision: GrantDecision,
+                choice: DisplayedGrantChoice,
+              ) => {
+                const peer = options.commandPeer;
+                if (!peer) throw new Error("Command connection unavailable");
+                if (
+                  !transportAvailable ||
+                  commandApprovalPending ||
+                  !sameCommandDecisionTarget(target)
+                )
+                  throw new Error("Displayed command changed");
+                await peer.decideCommandApproval(target, decision, choice);
+                if (sameCommandDecisionTarget(target))
+                  setCommandApproval(null, "Runtime accepted the displayed consent choice");
+              },
+              invalidate,
+            },
+          }
+        : {}),
     },
   );
   const unsubscribeCommandApproval = commandApprovalView.source.subscribe(invalidate);

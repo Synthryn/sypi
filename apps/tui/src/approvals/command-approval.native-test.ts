@@ -6,6 +6,8 @@ import { jsx } from "sytui/jsx-runtime";
 import type { UIActionContext } from "sytui";
 import { Stack } from "sytui/ui";
 import type { CommandUserApprovalRequest } from "../../../../packages/runtime/src/commands/command-approval.ts";
+import type { DisplayedGrantChoice } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { GrantDecision } from "../../../../packages/runtime/src/service/grants.ts";
 import {
   createCommandApprovalView,
   type CommandApprovalDecisionTarget,
@@ -1166,6 +1168,101 @@ void test("command approval decisions remain reachable in a tiny allocated paren
     assert.equal(decisionContext.nodeId, approveButton.nodeId);
   } finally {
     assert.equal(renderer.dispose().ok, true);
+    view.dispose();
+  }
+});
+
+void test("four command choices retain mode warnings and explicit all workspace risk", async () => {
+  const current = state(approval("four", "tail"));
+  const decisions: [CommandApprovalDecisionTarget, GrantDecision, DisplayedGrantChoice][] = [];
+  const base = {
+    family: "command" as const,
+    executable: "/usr/bin/env",
+    cwd: { kind: "exact" as const, path: "." },
+    environmentDigest: "digest",
+  };
+  const view = createCommandApprovalView(current, {
+    approve: () => assert.fail("old control"),
+    deny: () => assert.fail("old control"),
+    selectMode: () => {},
+    revokeGrant: () => {},
+    consent: {
+      load: async (target) => ({
+        approvalId: target.approvalId,
+        profileId: target.execution.profileId,
+        workspaceId: "workspace",
+        incarnation: "i",
+        epoch: 0,
+        revision: "r",
+        defaultOfferId: "exact",
+        persistentUnavailableReason: null,
+        offers: [
+          {
+            id: "exact",
+            selector: { ...base, mode: "exact", argv: [] },
+            scope: { kind: "workspace", workspaceId: "workspace" },
+            highRisk: false,
+            risk: "Exact argv cwd and environment",
+          },
+          {
+            id: "positions",
+            selector: { ...base, mode: "positions", argv: [] },
+            scope: { kind: "workspace", workspaceId: "workspace" },
+            highRisk: true,
+            risk: "Per-position patterns widen future arguments",
+          },
+          {
+            id: "program",
+            selector: { ...base, mode: "program-in-folder" },
+            scope: { kind: "workspace", workspaceId: "workspace" },
+            highRisk: true,
+            risk: "Any arguments run code with OS access",
+          },
+          {
+            id: "all",
+            selector: { ...base, mode: "exact", argv: [] },
+            scope: { kind: "all-workspaces" },
+            highRisk: true,
+            risk: "Exact command across projects",
+          },
+        ],
+      }),
+      decide: async (...args) => {
+        decisions.push(args);
+      },
+      invalidate: () => view.update(current),
+    },
+  });
+  const renderer = renderView(view, view.actions, { columns: 120, rows: 100 });
+  try {
+    await renderer.user.idle();
+    for (const name of [
+      "Select Always ask (default) mode",
+      "Select Auto-approve mode",
+      "Select Approve all (danger) mode",
+      "Granularity: exact (selected)",
+      "Granularity: positions",
+      "Granularity: program-in-folder",
+      "Deny",
+      "Allow Once — this operation only",
+    ])
+      assert.ok(renderer.screen.getByRole("button", { name }));
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", {
+        name: "Always Allow — this profile in all workspaces",
+      }),
+    );
+    await renderer.user.idle();
+    assert.equal(decisions.length, 0);
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Confirm high-risk persistent grant" }),
+    );
+    await renderer.user.idle();
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0]?.[1], "always-all");
+    assert.equal(decisions[0]?.[2].highRiskConfirmed, true);
+  } finally {
+    renderer.dispose();
     view.dispose();
   }
 });

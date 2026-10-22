@@ -19,6 +19,7 @@ import type {
   CommandUserApprovalRequest,
 } from "../../../../packages/runtime/src/commands/command-approval.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { createConsentControls, type ConsentControlsOptions } from "./consent.tsx";
 
 export type CommandApprovalDecisionTarget = Readonly<{
   approvalId: string;
@@ -57,6 +58,7 @@ export interface CommandApprovalViewActions {
   deny(target: CommandApprovalDecisionTarget): void | Promise<void>;
   selectMode(mode: CommandApprovalMode): void | Promise<void>;
   revokeGrant(id: string): void | Promise<void>;
+  readonly consent?: ConsentControlsOptions<CommandApprovalDecisionTarget>;
 }
 
 export interface CommandApprovalViewUpdateOptions {
@@ -72,7 +74,8 @@ const modeOptions: readonly {
   {
     mode: "always-ask",
     label: "Always ask (default)",
-    description: "A person approves each command.",
+    description:
+      "Unmatched commands require a person; explicit persistent consent is an exception. Hard/manual gates still win.",
   },
   {
     mode: "auto-approve",
@@ -277,6 +280,12 @@ export function createCommandApprovalView(
   const grantAttemptGenerations = new Map<string, number>();
   let grantAttemptGeneration = 0;
   const callbackFailureMessages = new Map<string, string>();
+  const consent = actions.consent ? createConsentControls(actions.consent) : null;
+  consent?.update(
+    currentDecisionTarget,
+    JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
+    state.pendingDecision,
+  );
 
   const appSource = createAppSource({
     initialState: 0,
@@ -690,6 +699,7 @@ export function createCommandApprovalView(
               />
             </>
           ) : null}
+          {consent?.render(textColumns, decisionPending) ?? null}
           <Text className="fg-accent bold" text="Command grants" tone="accent" />
           {grantActions.length === 0 ? (
             <Text className="fg-muted" text="No command grants reported." tone="muted" />
@@ -744,7 +754,7 @@ export function createCommandApprovalView(
         ? { style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } } }
         : {};
       const decisions =
-        approval && approveNodeId && denyNodeId ? (
+        approval && approveNodeId && denyNodeId && !consent ? (
           <Stack
             className={cx("row", "gap-1", "min-w-0")}
             direction="row"
@@ -856,6 +866,7 @@ export function createCommandApprovalView(
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    consent?.dispose();
     decisionNodes.clear();
     modeNodes.clear();
     modeNodeIds.clear();
@@ -1041,6 +1052,7 @@ export function createCommandApprovalView(
   return {
     source,
     actions: {
+      ...consent?.actions,
       "command-approval.approve": (context: UIActionContext) => decide("approve", context),
       "command-approval.deny": (context: UIActionContext) => decide("deny", context),
       "command-approval.scroll": scroll,
@@ -1128,6 +1140,11 @@ export function createCommandApprovalView(
         grantGeneration += 1;
       }
       state = next;
+      consent?.update(
+        currentDecisionTarget,
+        JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
+        next.pendingDecision,
+      );
       appSource.updateState((revision) => revision + 1);
     },
     dispose,

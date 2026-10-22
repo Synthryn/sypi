@@ -1597,3 +1597,98 @@ void test("file approval decisions reject replaced request contexts", async () =
     workspace.source.dispose();
   }
 });
+
+void test("four file choices disclose exact scope and stale narrow view cannot approve replacement", async () => {
+  const state = {
+    approval: {
+      approvalId: "four-file",
+      approvalBinding: "binding",
+      operation: "read" as const,
+      grantId: "grant",
+      execution: { profileId: "original", runId: "run", generation: "g", configRevision: "c" },
+      path: "src/note",
+      resourcePath: "/workspace/src/note",
+      expectedRevision: "r",
+      replacementDigest: "",
+      replacement: "",
+    },
+    status: "",
+    pendingDecision: false,
+  };
+  const selector = {
+    family: "file" as const,
+    operations: ["read" as const],
+    resource: { kind: "exact" as const, path: "src/note" },
+  };
+  const decisions: unknown[] = [];
+  const view = createFileApprovalView(state, {
+    approve: () => assert.fail("old control"),
+    deny: () => assert.fail("old control"),
+    consent: {
+      load: async (target) => ({
+        approvalId: target.approvalId,
+        profileId: "original",
+        workspaceId: "workspace",
+        incarnation: "i",
+        epoch: 0,
+        revision: "risk1",
+        defaultOfferId: "local",
+        persistentUnavailableReason: null,
+        offers: [
+          {
+            id: "local",
+            selector,
+            scope: { kind: "workspace", workspaceId: "workspace" },
+            highRisk: false,
+            risk: "Reads disclose workspace data",
+          },
+          {
+            id: "all",
+            selector,
+            scope: { kind: "all-workspaces" },
+            highRisk: true,
+            risk: "Reads across projects",
+          },
+        ],
+      }),
+      decide: async (...args) => {
+        decisions.push(args);
+      },
+      invalidate: () => view.update(state),
+    },
+  });
+  const renderer = testRender(view.source, {
+    viewport: { columns: 32, rows: 8 },
+    actions: view.actions,
+  });
+  try {
+    await renderer.user.idle();
+    for (const name of [
+      "Deny",
+      "Allow Once — this operation only",
+      "Always allow for this Workspace — workspace",
+      "Always Allow — this profile in all workspaces",
+    ])
+      assert.ok(renderer.screen.getByRole("button", { name }));
+    const retained = renderer.screen.getByRole("button", {
+      name: "Allow Once — this operation only",
+    });
+    state.approval = {
+      ...state.approval,
+      approvalId: "replacement",
+      approvalBinding: "new-binding",
+    };
+    view.update(state);
+    await renderer.user.idle();
+    await renderer.user.clickTarget(retained);
+    assert.deepEqual(decisions, []);
+    assert.ok(
+      renderer.screen.getByRole("button", {
+        name: "Always Allow — this profile in all workspaces",
+      }),
+    );
+  } finally {
+    renderer.dispose();
+    view.dispose();
+  }
+});

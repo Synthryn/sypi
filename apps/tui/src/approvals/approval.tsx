@@ -16,6 +16,7 @@ import {
 } from "sytui/ui";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { createConsentControls, type ConsentControlsOptions } from "./consent.tsx";
 
 export interface FileApprovalState {
   readonly approval: PrivateRuntimeApproval | null;
@@ -84,6 +85,7 @@ export function createFileApprovalView(
   actions: {
     readonly approve: (approval: PrivateRuntimeApproval) => void;
     readonly deny: (approval: PrivateRuntimeApproval) => void;
+    readonly consent?: ConsentControlsOptions<PrivateRuntimeApproval>;
   },
 ) {
   let state = initial;
@@ -114,6 +116,12 @@ export function createFileApprovalView(
     readonly columnDelta: number;
     readonly rowDelta: number;
   } | null = null;
+  const consent = actions.consent ? createConsentControls(actions.consent) : null;
+  consent?.update(
+    currentDecisionTarget,
+    JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
+    state.pendingDecision,
+  );
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
@@ -404,6 +412,7 @@ export function createFileApprovalView(
               </Panel>
             </>
           ) : null}
+          {consent?.render(textColumns, decisionPending) ?? null}
           {compact ? footer : null}
           {compact ? status : null}
         </ScrollArea>
@@ -415,30 +424,31 @@ export function createFileApprovalView(
         compact && `Approve ${operationLabel} Deny ${operationLabel}`.length > columns
           ? operationLabel.slice("file ".length)
           : operationLabel;
-      const decisions = approval ? (
-        <Stack className={cx("row", "gap-1")} direction="row" gap={1} {...decisionProps}>
-          <Button
-            {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
-            label={`Approve this ${operationLabel}`}
-            commandId="approval.approve"
-            disabled={decisionPending}
-            className="bg-accent fg-text"
-            {...decisionProps}
-          >
-            Approve {decisionOperationLabel}
-          </Button>
-          <Button
-            {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
-            label={`Deny this ${operationLabel}`}
-            commandId="approval.deny"
-            disabled={decisionPending}
-            className="bg-raised"
-            {...decisionProps}
-          >
-            Deny {decisionOperationLabel}
-          </Button>
-        </Stack>
-      ) : null;
+      const decisions =
+        approval && !consent ? (
+          <Stack className={cx("row", "gap-1")} direction="row" gap={1} {...decisionProps}>
+            <Button
+              {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
+              label={`Approve this ${operationLabel}`}
+              commandId="approval.approve"
+              disabled={decisionPending}
+              className="bg-accent fg-text"
+              {...decisionProps}
+            >
+              Approve {decisionOperationLabel}
+            </Button>
+            <Button
+              {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
+              label={`Deny this ${operationLabel}`}
+              commandId="approval.deny"
+              disabled={decisionPending}
+              className="bg-raised"
+              {...decisionProps}
+            >
+              Deny {decisionOperationLabel}
+            </Button>
+          </Stack>
+        ) : null;
       if (compact) {
         return (
           <Stack
@@ -490,6 +500,7 @@ export function createFileApprovalView(
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    consent?.dispose();
     decisionNodes.clear();
     currentApprovalKey = null;
     currentApprovalDisclosureKey = null;
@@ -541,6 +552,7 @@ export function createFileApprovalView(
   return {
     source,
     actions: {
+      ...consent?.actions,
       "approval.approve": (context: UIActionContext) => decide("approve", context),
       "approval.deny": (context: UIActionContext) => decide("deny", context),
       "approval.scroll": scroll,
@@ -575,6 +587,11 @@ export function createFileApprovalView(
         }
       }
       state = next;
+      consent?.update(
+        currentDecisionTarget,
+        JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
+        next.pendingDecision,
+      );
       appSource.updateState((revision) => revision + 1);
     },
     dispose,

@@ -81,6 +81,7 @@ import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -106,6 +107,9 @@ export interface ProfileEditorPeer {
   getMcpSettings?: RemoteProfilePeer["getMcpSettings"];
   setMcpSettings?: RemoteProfilePeer["setMcpSettings"];
   clearMcpSettings?: RemoteProfilePeer["clearMcpSettings"];
+  listProfileGrants?: RemoteProfilePeer["listProfileGrants"];
+  revokeProfileGrant?: RemoteProfilePeer["revokeProfileGrant"];
+  migrateLegacyCommandGrant?: RemoteProfilePeer["migrateLegacyCommandGrant"];
   openDraft(profileId: string): void;
   loadDraft?(profileId: string): Promise<ResolvedProfile>;
   resolveDraft(profileId: string): ResolvedProfile;
@@ -428,7 +432,7 @@ export function createProfileEditor(
     readonly captureSuccess: (profileId: string) => () => void;
   },
 ) {
-  type SettingsDialog = "models" | "mcp";
+  type SettingsDialog = "models" | "mcp" | "grants";
   let settingsDialog: SettingsDialog | undefined;
   let settingsGeneration = 0;
   let settingsOpening = false;
@@ -438,6 +442,8 @@ export function createProfileEditor(
   let settingsOwner: string | undefined;
   let models: ReturnType<typeof createModelBrowser> | undefined;
   let mcp: ReturnType<typeof createMcpSettingsEditor> | undefined;
+  let grants: ProfileGrantsView | undefined;
+  let unsubscribeGrants: (() => void) | undefined;
   let unsubscribeModels: (() => void) | undefined;
   let unsubscribeMcp: (() => void) | undefined;
   let settingsColumns = 80;
@@ -446,6 +452,7 @@ export function createProfileEditor(
   let settingsControlIds = {
     models: allocateNodeId(),
     mcp: allocateNodeId(),
+    grants: allocateNodeId(),
     back: allocateNodeId(),
   };
   let settingsOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
@@ -1785,6 +1792,14 @@ export function createProfileEditor(
                 {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
               >
                 {compact ? "MCP" : "MCP preferences"}
+              </Button>
+              <Button
+                id={settingsControlIds.grants}
+                label="Permissions → Grants"
+                commandId="profile.settings.grants"
+                disabled={!canFocusSettings("grants")}
+              >
+                Grants
               </Button>
             </Stack>
           }
@@ -3945,9 +3960,13 @@ export function createProfileEditor(
         ? typeof peer.listProviderBindings === "function" &&
           typeof peer.selectProviderBinding === "function" &&
           typeof peer.loadDraft === "function"
-        : typeof peer.getMcpSettings === "function" &&
-          typeof peer.setMcpSettings === "function" &&
-          typeof peer.clearMcpSettings === "function");
+        : dialog === "grants"
+          ? typeof peer.listProfileGrants === "function" &&
+            typeof peer.revokeProfileGrant === "function" &&
+            typeof peer.migrateLegacyCommandGrant === "function"
+          : typeof peer.getMcpSettings === "function" &&
+            typeof peer.setMcpSettings === "function" &&
+            typeof peer.clearMcpSettings === "function");
     return (
       supported &&
       !disposed &&
@@ -4117,6 +4136,10 @@ export function createProfileEditor(
   }
 
   function retireMcp(): void {
+    unsubscribeGrants?.();
+    unsubscribeGrants = undefined;
+    grants?.dispose();
+    grants = undefined;
     unsubscribeMcp?.();
     unsubscribeMcp = undefined;
     mcp?.dispose();
@@ -4174,6 +4197,7 @@ export function createProfileEditor(
       settingsControlIds = {
         models: allocateNodeId(),
         mcp: allocateNodeId(),
+        grants: allocateNodeId(),
         back: allocateNodeId(),
       };
       settingsOrigins = [];
@@ -4253,7 +4277,9 @@ export function createProfileEditor(
       !openWorkspace ||
       (dialog === "models"
         ? !listProviderBindings || !selectProviderBinding || !loadDraft
-        : !getMcpSettings || !setMcpSettings || !clearMcpSettings)
+        : dialog === "grants"
+          ? !peer.listProfileGrants || !peer.revokeProfileGrant || !peer.migrateLegacyCommandGrant
+          : !getMcpSettings || !setMcpSettings || !clearMcpSettings)
     ) {
       status = "Settings methods unavailable · profile draft kept";
       refresh();
@@ -4313,6 +4339,19 @@ export function createProfileEditor(
           );
           unsubscribeModels = models.source.subscribe(refresh);
         } else models.reopen();
+      } else if (dialog === "grants") {
+        if (!peer.listProfileGrants || !peer.revokeProfileGrant || !peer.migrateLegacyCommandGrant)
+          return;
+        grants = createProfileGrantsView({
+          profileId,
+          peer: {
+            listProfileGrants: peer.listProfileGrants.bind(peer),
+            revokeProfileGrant: peer.revokeProfileGrant.bind(peer),
+            migrateLegacyCommandGrant: peer.migrateLegacyCommandGrant.bind(peer),
+          },
+          onClose: closeSettings,
+        });
+        unsubscribeGrants = grants.source.subscribe(refresh);
       } else {
         if (!getMcpSettings || !setMcpSettings || !clearMcpSettings) return;
         // MCP's controls retain IDs for an instance; every new owner gets a fresh instance.
@@ -4340,7 +4379,13 @@ export function createProfileEditor(
   }
 
   function currentSettingsChild() {
-    return settingsDialog === "models" ? models : settingsDialog === "mcp" ? mcp : undefined;
+    return settingsDialog === "models"
+      ? models
+      : settingsDialog === "mcp"
+        ? mcp
+        : settingsDialog === "grants"
+          ? grants
+          : undefined;
   }
 
   const editorSource = createAppSource({
@@ -4355,7 +4400,9 @@ export function createProfileEditor(
           ? models.source.render(models.source.getSnapshot(), context)
           : settingsDialog === "mcp" && mcp
             ? mcp.source.render(mcp.source.getSnapshot(), context)
-            : null;
+            : settingsDialog === "grants" && grants
+              ? grants.source.render(grants.source.getSnapshot(), context)
+              : null;
       const rendered = (
         <>
           {editorView}
@@ -4686,6 +4733,7 @@ export function createProfileEditor(
     },
     "profile.settings.models": () => openSettings("models"),
     "profile.settings.mcp": () => openSettings("mcp"),
+    "profile.settings.grants": () => openSettings("grants"),
     "profile.settings.back": () => closeSettings(),
     "profile.skills.follow": () => changeSkillsSource("follow"),
     "profile.skills.freeze": () => changeSkillsSource("freeze"),
