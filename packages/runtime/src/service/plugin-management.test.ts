@@ -16,9 +16,13 @@ import type {
 import type { PublicParams, PublicResult } from "../../../protocol/src/public-session-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
-import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
+import {
+  PluginCommandDispatcher,
+  PluginPresentationBackend,
+  type PluginConsentTarget,
+} from "../plugins/dispatch.ts";
 import { PluginHostReservationModel } from "../plugins/host-state.ts";
-import { PluginEffectLedger } from "../plugins/effects.ts";
+import { PluginEffectLedger, type EffectCapability } from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import {
@@ -30,7 +34,7 @@ import { openJournal, type QueueJournal } from "../storage/journal.ts";
 import type { GrantStore } from "../permissions/grants.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { createGrantService } from "./grants.ts";
+import { createGrantService, type GrantService } from "./grants.ts";
 
 import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
@@ -271,11 +275,13 @@ async function managedFixture(
       dispatcher: PluginCommandDispatcher;
       events: PluginEventPublisher;
       generations: PluginGenerationRegistry;
-      permissions(profileId: string): readonly string[];
+      permissions(profileId: string): readonly EffectCapability[];
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
     };
     journal: QueueJournal & { grants: GrantStore };
+    consent: GrantService;
+    consentRequests: { target: PluginConsentTarget; settle(allowed: boolean): void }[];
     workspace: string;
     profiles: {
       profileId: string;
@@ -289,6 +295,7 @@ async function managedFixture(
   }) => Promise<void>,
   inheritProfile = false,
   lifecycleObservers = false,
+  consentEffects = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -322,6 +329,13 @@ async function managedFixture(
       handler: { id: "settled", inputContract: "observer-v1", outputContract: "observed-v1" },
     },
   ];
+  if (consentEffects)
+    contributions.push({
+      kind: "observer",
+      contributionId: "configuration",
+      phase: "config.changed",
+      handler: { id: "configuration", inputContract: "observer-v1", outputContract: "observed-v1" },
+    });
   if (lifecycleObservers)
     for (const phase of ["plugin.activated", "plugin.deactivated"] as const)
       contributions.push({
@@ -356,6 +370,7 @@ async function managedFixture(
     commands: [{ id: "status", name: "status", description: "Status" }],
     hooks: [
       { event: "run.settled", activation: "on-demand" },
+      ...(consentEffects ? [{ event: "config.changed", activation: "on-demand" as const }] : []),
       ...(lifecycleObservers
         ? (["plugin.activated", "plugin.deactivated"] as const).map((event) => ({
             event,
@@ -388,14 +403,16 @@ async function managedFixture(
     workspaceId: workspace,
     notify() {},
   });
+  const consentRequests: { target: PluginConsentTarget; settle(allowed: boolean): void }[] = [];
   const runtime = createPluginRuntime({
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
     runtimeId: "runtime",
     grants: journal.grants,
-    ...(inheritProfile
-      ? { consent: { enforcement: consent.enforcement, request: async () => false } }
-      : {}),
+    consent: {
+      enforcement: consent.enforcement,
+      request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
+    },
     profiles: () => profiles,
     activate() {},
   });
@@ -409,6 +426,8 @@ async function managedFixture(
       management,
       runtime,
       journal,
+      consent,
+      consentRequests,
       workspace,
       profiles,
       artifactPath,
@@ -557,45 +576,156 @@ it.each(["drain", "cancel"] as const)(
   },
 );
 
-it("inherit-profile effect admission remains eligible without minting consent beside a declared control", async () => {
-  for (const inheritProfile of [false, true]) {
-    await managedFixture(async ({ management, runtime, journal, artifactPath, sha256 }) => {
-      const review = await management.review("user", artifactPath, sha256);
-      await management.approve("user", review.reviewId, "profile");
-      await commandBarrier(runtime.dispatcher);
-      const record = runtime.dispatcher
-        .discover("profile")
-        .find(({ descriptor }) => descriptor.kind === "command");
-      if (!record) throw new Error("command missing");
-      const authorityBefore = await journal.grants.read("profile");
-      const invocation = runtime.dispatcher.invoke(
-        { registrationId: record.registrationId, expectedRevision: record.revision },
-        {
-          request: {
-            method: "host.effect.admit",
-            params: { remainingMs: 1000, effect: { kind: "state.read", key: "control" } },
-          },
-        },
-        {
-          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
-          profileId: "profile",
-          configRevision: "config",
-          submissionId: "effect",
-          clientId: "user",
-          admittedConfig: {},
-          permissionCeiling: ["state.read"],
-        },
-      );
-      const result = await invocation.completed;
-      const issued = { instanceId: expect.any(String), actionId: expect.any(String) };
-      expect(result, JSON.stringify(result)).toMatchObject({
-        status: "completed",
-        output: { result: issued },
-      });
-      expect(await journal.grants.read("profile")).toEqual(authorityBefore);
-    }, inheritProfile);
-  }
-});
+it.each([false, true])(
+  "production command and non-run observer consent (inherit-profile=%s)",
+  async (inheritProfile) => {
+    await managedFixture(
+      async ({
+        management,
+        runtime,
+        journal,
+        artifactPath,
+        sha256,
+        consent,
+        consentRequests,
+        profiles,
+      }) => {
+        const review = await management.review("user", artifactPath, sha256);
+        await management.approve("user", review.reviewId, "profile");
+        const record = runtime.dispatcher
+          .discover("profile")
+          .find(({ descriptor }) => descriptor.kind === "command");
+        if (!record) throw new Error("command missing");
+        let serial = 0;
+        const invoke = (input: Parameters<PluginCommandDispatcher["invoke"]>[1]) =>
+          runtime.dispatcher.invoke(
+            { registrationId: record.registrationId, expectedRevision: record.revision },
+            input,
+            {
+              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+              profileId: "profile",
+              configRevision: "config",
+              submissionId: `consent-${++serial}`,
+              clientId: "user",
+              admittedConfig: {},
+              permissionCeiling: runtime.permissions("profile"),
+            },
+          ).completed;
+        await invoke({});
+        const grantsBefore = (await journal.grants.read("profile")).grants;
+        const [originalProfile, otherProfile] = profiles;
+        if (!originalProfile || !otherProfile) throw new Error("fixture profiles missing");
+        const decide = async (decision: "allow-once" | "deny", run: boolean) => {
+          await vi.waitFor(() => expect(consentRequests).toHaveLength(1));
+          const pending = consentRequests.shift();
+          if (!pending) throw new Error("consent missing");
+          expect(pending.target.execution).toMatchObject({
+            profileId: "profile",
+            configRevision: "config",
+          });
+          expect(pending.target.execution.runId === null).toBe(!run);
+          // A later profile edit cannot transfer the admitted request's ownership.
+          otherProfile.configRevision = "later-other-config";
+          const displayed = await consent.offers(pending.target);
+          expect(displayed.offers[0]?.risk).toContain("Write plugin state in namespace");
+          await consent.decide(
+            pending.target.approvalId,
+            pending.target.target,
+            {
+              decision,
+              offerId: displayed.defaultOfferId,
+              expectedEpoch: displayed.epoch,
+              revision: displayed.revision,
+              highRiskConfirmed: false,
+            },
+            () => true,
+          );
+          pending.settle(decision === "allow-once");
+        };
+        for (const decision of ["allow-once", "deny"] as const) {
+          const command = invoke({
+            request: {
+              method: "host.effect.admit",
+              execute: true,
+              params: {
+                remainingMs: 10000,
+                effect: {
+                  kind: "state.compare-exchange",
+                  key: decision,
+                  expectedRevision: null,
+                  value: "command",
+                },
+              },
+            },
+          });
+          if (inheritProfile) await decide(decision, true);
+          const result = await command;
+          const outcome =
+            inheritProfile && decision === "deny"
+              ? { status: "refused", effects: "none", reason: "not-authorized" }
+              : {
+                  status: "completed",
+                  effects: "known",
+                  value: { mutation: { beforeRevision: null } },
+                };
+          expect(result, JSON.stringify(result)).toMatchObject({
+            output: { result: [outcome, { error: "already-terminal" }] },
+          });
+          runtime.events.publish({
+            origin: { profileId: "profile", configRevision: "config", submissionId: decision },
+            admittedConfig: {},
+            event: {
+              phase: "config.changed",
+              eventId: `observer-${decision}`,
+              revision: "1",
+              outcome: "completed",
+              relatedId: "consent-write",
+              subject: { kind: "none" },
+              context: {
+                kind: "configuration",
+                runtimeId: "runtime",
+                profileId: "profile",
+                configRevision: "config",
+              },
+            },
+          });
+          if (inheritProfile) await decide(decision, false);
+          await vi.waitFor(async () => {
+            const barrier = await invoke({});
+            const value = expect.objectContaining({
+              mutation: expect.objectContaining({
+                beforeRevision: null,
+                runId: null,
+                operationId: null,
+              }),
+            });
+            const observed = expect.objectContaining({
+              ...outcome,
+              ...("value" in outcome ? { value } : {}),
+            });
+            expect(barrier, JSON.stringify(barrier)).toMatchObject({
+              output: {
+                observations: expect.arrayContaining([
+                  expect.objectContaining({
+                    event: expect.objectContaining({ eventId: `observer-${decision}` }),
+                    result: observed,
+                  }),
+                ]),
+              },
+            });
+          });
+          expect(consentRequests).toEqual([]);
+        }
+        expect((await journal.grants.read("profile")).grants).toEqual(grantsBefore);
+        originalProfile.permissions = [];
+        expect(runtime.permissions("profile")).toEqual([]);
+      },
+      inheritProfile,
+      false,
+      true,
+    );
+  },
+);
 
 it("replacement digest requires fresh approval and truthful live state follows enablement", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, replacement }) => {

@@ -161,8 +161,10 @@ export function createPluginRuntime(input: {
             prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
               const consent = input.consent;
               if (!consent) throw new EffectRefusal("not-authorized");
-              return pluginConsentPreparation(consent.enforcement, (request, signal) =>
-                consent.request(request, signal),
+              return pluginConsentPreparation(
+                consent.enforcement,
+                (request, signal) => consent.request(request, signal),
+                (id, revision) => destinations.resolve(id, revision).url,
               )(...args);
             },
           }
@@ -280,8 +282,9 @@ export function createPluginRuntime(input: {
           registryLease: binding.instance.instanceId,
           permissionCeiling: effectCapabilities.filter(
             (capability) =>
-              manifest.requestedCapabilities.includes(capability) &&
-              granted(binding.instance, capability) &&
+              (manifest.permissionMode === "inherit-profile" ||
+                (manifest.requestedCapabilities.includes(capability) &&
+                  granted(binding.instance, capability))) &&
               (input
                 .profiles()
                 .find((profile) => profile.profileId === binding.instance.profileId)
@@ -494,13 +497,14 @@ export function createPluginRuntime(input: {
             !disabled.has(
               packageKey(review.manifest.identity.origin, review.manifest.identity.id),
             ) &&
-            review.manifest.permissionMode !== "inherit-profile" &&
-            review.manifest.requestedCapabilities.includes(capability) &&
+            (review.manifest.permissionMode === "inherit-profile" ||
+              review.manifest.requestedCapabilities.includes(capability)) &&
             [...hosts.values()].some(
               ({ instance }) =>
                 instance.profileId === profileId &&
                 instance.package.digest === review.sha256 &&
-                granted(instance, capability) &&
+                (review.manifest.permissionMode === "inherit-profile" ||
+                  granted(instance, capability)) &&
                 (input
                   .profiles()
                   .find((profile) => profile.profileId === profileId)

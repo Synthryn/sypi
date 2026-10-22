@@ -52,6 +52,7 @@ export function pluginConsentPreparation(
     target: PluginConsentTarget,
     context: Parameters<NonNullable<EffectAuthority["prepare"]>>[1],
   ) => Promise<boolean>,
+  networkDestination?: (id: string, revision: string) => string,
 ): NonNullable<EffectAuthority["prepare"]> {
   return async (effect, context, epoch) => {
     const { occurrence } = context;
@@ -61,7 +62,6 @@ export function pluginConsentPreparation(
       throw new EffectRefusal("not-authorized");
     if (occurrence.permissionMode === "declared")
       return { epoch, current: () => grants.current(profileId, snapshot) };
-    if (!occurrence.runId) throw new EffectRefusal("not-authorized");
     const execution = {
       profileId,
       runId: occurrence.runId,
@@ -107,6 +107,14 @@ export function pluginConsentPreparation(
         approvalId,
         execution,
         selectors: [selector],
+        ...(effect.kind === "network.request" && networkDestination
+          ? {
+              networkDestination: networkDestination(
+                effect.destinationId,
+                effect.destinationRevision,
+              ),
+            }
+          : {}),
         target: {
           approvalId,
           binding,

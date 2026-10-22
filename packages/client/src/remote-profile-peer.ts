@@ -173,7 +173,10 @@ export function parsePluginApproval(value: unknown): PluginApproval {
   )
     throw new Error("invalid plugin approval");
   const execution = value["execution"];
-  if (!["profileId", "runId", "generation", "configRevision"].every((key) => text(execution[key])))
+  if (
+    !["profileId", "generation", "configRevision"].every((key) => text(execution[key])) ||
+    !(execution["runId"] === null || text(execution["runId"]))
+  )
     throw new Error("invalid plugin execution");
   validateGrantSelector(value["selector"] as unknown as GrantSelector, { kind: "all-workspaces" });
   return structuredClone(value) as unknown as PluginApproval;

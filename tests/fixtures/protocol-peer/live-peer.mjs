@@ -117,9 +117,17 @@ if (mode === "runtime-parent") {
       instanceId,
       occurrenceId: frame.params.occurrenceId,
       remainingMs: 10000,
-      effect: { kind: "state.read", key: frame.params.observationId ?? frame.params.invocationId },
+      effect:
+        frame.params.event?.relatedId === "consent-write"
+          ? {
+              kind: "state.compare-exchange",
+              key: frame.params.event.eventId,
+              expectedRevision: null,
+              value: "observed",
+            }
+          : { kind: "state.read", key: frame.params.observationId ?? frame.params.invocationId },
     });
-    await request("host.effect.execute", {
+    return await request("host.effect.execute", {
       instanceId,
       occurrenceId: frame.params.occurrenceId,
       actionId: admitted.actionId,
@@ -217,6 +225,20 @@ if (mode === "runtime-parent") {
                 : {}),
               ...params,
             });
+            if (requested.execute) {
+              const execute = {
+                instanceId,
+                occurrenceId: frame.params.occurrenceId,
+                actionId: result.actionId,
+                actionRevision: result.actionRevision,
+                remainingMs: 10000,
+              };
+              const first = await request("host.effect.execute", execute);
+              const repeated = await request("host.effect.execute", execute).catch((error) => ({
+                error: error.message,
+              }));
+              result = [first, repeated];
+            }
             if (requested.holdEffect) {
               const barrier = effectBarrier(requested.holdEffect);
               barrier.ready(result);
@@ -322,7 +344,9 @@ if (mode === "runtime-parent") {
           held.set(frame.params.observationId, frame);
           await effect(frame);
         } else {
-          await effect(frame);
+          const result = await effect(frame);
+          observations.find((item) => item.observationId === frame.params.observationId).result =
+            result;
           observe(frame);
         }
       } else if (frame.method === "plugin.observe.cancel") {

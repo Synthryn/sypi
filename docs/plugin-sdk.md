@@ -105,16 +105,22 @@ user clients can choose Deny, Allow Once, Always allow for this Workspace, or
 Always Allow through `client.plugin.approval.offers.get` and
 `client.plugin.approval.decide`. Packages cannot call these as trusted users or
 issue their own receipts. There is no package-specific consent bridge.
+Command and observer admission capture the original profile's eligible capability
+ceiling, not an automatic grant. Session/configuration observations keep a null
+run id: their consent is bound to the genuine occurrence/action, not a synthetic run.
 
 Selectors fix origin, package id, reviewed digest, capability, state namespace/key,
 presentation registration/revision, desktop target class, or network destination
 id/revision/method as applicable. All-workspaces is exact-selector-only and requires
 high-risk confirmation. Changed package bytes or destinations need new consent.
 The receipt additionally binds the immutable effect, occurrence, action/revision,
-original run/configuration and deadline. A committed grant that advances the epoch
+original run (when present)/configuration and deadline. A committed grant that advances the epoch
 produces a fresh validated execution claim; it never relaxes epoch equality.
 Revocation fences pending consent and prepared dispatch, including once claims.
 Declared mode retains its install-time manifest ∩ grant ∩ current-epoch checks.
+Consent offers disclose the state namespace/key, presentation registration,
+desktop notification target, or exact configured network URL and revision.
+Network disclosure explicitly warns that data leaves the machine.
 
 Backend acquisition receives actionId/actionRevision and the original ownership
 snapshot for trusted approval. The evaluator distinguishes admission, resource

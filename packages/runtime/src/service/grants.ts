@@ -62,9 +62,15 @@ export interface GrantDecisionReceipt {
 export interface ApprovalConsentTarget {
   approvalId: string;
   target: unknown;
-  execution: { profileId: string; runId: string; generation: string; configRevision: string };
+  execution: {
+    profileId: string;
+    runId: string | null;
+    generation: string;
+    configRevision: string;
+  };
   selectors: GrantSelector[];
   persistentUnavailableReason?: string;
+  networkDestination?: string;
 }
 
 const hash = (value: unknown): string =>
@@ -411,7 +417,15 @@ export function createGrantService(options: {
                   : "Commands run code with your OS access and may spawn processes or use the network."
                 : selector.family === "mcp"
                   ? "MCP tools may have unknown remote effects; invocation arguments and data are sent to the configured server."
-                  : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
+                  : selector.family === "plugin"
+                    ? selector.capability === "network.request"
+                      ? `Network request to exact destination ${target.networkDestination ?? selector.destinationId} (${selector.revision}); data leaves the machine.`
+                      : selector.capability === "desktop.submit"
+                        ? `Submit a desktop notification to target ${selector.targetId}.`
+                        : selector.capability === "presentation.publish"
+                          ? `Publish presentation ${selector.targetId}.`
+                          : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
+                    : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
           };
           displayed.offers.push(offer);
           displayed.defaultOfferId ||= id;
