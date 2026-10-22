@@ -399,7 +399,10 @@ export class ProcessPluginHost {
           this.input.contributionMode,
           "plugin",
         );
-        if (negotiation.status === "selected") this.contributionMode = negotiation.mode;
+        if (negotiation.status === "selected") {
+          this.model.setContributionMode(negotiation.mode);
+          this.contributionMode = negotiation.mode;
+        }
         result = { instanceId: this.input.instance.instanceId, negotiation };
       } else if (request.method === "host.contributions.describe") {
         if (!this.contributionMode || !this.input.contributions)
