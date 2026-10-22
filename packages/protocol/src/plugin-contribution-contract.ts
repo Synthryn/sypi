@@ -1,3 +1,9 @@
+import {
+  isToolSchema,
+  type ToolSchema,
+  type PluginLoopDescriptor,
+  type PluginModelDeclaration,
+} from "./plugin-customization-contract.ts";
 import { types } from "node:util";
 import {
   isPluginHostHandler,
@@ -68,7 +74,7 @@ export interface ContributionPlacement {
   readonly position: number;
 }
 export interface ContributionUIPlacement {
-  readonly slot: "session-main" | "session-side" | "running-work";
+  readonly slot: "top" | "bottom" | "left" | "right" | "main-replacement";
   readonly position: number;
 }
 export interface ContributionReference {
@@ -96,6 +102,7 @@ export interface ContributionConfigField {
 type NamedContribution = { readonly contributionId: PluginHostId };
 export type ContributionDescriptor = NamedContribution &
   (
+    | PluginLoopDescriptor
     | {
         readonly kind: "command";
         readonly name: string;
@@ -109,6 +116,9 @@ export type ContributionDescriptor = NamedContribution &
         readonly handler: PluginHostHandler;
         readonly inputSchemaRevision: PluginHostRevision;
         readonly outputSchemaRevision: PluginHostRevision;
+        readonly inputSchema: ToolSchema;
+        readonly outputSchema: ToolSchema;
+        readonly consent: { readonly family: "plugin"; readonly capability: "tool.invoke" };
       }
     | {
         readonly kind: "notification";
@@ -159,7 +169,10 @@ export type ContributionDescriptor = NamedContribution &
           readonly name: "text-input" | "text-output" | "tool-calls" | "streaming" | "cancellation";
           readonly status: "claimed" | "unknown";
         }[];
-        readonly adapterContract: PluginHostRevision;
+        readonly adapterContract: "provider.normalized.v1";
+        readonly prepare: PluginHostHandler;
+        readonly complete: PluginHostHandler;
+        readonly models: readonly PluginModelDeclaration[];
       }
     | { readonly kind: "configuration"; readonly fields: readonly ContributionConfigField[] }
     | {
@@ -486,6 +499,7 @@ export function contributionFeatureForKind(kind: string): ContributionFeature | 
       return "contribution.observers.v1";
     case "transforming-hook":
     case "controller":
+    case "loop":
       return "contribution.hooks.v1";
     case "provider":
     case "configuration":
@@ -508,7 +522,7 @@ function placement(value: unknown, ui: boolean): boolean {
     keys(value, [ui ? "slot" : "surface", "position"]) &&
     integer(value["position"], 0, 31) &&
     (ui
-      ? oneOf(value["slot"], ["session-main", "session-side", "running-work"])
+      ? oneOf(value["slot"], ["top", "bottom", "left", "right", "main-replacement"])
       : oneOf(value["surface"], [
           "command-palette",
           "session-panel",
@@ -680,11 +694,25 @@ export function isContributionDescriptor(
       );
     case "tool":
       return (
-        exact("description", "handler", "inputSchemaRevision", "outputSchemaRevision") &&
+        exact(
+          "description",
+          "handler",
+          "inputSchemaRevision",
+          "outputSchemaRevision",
+          "inputSchema",
+          "outputSchema",
+          "consent",
+        ) &&
         text(value["description"], 1024) &&
         isPluginHostHandler(value["handler"]) &&
         value["inputSchemaRevision"] === value["handler"].inputContract &&
-        value["outputSchemaRevision"] === value["handler"].outputContract
+        value["outputSchemaRevision"] === value["handler"].outputContract &&
+        isToolSchema(value["inputSchema"]) &&
+        isToolSchema(value["outputSchema"]) &&
+        object(value["consent"]) &&
+        keys(value["consent"], ["family", "capability"]) &&
+        value["consent"]["family"] === "plugin" &&
+        value["consent"]["capability"] === "tool.invoke"
       );
     case "notification":
       return (
@@ -745,6 +773,16 @@ export function isContributionDescriptor(
         ]) &&
         isPluginHostHandler(value["handler"])
       );
+    case "loop":
+      return (
+        exact("label", "handler", "inputContract", "outputContract") &&
+        text(value["label"], 1024) &&
+        isPluginHostHandler(value["handler"]) &&
+        value["inputContract"] === "turn.loop.input.v1" &&
+        value["outputContract"] === "turn.loop.output.v1" &&
+        value["handler"].inputContract === value["inputContract"] &&
+        value["handler"].outputContract === value["outputContract"]
+      );
     case "controller":
       return (
         exact("phase", "handler") &&
@@ -765,7 +803,15 @@ export function isContributionDescriptor(
       );
     case "provider":
       return (
-        exact("label", "family", "capabilities", "adapterContract") &&
+        exact(
+          "label",
+          "family",
+          "capabilities",
+          "adapterContract",
+          "prepare",
+          "complete",
+          "models",
+        ) &&
         text(value["label"], 1024) &&
         oneOf(value["family"], [
           "responses",
@@ -774,7 +820,27 @@ export function isContributionDescriptor(
           "chat-completions",
           "bedrock-converse",
         ]) &&
-        isPluginHostRevision(value["adapterContract"]) &&
+        value["adapterContract"] === "provider.normalized.v1" &&
+        isPluginHostHandler(value["prepare"]) &&
+        value["prepare"].inputContract === "provider.prepare.input.v1" &&
+        value["prepare"].outputContract === "provider.prepare.output.v1" &&
+        isPluginHostHandler(value["complete"]) &&
+        value["complete"].inputContract === "provider.complete.input.v1" &&
+        value["complete"].outputContract === "provider.complete.output.v1" &&
+        list(value["models"], 128) &&
+        value["models"].length > 0 &&
+        value["models"].every(
+          (model) =>
+            object(model) &&
+            keys(model, ["id", "label", "contextTokens", "maxOutputTokens", "efforts"]) &&
+            isPluginHostId(model["id"]) &&
+            text(model["label"], 1024) &&
+            integer(model["contextTokens"], 1, Number.MAX_SAFE_INTEGER) &&
+            integer(model["maxOutputTokens"], 1, model["contextTokens"]) &&
+            list(model["efforts"], 16) &&
+            model["efforts"].every((effort) => text(effort, 128)),
+        ) &&
+        unique(value["models"].map((model) => (object(model) ? model["id"] : undefined))) &&
         list(value["capabilities"], 5) &&
         value["capabilities"].every(
           (item) =>

@@ -33,7 +33,19 @@ function manifest(
     entry: { kind: "process", command: "synthetic-worker", args: ["--inspect"] },
     runtimes: [{ kind: "node", range: "22.x", managed: true }],
     commands: [{ id: "inspect", name: "Inspect", description: "Inspect declarations" }],
-    tools: [{ id: "read", name: "Read", description: "Read synthetic data" }],
+    tools: [
+      {
+        kind: "tool",
+        contributionId: "read",
+        description: "Read synthetic data",
+        handler: { id: "read", inputContract: "read-input", outputContract: "read-output" },
+        inputSchemaRevision: "read-input",
+        outputSchemaRevision: "read-output",
+        inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+        outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+        consent: { family: "plugin", capability: "tool.invoke" },
+      },
+    ],
     hooks: [{ event: "run.before_settle", activation: "when invoked" }],
     ui: { portable: true, surfaces: [] },
     state: { schema: 1, concurrentGenerationWrites: false },
@@ -337,7 +349,7 @@ void test("user inspects declared installation impact without authorizing effect
     const beforeSelectionRefusal = calls;
     await save({
       ...shared,
-      tools: [{ id: "read", name: "Read", description: "Changed tool description" }],
+      tools: shared.tools.map((tool) => ({ ...tool, description: "Changed tool description" })),
     });
     view.update({ ...selection, selectionRevision: "changed" });
     await renderer.user.idle();

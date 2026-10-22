@@ -508,6 +508,11 @@ export interface ContributionToolBinding {
   readonly handler: Extract<ContributionDescriptor, { kind: "tool" }>["handler"];
   readonly inputSchemaRevision: string;
   readonly outputSchemaRevision: string;
+  readonly description: string;
+  readonly package: PluginHostPackage;
+  readonly inputSchema: Extract<ContributionDescriptor, { kind: "tool" }>["inputSchema"];
+  readonly outputSchema: Extract<ContributionDescriptor, { kind: "tool" }>["outputSchema"];
+  readonly consent: Extract<ContributionDescriptor, { kind: "tool" }>["consent"];
 }
 export type ContributionToolSelection = {
   readonly selectionId: string;
@@ -599,6 +604,11 @@ export function captureContributionToolMetadata(
       handler: record.descriptor.handler,
       inputSchemaRevision: record.descriptor.inputSchemaRevision,
       outputSchemaRevision: record.descriptor.outputSchemaRevision,
+      description: record.descriptor.description,
+      package: record.package,
+      inputSchema: record.descriptor.inputSchema,
+      outputSchema: record.descriptor.outputSchema,
+      consent: record.descriptor.consent,
     });
   }
   return copy({ selectionId, scope, policy, bindings });

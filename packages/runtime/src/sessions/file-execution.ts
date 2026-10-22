@@ -1,3 +1,4 @@
+import type { PluginCustomizationResolution } from "../profiles/customization.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -38,6 +39,7 @@ export type RuntimeFileExecutionResult =
       readonly admission: AcceptedRuntimeSubmission;
       readonly tools: ManagedFileToolPort;
       readonly execution: ManagedFileExecution;
+      readonly customization?: PluginCustomizationResolution;
       readonly grantAuthority?: AuthoritySnapshot;
       readonly commandAuthorityAvailable?: boolean;
       readonly skillInstructions: RuntimeSkillInstructions;
@@ -280,6 +282,7 @@ interface FrozenFileSelection {
   readonly workspaceRoot: string;
   readonly executionIdentity: ManagedFileExecution;
   readonly pluginPackages?: readonly string[];
+  readonly customization?: PluginCustomizationResolution;
   readonly workspaceIdentity: string | null;
   readonly grantAuthority?: AuthoritySnapshot;
   // Absent in older v5 records: never infer authority from restart configuration.
@@ -340,6 +343,9 @@ export class RuntimeFileExecutionOwner {
     readonly workspaceIdentity?: string;
     readonly grants?: GrantEnforcement;
     readonly commandPolicyConfigured?: boolean;
+    readonly captureCustomization?: (
+      profile: ProfileAdmissionSnapshot,
+    ) => PluginCustomizationResolution;
     /** Checks credential/provider/model references against current availability, never resolves replacements. */
     readonly checkResumeBindings?: (profile: ProfileAdmissionSnapshot) => Promise<boolean>;
   }) {
@@ -380,6 +386,7 @@ export class RuntimeFileExecutionOwner {
       journal: input.journal,
       ...(input.generations ? { generations: input.generations } : {}),
       captureExecution: async (profile, skillSettingsSnapshot, generation) => {
+        const customization = input.captureCustomization?.(profile);
         const selection = this.#captureSelection({
           profile,
           ...(skillSettingsSnapshot === undefined ? {} : { skillSettingsSnapshot }),
@@ -408,6 +415,7 @@ export class RuntimeFileExecutionOwner {
           throw new Error("profile authority changed during file admission");
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#workspaceRoot,
+          ...(customization ? { customization } : {}),
           workspaceIdentity: this.#workspaceIdentity ?? null,
           ...(authority ? { grantAuthority: authority } : {}),
           commandAuthorityAvailable:
@@ -713,6 +721,7 @@ export class RuntimeFileExecutionOwner {
           admission,
           tools,
           execution,
+          ...(frozen?.customization ? { customization: frozen.customization } : {}),
           ...(frozen?.grantAuthority ? { grantAuthority: frozen.grantAuthority } : {}),
           commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
           skillInstructions,

@@ -136,6 +136,9 @@ it("closed contribution metadata preserves typed false defaults without acceptin
       handler,
       inputSchemaRevision: "input-v1",
       outputSchemaRevision: "output-v1",
+      inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      consent: { family: "plugin", capability: "tool.invoke" },
     },
     { kind: "observer", contributionId: "observe", phase: "run.started", handler },
     {
@@ -151,7 +154,20 @@ it("closed contribution metadata preserves typed false defaults without acceptin
       label: "Provider",
       family: "responses",
       capabilities: [{ name: "streaming", status: "unknown" }],
-      adapterContract: "adapter-v1",
+      adapterContract: "provider.normalized.v1",
+      prepare: {
+        id: "prepare",
+        inputContract: "provider.prepare.input.v1",
+        outputContract: "provider.prepare.output.v1",
+      },
+      complete: {
+        id: "complete",
+        inputContract: "provider.complete.input.v1",
+        outputContract: "provider.complete.output.v1",
+      },
+      models: [
+        { id: "model", label: "Model", contextTokens: 4096, maxOutputTokens: 1024, efforts: [] },
+      ],
     },
     {
       kind: "configuration",
@@ -229,6 +245,9 @@ it("closed contribution metadata preserves typed false defaults without acceptin
         handler,
         inputSchemaRevision: "different",
         outputSchemaRevision: "output-v1",
+        inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+        outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+        consent: { family: "plugin", capability: "tool.invoke" },
       },
       mode,
     ),
@@ -254,7 +273,7 @@ it("portable declarations validate the complete inert tree and exact composition
   const component: ContributionDescriptor = {
     kind: "component",
     contributionId: "editor",
-    placement: { slot: "session-main", position: 0 },
+    placement: { slot: "main-replacement", position: 0 },
     requiredInteractions: ["group", "input", "button"],
     fallback: { kind: "text", text: "Editor unavailable" },
     root: {
@@ -297,7 +316,7 @@ it("portable declarations validate the complete inert tree and exact composition
   const layout = {
     kind: "layout",
     contributionId: "layout",
-    placement: { slot: "session-side", position: 1 },
+    placement: { slot: "right", position: 1 },
     style: { direction: "column", gap: 2 },
     components: [{ registrationId: "editor-record", expectedRevision: "editor-v1" }],
     fallback: { kind: "text", text: "Layout unavailable" },

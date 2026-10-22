@@ -12,9 +12,9 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
 import {
-  captureSelectedMcpTools,
+  captureSelectedModelTools,
   type CommandToolExecutor,
-  type SelectedMcpTool,
+  type SelectedModelTool,
 } from "../agent/file-turn-core.ts";
 import {
   captureFileToolDescriptions,
@@ -120,7 +120,7 @@ type ClientTurnProvider =
 // Replayed peers observe owned work without replacing its admitted tool selection.
 const admittedMcpSelections = new WeakMap<
   object,
-  | { readonly status: "selected"; readonly tools: readonly SelectedMcpTool[] }
+  | { readonly status: "selected"; readonly tools: readonly SelectedModelTool[] }
   | { readonly status: "refused" }
 >();
 // A terminal display is attempted once per admitted object, even if its callback fails.
@@ -159,7 +159,7 @@ export function createRuntimeClientPeer(
     readonly selectMcpTools?: (context: {
       readonly execution: ManagedFileExecution;
       readonly scope: JournalScope;
-    }) => readonly SelectedMcpTool[];
+    }) => readonly SelectedModelTool[];
     readonly signal?: AbortSignal;
   } & ClientTurnProvider,
 ): {
@@ -320,7 +320,7 @@ export function createRuntimeClientPeer(
       if (!mcpSelection) {
         // Keep a thrown or malformed selector terminal for this admission too.
         admittedMcpSelections.set(admitted.admission, Object.freeze({ status: "refused" }));
-        let tools: readonly SelectedMcpTool[] = Object.freeze([]);
+        let tools: readonly SelectedModelTool[] = Object.freeze([]);
         if (selectMcpTools) {
           const selectedMcpTools = selectMcpTools(
             Object.freeze({
@@ -330,7 +330,7 @@ export function createRuntimeClientPeer(
           );
           if (!Array.isArray(selectedMcpTools))
             throw new TypeError("MCP selection must be an array");
-          tools = captureSelectedMcpTools(selectedMcpTools, [], [selection.apiKey]);
+          tools = captureSelectedModelTools(selectedMcpTools, [], [selection.apiKey]);
         }
         mcpSelection = Object.freeze({ status: "selected", tools });
         admittedMcpSelections.set(admitted.admission, mcpSelection);

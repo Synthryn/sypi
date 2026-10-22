@@ -1,0 +1,126 @@
+import { randomUUID } from "node:crypto";
+import type { PluginSelector } from "../../../protocol/src/plugin-customization-contract.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type {
+  PluginHostScope,
+  PluginHostJson,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
+import type { CommandOwner, PluginCommandDispatcher } from "./dispatch.ts";
+import {
+  captureContributionToolMetadata,
+  type ContributionToolBinding,
+} from "./contribution-registry.ts";
+import type { PluginInvocationResult } from "./process-host.ts";
+import { EffectRefusal } from "./effects.ts";
+
+/** A plugin tool is not an MCP server and never inherits MCP consent. */
+export interface SelectedPluginTool {
+  readonly plugin: ContributionToolBinding;
+  readonly alias: string;
+  readonly execution: SelectedMcpTool["execution"];
+  readonly entry: { readonly descriptor: ControlObject };
+  readonly catalogue: { readonly entries: readonly SelectedPluginTool["entry"][] };
+  readonly authorizeInvocation: () => boolean;
+  invoke(arguments_: ControlObject, signal?: AbortSignal): Promise<PluginInvocationResult>;
+}
+export type SelectedModelTool = SelectedMcpTool | SelectedPluginTool;
+
+export function selectPluginTools(input: {
+  dispatcher: PluginCommandDispatcher;
+  selectors: readonly PluginSelector[];
+  scope: PluginHostScope;
+  owner: CommandOwner;
+  bindings?: readonly { readonly registrationId: string; readonly revision: string }[];
+}): readonly SelectedPluginTool[] {
+  if (
+    new Set(
+      input.selectors.map((selector) =>
+        JSON.stringify([selector.origin, selector.packageId, selector.contributionId]),
+      ),
+    ).size !== input.selectors.length
+  )
+    throw new TypeError("duplicate selected plugin tool");
+  const records = input.dispatcher
+    .discover(input.owner.profileId)
+    .filter(
+      (record) =>
+        record.key.generation === input.scope.generation &&
+        record.descriptor.kind === "tool" &&
+        (!input.bindings ||
+          input.bindings.some(
+            (binding) =>
+              binding.registrationId === record.registrationId &&
+              binding.revision === record.revision,
+          )) &&
+        input.selectors.some(
+          (selector) =>
+            selector.origin === record.key.origin &&
+            selector.packageId === record.key.packageId &&
+            selector.contributionId === record.key.contributionId,
+        ),
+    );
+  const selection = captureContributionToolMetadata(
+    randomUUID(),
+    input.scope,
+    { revision: "model-tools-v1", maxBytes: 64, maxTools: 32 },
+    records,
+  );
+  if (!selection) throw new TypeError("plugin tool selection is invalid");
+  return Object.freeze(
+    selection.bindings.map((binding): SelectedPluginTool => {
+      const entry = Object.freeze({
+        descriptor: {
+          name: binding.key.contributionId,
+          description: binding.description,
+          inputSchema: binding.inputSchema,
+        } as unknown as ControlObject,
+      });
+      const current = () =>
+        input.dispatcher
+          .discover(input.owner.profileId)
+          .some(
+            (record) =>
+              record.registrationId === binding.registrationId &&
+              record.revision === binding.registrationRevision,
+          );
+      return Object.freeze({
+        plugin: binding,
+        alias: binding.alias,
+        execution: {
+          profileId: input.owner.profileId,
+          runId: input.scope.runId,
+          generation: input.scope.generation,
+          configRevision: input.owner.configRevision,
+        },
+        entry,
+        catalogue: {
+          get entries() {
+            return current() ? [entry] : [];
+          },
+        },
+        authorizeInvocation: current,
+        invoke: async (
+          arguments_: ControlObject,
+          signal?: AbortSignal,
+        ): Promise<PluginInvocationResult> => {
+          try {
+            return await input.dispatcher.invokeTool(
+              {
+                registrationId: binding.registrationId,
+                expectedRevision: binding.registrationRevision,
+              },
+              arguments_ as PluginHostJson,
+              input.owner,
+              input.scope.runId,
+              signal,
+            );
+          } catch (error) {
+            if (error instanceof EffectRefusal) return { status: "cancelled" };
+            throw error;
+          }
+        },
+      });
+    }),
+  );
+}

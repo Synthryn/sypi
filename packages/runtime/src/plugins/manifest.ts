@@ -1,3 +1,8 @@
+import {
+  isContributionDescriptor,
+  type ContributionDescriptor,
+  type ContributionMode,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
 import { constants } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -312,6 +317,34 @@ function parseConditionalPrompt(
   return result;
 }
 
+const manifestContributionMode: ContributionMode = {
+  protocol: { major: 1, minor: 1 },
+  features: [
+    "contribution.registry.v1",
+    "contribution.portable.v1",
+    "contribution.hooks.v1",
+    "contribution.metadata.v1",
+    "contribution.ui-composition.v1",
+  ],
+  interactions: ["text", "group", "input", "button", "choice"],
+  limits: { frameBytes: MAX_MANIFEST_BYTES, nesting: 32, collectionEntries: 4096, queueEvents: 32 },
+};
+function descriptorArray<K extends ContributionDescriptor["kind"]>(
+  value: unknown,
+  kind: K,
+): readonly Extract<ContributionDescriptor, { kind: K }>[] | undefined {
+  if (
+    !Array.isArray(value) ||
+    value.length > 128 ||
+    !value.every(
+      (item) => isContributionDescriptor(item, manifestContributionMode) && item.kind === kind,
+    ) ||
+    new Set(value.map((item: ContributionDescriptor) => item.contributionId)).size !== value.length
+  )
+    return undefined;
+  return value as Extract<ContributionDescriptor, { kind: K }>[];
+}
+
 function parseManifest(value: ControlValue): PluginManifest {
   const fields = object(value);
   const rootKeys = [
@@ -330,8 +363,12 @@ function parseManifest(value: ControlValue): PluginManifest {
     "requestedCapabilities",
     "impact",
   ] as const;
-  const keys =
-    fields && Object.hasOwn(fields, "permissionMode") ? [...rootKeys, "permissionMode"] : rootKeys;
+  const keys = [
+    ...rootKeys,
+    ...["permissionMode", "loops", "providers"].filter(
+      (key) => fields && Object.hasOwn(fields, key),
+    ),
+  ];
   if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
   if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version");
 
@@ -342,7 +379,9 @@ function parseManifest(value: ControlValue): PluginManifest {
   const rawEntry = object(fields["entry"]);
   const runtimes = runtimeArray(fields["runtimes"]);
   const commands = commandArray(fields["commands"]);
-  const tools = commandArray(fields["tools"]);
+  const tools = descriptorArray(fields["tools"], "tool");
+  const loops = descriptorArray(fields["loops"] ?? [], "loop");
+  const providers = descriptorArray(fields["providers"] ?? [], "provider");
   const hooks = hookArray(fields["hooks"]);
   const ui = object(fields["ui"]);
   const state = object(fields["state"]);
@@ -361,6 +400,8 @@ function parseManifest(value: ControlValue): PluginManifest {
     runtimes === undefined ||
     commands === undefined ||
     tools === undefined ||
+    loops === undefined ||
+    providers === undefined ||
     hooks === undefined ||
     !ui ||
     !state ||
@@ -398,7 +439,11 @@ function parseManifest(value: ControlValue): PluginManifest {
     reject("invalid-metadata");
 
   if (
-    !exactKeys(ui, ["portable", "surfaces"]) ||
+    !exactKeys(ui, [
+      "portable",
+      "surfaces",
+      ...(Object.hasOwn(ui, "layouts") ? ["layouts"] : []),
+    ]) ||
     typeof ui["portable"] !== "boolean" ||
     !exactKeys(state, ["schema", "concurrentGenerationWrites"]) ||
     typeof state["schema"] !== "number" ||
@@ -417,6 +462,7 @@ function parseManifest(value: ControlValue): PluginManifest {
   }
 
   const surfaces = stringArray(ui["surfaces"], 256);
+  const layouts = descriptorArray(ui["layouts"] ?? [], "layout");
   const staticPrompt = stringArray(impact["staticPrompt"], 256);
   const conditionalPrompt = parseConditionalPrompt(impact["conditionalPrompt"]);
   const modelCalls = object(impact["modelCalls"]);
@@ -426,6 +472,7 @@ function parseManifest(value: ControlValue): PluginManifest {
   const tokens = parseContribution(impact["tokens"]);
   if (
     surfaces === undefined ||
+    layouts === undefined ||
     staticPrompt === undefined ||
     conditionalPrompt === undefined ||
     !modelCalls ||
@@ -448,8 +495,14 @@ function parseManifest(value: ControlValue): PluginManifest {
     runtimes,
     commands,
     tools,
+    ...(Object.hasOwn(fields, "loops") ? { loops } : {}),
+    ...(Object.hasOwn(fields, "providers") ? { providers } : {}),
     hooks,
-    ui: { portable: ui["portable"], surfaces },
+    ui: {
+      portable: ui["portable"],
+      surfaces,
+      ...(Object.hasOwn(ui, "layouts") ? { layouts } : {}),
+    },
     state: {
       schema: state["schema"],
       concurrentGenerationWrites: state["concurrentGenerationWrites"],

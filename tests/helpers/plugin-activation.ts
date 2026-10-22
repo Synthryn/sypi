@@ -40,12 +40,15 @@ export async function activatePluginFixture(
         ? [{ id: item.contributionId, name: item.name, description: item.description }]
         : [],
     ),
-    tools: [],
+    tools: descriptors.filter((item) => item.kind === "tool"),
+    loops: descriptors.filter((item) => item.kind === "loop"),
+    providers: descriptors.filter((item) => item.kind === "provider"),
     hooks: descriptors.flatMap((item) =>
       "phase" in item ? [{ event: item.phase, activation: "on-demand" }] : [],
     ),
     ui: {
       portable: true,
+      layouts: descriptors.filter((item) => item.kind === "layout"),
       surfaces: [
         ...new Set(
           descriptors.flatMap((item) =>

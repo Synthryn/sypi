@@ -1,4 +1,9 @@
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
+import {
+  isPluginHostSelections,
+  isPluginProviderChoice,
+  isPluginSlotSelections,
+} from "../../../protocol/src/plugin-customization-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
 
@@ -25,6 +30,7 @@ export type FieldSchema = (
   | { readonly kind: "array"; readonly item: FieldSchema }
   | { readonly kind: "collection"; readonly fields: Readonly<Record<string, FieldSchema>> }
   | { readonly kind: "namespaces" }
+  | { readonly kind: "customization"; readonly selection: "provider" | "layout" }
 ) & { readonly nullable?: boolean; readonly required?: boolean };
 export type SectionSchemas = Readonly<
   Record<ConfigurationSection, FieldSchema & { readonly kind: "object" | "namespaces" }>
@@ -339,8 +345,22 @@ function validate(
         throw new TypeError("invalid or duplicate selected Skill IDs");
       }
     }
-  } else if (schema.kind === "namespaces") copyJson(object(value));
-  else if (schema.kind === "array" || schema.kind === "collection") {
+  } else if (schema.kind === "namespaces") {
+    const namespaces = object(value);
+    copyJson(namespaces);
+    if (
+      Object.hasOwn(namespaces, "hostSelections") &&
+      !isPluginHostSelections(namespaces["hostSelections"])
+    )
+      throw new TypeError("invalid host-owned plugin selections");
+  } else if (schema.kind === "customization") {
+    if (
+      !(schema.selection === "provider"
+        ? isPluginProviderChoice(value)
+        : isPluginSlotSelections(value))
+    )
+      throw new TypeError(`invalid customization at ${path}`);
+  } else if (schema.kind === "array" || schema.kind === "collection") {
     if (!Array.isArray(value)) throw new TypeError(`expected array at ${path}`);
     const ids = new Set<string>();
     for (const [index, item] of value.entries()) {

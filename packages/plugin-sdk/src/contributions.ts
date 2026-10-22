@@ -46,3 +46,36 @@ export {
   encodeContributionSnapshot,
   decodeContributionSnapshot,
 } from "../../protocol/src/plugin-contribution-snapshot.ts";
+export type {
+  PluginSelector,
+  PluginLoopChoice,
+  PluginProviderChoice,
+  PluginLayoutSlot,
+  PluginSlotSelection,
+  PluginHostSelections,
+  ToolSchema,
+  ToolTarget,
+  PluginToolResult,
+  TurnMessage,
+  ToolOffer,
+  ModelOptions,
+  ModelOffer,
+  LoopInput,
+  LoopOutput,
+  PluginLoopDescriptor,
+  PluginModelDeclaration,
+  ProviderPrepareInput,
+  ProviderPrepareOutput,
+  ProviderCompleteInput,
+  ProviderCompleteOutput,
+} from "../../protocol/src/plugin-customization-contract.ts";
+export {
+  isToolSchema,
+  matchesToolSchema,
+  isPluginSelector,
+  isPluginLoopChoice,
+  isPluginProviderChoice,
+  isPluginHostSelections,
+  isPluginSlotSelections,
+} from "../../protocol/src/plugin-customization-contract.ts";
+export type { PluginManifest } from "../../protocol/src/schemas/plugin-manifest.ts";

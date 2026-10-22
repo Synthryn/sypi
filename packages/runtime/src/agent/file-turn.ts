@@ -38,14 +38,14 @@ import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   assertFileTurnIdentitySecretFree,
-  captureSelectedMcpTools,
-  filterCurrentMcpTools,
+  captureSelectedModelTools,
+  filterCurrentModelTools,
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
-  type SelectedMcpTool,
+  type SelectedModelTool,
   type FileTurnToolResult,
 } from "./file-turn-core.ts";
 
@@ -348,7 +348,7 @@ export function runAdmittedResponsesFileTurn(input: {
   readonly recordContributors?: RecordContributors;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
-  readonly mcpTools?: readonly SelectedMcpTool[];
+  readonly mcpTools?: readonly SelectedModelTool[];
 }): Promise<AdmittedResponsesFileTurnResult> {
   return runFileTurn(input, "bounded", 2);
 }
@@ -366,7 +366,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
-  readonly mcpTools?: readonly SelectedMcpTool[];
+  readonly mcpTools?: readonly SelectedModelTool[];
 }): Promise<AdmittedResponsesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
@@ -387,7 +387,7 @@ function runFileTurn(
     readonly onProgress?: (text: string) => void;
     readonly signal?: AbortSignal;
     readonly commandExecutor?: CommandToolExecutor;
-    readonly mcpTools?: readonly SelectedMcpTool[];
+    readonly mcpTools?: readonly SelectedModelTool[];
   },
   mode: FileTurnMode,
   maxModelRequests: number,
@@ -438,7 +438,7 @@ function runFileTurn(
     admitted.skillResources !== undefined,
     service,
   );
-  const mcpTools = captureSelectedMcpTools(
+  const mcpTools = captureSelectedModelTools(
     input.mcpTools,
     TOOL_DEFINITIONS.flatMap((tool) =>
       isObject(tool) && typeof tool["name"] === "string" ? [tool["name"]] : [],
@@ -527,7 +527,7 @@ async function executeTurn(
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
-  mcpTools: readonly SelectedMcpTool[],
+  mcpTools: readonly SelectedModelTool[],
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const nativeProvider =
@@ -583,7 +583,7 @@ async function executeTurn(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
-    let advertisedMcpTools: readonly SelectedMcpTool[];
+    let advertisedMcpTools: readonly SelectedModelTool[];
     try {
       const context = await captureProviderRequestContext({
         planning: true,
@@ -600,7 +600,7 @@ async function executeTurn(
         ...(selection.metaOptions === undefined ? {} : { metaOptions: selection.metaOptions }),
         model: selection.model,
       });
-      advertisedMcpTools = filterCurrentMcpTools(mcpTools);
+      advertisedMcpTools = filterCurrentModelTools(mcpTools);
       const toolDefinitions = freezeFileTurnValue([
         ...builtinDefinitions,
         ...advertisedMcpTools.map((tool) => {
@@ -890,7 +890,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
-  readonly advertisedMcpTools: readonly SelectedMcpTool[];
+  readonly advertisedMcpTools: readonly SelectedModelTool[];
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -932,7 +932,7 @@ async function requestRound(input: {
     };
     if (
       !hasCurrentSkillAuthority(input.admitted) ||
-      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+      filterCurrentModelTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
     ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");

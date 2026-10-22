@@ -241,7 +241,7 @@ it("composition references cannot cross owners and target withdrawal leaves iner
   const component: ContributionDescriptor = {
     kind: "component",
     contributionId: "component",
-    placement: { slot: "session-main", position: 0 },
+    placement: { slot: "main-replacement", position: 0 },
     requiredInteractions: ["text"],
     root: { kind: "text", nodeId: "text", text: "Current content" },
     fallback: { kind: "text", text: "Component unavailable" },
@@ -256,7 +256,7 @@ it("composition references cannot cross owners and target withdrawal leaves iner
   const layout: ContributionDescriptor = {
     kind: "layout",
     contributionId: "layout",
-    placement: { slot: "session-main", position: 1 },
+    placement: { slot: "main-replacement", position: 1 },
     style: { direction: "column", gap: 1 },
     components: [{ registrationId: target.registrationId, expectedRevision: target.revision }],
     fallback: { kind: "text", text: "Complete layout fallback" },
@@ -308,6 +308,9 @@ it("tool aliases bind an explicit selected identity rather than a colliding disp
     handler: { id: "handler-a", inputContract: "input-a", outputContract: "output-a" },
     inputSchemaRevision: "input-a",
     outputSchemaRevision: "output-a",
+    inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+    outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+    consent: { family: "plugin", capability: "tool.invoke" },
   };
   const a: ContributionRecord = {
     key: {

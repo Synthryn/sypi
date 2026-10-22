@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
 import type {
@@ -12,6 +13,17 @@ function manifestDeclares(
   manifest: GraphRevision["packages"][number]["review"]["manifest"],
   descriptor: ContributionDescriptor,
 ): boolean {
+  const reviewed =
+    descriptor.kind === "tool"
+      ? manifest.tools
+      : descriptor.kind === "loop"
+        ? manifest.loops
+        : descriptor.kind === "provider"
+          ? manifest.providers
+          : descriptor.kind === "layout"
+            ? manifest.ui.layouts
+            : undefined;
+  if (reviewed) return reviewed.some((item) => isDeepStrictEqual(item, descriptor));
   if (descriptor.kind === "command")
     return manifest.commands.some(
       (command) =>
@@ -103,11 +115,13 @@ export class PluginGenerationRegistry {
     if (!manifest || !descriptors.every((descriptor) => manifestDeclares(manifest, descriptor)))
       throw new Error("contribution exceeds reviewed manifest");
     const handlers = descriptors.flatMap((descriptor) =>
-      "handler" in descriptor
-        ? [descriptor.handler]
-        : "actionHandler" in descriptor && descriptor.actionHandler
-          ? [descriptor.actionHandler]
-          : [],
+      descriptor.kind === "provider"
+        ? [descriptor.prepare, descriptor.complete]
+        : "handler" in descriptor
+          ? [descriptor.handler]
+          : "actionHandler" in descriptor && descriptor.actionHandler
+            ? [descriptor.actionHandler]
+            : [],
     );
     const candidate = { ...binding, handlers };
     const previous = prepared.bindings;

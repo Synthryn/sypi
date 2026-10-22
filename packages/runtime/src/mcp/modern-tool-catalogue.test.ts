@@ -12,7 +12,7 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import {
   captureSelectedMcpTools,
   executeFileToolBatch,
-  filterCurrentMcpTools,
+  filterCurrentModelTools,
   prepareFileToolBatch,
 } from "../agent/file-turn-core.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
@@ -407,7 +407,7 @@ it.each([false, true])(
         [],
         [],
       );
-      expect(filterCurrentMcpTools(selected)).toHaveLength(1);
+      expect(filterCurrentModelTools(selected)).toHaveLength(1);
       const batch = prepareFileToolBatch(
         [
           {
@@ -447,7 +447,7 @@ it.each([false, true])(
               ],
             },
       );
-      expect(filterCurrentMcpTools(selected)).toEqual(lateRevocation ? [] : selected);
+      expect(filterCurrentModelTools(selected)).toEqual(lateRevocation ? [] : selected);
       const receipt = await journal.readSubmission(admitted.admission.scope);
       expect(receipt?.effects).toEqual(
         expect.arrayContaining([
@@ -513,7 +513,7 @@ it.each([false, true])(
       expect(privateResult).toEqual({ status: "reconcile", toolResults: [] });
       expect(f.posts).toHaveLength(4);
       f.revoke();
-      expect(filterCurrentMcpTools(selected)).toEqual([]);
+      expect(filterCurrentModelTools(selected)).toEqual([]);
     } finally {
       await journal.close();
       rmSync(temporary, { recursive: true, force: true });

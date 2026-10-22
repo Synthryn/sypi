@@ -34,15 +34,15 @@ import {
 } from "../context/request-context.ts";
 import {
   assertFileTurnIdentitySecretFree,
-  captureSelectedMcpTools,
-  filterCurrentMcpTools,
+  captureSelectedModelTools,
+  filterCurrentModelTools,
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
   type FileTurnToolResult,
-  type SelectedMcpTool,
+  type SelectedModelTool,
 } from "./file-turn-core.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -280,7 +280,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly onProgress?: (text: string) => void;
   readonly signal?: AbortSignal;
   readonly commandExecutor?: CommandToolExecutor;
-  readonly mcpTools?: readonly SelectedMcpTool[];
+  readonly mcpTools?: readonly SelectedModelTool[];
 }): Promise<AdmittedMessagesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -312,7 +312,7 @@ export function runAdmittedMessagesFileLoop(input: {
     allowCommand,
     admitted.skillResources !== undefined,
   );
-  const mcpTools = captureSelectedMcpTools(
+  const mcpTools = captureSelectedModelTools(
     input.mcpTools,
     [
       "search",
@@ -398,7 +398,7 @@ async function executeMessagesFileLoop(
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
-  mcpTools: readonly SelectedMcpTool[],
+  mcpTools: readonly SelectedModelTool[],
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -442,7 +442,7 @@ async function executeMessagesFileLoop(
     let body: ControlObject;
     let intent: ControlObject;
     let contributors: readonly RequestContributor[];
-    let advertisedMcpTools: readonly SelectedMcpTool[];
+    let advertisedMcpTools: readonly SelectedModelTool[];
     try {
       const context = await captureProviderRequestContext({
         planning: true,
@@ -453,7 +453,7 @@ async function executeMessagesFileLoop(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });
-      advertisedMcpTools = filterCurrentMcpTools(mcpTools).filter(
+      advertisedMcpTools = filterCurrentModelTools(mcpTools).filter(
         (tool) =>
           tool.authorizeInvocation !== undefined &&
           tool.execution.profileId === admitted.execution.profileId &&
@@ -731,7 +731,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly intent: ControlObject;
   readonly contributors: readonly RequestContributor[];
-  readonly advertisedMcpTools: readonly SelectedMcpTool[];
+  readonly advertisedMcpTools: readonly SelectedModelTool[];
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -773,7 +773,7 @@ async function requestRound(input: {
     };
     if (
       !hasCurrentSkillAuthority(input.admitted) ||
-      filterCurrentMcpTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
+      filterCurrentModelTools(input.advertisedMcpTools).length !== input.advertisedMcpTools.length
     ) {
       try {
         const receipt = await input.journal.recordResult(input.scope, input.requestId, "cancelled");

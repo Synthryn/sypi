@@ -51,9 +51,10 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
       [manifest.tools, toolNames],
     ] as const) {
       for (const contribution of contributions) {
-        const owners = names.get(contribution.name);
+        const name = "name" in contribution ? contribution.name : contribution.contributionId;
+        const owners = names.get(name);
         if (owners) owners.push(owner);
-        else names.set(contribution.name, [owner]);
+        else names.set(name, [owner]);
       }
     }
     const projected = impact.plugins.find(
@@ -75,8 +76,11 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
       `Dependencies: ${manifest.dependencies.map((dependency) => `${dependency.origin}/${dependency.id}@${dependency.version} (${dependency.digest})`).join(", ") || "none"}`,
       `User commands (${manifest.commands.length}): ${manifest.commands.map((command) => `${command.id} /${command.name}: ${command.description}`).join("; ") || "none"}`,
       `Qualified command IDs: ${projected?.commandIds.join(", ") || "none"}`,
-      `Model tools (${manifest.tools.length}): ${manifest.tools.map((tool) => `${tool.id} ${tool.name}: ${tool.description}`).join("; ") || "none"}`,
+      `Model tools (${manifest.tools.length}): ${manifest.tools.map((tool) => `${tool.contributionId}: ${tool.description}; input ${JSON.stringify(tool.inputSchema)}; output ${JSON.stringify(tool.outputSchema)}; consent plugin/tool.invoke`).join("; ") || "none"}`,
       `Hooks: ${manifest.hooks.map((hook) => `${hook.event} when ${hook.activation}`).join("; ") || "none"}`,
+      `Loops: ${manifest.loops?.map((loop) => `${loop.contributionId}: ${loop.label}`).join("; ") || "none"}`,
+      `Provider adapters: ${manifest.providers?.map((provider) => `${provider.contributionId}: ${provider.family} (${provider.adapterContract})`).join("; ") || "none"}`,
+      `Layouts: ${manifest.ui.layouts?.map((layout) => `${layout.contributionId}: ${layout.placement.slot}`).join("; ") || "none"}`,
       `Execution: ${manifest.entry.kind === "process" ? JSON.stringify([manifest.entry.command, ...manifest.entry.args]) : "declarative only"}`,
       `Runtimes: ${manifest.runtimes.map((runtime) => `${runtime.kind} ${runtime.range}, managed ${runtime.managed}`).join("; ") || "none"}`,
       `Requested permissions (not grants): ${review?.permissions.mode === "inherit-profile" ? "inherits profile permissions" : manifest.requestedCapabilities.join(", ") || "none"}`,

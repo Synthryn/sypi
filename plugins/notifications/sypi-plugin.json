@@ -19,13 +19,15 @@
     }
   ],
   "tools": [],
+  "loops": [],
+  "providers": [],
   "hooks": [
     { "event": "run.settled", "activation": "on-demand" },
     { "event": "approval.waiting", "activation": "on-demand" },
     { "event": "approval.resolved", "activation": "on-demand" },
     { "event": "run.blocked", "activation": "on-demand" }
   ],
-  "ui": { "portable": true, "surfaces": ["session-panel"] },
+  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
   "requestedCapabilities": ["desktop.submit", "presentation.publish", "state.read", "state.write"],
   "impact": {

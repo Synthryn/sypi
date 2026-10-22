@@ -1,6 +1,8 @@
 import { createContextControl } from "./context-control.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
+import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
+import { resolvePluginCustomization } from "../profiles/customization.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
@@ -341,7 +343,11 @@ export interface PrivateRuntimeApplicationOptions {
   /** Trusted, process-local Skill selection supplied by the headless CLI only. */
   readonly selectedSkillIds?: readonly string[];
   readonly commandPolicy?: RuntimeCommandPolicy;
-  readonly selectMcpTools?: Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"];
+  readonly selectMcpTools?: (
+    context: Parameters<
+      NonNullable<Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"]>
+    >[0],
+  ) => readonly SelectedMcpTool[];
   readonly pluginManagement?: PrivatePluginManagement;
   readonly pluginRoute?: {
     readonly dispatcher: PluginCommandDispatcher;
@@ -941,6 +947,7 @@ const schemas: SectionSchemas = {
     fields: {
       credentialReference: { kind: "string", binding: "credential" },
       modelReference: { kind: "string", binding: "model" },
+      providerChoice: { kind: "customization", selection: "provider" },
     },
   },
   appearance: {
@@ -948,6 +955,7 @@ const schemas: SectionSchemas = {
     fields: {
       theme: { kind: "string", required: true },
       ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+      hostLayout: { kind: "customization", selection: "layout" },
     },
   },
   permissionRequests: { kind: "object", fields: {} },
@@ -1042,7 +1050,17 @@ function providerBindingFor(
   const modelReference = references["modelReference"];
   if (typeof credentialReference !== "string" || typeof modelReference !== "string")
     return undefined;
-  return providerBindingForReferences(credentialReference, modelReference, providers);
+  const selected = providerBindingForReferences(credentialReference, modelReference, providers);
+  const choice = references["providerChoice"];
+  if (choice !== undefined) {
+    if (
+      !isRecord(choice) ||
+      choice["kind"] !== "core" ||
+      choice["bindingId"] !== providerBindingIdentity(selected)
+    )
+      return undefined;
+  }
+  return selected;
 }
 
 function providerBindingForReferences(
@@ -2052,6 +2070,10 @@ export async function startPrivateRuntimeApplication(
                 permissions: (profile) => managedPlugins.permissions(profile.profileId),
               },
             };
+            managedPlugins.dispatcher.bindToolConsent(
+              grantService.enforcement,
+              requestPluginConsent,
+            );
             portable ??= new AttachmentContributions(
               managedPlugins.dispatcher,
               managedPlugins.contributions.presentation,
@@ -2697,6 +2719,7 @@ export async function startPrivateRuntimeApplication(
     originalsDirectory: join(stateDirectory, "originals"),
     retentionDays: () => originalRetentionSettings(retentionSettingsPath).retentionDays,
   });
+  options.pluginRoute?.dispatcher.bindToolConsent(grantService.enforcement, requestPluginConsent);
   const approvalChannels = new Map<
     string,
     { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
@@ -3024,6 +3047,17 @@ export async function startPrivateRuntimeApplication(
     grants: grantService.enforcement,
     commandPolicyConfigured: options.commandPolicy !== undefined,
     generations: () => options.pluginRoute?.dispatcher.generations,
+    captureCustomization: (snapshot) => {
+      const resolved = resolvePluginCustomization(
+        snapshot.profile,
+        options.pluginRoute?.dispatcher
+          .discover(snapshot.profile.profileId)
+          .filter((record) => record.descriptor.kind === "tool") ?? [],
+      );
+      if (resolved.provider && !providerBindingFor(snapshot.profile, providers))
+        throw new TypeError("selected provider binding is unavailable; request was not admitted");
+      return resolved;
+    },
     checkResumeBindings: async (snapshot) =>
       providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
@@ -3049,7 +3083,7 @@ export async function startPrivateRuntimeApplication(
     connectionId: string,
     sendFrame: (frame: Uint8Array) => boolean,
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
-    mcpTools?: readonly SelectedMcpTool[],
+    mcpTools?: readonly SelectedModelTool[],
   ): Promise<void> {
     if (generatedConversationProfiles.has(current.execution.profileId))
       registerPrivateConversationOrigin(admitted, {
@@ -3183,13 +3217,25 @@ export async function startPrivateRuntimeApplication(
     });
     let outcome: ClientTurnDisplayResult | undefined;
     let capturedText: string | undefined;
+    const warningPrefix = (admitted.customization?.warnings ?? [])
+      .map((warning) => `[SyPi warning] ${warning}\n`)
+      .join("");
+    if (warningPrefix)
+      notify(sendFrame, "runtime.session.progress", {
+        identity: admitted.admission.scope.identity,
+        submissionId: admitted.admission.scope.submissionId,
+        profileId: admitted.execution.profileId,
+        execution: actualExecution,
+        text: warningPrefix,
+      });
     const peerOptions = {
       ...(mcpTools === undefined
         ? {}
         : {
-            selectMcpTools: () =>
-              consentMcpTools(
-                mcpTools,
+            selectMcpTools: () => [
+              ...mcpTools.filter((tool) => "plugin" in tool),
+              ...consentMcpTools(
+                mcpTools.filter((tool): tool is SelectedMcpTool => !("plugin" in tool)),
                 {
                   execution: actualExecution,
                   scope: admitted.admission.scope,
@@ -3236,6 +3282,7 @@ export async function startPrivateRuntimeApplication(
                 },
                 admitted.grantAuthority,
               ),
+            ],
           }),
       recordContributors: (observation: ContributorObservation) => {
         contributorReceipts?.record(observation);
@@ -3250,13 +3297,13 @@ export async function startPrivateRuntimeApplication(
         return true;
       },
       publishProgress: (progress: ClientTurnProgress) => {
-        capturedText = progress.text;
+        capturedText = warningPrefix + progress.text;
         return notify(sendFrame, "runtime.session.progress", {
           identity: progress.identity,
           submissionId: progress.submissionId,
           profileId: progress.profileId,
           execution: progress.actualExecution,
-          text: progress.text,
+          text: warningPrefix + progress.text,
         });
       },
       publishUsage: (usage: ClientTurnUsage) =>
@@ -3305,7 +3352,7 @@ export async function startPrivateRuntimeApplication(
         : (result?.status ?? "reconciliation-required");
     const text =
       result?.status === "completed"
-        ? result.text
+        ? warningPrefix + result.text
         : stopped
           ? (capturedText ?? "")
           : interrupted
@@ -6282,6 +6329,32 @@ export async function startPrivateRuntimeApplication(
                         [],
                         [],
                       );
+                const route = options.pluginRoute;
+                const pluginTools =
+                  route && admitted.customization
+                    ? selectPluginTools({
+                        dispatcher: route.dispatcher,
+                        selectors: admitted.customization.tools,
+                        bindings: admitted.customization.bindings,
+                        scope: {
+                          ...admitted.admission.scope.identity,
+                          ...admitted.execution,
+                          operationId: admitted.admission.scope.submissionId,
+                        },
+                        owner: {
+                          identity: admitted.admission.scope.identity,
+                          profileId: admitted.execution.profileId,
+                          configRevision: admitted.execution.configRevision,
+                          submissionId: admitted.admission.scope.submissionId,
+                          clientId: admitted.admission.scope.clientId,
+                          admittedConfig: controlValue(
+                            admitted.admission.profile,
+                          ) as PluginHostJson,
+                          permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                        },
+                      })
+                    : [];
+                const capturedTools = [...(capturedMcpTools ?? []), ...pluginTools];
                 queue.set(key, {
                   receipt,
                   ...(admitted.admission.generationLease
@@ -6294,7 +6367,7 @@ export async function startPrivateRuntimeApplication(
                       connectionId,
                       fanout,
                       approvalSettingsForRequest,
-                      capturedMcpTools,
+                      capturedTools,
                     ),
                 });
                 untransferredLease = undefined;

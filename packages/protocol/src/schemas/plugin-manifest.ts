@@ -1,4 +1,5 @@
-/** Private declarative metadata; this is not a stabilized public plugin contract. */
+import type { ContributionDescriptor } from "../plugin-contribution-contract.ts";
+/** Reviewed declarative package contract. Executable contributions bind exact descriptors. */
 export interface PluginManifestIdentity {
   readonly origin: string;
   readonly id: string;
@@ -41,9 +42,15 @@ export interface PluginManifest {
   readonly entry: PluginManifestEntry;
   readonly runtimes: readonly PluginManifestRuntime[];
   readonly commands: readonly PluginManifestCommand[];
-  readonly tools: readonly PluginManifestCommand[];
+  readonly tools: readonly Extract<ContributionDescriptor, { kind: "tool" }>[];
+  readonly loops?: readonly Extract<ContributionDescriptor, { kind: "loop" }>[];
+  readonly providers?: readonly Extract<ContributionDescriptor, { kind: "provider" }>[];
   readonly hooks: readonly PluginManifestHook[];
-  readonly ui: { readonly portable: boolean; readonly surfaces: readonly string[] };
+  readonly ui: {
+    readonly portable: boolean;
+    readonly surfaces: readonly string[];
+    readonly layouts?: readonly Extract<ContributionDescriptor, { kind: "layout" }>[];
+  };
   readonly state: { readonly schema: number; readonly concurrentGenerationWrites: boolean };
   readonly requestedCapabilities: readonly string[];
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */

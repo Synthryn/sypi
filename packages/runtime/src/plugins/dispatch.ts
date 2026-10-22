@@ -1,3 +1,4 @@
+import { matchesToolSchema } from "../../../protocol/src/plugin-customization-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type {
@@ -12,6 +13,7 @@ import type {
   PluginHostJson,
   PluginHostScope,
   PluginHostInstance,
+  PluginHostEffectSpec,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
@@ -24,6 +26,7 @@ import {
   type EffectBackend,
   type EffectCapability,
   type EffectOccurrenceInput,
+  type EffectBackendContext,
 } from "./effects.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import type { NetworkCredentialResolver } from "./backends/network.ts";
@@ -45,6 +48,13 @@ export interface PluginConsentTarget extends ApprovalConsentTarget {
   };
 }
 
+interface ToolConsentEffect {
+  readonly kind: "tool.invoke";
+  readonly toolId: string;
+  readonly revision: string;
+  readonly description: string;
+  readonly arguments: PluginHostJson;
+}
 /** Selectors describe future authority; the binding also fixes the exact single-use effect. */
 export function pluginConsentPreparation(
   grants: GrantEnforcement,
@@ -53,14 +63,18 @@ export function pluginConsentPreparation(
     context: Parameters<NonNullable<EffectAuthority["prepare"]>>[1],
   ) => Promise<boolean>,
   networkDestination?: (id: string, revision: string) => string,
-): NonNullable<EffectAuthority["prepare"]> {
+): (
+  effect: PluginHostEffectSpec | ToolConsentEffect,
+  context: EffectBackendContext,
+  epoch: number,
+) => Promise<{ epoch: number; current(): boolean }> {
   return async (effect, context, epoch) => {
     const { occurrence } = context;
     const profileId = occurrence.instance.profileId;
     const snapshot = await grants.capture(profileId);
     if (snapshot.epoch !== epoch || context.signal.aborted)
       throw new EffectRefusal("not-authorized");
-    if (occurrence.permissionMode === "declared")
+    if (occurrence.permissionMode === "declared" && effect.kind !== "tool.invoke")
       return { epoch, current: () => grants.current(profileId, snapshot) };
     const execution = {
       profileId,
@@ -76,18 +90,22 @@ export function pluginConsentPreparation(
       capability: effect.kind === "state.compare-exchange" ? "state.write" : effect.kind,
       namespace: occurrence.instance.stateNamespace,
       targetId:
-        "key" in effect
-          ? effect.key
-          : effect.kind === "presentation.publish"
-            ? effect.registrationId
-            : effect.kind,
+        effect.kind === "tool.invoke"
+          ? effect.toolId
+          : "key" in effect
+            ? effect.key
+            : effect.kind === "presentation.publish"
+              ? effect.registrationId
+              : effect.kind,
       destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
       revision:
-        effect.kind === "network.request"
-          ? `${effect.destinationRevision}:${effect.method}`
-          : effect.kind === "presentation.publish"
-            ? effect.expectedRevision
-            : occurrence.instance.package.digest,
+        effect.kind === "tool.invoke"
+          ? effect.revision
+          : effect.kind === "network.request"
+            ? `${effect.destinationRevision}:${effect.method}`
+            : effect.kind === "presentation.publish"
+              ? effect.expectedRevision
+              : occurrence.instance.package.digest,
     };
     let claim = grants.match(profileId, snapshot, selector);
     if (!claim) {
@@ -164,6 +182,18 @@ export interface CommandDispatch {
 export class PluginCommandDispatcher {
   private readonly hosts = new Map<string, BoundHost>();
   private readonly submissions = new Set<string>();
+  private toolConsent:
+    | {
+        grants: GrantEnforcement;
+        request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>;
+      }
+    | undefined;
+  bindToolConsent(
+    grants: GrantEnforcement,
+    request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>,
+  ): void {
+    this.toolConsent = { grants, request };
+  }
   private readonly operations = new Map<
     string,
     { owner: CommandOwner; scope: PluginHostScope; registryLease: string }
@@ -286,6 +316,127 @@ export class PluginCommandDispatcher {
       throw error;
     }
     return { status: "admitted", operationId, invocationId, completed };
+  }
+  async invokeTool(
+    reference: ContributionReference,
+    input: PluginHostJson,
+    ownerInput: CommandOwner,
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<PluginInvocationResult> {
+    const owner = structuredClone(ownerInput);
+    const record = this.discover(owner.profileId).find(
+      (item) =>
+        item.registrationId === reference.registrationId &&
+        item.revision === reference.expectedRevision,
+    );
+    const consent = this.toolConsent;
+    if (!record || record.descriptor.kind !== "tool" || !consent)
+      throw new EffectRefusal("not-authorized");
+    const descriptor = record.descriptor;
+    const args = structuredClone(input);
+    if (!matchesToolSchema(descriptor.inputSchema, args))
+      throw new EffectRefusal("undeclared-contribution");
+    const binding = [...this.hosts.values()].find(
+      (candidate) =>
+        candidate.instance.profileId === owner.profileId &&
+        candidate.instance.runtimeId === owner.identity.runtimeId &&
+        this.registry.ownedBy(record.registrationId, candidate.instance.instanceId) &&
+        candidate.eligible(record),
+    );
+    if (!binding) throw new EffectRefusal("not-authorized");
+    const operationId = randomUUID();
+    const invocationId = randomUUID();
+    const lease = this.generations.acquire(record.key.generation, "invocation", operationId);
+    const scope: PluginHostScope = {
+      ...owner.identity,
+      profileId: owner.profileId,
+      configRevision: owner.configRevision,
+      generation: record.key.generation,
+      runId,
+      operationId,
+    };
+    const controller = new AbortController();
+    let dispatched = false;
+    let settled = false;
+    const abort = () => {
+      controller.abort();
+      if (dispatched && !settled) binding.host.cancel(invocationId, scope);
+    };
+    const timer = setTimeout(abort, 30000);
+    timer.unref();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) controller.abort();
+    const current = () => {
+      if (
+        controller.signal.aborted ||
+        !this.discover(owner.profileId).some(
+          (item) =>
+            item.registrationId === record.registrationId && item.revision === record.revision,
+        )
+      )
+        throw new EffectRefusal("not-authorized");
+    };
+    const occurrence: EffectOccurrenceInput = {
+      instance: binding.instance,
+      identity: owner.identity,
+      configRevision: owner.configRevision,
+      operationId,
+      runId,
+      purpose: "invocation",
+      permissionMode: "inherit-profile",
+      requestedCapabilities: [],
+      permissionCeiling: owner.permissionCeiling,
+      deadline: performance.now() + 30000,
+      admittedConfig: owner.admittedConfig,
+      registryLease: lease.id,
+    };
+    try {
+      const snapshot = await consent.grants.capture(owner.profileId);
+      const claim = await pluginConsentPreparation(consent.grants, consent.request)(
+        {
+          kind: "tool.invoke",
+          toolId: descriptor.contributionId,
+          revision: createHash("sha256")
+            .update(JSON.stringify([record.package.digest, descriptor]))
+            .digest("hex"),
+          description: descriptor.description,
+          arguments: args,
+        },
+        {
+          occurrence,
+          occurrenceId: invocationId,
+          actionId: operationId,
+          actionRevision: record.revision,
+          signal: controller.signal,
+          deadline: occurrence.deadline,
+          assertCurrent: current,
+        },
+        snapshot.epoch,
+      );
+      current();
+      if (!claim.current()) throw new EffectRefusal("not-authorized");
+      this.operations.set(operationId, { owner, scope, registryLease: lease.id });
+      dispatched = true;
+      const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
+      settled = true;
+      current();
+      if (!claim.current()) throw new EffectRefusal("not-authorized");
+      if (
+        result.status === "completed" &&
+        !matchesToolSchema(descriptor.outputSchema, result.output)
+      )
+        return { status: "failed" };
+      return result;
+    } catch (error) {
+      if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      this.operations.delete(operationId);
+      lease.release();
+    }
   }
   async viewAction(presentation: PresentationDelivery, action: PublicParams<"client.view.action">) {
     const { occurrence } = presentation;

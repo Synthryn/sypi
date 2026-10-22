@@ -35,3 +35,9 @@ export {
   PluginHostFramer,
   negotiatePluginHost,
 } from "../../protocol/src/plugin-host-contract.ts";
+export type {
+  PluginTurnMethodMap,
+  PluginTurnEffectSpec,
+  PluginTurnEffectValue,
+  PluginCustomizationHandlerMap,
+} from "../../protocol/src/plugin-customization-contract.ts";

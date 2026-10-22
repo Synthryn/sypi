@@ -1,3 +1,4 @@
+import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
 import {
@@ -20,6 +21,7 @@ import {
   type ManagedFileToolResult,
 } from "../tools/managed-files.ts";
 import type { OwnedCommandCleanup } from "../commands/process-runner.ts";
+export type { SelectedModelTool } from "../plugins/tools.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
@@ -100,20 +102,59 @@ export function captureSelectedMcpTools(
   return Object.freeze(tools);
 }
 
-export function filterCurrentMcpTools(
-  tools: readonly SelectedMcpTool[],
-): readonly SelectedMcpTool[] {
-  return tools.filter((tool) => tool.catalogue.entries?.includes(tool.entry));
+export function captureSelectedModelTools(
+  input: readonly SelectedModelTool[] | undefined,
+  reservedNames: readonly string[],
+  knownCredentials: readonly string[],
+): readonly SelectedModelTool[] {
+  const selectedMcp = captureSelectedMcpTools(
+    input?.filter((tool): tool is SelectedMcpTool => !("plugin" in tool)),
+    reservedNames,
+    knownCredentials,
+  );
+  const names = new Set([...reservedNames, ...selectedMcp.map((tool) => tool.alias)]);
+  const selectedPlugins = (input ?? [])
+    .filter((tool): tool is SelectedPluginTool => "plugin" in tool)
+    .map((tool) => {
+      if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(tool.alias) || names.has(tool.alias))
+        throw new TypeError("plugin tool alias is invalid or duplicated");
+      names.add(tool.alias);
+      if (
+        knownCredentials.some((credential) =>
+          mcpValueReflectsCredential(tool.entry.descriptor, credential),
+        )
+      )
+        throw new TypeError("plugin tool declaration contains a selected credential");
+      return Object.freeze({ ...tool, execution: Object.freeze({ ...tool.execution }) });
+    });
+  return Object.freeze([...selectedMcp, ...selectedPlugins]);
+}
+
+export function filterCurrentModelTools(
+  tools: readonly SelectedModelTool[],
+): readonly SelectedModelTool[] {
+  return tools.filter((tool) => tool.catalogue.entries?.some((entry) => entry === tool.entry));
 }
 
 export type McpToolResult =
   | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
   | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
   | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
+export type PluginModelToolResult =
+  | {
+      readonly status: "completed";
+      readonly operation: "plugin-tool";
+      readonly value: ControlValue;
+    }
+  | { readonly status: "denied"; readonly reason: "policy" | "stopped" };
 
 export interface FileTurnToolResult {
   readonly callId: string;
-  readonly result: ManagedFileToolResult | CommandToolResult | McpToolResult;
+  readonly result:
+    | ManagedFileToolResult
+    | CommandToolResult
+    | McpToolResult
+    | PluginModelToolResult;
 }
 
 export interface CommandToolCall {
@@ -267,7 +308,7 @@ export type FileToolCall =
   | {
       readonly kind: "mcp-tool";
       readonly callId: string;
-      readonly binding: SelectedMcpTool;
+      readonly binding: SelectedModelTool;
       readonly arguments: ControlObject;
     }
   | {
@@ -396,7 +437,7 @@ export function prepareFileToolBatch(
   allowWrite = false,
   allowCommand = false,
   allowSkillResources = false,
-  mcpTools: readonly SelectedMcpTool[] = [],
+  mcpTools: readonly SelectedModelTool[] = [],
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -674,12 +715,64 @@ export async function executeFileToolBatch(
       }
       return { status: "stopped", toolResults: Object.freeze(toolResults) };
     }
-    let toolResult: ManagedFileToolResult | CommandToolResult | McpToolResult;
+    let toolResult:
+      | ManagedFileToolResult
+      | CommandToolResult
+      | McpToolResult
+      | PluginModelToolResult;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
         const execution = admitted.execution;
         const authorizeInvocation = binding.authorizeInvocation;
+        if ("plugin" in binding) {
+          if (
+            !journal ||
+            !binding.authorizeInvocation() ||
+            binding.execution.profileId !== execution.profileId ||
+            binding.execution.runId !== execution.runId ||
+            binding.execution.generation !== execution.generation ||
+            binding.execution.configRevision !== execution.configRevision
+          ) {
+            toolResults.push({
+              callId: call.callId,
+              result: { status: "denied", reason: "policy" },
+            });
+            continue;
+          }
+          const scope = admitted.admission.scope;
+          const intent = await journal.recordIntent(scope, call.callId, {
+            kind: "plugin-tool",
+            alias: binding.alias,
+            binding: binding.plugin as unknown as ControlValue,
+            execution: { ...execution },
+            arguments: call.arguments,
+          });
+          if (!intent.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const invocation = await binding.invoke(call.arguments, signal);
+          if (invocation.status === "unknown")
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const settled = await journal.recordResult(
+            scope,
+            call.callId,
+            invocation.status === "completed" ? "completed" : "cancelled",
+          );
+          if (!settled.created || !binding.authorizeInvocation())
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          toolResults.push({
+            callId: call.callId,
+            result:
+              invocation.status === "completed"
+                ? {
+                    status: "completed",
+                    operation: "plugin-tool",
+                    value: invocation.output ?? null,
+                  }
+                : { status: "denied", reason: "policy" },
+          });
+          continue;
+        }
         if (
           !journal ||
           !authorizeInvocation ||
