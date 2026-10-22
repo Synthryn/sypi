@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { jsx } from "sytui/jsx-runtime";
+import { Button, Stack } from "sytui/ui";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -18,6 +20,8 @@ import type {
   McpSettingsMutation,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { createMcpSettingsEditor, type McpEditorIdentity } from "./settings-editor.tsx";
+
+const invokerId = "mcp-settings-opener";
 
 function assertPaintedControl(
   renderer: ReturnType<typeof testRender>,
@@ -91,10 +95,22 @@ function requiredAction(
 
 function renderEditor(editor: ReturnType<typeof createMcpSettingsEditor>) {
   try {
-    return testRender(editor.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: editor.actions,
-    });
+    return testRender(
+      {
+        ...editor.source,
+        render: (state, context) =>
+          jsx(Stack, {
+            children: [
+              jsx(Button, { id: invokerId, label: "Open MCP settings", commandId: "test.open" }),
+              editor.source.render(state, context),
+            ],
+          }),
+      },
+      {
+        viewport: { columns: 80, rows: 24 },
+        actions: editor.actions,
+      },
+    );
   } catch (error) {
     editor.dispose();
     throw error;
@@ -179,6 +195,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
     let pendingMutation: Promise<McpSettingsMutation> | undefined;
     let closed = 0;
     const editor = createMcpSettingsEditor({
+      invokerId,
       peer: {
         getMcpSettings: async (id) => {
           reads++;
@@ -505,6 +522,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       disposeEditor(renderer, editor);
     }
     const escapeEditor = createMcpSettingsEditor({
+      invokerId,
       peer,
       getIdentity: () => ({ ...identity, connected: false }),
       onClose: () => {
@@ -543,6 +561,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       releaseDisposed = resolve;
     });
     const disposedEditor = createMcpSettingsEditor({
+      invokerId,
       peer: {
         getMcpSettings: async () => disposedRead,
         setMcpSettings: peer.setMcpSettings.bind(peer),
