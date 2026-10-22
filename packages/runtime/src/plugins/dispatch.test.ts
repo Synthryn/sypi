@@ -288,7 +288,7 @@ it.each(["historyId", "sessionId"] as const)(
       admittedConfig: {},
       registryLease: "lease",
     });
-    const publish = async (target: typeof identity) => {
+    const publish = async (target: typeof identity, expectedRevision = record.revision) => {
       const admitted = ledger.admit({
         instanceId: instance.instanceId,
         occurrenceId,
@@ -296,7 +296,7 @@ it.each(["historyId", "sessionId"] as const)(
         effect: {
           kind: "presentation.publish",
           registrationId: record.registrationId,
-          expectedRevision: record.revision,
+          expectedRevision,
           delivery: {
             kind: "notification",
             target: { identity: target, operationId: "operation" },
@@ -326,7 +326,28 @@ it.each(["historyId", "sessionId"] as const)(
       reason: "stale-scope",
     });
     expect(backend.snapshot()).toEqual([]);
-    expect(await publish(identity)).toMatchObject({ status: "completed", effects: "known" });
+    const first = await publish(identity);
+    expect(first).toMatchObject({
+      status: "completed",
+      effects: "known",
+      value: { status: "accepted", revision: expect.any(String), deliveryId: expect.any(String) },
+    });
+    const value = first.value;
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      typeof value["revision"] !== "string"
+    )
+      throw new Error("missing issued view revision");
+    const second = await publish(identity, value["revision"]);
+    expect(second).toMatchObject({ status: "completed", effects: "known" });
+    expect(second.value).not.toEqual(first.value);
+    expect(await publish(identity, value["revision"])).toMatchObject({
+      status: "refused",
+      reason: "revision-conflict",
+      effects: "none",
+    });
     expect(backend.snapshot()).toHaveLength(1);
   },
 );
