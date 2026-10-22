@@ -396,7 +396,7 @@ it("application publishes committed scoped run message and model events without 
     expect(JSON.stringify(captures)).not.toContain("private-credential");
     expect(generations.drainStatus("application-generation").drained).toBe(true);
   } finally {
-    client?.close();
+    await client?.close();
     await application.close();
     observation.mockRestore();
     rmSync(root, { recursive: true, force: true });
