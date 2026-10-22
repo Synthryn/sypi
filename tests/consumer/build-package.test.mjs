@@ -1274,9 +1274,9 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         `owned client processes remain; preserving ${scratch}`,
       );
       const loadedReactPackages = existsSync(moduleLog)
-        ? [
-            ...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse)),
-          ].toSorted()
+        ? [...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse))].toSorted(
+            (left, right) => left.localeCompare(right),
+          )
         : [];
       assert.deepEqual(
         loadedReactPackages,
