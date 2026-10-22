@@ -1912,6 +1912,27 @@ export async function startPrivateRuntimeApplication(
     });
     publishPluginEvents();
   }
+  function trackSessionAttachment(
+    connectionId: string,
+    sessionId: string,
+    outgoing: Uint8Array,
+  ): Uint8Array {
+    const encoded = parseRpcEnvelope(outgoing);
+    if (encoded.kind !== "response" || !("result" in encoded)) return outgoing;
+    let attached = pluginAttachments.get(connectionId);
+    if (!attached) pluginAttachments.set(connectionId, (attached = new Set()));
+    // A returned session replaces this connection's view, not another connection's attachment.
+    for (const previous of attached) {
+      if (previous === sessionId) continue;
+      attached.delete(previous);
+      sessionPluginEvent(previous, "session.detached");
+    }
+    if (!attached.has(sessionId)) {
+      attached.add(sessionId);
+      sessionPluginEvent(sessionId, "session.attached");
+    }
+    return outgoing;
+  }
   function rememberSession(profileId: string, current: SessionContext): void {
     sessions.set(profileId, current);
     if (!pluginSessions.has(current.identity.sessionId)) {
@@ -3517,19 +3538,9 @@ export async function startPrivateRuntimeApplication(
             savedNoticeChannels.has(connectionId)
           )
             savedSubscribers.add(connectionId);
-          if (
-            call.method === "client.runtime.open" &&
-            encoded.kind === "response" &&
-            "result" in encoded
-          ) {
-            let attached = pluginAttachments.get(connectionId);
-            if (!attached) pluginAttachments.set(connectionId, (attached = new Set()));
-            if (!attached.has(session.identity.sessionId)) {
-              attached.add(session.identity.sessionId);
-              sessionPluginEvent(session.identity.sessionId, "session.attached");
-            }
-          }
-          return outgoing;
+          return call.method === "client.runtime.open"
+            ? trackSessionAttachment(connectionId, session.identity.sessionId, outgoing)
+            : outgoing;
         }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
@@ -4540,19 +4551,23 @@ export async function startPrivateRuntimeApplication(
             rememberSession(selectedId, session);
             await refreshAssistantWindow(session);
           }
-          return response(call, {
-            deleted: true,
-            profiles: profileCatalog.listProfiles().map(profileSummary),
-            snapshot: snapshotFor(
-              session,
-              profileCatalog,
-              views,
-              providers,
-              connectionId,
-              pendingApprovalSnapshot(),
-              activeStopSnapshot(),
-            ),
-          });
+          return trackSessionAttachment(
+            connectionId,
+            session.identity.sessionId,
+            response(call, {
+              deleted: true,
+              profiles: profileCatalog.listProfiles().map(profileSummary),
+              snapshot: snapshotFor(
+                session,
+                profileCatalog,
+                views,
+                providers,
+                connectionId,
+                pendingApprovalSnapshot(),
+                activeStopSnapshot(),
+              ),
+            }),
+          );
         }
         case "client.profile.select": {
           const params = objectParams(call.params, ["profileId"]);
@@ -4571,16 +4586,20 @@ export async function startPrivateRuntimeApplication(
             initialSession(stateDirectory, entry.definition, providers.length > 0);
           rememberSession(selectedId, session);
           await refreshAssistantWindow(session);
-          return response(
-            call,
-            snapshotFor(
-              session,
-              profileCatalog,
-              views,
-              providers,
-              connectionId,
-              pendingApprovalSnapshot(),
-              activeStopSnapshot(),
+          return trackSessionAttachment(
+            connectionId,
+            session.identity.sessionId,
+            response(
+              call,
+              snapshotFor(
+                session,
+                profileCatalog,
+                views,
+                providers,
+                connectionId,
+                pendingApprovalSnapshot(),
+                activeStopSnapshot(),
+              ),
             ),
           );
         }

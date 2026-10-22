@@ -442,6 +442,130 @@ it("application publishes captured session lifecycle and scoped run message and 
   }
 });
 
+it.each([false, true])(
+  "profile switches balance captured session attachments (deletion fallback: %s)",
+  async (deleteSelected) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-profile-switch-")));
+    const stateDirectory = join(root, "state");
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory);
+    const mode: ContributionMode = {
+      protocol: { major: 1, minor: 1 },
+      features: ["contribution.registry.v1"],
+      interactions: [],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+    };
+    const events = new PluginEventPublisher();
+    const captures: CommittedPluginEvent[] = [];
+    const publish = events.publish.bind(events);
+    const observation = vi.spyOn(events, "publish").mockImplementation((input) => {
+      captures.push(structuredClone(input));
+      publish(input);
+    });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      pluginRoute: {
+        dispatcher: new PluginCommandDispatcher(
+          new ContributionRegistry("profile-switch", mode),
+          new PluginGenerationRegistry(),
+        ),
+        events,
+        authenticateAttachment: () => false,
+        permissions: () => [],
+      },
+    });
+    let client: PrivateLocalConnection | undefined;
+    try {
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      const owner = client;
+      let serial = 0;
+      const rpc = async (method: string, params: ControlObject = {}) => {
+        const reply = parseRpcEnvelope(
+          await owner.sendFrame(encodeRpcRequest(method, `switch-${++serial}`, params)),
+        );
+        if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+        return reply.result as ControlObject;
+      };
+      const first = await rpc("client.runtime.open");
+      const firstId = (first["profile"] as ControlObject)["id"];
+      const created = await rpc("client.profile.create", { displayName: "Second" });
+      const secondId = ((created["result"] as ControlObject)["profile"] as ControlObject)["id"];
+      const second = await rpc("client.profile.select", { profileId: secondId });
+      expect((second["profile"] as ControlObject)["id"]).toBe(secondId);
+      await rpc("client.profile.select", { profileId: secondId });
+      await rpc("client.runtime.open");
+      expect(captures.map(({ event }) => event.phase)).toEqual([
+        "session.opened",
+        "session.attached",
+        "session.opened",
+        "session.detached",
+        "session.attached",
+      ]);
+      const current = deleteSelected
+        ? (await rpc("client.profile.delete", { profileId: secondId }))["snapshot"]
+        : second;
+      expect(((current as ControlObject)["profile"] as ControlObject)["id"]).toBe(
+        deleteSelected ? firstId : secondId,
+      );
+      expect(captures.slice(-2).map(({ event }) => event.phase)).toEqual([
+        "session.detached",
+        "session.attached",
+      ]);
+      await client.close();
+      await application.close();
+      const openings = captures.filter(({ event }) => event.phase === "session.opened");
+      expect(openings).toHaveLength(2);
+      expect(openings.map(({ origin }) => origin.profileId)).toEqual([firstId, secondId]);
+      expect(openings[0]?.event.context).not.toEqual(openings[1]?.event.context);
+      for (const [index, opening] of openings.entries()) {
+        expect(opening.origin).toEqual({
+          profileId: index === 0 ? firstId : secondId,
+          configRevision: expect.any(String),
+          submissionId: null,
+        });
+        expect(opening.event.context).toEqual({
+          kind: "session",
+          runtimeId: expect.any(String),
+          historyId: expect.any(String),
+          sessionId: expect.any(String),
+        });
+        const lifecycle = captures.filter(
+          ({ event }) =>
+            event.context.kind === "session" &&
+            opening.event.context.kind === "session" &&
+            event.context.sessionId === opening.event.context.sessionId,
+        );
+        expect(lifecycle.map(({ event }) => event.phase)).toEqual(
+          deleteSelected && index === 0
+            ? [
+                "session.opened",
+                "session.attached",
+                "session.detached",
+                "session.attached",
+                "session.detached",
+                "session.closed",
+              ]
+            : ["session.opened", "session.attached", "session.detached", "session.closed"],
+        );
+        for (const captured of lifecycle) {
+          expect(captured.origin).toEqual(opening.origin);
+          expect(captured.event.context).toEqual(opening.event.context);
+        }
+      }
+    } finally {
+      await client?.close();
+      await application.close();
+      observation.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 async function withApplicationCommand(
   check: (fixture: {
     invoke: (
