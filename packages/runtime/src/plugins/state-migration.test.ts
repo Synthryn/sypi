@@ -1,10 +1,10 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
-import { migratePluginState } from "./state-migration.ts";
+import { migratePluginState, withStateMigrationPublication } from "./state-migration.ts";
 
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-migration-")));
@@ -179,29 +179,40 @@ it("isolates two stores and permits sequential migrations against the same prede
 
 it("reports the blocking lease and bounds migration wait without changing state", async () => {
   const f = fixture();
+  vi.useFakeTimers({ now: 1000 });
   const writer = f.registry.acquire("one", "state-writer", "leaked callback", f.path);
+  let pending: Promise<void> | undefined;
   try {
+    vi.setSystemTime(1250);
     expect(f.registry.drainStatus("one").leases).toContainEqual({
       id: writer.id,
       owner: "leaked callback",
       purpose: "state-writer",
       stateIdentity: f.path,
-      ageMs: expect.any(Number),
+      ageMs: 250,
     });
-    await expect(
-      migratePluginState({
-        registry: f.registry,
-        generation: "one",
-        path: f.path,
-        maxBytes: 4096,
-        waitMs: 0,
-        previous: { schema: 1, concurrentGenerationWrites: false },
-        next: { schema: 2, concurrentGenerationWrites: false },
-        transform: () => {
-          throw new Error("must not transform while blocked");
-        },
-      }),
-    ).rejects.toThrow(`blocked by lease ${writer.id} (leaked callback, state-writer`);
+    let failure: unknown;
+    pending = migratePluginState({
+      registry: f.registry,
+      generation: "one",
+      path: f.path,
+      maxBytes: 4096,
+      waitMs: 50,
+      previous: { schema: 1, concurrentGenerationWrites: false },
+      next: { schema: 2, concurrentGenerationWrites: false },
+      transform: () => {
+        throw new Error("must not transform while blocked");
+      },
+    }).catch((error: unknown) => {
+      failure = error;
+    });
+    await vi.advanceTimersByTimeAsync(49);
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).toContain(
+      `blocked by lease ${writer.id} (leaked callback, state-writer`,
+    );
     expect(readPrivateJson(f.path, 4096)).toEqual({ writes: ["initial"] });
     expect(f.registry.drainStatus("one").references["resource"]).toBe(0);
     const control = f.registry.acquire("one", "state-writer", "after timeout", f.path);
@@ -210,6 +221,48 @@ it("reports the blocking lease and bounds migration wait without changing state"
     expect(f.registry.drainStatus("one").leases).toEqual([]);
   } finally {
     writer.release();
+    await pending;
+    vi.useRealTimers();
+    f.cleanup();
+  }
+});
+
+it("restores existing and absent stores together when receipt publication fails", async () => {
+  const f = fixture();
+  const absent = join(f.path, "..", "new-state.json");
+  try {
+    const attempt = (refuse: boolean) =>
+      withStateMigrationPublication(async (publish) => {
+        for (const path of [f.path, absent])
+          await migratePluginState({
+            registry: f.registry,
+            generation: "one",
+            path,
+            maxBytes: 4096,
+            previous: { schema: 1, concurrentGenerationWrites: false },
+            next: { schema: 2, concurrentGenerationWrites: false },
+            transform: (old) => ({ migrated: old ?? null }),
+          });
+        expect(readPrivateJson(f.path, 4096)).toEqual({ writes: ["initial"] });
+        expect(readPrivateJson(absent, 4096)).toBeUndefined();
+        return publish(() => {
+          expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial"] } });
+          expect(readPrivateJson(absent, 4096)).toEqual({ migrated: null });
+          if (refuse) throw new Error("receipt refused");
+        });
+      });
+    await expect(attempt(true)).rejects.toThrow("receipt refused");
+    expect(readPrivateJson(f.path, 4096)).toEqual({ writes: ["initial"] });
+    expect(readPrivateJson(absent, 4096)).toBeUndefined();
+    for (const path of [f.path, absent]) {
+      const writer = f.registry.acquire("one", "state-writer", "restored store", path);
+      writer.release();
+    }
+    await attempt(false);
+    expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial"] } });
+    expect(readPrivateJson(absent, 4096)).toEqual({ migrated: null });
+    expect(f.registry.drainStatus("one").drained).toBe(true);
+  } finally {
     f.cleanup();
   }
 });

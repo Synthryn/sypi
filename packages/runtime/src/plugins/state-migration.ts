@@ -120,7 +120,7 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
   try {
     if (transaction?.closed) throw new Error("state migration activation closed");
     const old = readPrivateJson(path, input.maxBytes) as PluginHostJson | undefined;
-    const next = input.transform(structuredClone(old));
+    const next = input.transform(old);
     if (!transaction) {
       writePrivateJsonAtomic(path, next, input.maxBytes);
       return;
