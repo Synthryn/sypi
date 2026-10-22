@@ -1,0 +1,372 @@
+import { randomUUID } from "node:crypto";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostMethodMap,
+  PluginHostObserveParams,
+  PluginHostScope,
+} from "sypi/sdk/host";
+import type { ContributionDescriptor, ContributionDelivery } from "sypi/sdk/contributions";
+import {
+  validateNotificationPayload,
+  type NotificationPolicy,
+  type NotificationSource,
+} from "../src/protocol.ts";
+import { projectNotificationPolicy } from "./policy.ts";
+import { NotificationDeliveryModel } from "./delivery-model.ts";
+
+export const commandHandler = {
+  id: "notifications",
+  inputContract: "json-v1",
+  outputContract: "json-v1",
+};
+export const observerHandler = {
+  id: "notifications-observer",
+  inputContract: "observer-v1",
+  outputContract: "observed-v1",
+};
+export const actionHandler = {
+  id: "notifications-preferences",
+  inputContract: "json-v1",
+  outputContract: "json-v1",
+};
+export const handlers = [commandHandler, observerHandler, actionHandler];
+const root = {
+  kind: "group" as const,
+  nodeId: "notifications",
+  label: "Notifications",
+  children: [
+    { kind: "text" as const, nodeId: "status", text: "Notifications ready" },
+    {
+      kind: "input" as const,
+      nodeId: "preferences",
+      label: "Preferences (JSON policy)",
+      value: "",
+      maxBytes: 4096,
+    },
+    { kind: "button" as const, nodeId: "save", label: "Save preferences" },
+  ],
+};
+export const declarations: readonly ContributionDescriptor[] = [
+  {
+    kind: "command",
+    contributionId: "notifications",
+    name: "notifications",
+    description: "Notification status and preferences",
+    handler: commandHandler,
+    placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "view",
+    contributionId: "notifications-view",
+    viewId: "notifications",
+    placement: { surface: "session-panel", position: 0 },
+    requiredInteractions: ["group", "text", "input", "button"],
+    fallback: { kind: "text", text: "Use /notifications to inspect or save a JSON policy." },
+    root,
+    actionHandler,
+  },
+  ...(["run.settled", "approval.waiting", "approval.resolved", "run.blocked"] as const).map(
+    (phase) => ({
+      kind: "observer" as const,
+      contributionId: phase,
+      phase,
+      handler: observerHandler,
+    }),
+  ),
+];
+export type Request = <M extends keyof PluginHostMethodMap>(
+  method: M,
+  params: PluginHostMethodMap[M]["params"],
+) => Promise<PluginHostMethodMap[M]["result"]>;
+export class NotificationConsumer {
+  private policy: NotificationPolicy;
+  private revision: string | null = null;
+  private status = "Ready";
+  private readonly models = new Map<string, NotificationDeliveryModel>();
+  private readonly pendingApprovals = new Set<string>();
+  private draft: string | null = null;
+  constructor(
+    readonly instance: PluginHostInstance,
+    private readonly request: Request,
+    private readonly view: { registrationId: string; revision: string },
+    private readonly now = Date.now,
+  ) {
+    this.policy = {
+      revision: "default",
+      profileId: instance.profileId,
+      triggers: ["run.completed", "run.failed", "run.blocked", "approval.waiting"],
+      channels: ["terminal", "native"],
+      priority: "normal",
+      quietHours: null,
+      externalDestinationId: null,
+    };
+  }
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+    const admitted = await this.request("host.effect.admit", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      remainingMs: 5000,
+      effect,
+    });
+    const result = await this.request("host.effect.execute", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      actionId: admitted.actionId,
+      actionRevision: admitted.actionRevision,
+      remainingMs: admitted.remainingMs,
+    });
+    if (result.status !== "completed")
+      throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
+    return result.value;
+  }
+  private async load(occurrenceId: string) {
+    const value = await this.effect(occurrenceId, { kind: "state.read", key: "preferences" });
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      !("revision" in value)
+    )
+      throw new Error("Invalid state response");
+    this.revision = value.revision as string | null;
+    if (this.revision !== null) this.policy = this.validate(value.value);
+  }
+  private validate(value: unknown): NotificationPolicy {
+    const policy = validateNotificationPayload("policy", value);
+    if (policy.profileId !== this.instance.profileId || policy.channels.includes("external"))
+      throw new Error("Preferences must belong to this profile and use terminal/native channels");
+    return policy;
+  }
+  private async publish(occurrenceId: string, scope: PluginHostScope) {
+    const delivery: ContributionDelivery = {
+      kind: "panel",
+      view: {
+        target: {
+          identity: {
+            runtimeId: scope.runtimeId,
+            historyId: scope.historyId,
+            sessionId: scope.sessionId,
+          },
+          operationId: scope.operationId,
+        },
+        execution: {
+          profileId: scope.profileId,
+          runId: scope.runId,
+          generation: scope.generation,
+          configRevision: scope.configRevision,
+        },
+        scope: {
+          pluginId: this.instance.package.id,
+          pluginGeneration: this.instance.generation,
+          viewId: "notifications",
+          viewRevision: randomUUID(),
+        },
+        requiredInteractions: ["group", "text", "input", "button"],
+        fallback: { kind: "text", text: this.status },
+        root: {
+          ...root,
+          children: [
+            {
+              kind: "text",
+              nodeId: "status",
+              text: `${this.status}; pending approvals: ${this.pendingApprovals.size}`,
+            },
+            {
+              kind: "input",
+              nodeId: "preferences",
+              label: "Preferences (JSON policy)",
+              value: this.draft ?? JSON.stringify(this.policy),
+              maxBytes: 4096,
+            },
+            { kind: "button", nodeId: "save", label: "Save preferences" },
+          ],
+        },
+      },
+    };
+    await this.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: this.view.registrationId,
+      expectedRevision: this.view.revision,
+      delivery,
+    });
+  }
+  async command(occurrenceId: string, scope: PluginHostScope, preferences?: unknown) {
+    try {
+      await this.load(occurrenceId);
+      if (preferences !== undefined) {
+        const policy = this.validate(preferences);
+        await this.effect(occurrenceId, {
+          kind: "state.compare-exchange",
+          key: "preferences",
+          expectedRevision: this.revision,
+          value: policy,
+        });
+        this.policy = policy;
+        this.draft = null;
+        this.status = "Preferences saved";
+      }
+    } catch (error) {
+      this.status = String(error);
+    }
+    await this.publish(occurrenceId, scope);
+    return {
+      status: this.status,
+      policy: this.policy,
+      pendingApprovals: this.pendingApprovals.size,
+    };
+  }
+  async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
+    if (params.nodeId === "preferences" && params.value.kind === "input")
+      this.draft = params.value.text;
+    else if (params.nodeId === "save" && params.value.kind === "press") {
+      try {
+        return await this.command(
+          params.occurrenceId,
+          params.scope,
+          JSON.parse(this.draft ?? JSON.stringify(this.policy)),
+        );
+      } catch (error) {
+        this.status = String(error);
+      }
+    } else throw new Error("Unsupported preference action");
+    await this.publish(params.occurrenceId, params.scope);
+    return { status: this.status };
+  }
+  async observe(params: PluginHostObserveParams) {
+    const { event, origin } = params;
+    if (
+      event.context.kind !== "operation" ||
+      origin.profileId !== this.instance.profileId ||
+      origin.submissionId === null
+    )
+      return;
+    const scope = event.context.scope;
+    if (event.phase === "approval.resolved") {
+      if (event.relatedId) {
+        this.pendingApprovals.delete(event.relatedId);
+        for (const model of this.models.values())
+          model.resolveApproval(origin.profileId, event.relatedId);
+      }
+      this.status = "Approval resolved";
+      await this.publish(params.occurrenceId, scope);
+      return;
+    }
+    try {
+      await this.load(params.occurrenceId);
+      const kind =
+        event.phase === "run.settled"
+          ? event.outcome === "completed"
+            ? "run.completed"
+            : event.outcome === "failed"
+              ? "run.failed"
+              : null
+          : event.phase === "approval.waiting" || event.phase === "run.blocked"
+            ? event.phase
+            : null;
+      if (kind === null) return;
+      const source: NotificationSource = validateNotificationPayload("source", {
+        eventId: event.eventId,
+        revision: event.revision,
+        identity: {
+          runtimeId: scope.runtimeId,
+          historyId: scope.historyId,
+          sessionId: scope.sessionId,
+        },
+        origin: {
+          kind: "run",
+          execution: {
+            profileId: origin.profileId,
+            runId: scope.runId,
+            generation: scope.generation,
+            configRevision: origin.configRevision,
+          },
+          submissionId: origin.submissionId,
+        },
+        kind,
+        relatedId:
+          kind === "run.completed" || kind === "run.failed" ? origin.submissionId : event.relatedId,
+        state:
+          kind === "run.completed" ? "completed" : kind === "run.failed" ? "failed" : "pending",
+      });
+      const projection = projectNotificationPolicy(source, this.policy, this.now(), false);
+      if (kind === "approval.waiting" && source.relatedId)
+        this.pendingApprovals.add(source.relatedId);
+      this.status =
+        projection.reason === "none" ? projection.title : `Suppressed: ${projection.reason}`;
+      if (projection.channels.includes("native")) {
+        let model = this.models.get(params.subscriptionId);
+        if (!model) {
+          model = new NotificationDeliveryModel([
+            {
+              subscriptionId: params.subscriptionId,
+              identity: source.identity,
+              profileId: origin.profileId,
+              packageInstanceId: this.instance.instanceId,
+              packageGeneration: this.instance.generation,
+            },
+          ]);
+          this.models.set(params.subscriptionId, model);
+        }
+        const deliveryId = `${params.subscriptionId}:${params.sequence}`;
+        const intent = {
+          deliveryId,
+          source,
+          packageInstanceId: this.instance.instanceId,
+          packageGeneration: this.instance.generation,
+          policyRevision: this.policy.revision,
+          channel: "native" as const,
+          destinationRevision: null,
+          priority: kind === "approval.waiting" ? ("high" as const) : this.policy.priority,
+          title: projection.title,
+          body: projection.body,
+        };
+        const admission = model.admit(
+          params.subscriptionId,
+          Number(params.sequence),
+          intent,
+          performance.now(),
+        );
+        if (admission.outcome === "accepted" && model.begin(deliveryId, performance.now(), true)) {
+          try {
+            await this.effect(params.occurrenceId, {
+              kind: "desktop.submit",
+              title: intent.title,
+              body: intent.body,
+            });
+            model.complete(
+              this.instance.generation,
+              {
+                instanceId: this.instance.instanceId,
+                deliveryId,
+                status: "submitted",
+                reason: "none",
+              },
+              performance.now(),
+            );
+            this.status = `${intent.priority}: ${intent.title} (submitted, not proof of visibility)`;
+          } catch (error) {
+            model.complete(
+              this.instance.generation,
+              {
+                instanceId: this.instance.instanceId,
+                deliveryId,
+                status: "unknown",
+                reason: "transport",
+              },
+              performance.now(),
+            );
+            throw error;
+          }
+        } else this.status = `Delivery ${admission.outcome}`;
+      }
+    } catch (error) {
+      this.status = String(error);
+    }
+    await this.publish(params.occurrenceId, scope);
+  }
+  close(subscriptionId: string) {
+    this.models.get(subscriptionId)?.endSubscription(subscriptionId, "disposed");
+    this.status = "Observation subscription closed";
+  }
+}

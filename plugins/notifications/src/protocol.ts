@@ -1,5 +1,5 @@
 import { toUSVString } from "node:util";
-import { parseControlFrame } from "../../../packages/protocol/src/session-contract.ts";
+import { parseControlFrame } from "sypi/sdk/protocol";
 import {
   captureContributionData,
   fitsContributionEnvelope,
@@ -10,11 +10,9 @@ import {
   type ContributionLimits,
   type ContributionMode,
   type ContributionNegotiation,
-} from "../../../packages/protocol/src/plugin-contribution-contract.ts";
-import {
   captureContributionSnapshotBase,
   type ContributionSnapshot,
-} from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
+} from "sypi/sdk/contributions";
 
 // Shape and capability evidence only; none of these values grants delivery authority.
 type Check<T> = (value: unknown) => T;
