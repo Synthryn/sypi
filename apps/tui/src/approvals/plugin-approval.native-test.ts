@@ -5,7 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
-import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcNotification,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
@@ -105,7 +108,16 @@ for (const presentationMode of ["full", "minimal"] as const) {
             },
           },
         });
-        const unsubscribe = connection.onFrame((frame) => workspace.receiveNotification(frame));
+        const settlements: unknown[] = [];
+        const unsubscribe = connection.onFrame((frame) => {
+          const envelope = parseRpcEnvelope(frame);
+          if (
+            envelope.kind === "notification" &&
+            envelope.method === "runtime.plugin.approval.resolved"
+          )
+            settlements.push(envelope.params);
+          workspace.receiveNotification(frame);
+        });
         let notice!: (approval: PluginApproval) => void;
         const detach = peer.onPluginApproval((approval) => notice(approval));
         let effects = 0;
@@ -267,6 +279,25 @@ for (const presentationMode of ["full", "minimal"] as const) {
             renderer,
             () => !renderer.screen.captureText().includes("Host-owned plugin approval"),
             "trusted resolution from another consumer",
+          );
+          assert.deepEqual(
+            settlements,
+            (
+              [
+                [firstApproval, decision === "deny" ? "denied" : "approved"],
+                [overlappingApproval, "approved"],
+                [nextApproval, "denied"],
+              ] as const
+            ).map(([target, settledDecision]) => {
+              return {
+                approval: {
+                  approvalId: target.approvalId,
+                  execution: target.execution,
+                  binding: target.binding,
+                },
+                decision: settledDecision,
+              };
+            }),
           );
         } finally {
           detach();

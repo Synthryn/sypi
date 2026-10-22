@@ -27,6 +27,8 @@ full security support.
 Command approval settlements are broadcast only to authenticated user clients.
 Observing workspaces remove the exact settled request and promote the next queued
 approval; trusted reconciliation after a lost reply does not repeat settled requests.
+Settlement notifications contain only approval identity/bindings and the decision,
+not command arguments, environment, working directory, rationale, or plugin selectors.
 
 ## Development checks
 

@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import type * as fsPromises from "node:fs/promises";
+import type * as commandReview from "../commands/command-review.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -82,6 +83,21 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
+vi.mock("../commands/command-review.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof commandReview>();
+  return {
+    ...actual,
+    approvalDisplayAction: (...args: Parameters<typeof actual.approvalDisplayAction>) => {
+      const projected = actual.approvalDisplayAction(...args);
+      if (!args[0].argv.includes("secret-argv-sentinel")) return projected;
+      return {
+        ...projected,
+        environment: [{ key: "FIXTURE_VALUE", value: "secret-env-sentinel" }],
+      };
+    },
+  };
+});
+
 const filePath = "allowed/notes.txt";
 const before = "before\n";
 const after = "after\n";
@@ -111,7 +127,7 @@ it("command exposure follows admitted configured or persistent authority and sti
             name: "command",
             arguments: JSON.stringify({
               executable: realpathSync(process.execPath),
-              argv: ["--version"],
+              argv: ["--version", "secret-argv-sentinel"],
               cwd: ".",
               why: "Check the runtime version.",
             }),
@@ -208,6 +224,7 @@ it("command exposure follows admitted configured or persistent authority and sti
         let offered = false;
         const settlements: unknown[] = [];
         const expectedSettlements: unknown[] = [];
+        let displayedAction: ControlObject | undefined;
         requestCommand = exposed;
         const terminal = notifications.wait("runtime.session.terminal");
         const submission = rpc(client, "client.session.submit", {
@@ -219,6 +236,7 @@ it("command exposure follows admitted configured or persistent authority and sti
           const approval = object(
             (await notifications.wait("runtime.command.approval.pending")).params,
           );
+          displayedAction = object(approval["action"]);
           const target = {
             approvalId: approval["approvalId"],
             callId: approval["callId"],
@@ -245,12 +263,20 @@ it("command exposure follows admitted configured or persistent authority and sti
             (await notifications.wait("runtime.command.approval.resolved")).params,
           );
           expectedSettlements.push(
-            { approval, decision: "denied" },
-            { approval, decision: "denied" },
+            { approval: target, decision: "denied" },
+            { approval: target, decision: "denied" },
           );
         }
         await terminal;
+        expect(displayedAction?.["argv"]).toEqual(
+          exposed ? ["--version", "secret-argv-sentinel"] : undefined,
+        );
+        expect(displayedAction?.["environment"]).toEqual(
+          exposed ? [{ key: "FIXTURE_VALUE", value: "secret-env-sentinel" }] : undefined,
+        );
         expect(settlements).toEqual(expectedSettlements);
+        expect(JSON.stringify(settlements)).not.toContain("secret-argv-sentinel");
+        expect(JSON.stringify(settlements)).not.toContain("secret-env-sentinel");
         expect(untrustedSettlements).toEqual([]);
         expect(result(await submission)).toMatchObject({ status: "admitted" });
         const tools = requests[start]?.body["tools"] as ControlObject[];

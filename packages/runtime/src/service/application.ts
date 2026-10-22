@@ -2521,7 +2521,11 @@ export async function startPrivateRuntimeApplication(
         context.signal.removeEventListener("abort", abort);
         pendingPluginApprovals.delete(target.approvalId);
         notify(fanout, "runtime.plugin.approval.resolved", {
-          approval: target.target,
+          approval: {
+            approvalId: target.approvalId,
+            execution: target.execution,
+            binding: target.target.binding,
+          },
           decision: approved ? "approved" : "denied",
         });
         resolveConsent(approved);
@@ -2831,7 +2835,12 @@ export async function startPrivateRuntimeApplication(
           pendingCommandApprovals.delete(request.approvalId);
           commandConsentActions.delete(request.approvalId);
           notify(fanout, "runtime.command.approval.resolved", {
-            approval: controlValue(request),
+            approval: {
+              approvalId: request.approvalId,
+              callId: request.callId,
+              execution: request.execution,
+              binding: request.bindings.decision,
+            },
             decision,
           });
           resolveDecision({

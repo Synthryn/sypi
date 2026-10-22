@@ -2953,12 +2953,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (sameHistoryIdentity(target.identity, runtimeSnapshot.projection.identity)) return undefined;
     return `Work continues under ${continuedProfileLabel(target.execution.profileId)}`;
   }
-  function settlePluginApproval(target: PluginApproval): void {
-    const queued = pluginApprovalQueue.findIndex(
-      (entry) => JSON.stringify(entry) === JSON.stringify(target),
-    );
+  function settlePluginApproval(
+    target: Pick<PluginApproval, "approvalId" | "binding" | "execution">,
+  ): void {
+    const matches = (entry: PluginApproval | null) =>
+      entry !== null &&
+      entry.approvalId === target.approvalId &&
+      entry.binding === target.binding &&
+      entry.execution.profileId === target.execution.profileId &&
+      entry.execution.runId === target.execution.runId &&
+      entry.execution.generation === target.execution.generation &&
+      entry.execution.configRevision === target.execution.configRevision;
+    const queued = pluginApprovalQueue.findIndex(matches);
     if (queued !== -1) pluginApprovalQueue.splice(queued, 1);
-    if (JSON.stringify(pluginApproval) !== JSON.stringify(target)) return;
+    if (!matches(pluginApproval)) return;
     pluginApproval = pluginApprovalQueue.shift() ?? null;
     pluginApprovalView?.update(pluginApproval);
     returnToSessionIfSettled();
@@ -4660,15 +4668,25 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           params["decision"] !== "cancelled"
         )
           return;
-        let settled: PrivateRuntimeCommandApproval | undefined;
-        try {
-          settled = privateRuntimeCommandApproval(params["approval"]);
-        } catch {
+        const raw = params["approval"];
+        const execution = record(raw) ? executionIdentity(raw["execution"]) : undefined;
+        if (
+          !record(raw) ||
+          Object.keys(raw).length !== 4 ||
+          typeof raw["approvalId"] !== "string" ||
+          typeof raw["callId"] !== "string" ||
+          typeof raw["binding"] !== "string" ||
+          !execution
+        ) {
           options.requestCommandResync?.("invalid-command-settlement-notification");
           return;
         }
-        if (!settled) return;
-        const target = { ...settled, binding: settled.bindings.decision };
+        const target = {
+          approvalId: raw["approvalId"],
+          callId: raw["callId"],
+          binding: raw["binding"],
+          execution,
+        };
         for (let index = commandApprovalQueue.length - 1; index >= 0; index--)
           if (sameCommandTarget(commandApprovalQueue[index] ?? null, target))
             commandApprovalQueue.splice(index, 1);
@@ -4716,11 +4734,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         showApprovalForPending();
       } else if (envelope.method === "runtime.plugin.approval.resolved") {
         if (params["decision"] === "approved" || params["decision"] === "denied") {
-          try {
-            settlePluginApproval(parsePluginApproval(params["approval"]));
-          } catch {
+          const raw = params["approval"];
+          const execution = record(raw) ? raw["execution"] : undefined;
+          if (
+            !record(raw) ||
+            Object.keys(raw).length !== 3 ||
+            typeof raw["approvalId"] !== "string" ||
+            typeof raw["binding"] !== "string" ||
+            !record(execution) ||
+            Object.keys(execution).length !== 4 ||
+            typeof execution["profileId"] !== "string" ||
+            typeof execution["generation"] !== "string" ||
+            typeof execution["configRevision"] !== "string" ||
+            !(execution["runId"] === null || typeof execution["runId"] === "string")
+          )
             return;
-          }
+          settlePluginApproval({
+            approvalId: raw["approvalId"],
+            binding: raw["binding"],
+            execution: {
+              profileId: execution["profileId"],
+              runId: execution["runId"],
+              generation: execution["generation"],
+              configRevision: execution["configRevision"],
+            },
+          });
         }
       } else if (envelope.method === "runtime.command.stop.state") {
         const previous = commandActiveStop;

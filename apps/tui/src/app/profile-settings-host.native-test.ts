@@ -664,7 +664,12 @@ void test("external command settlement promotes the observing client's queued ap
       decideCommandApproval: async () => {
         observer.workspace.receiveNotification(
           encodeRpcNotification("runtime.command.approval.resolved", {
-            approval: a,
+            approval: {
+              approvalId: a.approvalId,
+              callId: a.callId,
+              execution: a.execution,
+              binding: a.bindings.decision,
+            },
             decision: "denied",
           }),
         );
@@ -681,7 +686,12 @@ void test("external command settlement promotes the observing client's queued ap
   );
   observer.workspace.receiveNotification(
     encodeRpcNotification("runtime.command.approval.resolved", {
-      approval: c,
+      approval: {
+        approvalId: c.approvalId,
+        callId: c.callId,
+        execution: c.execution,
+        binding: c.bindings.decision,
+      },
       decision: "cancelled",
     }),
   );
@@ -689,7 +699,12 @@ void test("external command settlement promotes the observing client's queued ap
   // A binding mismatch must not dismiss the displayed request.
   observer.workspace.receiveNotification(
     encodeRpcNotification("runtime.command.approval.resolved", {
-      approval: { ...a, bindings: { ...a.bindings, decision: "wrong" } },
+      approval: {
+        approvalId: a.approvalId,
+        callId: a.callId,
+        execution: a.execution,
+        binding: "wrong",
+      },
       decision: "denied",
     }),
   );
