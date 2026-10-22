@@ -29,7 +29,13 @@ function capture(profileId = "work") {
       cursor: "0",
       state: {
         submissions: [
-          { submissionId: stop.submissionId, disposition: "started", execution, terminal: null },
+          {
+            clientId: "private-user",
+            submissionId: stop.submissionId,
+            disposition: "started",
+            execution,
+            terminal: null,
+          },
         ],
         completedStreams: [],
         waitingApprovals: [],

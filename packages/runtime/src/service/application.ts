@@ -51,6 +51,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   replayEventProjection,
+  MAX_PROJECTION_ENTRIES,
   type EventHistoryIdentity,
   type EventProjection,
   type EventEnvelope,
@@ -932,6 +933,23 @@ function assertProviderMetadataSecretFree(providers: readonly PrivateRuntimeProv
     )
       throw new TypeError("private runtime provider metadata must not contain credential bytes");
   }
+}
+
+function providerBindingIdentity(provider: PrivateRuntimeProvider | undefined): string {
+  if (!provider) return "unavailable";
+  const selection = provider.selection;
+  return digest(
+    JSON.stringify([
+      provider.kind ?? "responses",
+      selection.accountId,
+      selection.model,
+      "service" in selection ? selection.service : null,
+      "azureResourceHost" in selection ? selection.azureResourceHost : null,
+      "region" in selection ? selection.region : null,
+      provider.kind === "chat-completions" ? provider.service : null,
+      provider.kind === "chat-completions" ? provider.local : null,
+    ]),
+  );
 }
 
 function providerBindingFor(
@@ -1818,6 +1836,10 @@ export async function startPrivateRuntimeApplication(
   const continueAfterStop = new Set<string>();
   let arbitration = Promise.resolve();
   const queueFollowers = new Set<string>();
+  const committedApprovals = new Map<string, JournalApprovalReceipt>();
+  for (const { receipt } of queue.values())
+    for (const approval of await journal.readApprovals(receipt.scope))
+      committedApprovals.set(approval.approvalId, approval);
   const approvalRecords = new Map<
     string,
     {
@@ -1845,9 +1867,7 @@ export async function startPrivateRuntimeApplication(
       providerCapacity: 1,
       paused: queuePaused,
       mode: queueMode,
-      approvals: [...approvalRecords.values()].flatMap((entry) =>
-        entry.receipt ? [entry.receipt] : [],
-      ),
+      approvals: [...committedApprovals.values()],
       waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
         entry.receipt ? [] : [{ approvalId, target: entry.target }],
       ),
@@ -1934,6 +1954,9 @@ export async function startPrivateRuntimeApplication(
         workspace: workspaceIdentity,
         skills: String(skillSettingsGeneration),
         commandApproval: digest(JSON.stringify(commandApprovalOptions)),
+        providerBinding: providerBindingIdentity(
+          providerBindingFor(profileCatalog.resolve(connectionId, current.profile.id), providers),
+        ),
       },
     };
   }
@@ -2019,6 +2042,13 @@ export async function startPrivateRuntimeApplication(
     target: ControlValue,
     decision: JournalApprovalReceipt["decision"],
   ): Promise<JournalApprovalReceipt> {
+    const committed = committedApprovals.get(approvalId);
+    if (committed) {
+      const targetDigest = digest(parseControlFrame(asJsonFrame(target)).logicalIdentity);
+      if (committed.targetDigest !== targetDigest || committed.decision !== decision)
+        throw new Error("approval decision conflict");
+      return committed;
+    }
     const entry = approvalRecords.get(approvalId);
     if (!entry || JSON.stringify(entry.target) !== JSON.stringify(target))
       throw new Error("approval target changed or unavailable");
@@ -2030,6 +2060,7 @@ export async function startPrivateRuntimeApplication(
     });
     if (!entry.receipt) {
       entry.receipt = receipt;
+      committedApprovals.set(approvalId, receipt);
       appendEvent(
         entry.session,
         {
@@ -2374,6 +2405,23 @@ export async function startPrivateRuntimeApplication(
           });
         })()
       : undefined;
+    if (
+      current.projection.submissions.some(
+        (entry) => entry.submissionId === current.readyId && entry.terminal === null,
+      )
+    ) {
+      appendEvent(
+        current,
+        {
+          kind: "submission.terminal",
+          clientId: CLIENT_ID,
+          submissionId: current.readyId,
+          outcome: "completed",
+        },
+        sendFrame,
+      );
+      appendEvent(current, { kind: "stream.completed", execution: current.execution }, sendFrame);
+    }
     appendEvent(
       current,
       {
@@ -3001,8 +3049,12 @@ export async function startPrivateRuntimeApplication(
             let current = sessions.get(entry.receipt.enqueue.profileId);
             if (resume) {
               const available = profileCatalog.loadProfile(entry.receipt.enqueue.profileId);
+              const frozenProfile = entry.receipt.enqueue.frozenSelection?.profile.profile;
               if (
                 available?.status !== "available" ||
+                !frozenProfile ||
+                entry.receipt.enqueue.references["providerBinding"] !==
+                  providerBindingIdentity(providerBindingFor(frozenProfile, providers)) ||
                 selectMcpTools ||
                 entry.receipt.enqueue.references["commandApproval"] !==
                   digest(JSON.stringify(commandApprovalOptions))
@@ -4989,12 +5041,32 @@ export async function startPrivateRuntimeApplication(
               "no model provider is configured; request was not admitted",
             );
           const current = session;
-          const trusted = trustedSelection(current, connectionId);
-          const approvalSettingsForRequest =
-            commandExecution.approvalOptions(commandApprovalOptions);
           return serializeQueue(async () => {
-            if (queueMode === "single-controller" && queueController !== trusted.clientId)
-              return rpcError(call, -32006, "only the selected queue controller may enqueue");
+            const params = objectParams(call.params, [
+              "sequenceId",
+              "payload",
+              "selectionRevision",
+            ]);
+            const prior =
+              params && identifier(params["sequenceId"])
+                ? await journal.readSubmission({
+                    identity: current.identity,
+                    clientId: clientInstances.get(connectionId) ?? CLIENT_ID,
+                    submissionId: params["sequenceId"],
+                  })
+                : undefined;
+            const trusted = trustedSelection(current, connectionId);
+            const approvalSettingsForRequest =
+              commandExecution.approvalOptions(commandApprovalOptions);
+            if (!prior) {
+              if (queueMode === "single-controller" && queueController !== trusted.clientId)
+                return rpcError(call, -32006, "only the selected queue controller may enqueue");
+              if (
+                current.projection.submissions.filter((entry) => entry.terminal === null).length >=
+                MAX_PROJECTION_ENTRIES
+              )
+                return rpcError(call, -32006, "session lifecycle capacity is full");
+            }
             try {
               const submit = createClientSubmitHandler({
                 runtime,

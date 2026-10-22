@@ -308,6 +308,7 @@ export type JournalCommand =
       readonly enqueue?: JournalEnqueue;
     }
   | { readonly type: "queue-read"; readonly scope: JournalScope }
+  | { readonly type: "approval-read"; readonly scope: JournalScope }
   | {
       readonly type: "queue-page";
       readonly runtimeId: string;
@@ -2735,6 +2736,34 @@ async function startWorker(databasePath: string): Promise<void> {
               message.revalidated,
             );
             break;
+          case "approval-read": {
+            const admission = findSubmission(database, message.scope);
+            if (!admission) {
+              value = [];
+              break;
+            }
+            const rows = database
+              .prepare(
+                "SELECT approval_id, target_digest, decision, sequence FROM journal_approvals_v3 WHERE admission_sequence = ? ORDER BY length(sequence), sequence",
+              )
+              .all(admission.admission_sequence) as {
+              approval_id: string;
+              target_digest: string;
+              decision: JournalApprovalReceipt["decision"];
+              sequence: string;
+            }[];
+            value = rows.map(
+              (row): JournalApprovalReceipt => ({
+                scope: message.scope,
+                admissionSequence: admission.admission_sequence,
+                approvalId: row.approval_id,
+                targetDigest: row.target_digest,
+                decision: row.decision,
+                sequence: row.sequence,
+              }),
+            );
+            break;
+          }
           case "approval-decision":
             value = decideApproval(database, message);
             break;

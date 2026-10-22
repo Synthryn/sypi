@@ -150,6 +150,7 @@ export interface QueueJournal extends OpenJournal {
     readonly nextSequence: string | undefined;
   }>;
   readQueue(scope: JournalScope): Promise<JournalQueueReceipt | undefined>;
+  readApprovals(scope: JournalScope): Promise<readonly JournalApprovalReceipt[]>;
   transitionQueue(input: {
     readonly scope: JournalScope;
     readonly expectedVersion: string;
@@ -1381,6 +1382,11 @@ export async function openJournal(databasePath: string): Promise<
     },
     readQueue: (scope) =>
       request<JournalQueueReceipt | undefined>({ type: "queue-read", scope: checkedScope(scope) }),
+    readApprovals: (scope) =>
+      request<readonly JournalApprovalReceipt[]>({
+        type: "approval-read",
+        scope: checkedScope(scope),
+      }),
     transitionQueue: ({ scope, expectedVersion, state, revalidated = false }) => {
       if (
         !validSequence(expectedVersion) ||

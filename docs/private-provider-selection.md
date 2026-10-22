@@ -55,7 +55,8 @@ the runtime-issued `selectionRevision`; clients do not choose execution identity
 Admissions are committed before acknowledgment and run FIFO with one global
 provider turn at a time. Profile edits and deletion do not rewrite admitted work.
 Lifecycle submissions are identified by both `clientId` and `submissionId`.
-The authenticated `clientInstanceId` remains stable across reconnects. Equal
+Reconnect stability requires callers to reuse the same authenticated
+`clientInstanceId`; generating a new ID creates a different intent namespace. Equal
 sequence IDs from different instances are independent submissions. Snapshot/follow
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
@@ -63,6 +64,11 @@ The acknowledgment does not mean the provider has started or finished. Observe t
 matching submission's terminal notification before inspecting its final result;
 notifications may include work submitted by other connected clients. Refresh the
 selection token after profile changes before submitting new work.
+The runtime validates that token against the profile snapshot at admission, after
+queue arbitration. Manual Resume also compares the admitted nonsecret account,
+provider route and model binding identity, not just their editable reference names.
+Settled lifecycle entries are compacted; a full live projection refuses admission
+before committing, and removing a waiting row releases capacity.
 The native client loads its initial editable draft before enabling submission, so
 opening the editor cannot invalidate the first message's selection token.
 

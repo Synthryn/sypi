@@ -86,7 +86,7 @@ async function fixture() {
   const notices = new Map<PrivateLocalConnection, ControlObject[]>();
   const listeners = new Map<PrivateLocalConnection, Set<() => void>>();
   let requestId = 0;
-  const provider: PrivateRuntimeProvider = {
+  let provider: PrivateRuntimeProvider = {
     kind: "messages",
     label: "Offline queue",
     credentialReference: "queue-credential",
@@ -118,6 +118,9 @@ async function fixture() {
       stateDirectory,
       workspaceDirectory,
       provider,
+      additionalProviders: [
+        { ...provider, credentialReference: "other-credential", modelReference: "other-model" },
+      ],
       grants: [{ id: "files", directory: "allowed", operations: ["read", "edit"] }],
     });
   };
@@ -263,6 +266,9 @@ async function fixture() {
     row: queueRow,
     remove,
     reopen,
+    rebindAccount(accountId: string) {
+      provider = { ...provider, selection: { ...provider.selection, accountId } };
+    },
     close,
     requests,
     responses,
@@ -399,7 +405,22 @@ it("single controller mode refuses enqueue from other clients with permitted con
   try {
     const a = await f.connect("a");
     const b = await f.connect("b");
+    const before = await f.rpc(b, "client.runtime.open");
+    const intent = {
+      sequenceId: "existing",
+      payload: { text: "existing" },
+      selectionRevision: before["selectionRevision"],
+    };
+    const original = await f.rpc(b, "client.session.submit", intent);
+    await f.state(b, "existing", "completed");
     await f.rpc(a, "client.queue.policy.set", { mode: "single-controller", controller: "a" });
+    expect(await f.rpc(b, "client.session.submit", intent)).toEqual(original);
+    expect(
+      await f.rpc(b, "client.session.submit", {
+        ...intent,
+        payload: { text: "changed" },
+      }),
+    ).toEqual({ status: "conflict" });
     const selected = await f.rpc(b, "client.runtime.open");
     expect(
       await f.raw(b, "client.session.submit", {
@@ -410,8 +431,8 @@ it("single controller mode refuses enqueue from other clients with permitted con
     ).toMatchObject({ error: { code: -32006 } });
     await f.submit(a, "permitted");
     await f.state(a, "permitted", "completed");
-    expect(f.requests).toHaveLength(1);
-    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toHaveLength(1);
+    expect(f.requests).toHaveLength(2);
+    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toHaveLength(2);
   } finally {
     await f.close();
   }
@@ -598,6 +619,26 @@ it("duplicate approvals produce one execution", async () => {
     expect(readFileSync(join(f.workspaceDirectory, "allowed/file.txt"), "utf8")).toBe("after\n");
     expect(f.requests).toHaveLength(2);
     expect((await f.rpc(a, "client.queue.snapshot"))["approvals"]).toHaveLength(1);
+    const committed = (await f.rpc(a, "client.queue.snapshot"))["approvals"];
+    await f.reopen();
+    const reconnected = await f.connect("a");
+    const recovered = await f.rpc(reconnected, "client.queue.snapshot");
+    expect(recovered["approvals"]).toEqual(committed);
+    expect(recovered["waitingApprovals"]).toEqual([]);
+    expect(
+      await f.rpc(reconnected, "client.approval.decide", {
+        approval,
+        decision: "approve",
+      }),
+    ).toMatchObject({ decision: "approve" });
+    expect(
+      await f.raw(reconnected, "client.approval.decide", {
+        approval,
+        decision: "deny",
+      }),
+    ).toMatchObject({ error: { code: -32007 } });
+    expect(f.requests).toHaveLength(2);
+    expect(readFileSync(join(f.workspaceDirectory, "allowed/file.txt"), "utf8")).toBe("after\n");
   } finally {
     await f.close();
   }
@@ -692,6 +733,100 @@ it("snapshot follow handoff replays queue and approval decisions to both clients
       expect(rows(object(replay?.at(-1)?.["params"])).at(-1)?.["state"]).toBe("completed");
     }
     expect(f.requests).toHaveLength(2);
+  } finally {
+    await f.close();
+  }
+});
+
+it("held admission rejects a selection changed by an intervening binding edit", async () => {
+  const f = await fixture();
+  try {
+    const a = await f.connect("a");
+    const selected = await f.rpc(a, "client.runtime.open");
+    const profileId = object(selected["profile"])["id"];
+    const pending = f.rpc(a, "client.session.submit", {
+      sequenceId: "stale-binding",
+      payload: { text: "must not use the new binding" },
+      selectionRevision: selected["selectionRevision"],
+    });
+    const edited = f.rpc(a, "client.profile.authReferences.select", {
+      profileId,
+      credentialReference: "other-credential",
+      modelReference: "other-model",
+    });
+    await edited;
+    expect(await pending).toEqual({ status: "conflict" });
+    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toEqual([]);
+    expect(f.requests).toHaveLength(0);
+    await f.submit(a, "fresh-binding");
+    await f.state(a, "fresh-binding", "completed");
+    expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
+it("resume rejects rebound reference strings and permits the original binding", async () => {
+  const f = await fixture();
+  const held = f.hold(0);
+  try {
+    let a = await f.connect("a");
+    await f.submit(a, "first");
+    await held.started;
+    await f.submit(a, "saved-binding");
+    await f.stop(a);
+    await f.state(a, "first", "cancelled");
+    f.rebindAccount("different-account");
+    await f.reopen();
+    a = await f.connect("a");
+    const suspended = await f.row(a, "saved-binding");
+    expect(
+      await f.raw(a, "client.queue.resume", {
+        scope: suspended["scope"],
+        expectedVersion: suspended["version"],
+      }),
+    ).toMatchObject({ error: { code: -32004 } });
+    expect(f.requests).toHaveLength(1);
+    expect((await f.row(a, "saved-binding"))["state"]).toBe("suspended");
+    f.rebindAccount("queue-account");
+    await f.reopen();
+    a = await f.connect("a");
+    const unchanged = await f.row(a, "saved-binding");
+    await f.rpc(a, "client.queue.resume", {
+      scope: unchanged["scope"],
+      expectedVersion: unchanged["version"],
+    });
+    await f.state(a, "saved-binding", "completed");
+    expect(f.requests).toHaveLength(2);
+  } finally {
+    await f.close();
+  }
+});
+
+it("full lifecycle capacity refuses before commit and removal permits another admission", async () => {
+  const f = await fixture();
+  const held = f.hold(0);
+  try {
+    const a = await f.connect("a");
+    await f.submit(a, "running");
+    await held.started;
+    for (let index = 0; index < 127; index++) await f.submit(a, `queued-${index}`);
+    const selected = await f.rpc(a, "client.runtime.open");
+    const intent = {
+      sequenceId: "overflow",
+      payload: { text: "overflow" },
+      selectionRevision: selected["selectionRevision"],
+    };
+    expect(await f.raw(a, "client.session.submit", intent)).toMatchObject({
+      error: { code: -32006 },
+    });
+    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toHaveLength(128);
+    await f.remove(a, "queued-0");
+    expect(await f.rpc(a, "client.session.submit", intent)).toMatchObject({ status: "admitted" });
+    expect((await f.row(a, "overflow"))["state"]).toBe("queued");
+    expect(f.requests).toHaveLength(1);
+    await f.stop(a);
+    await f.state(a, "running", "cancelled");
   } finally {
     await f.close();
   }

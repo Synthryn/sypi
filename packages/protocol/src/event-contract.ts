@@ -5,7 +5,7 @@ import type { ExecutionIdentity } from "./handshake-contract.ts";
 const PROTOCOL_MAJOR = 1;
 const MAX_CURSOR_DIGITS = 128;
 const MAX_IDENTIFIER_LENGTH = 256;
-const MAX_PROJECTION_ENTRIES = 128;
+export const MAX_PROJECTION_ENTRIES = 128;
 const MAX_REPLAY_EVENTS = 128;
 const MAX_EVENT_RECEIPTS = 64;
 const MAX_REPLAY_BYTES = 4 * 1_048_576;
@@ -795,6 +795,30 @@ export function replayEventProjection(
     }
     const expected = highWaterValue + 1n;
     if (eventCursor !== expected) return repair("cursor-gap");
+    if (
+      event.event.kind === "submission.accepted" &&
+      state.submissions.size >= MAX_PROJECTION_ENTRIES
+    ) {
+      let compacted = false;
+      for (const [key, submission] of state.submissions) {
+        if (
+          submission.terminal !== null &&
+          (submission.disposition !== "started" ||
+            (submission.execution &&
+              state.completedStreams.has(executionKey(submission.execution))))
+        ) {
+          state.submissions.delete(key);
+          if (submission.execution)
+            state.completedStreams.delete(executionKey(submission.execution));
+          compacted = true;
+        }
+      }
+      if (compacted) {
+        // Expired projection entries also expire their observational replay receipts.
+        receipts.splice(0);
+        seen.clear();
+      }
+    }
     if (!applyEvent(state, event.event))
       return { status: "conflict", reason: "lifecycle-conflict" };
 
