@@ -15,12 +15,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { c } from "tar";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { activateLocalGraph, type LocalActivationInput } from "./activation.ts";
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
 import { ARCHIVE_LIMITS } from "./installer.ts";
 import { PluginGenerationRegistry, type GenerationBinding } from "./generations.ts";
+import { migratePluginState } from "./state-migration.ts";
+import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 
 const writable = (path: string) => {
   if (!lstatSync(path).isDirectory()) return;
@@ -307,3 +309,87 @@ it("old invocation retains generation while new admission selects its replacemen
     f.cleanup();
   }
 });
+
+it.each(["readiness", "binding", "receipt"] as const)(
+  "discards a staged migration after %s refusal and preserves old-format writers",
+  async (failure) => {
+    const f = fixture();
+    const registry = new PluginGenerationRegistry();
+    let receiptFailure: { mockRestore(): void } | undefined;
+    try {
+      const first = await activateLocalGraph(f.store, {
+        ...f.input(),
+        generations: { registry, bindings: () => [] },
+      });
+      const path = join(f.root, "state.json");
+      writePrivateJsonAtomic(path, { oldFormat: "original" }, 4096);
+      const attempt = (refuse: boolean) =>
+        activateLocalGraph(f.store, {
+          ...f.input(),
+          generations: {
+            registry,
+            bindings: () => {
+              if (refuse && failure === "binding")
+                return [
+                  {
+                    instance: { generation: "wrong" },
+                  } as GenerationBinding,
+                ];
+              return [];
+            },
+          },
+          ready: async () => {
+            await migratePluginState({
+              registry,
+              generation: first.graph.revision,
+              path,
+              maxBytes: 4096,
+              previous: { schema: 1, concurrentGenerationWrites: false },
+              next: { schema: 2, concurrentGenerationWrites: false },
+              transform: (state) => ({ newFormat: state ?? null }),
+            });
+            expect(readPrivateJson(path, 4096)).toEqual({ oldFormat: "original" });
+            expect(() =>
+              registry.acquire(first.graph.revision, "state-writer", "old", path),
+            ).toThrow("fenced");
+            if (refuse && failure === "readiness") throw new Error("readiness refused");
+            if (refuse && failure === "receipt")
+              receiptFailure = vi.spyOn(f.store, "commit").mockImplementation(() => {
+                throw new Error("receipt refused");
+              });
+          },
+        });
+      await expect(attempt(true)).rejects.toThrow(
+        failure === "binding" ? "binding does not match" : `${failure} refused`,
+      );
+      receiptFailure?.mockRestore();
+      expect(registry.current().graph).toEqual(first.graph);
+      expect(f.store.currentGraphRevisionForAdmission()).toEqual(first.graph);
+      const writer = registry.acquire(
+        first.graph.revision,
+        "state-writer",
+        "old-format writer",
+        path,
+      );
+      expect(readPrivateJson(path, 4096)).toEqual({ oldFormat: "original" });
+      writePrivateJsonAtomic(path, { oldFormat: "still writable" }, 4096);
+      expect(readPrivateJson(path, 4096)).toEqual({ oldFormat: "still writable" });
+      writer.release();
+      writePrivateJsonAtomic(path, { oldFormat: "original" }, 4096);
+      const control = await attempt(false);
+      expect(registry.current().graph).toEqual(control.graph);
+      expect(readPrivateJson(path, 4096)).toEqual({ newFormat: { oldFormat: "original" } });
+      const nextWriter = registry.acquire(
+        control.graph.revision,
+        "state-writer",
+        "new-format writer",
+        path,
+      );
+      writePrivateJsonAtomic(path, { newFormat: "writable" }, 4096);
+      nextWriter.release();
+    } finally {
+      receiptFailure?.mockRestore();
+      f.cleanup();
+    }
+  },
+);

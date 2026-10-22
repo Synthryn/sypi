@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import { renameSync, unlinkSync } from "node:fs";
+import { resolve } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 
-/** Runtime-owned private store path, never a plugin-supplied filesystem path. */
+/** Runtime-owned private store path is also the identity required on writer leases. */
 export interface StateMigrationInput {
   readonly registry: PluginGenerationRegistry;
   readonly generation: string;
@@ -11,23 +15,127 @@ export interface StateMigrationInput {
   readonly next: PluginManifest["state"];
   readonly path: string;
   readonly maxBytes: number;
-  /** Synchronous transformation: publication happens only after successful serialization. */
+  readonly waitMs?: number;
   readonly transform: (state: PluginHostJson | undefined) => PluginHostJson;
 }
+interface StagedState {
+  path: string;
+  staged: string;
+  backup: string;
+  existed: boolean;
+  release: () => void;
+}
+interface MigrationTransaction {
+  states: StagedState[];
+  closed: boolean;
+}
+const activation = new AsyncLocalStorage<MigrationTransaction>();
 
-/** Manifest-declared concurrent writers share the store; incompatible writers are fenced through publication.
- * A failed transform leaves the original store and selected generation unchanged and reopens writers.
- * Successful incompatible migration keeps old writers fenced; activation/retirement is explicit.
+/** Readiness stages private files; the synchronous receipt publication either keeps all states or restores them.
+ * Like private-file writes, this does not promise multi-file power-loss atomicity.
  */
+export async function withStateMigrationPublication<T>(
+  operation: (publish: <R>(commit: () => R) => R) => Promise<T>,
+): Promise<T> {
+  const transaction: MigrationTransaction = { states: [], closed: false };
+  return activation.run(transaction, async () => {
+    let restoreFailed = false;
+    let result!: T;
+    const operationErrors: unknown[] = [];
+    try {
+      result = await operation((commit) => {
+        transaction.closed = true;
+        const published: StagedState[] = [];
+        try {
+          for (const state of transaction.states) {
+            if (state.existed) renameSync(state.path, state.backup);
+            published.push(state);
+            renameSync(state.staged, state.path);
+          }
+          return commit();
+        } catch (error) {
+          const errors = [error];
+          for (const state of published) {
+            try {
+              if (state.existed) renameSync(state.backup, state.path);
+              else removeStagedFile(state.path);
+            } catch (restoreError) {
+              restoreFailed = true;
+              errors.push(restoreError);
+            }
+          }
+          if (restoreFailed) {
+            const failure = new AggregateError(
+              errors,
+              "state migration restore failed; writers remain fenced",
+              { cause: error },
+            );
+            throw failure;
+          }
+          throw error;
+        }
+      });
+    } catch (error) {
+      operationErrors.push(error);
+    } finally {
+      transaction.closed = true;
+      for (const state of transaction.states) {
+        try {
+          removeStagedFile(state.staged);
+          if (!restoreFailed) removeStagedFile(state.backup);
+        } catch (error) {
+          operationErrors.push(error);
+        }
+        if (!restoreFailed) state.release();
+      }
+    }
+    if (operationErrors.length === 1) throw operationErrors[0];
+    if (operationErrors.length)
+      throw new AggregateError(operationErrors, "state migration publication or cleanup failed");
+    return result;
+  });
+}
+
+function removeStagedFile(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))
+      throw error;
+  }
+}
+
+/** Standalone migrations publish immediately; activation readiness automatically stages until graph commit. */
 export async function migratePluginState(input: StateMigrationInput): Promise<void> {
-  const migrate = () => {
-    const old = readPrivateJson(input.path, input.maxBytes) as PluginHostJson | undefined;
-    const next = input.transform(old);
-    writePrivateJsonAtomic(input.path, next, input.maxBytes);
-  };
-  if (input.previous.concurrentGenerationWrites && input.next.concurrentGenerationWrites) {
-    migrate();
-  } else {
-    await input.registry.quiesceWriters(input.generation, async () => migrate());
+  const path = resolve(input.path);
+  const transaction = activation.getStore();
+  if (transaction?.closed) throw new Error("state migration activation closed");
+  const release =
+    transaction ||
+    !input.previous.concurrentGenerationWrites ||
+    !input.next.concurrentGenerationWrites
+      ? await input.registry.quiesceWriters(input.generation, path, input.waitMs)
+      : () => {};
+  let retained = false;
+  try {
+    if (transaction?.closed) throw new Error("state migration activation closed");
+    const old = readPrivateJson(path, input.maxBytes) as PluginHostJson | undefined;
+    const next = input.transform(structuredClone(old));
+    if (!transaction) {
+      writePrivateJsonAtomic(path, next, input.maxBytes);
+      return;
+    }
+    const staged = `${path}.migration-${randomUUID()}`;
+    writePrivateJsonAtomic(staged, next, input.maxBytes);
+    transaction.states.push({
+      path,
+      staged,
+      backup: `${staged}.backup`,
+      existed: old !== undefined,
+      release,
+    });
+    retained = true;
+  } finally {
+    if (!retained) release();
   }
 }

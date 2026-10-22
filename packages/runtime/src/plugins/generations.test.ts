@@ -12,7 +12,7 @@ it("retired generation cannot acquire new leases", () => {
     "resource",
     "state-writer",
   ];
-  const leases = purposes.map((purpose) => registry.acquire("one", purpose));
+  const leases = purposes.map((purpose) => registry.acquire("one", purpose, "owner", "/state"));
   const next = { revision: "two", packages: [] };
   registry.commit(next, [], () => next);
   expect(() => registry.retire("one")).toThrow("not drained");
@@ -23,7 +23,8 @@ it("retired generation cannot acquire new leases", () => {
   expect(registry.drainStatus("one").drained).toBe(true);
   expect(registry.drainStatus("one").retired).toBe(false);
   expect(registry.retire("one")).toEqual({ generation: "one", status: "retired" });
-  for (const purpose of purposes) expect(() => registry.acquire("one", purpose)).toThrow("retired");
+  for (const purpose of purposes)
+    expect(() => registry.acquire("one", purpose, "owner", "/state")).toThrow("retired");
   const control = registry.acquire("two", "invocation");
   expect(control.generation.graph.revision).toBe("two");
   control.release();

@@ -4,6 +4,7 @@ import { validatePluginManifestGraph, type PluginManifestQualificationInput } fr
 import { stageLocalArtifact } from "./installer.ts";
 import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./install-receipts.ts";
 import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
+import { withStateMigrationPublication } from "./state-migration.ts";
 
 export interface LocalActivationInput {
   readonly packages: readonly {
@@ -53,11 +54,15 @@ export async function activateLocalGraph(
   };
   const transactionId = store.prepare(base, graph);
   const generations = input.generations;
-  // Readiness may retain its own graph, but may not mutate what will be committed.
-  await input.ready(structuredClone(graph));
-  for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-  if (!generations) return { transactionId, graph: store.commit(transactionId) };
-  const bindings = generations.bindings(structuredClone(graph));
-  const selected = generations.registry.commit(graph, bindings, () => store.commit(transactionId));
-  return { transactionId, graph: selected.graph };
+  return withStateMigrationPublication(async (publish) => {
+    // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
+    await input.ready(structuredClone(graph));
+    for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+    if (!generations) return { transactionId, graph: publish(() => store.commit(transactionId)) };
+    const bindings = generations.bindings(structuredClone(graph));
+    const selected = generations.registry.commit(graph, bindings, () =>
+      publish(() => store.commit(transactionId)),
+    );
+    return { transactionId, graph: selected.graph };
+  });
 }

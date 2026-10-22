@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { resolve as resolvePath } from "node:path";
 import type {
   PluginHostHandler,
   PluginHostInstance,
@@ -23,6 +25,7 @@ export interface PluginGeneration {
 export interface GenerationLease {
   readonly generation: PluginGeneration;
   readonly purpose: GenerationPurpose;
+  readonly id: string;
   release(): void;
 }
 interface Entry {
@@ -30,7 +33,10 @@ interface Entry {
   selected: boolean;
   retired: boolean;
   references: Map<GenerationPurpose, number>;
-  writersBlocked: boolean;
+  leases: Map<
+    string,
+    { owner: string; purpose: GenerationPurpose; stateIdentity: string | undefined; since: number }
+  >;
   writerWaiters: Set<() => void>;
 }
 
@@ -38,7 +44,8 @@ interface Entry {
 export class PluginGenerationRegistry {
   private readonly entries = new Map<string, Entry>();
   private selected: string | undefined;
-  private migrating = false;
+  private migrating = 0;
+  private readonly fences = new Set<string>();
 
   /** Commit must be synchronous: durable graph selection and live selection share one turn. */
   commit(
@@ -68,7 +75,7 @@ export class PluginGenerationRegistry {
       selected: true,
       retired: false,
       references: new Map(),
-      writersBlocked: false,
+      leases: new Map(),
       writerWaiters: new Set(),
     });
     this.selected = graph.revision;
@@ -81,22 +88,33 @@ export class PluginGenerationRegistry {
   }
 
   /** Retained work may acquire child leases in a draining generation, never a retired one. */
-  acquire(generation: string, purpose: GenerationPurpose): GenerationLease {
+  acquire(
+    generation: string,
+    purpose: GenerationPurpose,
+    owner = generation,
+    stateIdentity?: string,
+  ): GenerationLease {
     const entry = this.entry(generation);
     if (entry.retired) throw new Error("generation retired");
-    if (purpose === "state-writer" && entry.writersBlocked)
+    if (stateIdentity) stateIdentity = resolvePath(stateIdentity);
+    if (purpose === "state-writer" && !stateIdentity)
+      throw new Error("state writer requires a state identity");
+    if (purpose === "state-writer" && stateIdentity && this.fences.has(stateIdentity))
       throw new Error("state writers fenced for migration");
+    const id = randomUUID();
+    entry.leases.set(id, { owner, purpose, stateIdentity, since: Date.now() });
     entry.references.set(purpose, (entry.references.get(purpose) ?? 0) + 1);
     let released = false;
     return {
       generation: structuredClone(entry.snapshot),
       purpose,
+      id,
       release: () => {
         if (released) return;
         released = true;
+        entry.leases.delete(id);
         entry.references.set(purpose, (entry.references.get(purpose) ?? 1) - 1);
-        if (purpose === "state-writer" && entry.references.get(purpose) === 0)
-          for (const resolve of entry.writerWaiters) resolve();
+        if (purpose === "state-writer") for (const resolve of entry.writerWaiters) resolve();
       },
     };
   }
@@ -107,6 +125,13 @@ export class PluginGenerationRegistry {
       selected: entry.selected,
       retired: entry.retired,
       references: Object.fromEntries(entry.references),
+      leases: [...entry.leases].map(([id, lease]) => ({
+        id,
+        owner: lease.owner,
+        purpose: lease.purpose,
+        stateIdentity: lease.stateIdentity,
+        ageMs: Math.max(0, Date.now() - lease.since),
+      })),
       drained: [...entry.references.values()].every((count) => count === 0),
     };
   }
@@ -119,34 +144,66 @@ export class PluginGenerationRegistry {
     return { generation, status: "retired" };
   }
 
-  /** Graph-level fence includes older draining generations, not just the selected predecessor. */
-  async quiesceWriters<T>(generation: string, migrate: () => Promise<T>): Promise<T> {
-    const entry = this.entry(generation);
-    if (entry.retired || entry.writersBlocked) throw new Error("generation writers unavailable");
-    if (this.migrating) throw new Error("state migration in progress");
-    this.migrating = true;
-    const fenced = [...this.entries.entries()].filter(
-      ([, value]) => !value.retired && !value.writersBlocked,
-    );
-    const leases = fenced.map(([id]) => this.acquire(id, "resource"));
-    for (const [, value] of fenced) value.writersBlocked = true;
-    try {
-      await Promise.all(
-        fenced.map(async ([, value]) => {
-          if ((value.references.get("state-writer") ?? 0) !== 0) {
-            // ES2022 does not expose Promise.withResolvers.
-            await new Promise<void>((resolve) => value.writerWaiters.add(resolve));
-          }
-        }),
+  /** Fence one runtime-owned store across all retained generations until the caller publishes or discards. */
+  async quiesceWriters(
+    generation: string,
+    stateIdentity: string,
+    waitMs = 1000,
+  ): Promise<() => void> {
+    if (this.entry(generation).retired) throw new Error("generation writers unavailable");
+    if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("invalid writer wait");
+    if (this.fences.has(stateIdentity)) throw new Error("state migration in progress");
+    this.fences.add(stateIdentity);
+    this.migrating++;
+    const entries = [...this.entries.entries()].filter(([, entry]) => !entry.retired);
+    const retained = entries.map(([id]) => this.acquire(id, "resource", "state migration"));
+    const release = () => {
+      this.fences.delete(stateIdentity);
+      for (const lease of retained) lease.release();
+    };
+    const blockers = () =>
+      entries.flatMap(([retainedGeneration, entry]) =>
+        [...entry.leases]
+          .filter(
+            ([, lease]) =>
+              lease.purpose === "state-writer" && lease.stateIdentity === stateIdentity,
+          )
+          .map(([id, lease]) => ({ id, generation: retainedGeneration, ...lease })),
       );
-      return await migrate();
+    let timer: NodeJS.Timeout | undefined;
+    let notify: (() => void) | undefined;
+    try {
+      if (blockers().length) {
+        // ES2022 does not expose Promise.withResolvers.
+        await new Promise<void>((resolve, reject) => {
+          notify = () => {
+            if (!blockers().length) resolve();
+          };
+          for (const [, entry] of entries) entry.writerWaiters.add(notify);
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `state migration blocked by lease ${blockers()
+                    .map(
+                      (lease) =>
+                        `${lease.id} (${lease.owner}, ${lease.purpose}, ${Date.now() - lease.since}ms)`,
+                    )
+                    .join(", ")}`,
+                ),
+              ),
+            waitMs,
+          );
+        });
+      }
+      return release;
     } catch (error) {
-      for (const [, value] of fenced) value.writersBlocked = false;
+      release();
       throw error;
     } finally {
-      for (const [, value] of fenced) value.writerWaiters.clear();
-      for (const lease of leases) lease.release();
-      this.migrating = false;
+      clearTimeout(timer);
+      if (notify) for (const [, entry] of entries) entry.writerWaiters.delete(notify);
+      this.migrating--;
     }
   }
 
