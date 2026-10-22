@@ -1,4 +1,4 @@
-import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -394,6 +394,21 @@ it("mistral service preserves selected identity and bounded tool output", async 
 
     const unknownSubmissionId = "mistral-unknown-eof";
     const unknownTerminalPromise = notifications.wait(unknownSubmissionId);
+    const queue = object(afterSuccess["queue"]);
+    await rpc(client, "client.queue.follow", { epoch: queue["epoch"], cursor: queue["cursor"] });
+    const queueTerminalPromise = notification(client, "runtime.queue.changed", (notice) => {
+      const rows = object(notice.params)["rows"];
+      return (
+        Array.isArray(rows) &&
+        rows.some((row) => {
+          const entry = object(row);
+          return (
+            object(entry["scope"])["submissionId"] === unknownSubmissionId &&
+            entry["state"] === "failed"
+          );
+        })
+      );
+    });
     expect(
       result(
         await rpc(client, "client.session.submit", {
@@ -420,6 +435,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
         content: "Operation outcome unknown. No automatic replay was attempted.",
       }),
     );
+    await queueTerminalPromise;
     const unknownScope = { ...successfulScope, submissionId: unknownSubmissionId };
     const unknownReceipt = await journalProbe.readSubmission(unknownScope);
     expect(unknownReceipt?.recovery).toBe("outcome-unknown");

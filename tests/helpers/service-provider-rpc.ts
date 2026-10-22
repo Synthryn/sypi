@@ -52,6 +52,8 @@ export function executionFrom(snapshot: ControlObject): ControlObject {
 export function notification(
   client: PrivateLocalConnection,
   method: string,
+  matches: (notice: Extract<RpcEnvelope, { readonly kind: "notification" }>) => boolean = () =>
+    true,
 ): Promise<Extract<RpcEnvelope, { readonly kind: "notification" }>> {
   return new Promise((resolve, reject) => {
     let unsubscribe: (() => void) | undefined;
@@ -61,7 +63,7 @@ export function notification(
     }, 4_000);
     unsubscribe = client.onFrame((frame) => {
       const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== method) return;
+      if (parsed.kind !== "notification" || parsed.method !== method || !matches(parsed)) return;
       clearTimeout(timer);
       unsubscribe?.();
       resolve(parsed);

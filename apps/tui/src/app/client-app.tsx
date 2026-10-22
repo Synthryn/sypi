@@ -1,6 +1,12 @@
 /** @jsxImportSource sytui */
 
-import { compileKeymap, createAppSource, type AppSource, type UIActionContext, type UIElement } from "sytui";
+import {
+  compileKeymap,
+  createAppSource,
+  type AppSource,
+  type UIActionContext,
+  type UIElement,
+} from "sytui";
 import {
   Button,
   Dialog,
