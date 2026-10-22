@@ -488,7 +488,10 @@ export function createPluginRuntime(input: {
     async initialize(disabledPackages: readonly { origin: string; id: string }[]) {
       for (const item of disabledPackages) disabled.add(packageKey(item.origin, item.id));
       const graph = store.currentGraphRevisionForAdmission();
-      if (!graph.packages.length) return;
+      if (!graph.packages.length) {
+        input.activate();
+        return;
+      }
       const resources = store.beginActivation(graph.packages.map(({ review }) => review));
       let committed = false;
       try {

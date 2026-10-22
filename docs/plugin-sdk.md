@@ -342,6 +342,19 @@ A crashed host exposes its failure through `removalStatus()`, withdraws only its
 registrations and occurrences, and never automatically restarts. Process-group
 cleanup is not an OS sandbox or proof against session-escaped descendants.
 
+## Authenticated workspace presentation
+
+The workspace subscribes even before the first package is installed. Installation,
+withdrawal and relevant configuration edits replace its authenticated contribution
+snapshot in the same session, including open command-palette results. Refreshing
+contributions never replays a command.
+
+Portable content carries a host-owned `<package name> · plugin` header and visible
+Plugin content / End plugin content boundaries. Labels inside that boundary are
+plugin content, not SyPi approval authority. Equal choice labels retain separate
+option identities. Installation approval belongs to the displayed review only;
+replacing or discarding it invalidates its old approval control.
+
 ## Build and external consumer qualification
 
 Use prepared Node `>=22.23.2 <23`, the repository's installed TypeScript, and matching

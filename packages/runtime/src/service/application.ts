@@ -5875,7 +5875,7 @@ export async function startPrivateRuntimeApplication(
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
     let configuration: { profileId: string; before: string; project: string } | undefined;
-    if (options.pluginRoute?.events.hasConsumers) {
+    if (portable || options.pluginRoute?.events.hasConsumers) {
       try {
         const call = parseRpcEnvelope(frame);
         if (call.kind === "request" && /^client\.(profile|skills|mcp)\./u.test(call.method)) {
@@ -5903,7 +5903,7 @@ export async function startPrivateRuntimeApplication(
     activeDispatches.add(settled);
     return dispatchCore(frame, principal, sendFrame, connectionId)
       .then((result) => {
-        if (configuration && options.pluginRoute?.events.hasConsumers) {
+        if (configuration) {
           const captured = profileCatalog.admit(connectionId, configuration.profileId);
           const project = JSON.stringify([
             skillSettingsStore.read().revision,
@@ -5911,6 +5911,7 @@ export async function startPrivateRuntimeApplication(
           ]);
           const changed = configuration.before !== JSON.stringify(captured);
           if (captured.status === "admitted" && (changed || configuration.project !== project)) {
+            portable?.changed();
             const configRevision = `sha256:${digest(
               JSON.stringify([
                 configuration.profileId,

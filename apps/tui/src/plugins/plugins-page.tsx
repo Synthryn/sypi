@@ -86,11 +86,17 @@ export function createPluginsPage(options: {
       return callback(context);
     };
   }
-  function button(command: string, label: string, callback: Action, disabled = busy) {
+  function button(
+    command: string,
+    label: string,
+    callback: Action,
+    disabled = busy,
+    identity = command,
+  ) {
     bind(command, callback);
     return (
       <Button
-        id={id(command)}
+        id={id(identity)}
         commandId={command}
         label={label}
         disabled={disabled || !available()}
@@ -134,6 +140,7 @@ export function createPluginsPage(options: {
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
       const item = installed?.packages[selected];
+      const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
       const manifest = binding?.manifest;
       const detailRows = Math.max(
@@ -207,17 +214,21 @@ export function createPluginsPage(options: {
               }),
             busy || !path.snapshot.value.endsWith(".tgz"),
           )}
-          {review
-            ? button("plugins.approve", "Approve reviewed installation", () =>
-                run(async () => {
-                  const captured = review;
-                  if (!captured) return;
-                  review = undefined;
-                  const result = await options.peer.approvePlugin(captured.reviewId);
-                  if (!available()) return;
-                  installed = result;
-                  status = "Installation approved; installed graph refreshed";
-                }, true),
+          {displayedReview
+            ? button(
+                "plugins.approve",
+                "Approve reviewed installation",
+                () =>
+                  run(async () => {
+                    if (review !== displayedReview) return;
+                    review = undefined;
+                    const result = await options.peer.approvePlugin(displayedReview.reviewId);
+                    if (!available()) return;
+                    installed = result;
+                    status = "Installation approved; installed graph refreshed";
+                  }, true),
+                busy,
+                `plugins.approve:${displayedReview.reviewId}`,
               )
             : null}
           {review

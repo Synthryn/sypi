@@ -1016,6 +1016,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function detachContributions(): void {
     contributionGeneration++;
     contributionReplacement = undefined;
+    globalSearch?.updateCommands();
     clearPortableViews();
     const unsubscribe = unsubscribeContributions;
     unsubscribeContributions = undefined;
@@ -1047,6 +1048,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             return;
           clearPortableViews();
           contributionReplacement = replacement;
+          globalSearch?.updateCommands();
           portableViews = replacement.snapshot.deliveries.map(({ delivery }) =>
             createPortableContributionView({
               delivery,

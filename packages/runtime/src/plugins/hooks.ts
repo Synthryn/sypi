@@ -50,7 +50,10 @@ interface Subscription {
 /** Publish only committed transitions, after the owner releases its transition lock. No replay. */
 export class PluginEventPublisher {
   private readonly subscriptions = new Map<string, Subscription>();
-  private readonly activated = new Map<string, PluginHostInstance>();
+  private readonly activated = new Map<
+    string,
+    { instance: PluginHostInstance; config: PluginHostJson }
+  >();
   private readonly transitions = new Set<(value: CommittedPluginEvent) => void>();
   get hasConsumers(): boolean {
     return this.subscriptions.size > 0 || this.transitions.size > 0;
@@ -59,14 +62,22 @@ export class PluginEventPublisher {
     this.transitions.add(listener);
     return () => this.transitions.delete(listener);
   }
-  lifecycle(instance: PluginHostInstance, transition: "activated" | "deactivated"): void {
+  lifecycle(
+    instance: PluginHostInstance,
+    transition: "activated" | "deactivated",
+    admittedConfig?: PluginHostJson,
+  ): void {
     const key = JSON.stringify([instance.runtimeId, instance.instanceId, instance.generation]);
-    const captured =
-      transition === "activated" ? structuredClone(instance) : this.activated.get(key);
-    if (!captured || (transition === "activated" && this.activated.has(key))) return;
-    if (transition === "activated") this.activated.set(key, captured);
+    const owner =
+      transition === "activated" && admittedConfig !== undefined
+        ? structuredClone({ instance, config: admittedConfig })
+        : this.activated.get(key);
+    if (!owner || (transition === "activated" && this.activated.has(key))) return;
+    const captured = owner.instance;
+    if (transition === "activated") this.activated.set(key, owner);
     else this.activated.delete(key);
     this.publish({
+      admittedConfig: owner.config,
       origin: {
         profileId: captured.profileId,
         configRevision: captured.configRevision,

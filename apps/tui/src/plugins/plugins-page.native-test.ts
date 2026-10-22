@@ -237,3 +237,40 @@ void test("disable and remove report truthful states", async () => {
     assert.match(renderer.screen.captureText(), /Package removed/u);
   });
 });
+
+void test("retained approval activation cannot approve a replacement review", async () => {
+  await fixture(async (input) => {
+    const { page, renderer, management } = input;
+    await reviewLocal(input);
+    const original = page
+      .getActionOrigins()
+      .find(({ commandId }) => commandId === "plugins.approve");
+    assert.ok(original);
+    const actionId = String(
+      renderer.output.interaction.commandTargets.find(
+        (target) => target.semanticCommandId === original.commandId,
+      )?.actionId,
+    );
+    const retained = page.actions["plugins.approve"];
+    await click(renderer, "Discard review");
+    await click(renderer, "Review local .tgz / update");
+    const replacement = page
+      .getActionOrigins()
+      .find(({ commandId }) => commandId === "plugins.approve");
+    assert.ok(replacement);
+    assert.notEqual(original.nodeId, replacement.nodeId);
+    const activation = {
+      ...original,
+      actionId,
+      inputRoute: "pointer" as const,
+      gesture: "activate" as const,
+      button: "primary" as const,
+    };
+    await retained?.(activation);
+    await page.actions["plugins.approve"]?.(activation);
+    await renderer.user.idle();
+    assert.equal(management.list().packages.length, 0);
+    await click(renderer, "Approve reviewed installation");
+    assert.equal(management.list().packages[0]?.state, "active");
+  });
+});

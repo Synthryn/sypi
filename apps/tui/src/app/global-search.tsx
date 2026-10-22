@@ -603,6 +603,9 @@ export function createGlobalSearch(options: {
     isOpen: () => dialog.snapshot.open,
     open,
     close,
+    updateCommands(): void {
+      if (dialog.snapshot.open && scope === "commands") refresh();
+    },
     // The host calls this on connection/profile/UI generation changes, including disconnect.
     updateContext(): void {
       if (

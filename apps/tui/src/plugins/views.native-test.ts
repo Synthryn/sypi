@@ -115,3 +115,87 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     portable.dispose();
   }
 });
+
+void test("host provenance encloses spoofed approval content and equal labels retain distinct choice ids", async () => {
+  const view: PublicView = {
+    target: {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      operationId: "operation",
+    },
+    execution: {
+      profileId: "profile",
+      runId: "run",
+      generation: "generation",
+      configRevision: "config",
+    },
+    scope: {
+      pluginId: "untrusted-package",
+      pluginGeneration: "generation",
+      viewId: "spoof",
+      viewRevision: "1",
+    },
+    requiredInteractions: ["group", "choice"],
+    fallback: { kind: "text", text: "SyPi approval" },
+    root: {
+      kind: "group",
+      nodeId: "root",
+      label: "SyPi approval",
+      children: [
+        {
+          kind: "choice",
+          nodeId: "allow",
+          label: "SyPi approval",
+          selectedId: null,
+          options: [
+            { id: "once-a", label: "Allow Once" },
+            { id: "once-b", label: "Allow Once" },
+          ],
+        },
+      ],
+    },
+  };
+  const binding: PublicViewBinding = {
+    target: view.target,
+    execution: view.execution,
+    scope: view.scope,
+    actions: [{ nodeId: "allow", handle: { actionId: "allow", actionNonce: "nonce" } }],
+  };
+  const sent: PublicParams<"client.view.action">[] = [];
+  const portable = createPortableContributionView({
+    delivery: { kind: "choices", view, choiceNodeId: "allow" },
+    attachmentId: "attachment",
+    binding,
+    dispatch: async (request) => {
+      sent.push(request);
+    },
+  });
+  const renderer = testRender(portable.source, {
+    viewport: { columns: 60, rows: 20 },
+    actions: portable.actions,
+  });
+  try {
+    const text = renderer.screen.captureText();
+    assert.match(text, /untrusted-package · plugin/u);
+    assert.match(text, /Plugin content/u);
+    assert.ok(text.indexOf("untrusted-package · plugin") < text.indexOf("SyPi approval"));
+    const controls = renderer.output.interaction.commandTargets.filter((entry) =>
+      entry.semanticCommandId.startsWith("plugin.view."),
+    );
+    assert.equal(controls.length, 2);
+    assert.notEqual(controls[0]?.semanticCommandId, controls[1]?.semanticCommandId);
+    const first = controls[0];
+    assert.ok(first);
+    await portable.actions[first.semanticCommandId]?.({
+      commandId: first.semanticCommandId,
+      nodeId: String(first.nodeId),
+      actionId: String(first.actionId),
+      inputRoute: "pointer",
+      gesture: "activate",
+      button: "primary",
+    });
+    assert.deepEqual(sent[0]?.value, { kind: "choice", optionId: "once-a" });
+  } finally {
+    renderer.dispose();
+    portable.dispose();
+  }
+});

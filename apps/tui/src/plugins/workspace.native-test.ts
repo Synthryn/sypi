@@ -220,6 +220,11 @@ void test("portable command and view detach while draft session and narrow actio
       };
       await click("button", "Portable action");
       assert.equal(viewActions.length, 1);
+      await click("button", "Search");
+      await click("textbox", "Scoped search");
+      assert.ok((await renderer.user.text("@commands Portable status")).ok);
+      await renderer.user.idle();
+      assert.ok(renderer.screen.getByRole("listitem", { name: "Portable status" }));
       for (const sequence of ["2", "3"]) {
         publish?.({
           snapshot: {
@@ -230,6 +235,9 @@ void test("portable command and view detach while draft session and narrow actio
           },
           viewBindings: [],
         });
+        await renderer.user.idle();
+        assert.equal(renderer.screen.queryByRole("listitem", { name: "Portable status" }), null);
+        assert.ok((await renderer.user.keyboard("Escape")).ok);
         await renderer.user.idle();
         assert.equal(renderer.screen.queryByRole("button", { name: "Portable action" }), null);
         await staleAction?.(staleContext);

@@ -13,14 +13,14 @@ import type {
   ContributionMode,
   ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicParams, PublicResult } from "../../../protocol/src/public-session-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
 import { PluginHostReservationModel } from "../plugins/host-state.ts";
 import { PluginEffectLedger } from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import { PluginEventPublisher } from "../plugins/hooks.ts";
+import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import {
   activatePluginFixture,
   makePluginFixtureWritable,
@@ -30,6 +30,12 @@ import { openJournal, type QueueJournal } from "../storage/journal.ts";
 import type { GrantStore } from "../permissions/grants.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+
+import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { createPluginClient } from "../../../client/src/plugin-client.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
 
 it("portable action consumes current attachment binding and fences replaced view", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-portable-action-")));
@@ -281,6 +287,7 @@ async function managedFixture(
     replacement(this: void): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
+  lifecycleObservers = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -314,6 +321,14 @@ async function managedFixture(
       handler: { id: "settled", inputContract: "observer-v1", outputContract: "observed-v1" },
     },
   ];
+  if (lifecycleObservers)
+    for (const phase of ["plugin.activated", "plugin.deactivated"] as const)
+      contributions.push({
+        kind: "observer",
+        contributionId: phase,
+        phase,
+        handler: { id: phase, inputContract: "observer-v1", outputContract: "observed-v1" },
+      });
   const manifest = JSON.parse(
     readFileSync(
       new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
@@ -338,7 +353,15 @@ async function managedFixture(
       ],
     },
     commands: [{ id: "status", name: "status", description: "Status" }],
-    hooks: [{ event: "run.settled", activation: "on-demand" }],
+    hooks: [
+      { event: "run.settled", activation: "on-demand" },
+      ...(lifecycleObservers
+        ? (["plugin.activated", "plugin.deactivated"] as const).map((event) => ({
+            event,
+            activation: "on-demand" as const,
+          }))
+        : []),
+    ],
   };
   writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(reviewed));
   writeFileSync(
@@ -925,5 +948,177 @@ it("removing the final installed package preserves ordinary core admission", asy
       expect(admitted.status).toBe("admitted");
       if (admitted.status === "admitted") admitted.admission.generationLease?.release();
     },
+  );
+});
+
+it("empty authenticated runtime streams first installation and fresh configuration without replay", async () => {
+  await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
+    mkdirSync(join(workspace, "..", "application-state"), { mode: 0o700 });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory: join(workspace, "..", "application-state"),
+      workspaceDirectory: workspace,
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+      clientInstanceId: "first-install",
+    });
+    const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
+    let unsubscribe: (() => Promise<void>) | undefined;
+    try {
+      const opened = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      if (opened.kind !== "response" || !("result" in opened)) throw new Error("open failed");
+      const snapshot = opened.result as unknown as PrivateRuntimeSnapshot;
+      const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
+      if (replay.status !== "applied") throw new Error("snapshot invalid");
+      const identity = replay.projection.identity;
+      const peer = createPluginClient(client, portableContributionMode);
+      const replacements: PublicResult<"client.contributions.snapshot">[] = [];
+      unsubscribe = await peer.subscribeContributions(
+        { attachmentId: "first-attachment", identity, afterCursor: "0" },
+        (replacement) => replacements.push(replacement),
+        (error) => {
+          throw error;
+        },
+      );
+      expect(replacements[0]?.snapshot.records).toEqual([]);
+      const review = await peer.reviewPlugin(artifactPath, sha256);
+      await peer.approvePlugin(review.reviewId);
+      await vi.waitFor(() =>
+        expect(
+          replacements
+            .at(-1)
+            ?.snapshot.records.map(({ descriptor }) => descriptor.kind)
+            .toSorted(),
+        ).toEqual(["command", "observer", "view"]),
+      );
+      const prior = replacements.at(-1);
+      if (!prior) throw new Error("replacement missing");
+      const edited = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.skills.settings.set", "edit", {
+            scope: "global",
+            expectedRevision: 0,
+            selectedSkillIds: ["fixture-skill"],
+          }),
+        ),
+      );
+      expect(edited, JSON.stringify(edited)).toMatchObject({
+        kind: "response",
+        result: { status: "updated" },
+      });
+      await vi.waitFor(() =>
+        expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
+          prior.snapshot.configRevision,
+        ),
+      );
+      expect(invoke).not.toHaveBeenCalled();
+      const latest = replacements.at(-1);
+      const record = latest?.snapshot.records.find(
+        ({ descriptor }) => descriptor.kind === "command",
+      );
+      if (!latest || !record) throw new Error("command missing");
+      expect(
+        await peer.invokePluginCommand({
+          attachmentId: "first-attachment",
+          command: { registrationId: record.registrationId, expectedRevision: record.revision },
+          profileId: snapshot.profile.id,
+          expectedConfigRevision: latest.snapshot.configRevision,
+          submissionId: "explicit-command",
+          arguments: null,
+        }),
+      ).toMatchObject({ status: "admitted" });
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      invoke.mockRestore();
+      await unsubscribe?.();
+      await client.close();
+      await application.close();
+    }
+  });
+});
+
+it("production lifecycle observations deliver activation and deactivation with the admitted owner config", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, profiles }) => {
+      const captured: CommittedPluginEvent[] = [];
+      const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
+      const unlisten = runtime.events.listen((event) => captured.push(event));
+      try {
+        const profile = profiles[0];
+        if (!profile) throw new Error("profile missing");
+        profile.config = { admitted: true };
+        const review = await management.review("user", artifactPath, sha256);
+        await management.approve("user", review.reviewId, "profile");
+        await commandBarrier(runtime.dispatcher);
+        const binding = runtime.generations
+          .current()
+          .bindings.find(({ instance }) => instance.profileId === "profile");
+        if (!binding) throw new Error("binding missing");
+        expect(captured.find(({ origin }) => origin.profileId === "profile")).toMatchObject({
+          admittedConfig: { admitted: true },
+          origin: { configRevision: "config" },
+          event: { phase: "plugin.activated" },
+        });
+        profile.config = { later: true };
+        profile.configRevision = "later";
+        runtime.events.lifecycle(binding.instance, "deactivated");
+        runtime.events.lifecycle(binding.instance, "activated", binding.config);
+        await vi.waitFor(() =>
+          expect(
+            observations.mock.calls.some(([params]) => params.event.phase === "plugin.deactivated"),
+          ).toBe(true),
+        );
+        await Promise.all(observations.mock.results.map(({ value }) => value));
+        const command = runtime.dispatcher
+          .discover("profile")
+          .find(({ descriptor }) => descriptor.kind === "command");
+        if (!command) throw new Error("command missing");
+        const result = await runtime.dispatcher.invoke(
+          { registrationId: command.registrationId, expectedRevision: command.revision },
+          {},
+          {
+            identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+            profileId: "profile",
+            configRevision: "later",
+            submissionId: "observed",
+            clientId: "user",
+            admittedConfig: profile.config,
+            permissionCeiling: [],
+          },
+        ).completed;
+        expect(result, JSON.stringify(result)).toMatchObject({
+          status: "completed",
+          output: {
+            observations: expect.arrayContaining([
+              expect.objectContaining({
+                event: expect.objectContaining({ phase: "plugin.activated" }),
+              }),
+              expect.objectContaining({
+                event: expect.objectContaining({ phase: "plugin.deactivated" }),
+              }),
+            ]),
+          },
+        });
+        expect(captured.filter(({ origin }) => origin.profileId === "profile")).toEqual(
+          expect.arrayContaining(
+            ["plugin.activated", "plugin.deactivated"].map((phase) =>
+              expect.objectContaining({
+                admittedConfig: { admitted: true },
+                origin: { profileId: "profile", configRevision: "config", submissionId: null },
+                event: expect.objectContaining({ phase }),
+              }),
+            ),
+          ),
+        );
+      } finally {
+        observations.mockRestore();
+        unlisten();
+      }
+    },
+    false,
+    true,
   );
 });

@@ -60,8 +60,13 @@ export function createPortableContributionView(options: {
   const subscriptions = Object.values(controllers).map((controller) =>
     controller.subscribe(() => app.invalidate()),
   );
-  function control(nodeId: string, label: string, value: () => PublicActionValue): UIElement {
-    const key = `${nodeId}:${label}`;
+  function control(
+    nodeId: string,
+    label: string,
+    value: () => PublicActionValue,
+    optionId = "",
+  ): UIElement {
+    const key = JSON.stringify([nodeId, optionId]);
     let localId = localIds.get(key);
     if (!localId) {
       localId = allocateNodeId();
@@ -146,6 +151,7 @@ export function createPortableContributionView(options: {
                 node.nodeId,
                 `${option.id === node.selectedId ? "Selected: " : ""}${option.label}`,
                 () => ({ kind: "choice", optionId: option.id }),
+                option.id,
               ),
             )}
           </Stack>
@@ -175,15 +181,22 @@ export function createPortableContributionView(options: {
       const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
       return (
         <Stack direction="column" gap={0}>
-          {delivery.kind === "notification" ? (
-            <RichText
-              columns={columns}
-              wrap
-              blocks={[{ kind: "paragraph", text: `${delivery.severity}: ${delivery.text}` }]}
-            />
-          ) : (
-            renderNode(delivery.view.root, columns)
-          )}
+          <Text
+            text={`${delivery.kind === "notification" ? delivery.key.packageId : delivery.view.scope.pluginId} · plugin`}
+          />
+          <Text text="── Plugin content ──" />
+          <Panel label="Plugin content" className="col min-w-0">
+            {delivery.kind === "notification" ? (
+              <RichText
+                columns={columns}
+                wrap
+                blocks={[{ kind: "paragraph", text: `${delivery.severity}: ${delivery.text}` }]}
+              />
+            ) : (
+              renderNode(delivery.view.root, columns)
+            )}
+          </Panel>
+          <Text text="── End plugin content ──" />
           {status ? <Text text={status} /> : null}
         </Stack>
       );

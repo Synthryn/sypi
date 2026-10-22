@@ -120,7 +120,8 @@ export async function activateLocalGraph(
       if (!didPublish) await input.refused?.(structuredClone(graph));
       throw error;
     } finally {
-      for (const { instance } of activated) input.events?.lifecycle(instance, "activated");
+      for (const { instance, config } of activated)
+        input.events?.lifecycle(instance, "activated", config);
     }
     if (cleanupFailed) throw cleanupFailure;
     return result;

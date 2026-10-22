@@ -46,11 +46,11 @@ export function createPluginClient(connection: PrivateLocalConnection, mode: Con
   const management = pluginManagementMethods(async (method: string, params: ControlObject) => {
     const id = randomUUID();
     const envelope = parseRpcEnvelope(
-      await connection.sendFrame(encodeRpcRequest(id, method, params)),
+      await connection.sendFrame(encodeRpcRequest(method, id, params)),
     );
     if (envelope.kind !== "response" || envelope.id !== id || !("result" in envelope))
       throw new Error("invalid plugin management response");
-    return envelope.result;
+    return structuredClone(envelope.result);
   });
   return {
     ...management,
