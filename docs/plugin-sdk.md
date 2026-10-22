@@ -148,6 +148,18 @@ context, never a user instruction or permission receipt. Part 2 must retain an
 admitted loop generation until its work finishes (explicit cancel remains
 available); new admissions use warned core after removal, never mid-run handover.
 
+`model.request.tools` is a list of `ToolTarget`s, not registration references:
+core targets use `{kind:"core",id}`, MCP targets use
+`{kind:"mcp",selectionId,toolId}`, and plugin targets use
+`{kind:"extension",reference:{registrationId,expectedRevision}}`. Every target
+must exactly match an entry in the run's frozen tool map; names, aliases and
+partial references cannot authorize a tool.
+
+Normalized `ToolSchema` preserves core constraints: nullable type unions,
+`minLength`, optional `maxLength`, string `pattern`, numeric bounds and closed
+object properties. Omitting `maxLength` does not impose a new host length limit.
+The host must not strip constraints when presenting core tools to an extension.
+
 A provider descriptor has `adapterContract:"provider.normalized.v1"`, approved
 family, capability claims, model declarations and exact `prepare`/`complete`
 handlers (`provider.prepare.input.v1` / `provider.prepare.output.v1` and
@@ -161,7 +173,12 @@ schemas or choose an unselected model/account. New wire/auth families require a
 separate host contract. A provider failure must not select a replacement account.
 
 Layout descriptors contain placement slot/position, bounded row/column style,
-component references and text fallback. Geometry is portable data, not renderer
+package-local component contribution ids and text fallback. At activation, SyPi
+resolves those ids to host-issued registration/revision references in the same
+package instance, independent of declaration order. Components require the
+manifest's portable UI declaration and their placement slot in `ui.surfaces`,
+just as views require their declared surface. Both provider prepare/complete
+handlers are discovered during registration. Geometry is portable data, not renderer
 source. Whole-terminal replacement is permitted only if host-owned approvals,
 Stop, provenance and recovery remain reachable and unmistakably host-attributed:
 a package must neither hide nor impersonate them. The host must retain an

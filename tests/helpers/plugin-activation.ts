@@ -52,7 +52,9 @@ export async function activatePluginFixture(
       surfaces: [
         ...new Set(
           descriptors.flatMap((item) =>
-            "placement" in item && "surface" in item.placement ? [item.placement.surface] : [],
+            "placement" in item
+              ? ["surface" in item.placement ? item.placement.surface : item.placement.slot]
+              : [],
           ),
         ),
       ],

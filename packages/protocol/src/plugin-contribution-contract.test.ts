@@ -344,7 +344,7 @@ it("portable declarations validate the complete inert tree and exact composition
         contributionId: "nav",
         placement: layout.placement,
         label: "Editor",
-        target: layout.components[0],
+        target: { registrationId: "editor-record", expectedRevision: "editor-v1" },
         fallback: layout.fallback,
       },
       mode,

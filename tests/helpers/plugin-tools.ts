@@ -25,7 +25,7 @@ export const toolSchema = {
   required: [],
   additionalProperties: false,
 } as const;
-export async function pluginToolFixture(profileId = "profile", effects?: PluginEffectLedger) {
+export async function pluginToolFixture(profileId = "profile", effects?: PluginEffectLedger, runtimeId = "runtime") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
   const mode: ContributionMode = {
@@ -59,7 +59,7 @@ export async function pluginToolFixture(profileId = "profile", effects?: PluginE
     consent: { family: "plugin", capability: "tool.invoke" },
   };
   const instance = {
-    runtimeId: "runtime",
+    runtimeId,
     instanceId: "tool-instance",
     profileId,
     configRevision: "config",
@@ -138,7 +138,7 @@ export async function pluginToolFixture(profileId = "profile", effects?: PluginE
   });
   await host.ready;
   const scope = {
-    runtimeId: "runtime",
+    runtimeId,
     historyId: "history",
     sessionId: "session",
     profileId,
