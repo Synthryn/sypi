@@ -634,6 +634,12 @@ function json(value: unknown, limits: PluginHostLimits, depth: number): boolean 
     )
   );
 }
+export function isPluginHostJson(
+  value: unknown,
+  limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS,
+): value is PluginHostJson {
+  return json(value, limits, 1);
+}
 const occurrence = { instanceId: isPluginHostId, occurrenceId: isPluginHostId };
 const actionReference = { ...occurrence, actionId: isPluginHostId };
 const nullableId: Guard = (value) => value === null || isPluginHostId(value);
@@ -1084,6 +1090,8 @@ const idFields = new Set([
   "subscriptionId",
   "streamId",
   "observationId",
+  "eventId",
+  "relatedId",
   "profileId",
   "configRevision",
   "submissionId",
@@ -1361,6 +1369,7 @@ export function negotiatePluginHost(
   instance: PluginHostInstance,
   hostVersion: PluginHostVersion,
   grants: PluginHostGrants,
+  supportedCapabilities?: ReadonlySet<string>,
   policy: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS,
 ): PluginHostSuccess<"host.handshake"> | PluginHostFailure {
   encodePluginHostFrame(request, { direction: "plugin-to-host" });
@@ -1393,14 +1402,11 @@ export function negotiatePluginHost(
   const offeredFeatures = [...request.params.requiredFeatures, ...request.params.optionalFeatures];
   const supports = (item: string): item is PluginHostFeature =>
     feature(item) &&
+    (supportedCapabilities ? supportedCapabilities.has(item) : item === "host.supervision.v1") &&
     (item === "host.supervision.v1" ||
       (selectedProtocol.minor === 1 && offeredFeatures.includes("host.supervision.v1")));
   if (request.params.requiredFeatures.some((item) => !supports(item)))
     return refuse("unsupported-required-feature");
-  if (
-    request.params.requiredFeatures.some((item) => request.params.optionalFeatures.includes(item))
-  )
-    return invalid();
   const limits: PluginHostLimits = {
     frameBytes: Math.min(policy.frameBytes, request.params.limits.frameBytes),
     nesting: Math.min(policy.nesting, request.params.limits.nesting),
@@ -1414,7 +1420,7 @@ export function negotiatePluginHost(
       protocol: selectedProtocol,
       hostVersion,
       instance,
-      features: offeredFeatures.filter(supports),
+      features: [...new Set(offeredFeatures.filter(supports))],
       limits,
       grants,
     },

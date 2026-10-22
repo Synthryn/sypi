@@ -429,6 +429,7 @@ export class PluginHostStateModel {
     hostVersion: PluginHostVersion,
     grants: PluginHostGrants,
     now: number,
+    supportedCapabilities?: ReadonlySet<PluginHostFeature>,
   ): PluginHostEnvelope {
     this.clock(now);
     try {
@@ -438,7 +439,13 @@ export class PluginHostStateModel {
       if (!("method" in request) || request.method !== "host.handshake")
         refuse("handshake required");
       this.rememberPeer(request.id);
-      const response = negotiatePluginHost(request, this.instance, hostVersion, grants);
+      const response = negotiatePluginHost(
+        request,
+        this.instance,
+        hostVersion,
+        grants,
+        supportedCapabilities,
+      );
       if ("error" in response) {
         this.fail(now);
         return response;

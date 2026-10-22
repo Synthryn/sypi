@@ -238,6 +238,12 @@ export class ProcessPluginHost {
             { major: 0, minor: 1, patch: 0 },
             this.input.grants,
             now,
+            new Set([
+              "host.supervision.v1",
+              ...(this.input.effects && this.input.captureOccurrence
+                ? ["host.effects.v1" as const]
+                : []),
+            ]),
           );
           this.write(response, "host.handshake");
           if ("result" in response && "limits" in response.result)

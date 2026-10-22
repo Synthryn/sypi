@@ -223,3 +223,40 @@ it("public exchange bounds pending requests and fences closed lifetimes without 
   );
   narrow.close();
 });
+
+it("review R1 public 1.0 exchange refuses 1.1 events and retains pending replay", async () => {
+  const exchange = new PublicExchange();
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const event = {
+    kind: "event",
+    version: { major: 1, minor: 1 },
+    identity,
+    cursor: "1",
+    event: { kind: "runtime.quiescence", state: "active" },
+  };
+  expect(() =>
+    exchange.receive(
+      line({
+        jsonrpc: "2.0",
+        method: "runtime.session.event",
+        params: { subscriptionId: "subscription", frame: event },
+      }),
+    ),
+  ).toThrow("invalid public exchange frame");
+  const pending = exchange.prepare("client.session.replay", {
+    attachmentId: "attachment",
+    identity,
+    afterCursor: "0",
+    limit: 1,
+  });
+  const result = { kind: "events", identity, events: [event], cursor: "1", more: false };
+  expect(() => exchange.receive(line({ jsonrpc: "2.0", id: pending.id, result }))).toThrow(
+    "invalid public exchange frame",
+  );
+  const baseline = { ...result, events: [{ ...event, version: { major: 1, minor: 0 } }] };
+  expect(exchange.receive(line({ jsonrpc: "2.0", id: pending.id, result: baseline }))).toEqual({
+    kind: "settled",
+  });
+  await expect(pending.result).resolves.toEqual(baseline);
+  exchange.close();
+});

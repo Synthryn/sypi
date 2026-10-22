@@ -6,7 +6,7 @@ import {
   type ContributionSnapshot,
 } from "./plugin-contribution-snapshot.ts";
 import { fitsContributionEnvelope, type ContributionMode } from "./plugin-contribution-contract.ts";
-import { type PluginHostJson } from "./plugin-host-contract.ts";
+import { isPluginHostJson, type PluginHostJson } from "./plugin-host-contract.ts";
 
 // These codecs establish shape and inert compatibility, never a principal or permission.
 type Schema<T> = (value: ControlValue | undefined) => T;
@@ -470,8 +470,7 @@ const handshakeResult = object({
   registryRevision: revision,
 });
 const commandArguments: Schema<PluginHostJson> = (value) => {
-  if (value === undefined) return invalid();
-  return value as PluginHostJson;
+  return isPluginHostJson(value) ? value : invalid();
 };
 // The enclosing codec applies the selected contribution mode and complete frame bounds.
 const contributionSnapshot: Schema<ContributionSnapshot> = (value) =>
@@ -603,6 +602,14 @@ export interface PublicDecodeContext {
   readonly protocol: { readonly major: number; readonly minor: number };
   readonly features: readonly string[];
   readonly contributionMode?: ContributionMode;
+}
+function requireEventVersion(envelope: PublicEventEnvelope, context?: PublicDecodeContext): void {
+  const selected = context?.protocol;
+  if (
+    envelope.version.major !== (selected?.major ?? 1) ||
+    envelope.version.minor !== (selected?.minor ?? 0)
+  )
+    return refuse("unsupported-version");
 }
 function requireRoute(method: string, context?: PublicDecodeContext): void {
   const feature =
@@ -750,6 +757,8 @@ function bounded(frame: Uint8Array, selected: PublicLimits): ControlValue {
     "expectedConfigRevision",
     "subscriptionId",
     "expectedRegistryRevision",
+    "registrationId",
+    "expectedRevision",
     "optionId",
     "declaredId",
     "features",
@@ -835,6 +844,11 @@ export function parsePublicRequest(
   try {
     const params = methods[method].params(envelope.params);
     if (
+      method === "client.command.invoke" &&
+      !isPluginHostJson((params as PublicParams<"client.command.invoke">).arguments, selected)
+    )
+      return invalid();
+    if (
       method.endsWith("handshake") &&
       (params as PublicParams<"client.handshake">).peer.kind !==
         (method === "client.handshake" ? "client" : "plugin")
@@ -888,6 +902,8 @@ export function parsePublicResult<M extends PublicMethod>(
   }
   if (method === "client.session.replay") {
     const replay = result as PublicResult<"client.session.replay">;
+    if (replay.kind === "events")
+      for (const replayEvent of replay.events) requireEventVersion(replayEvent, context);
     if (
       replay.kind === "events" &&
       replay.events.some((item) => !same(item.identity, replay.identity))
@@ -971,6 +987,7 @@ export function parsePublicNotification(
 ): PublicNotification {
   const value = notification(bounded(frame, selected));
   requireRoute(value.method, context);
+  if (value.method === "runtime.session.event") requireEventVersion(value.params.frame, context);
   if (value.method === "runtime.contributions.changed") {
     if (
       !context?.contributionMode ||

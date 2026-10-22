@@ -41,10 +41,14 @@ support modules in the archive are not supported entrypoints.
 
 ## Generic route contracts (host/public 1.1)
 
-Host 1.1 explicitly offers `host.supervision.v1` and selects any required/optional
-`host.effects.v1`, `host.observation.v1`, `host.contributions.v1` features.
-Unselected methods are refused by the codecs. Host 1.0 framing and methods remain
-unchanged. Pass `protocol`, `features`, selected `limits` and (for contribution
+Host 1.1 selects required/optional `host.effects.v1`, `host.observation.v1` and
+`host.contributions.v1` only from the caller's `supportedCapabilities` set passed
+as the fifth argument to `negotiatePluginHost`. The default supports supervision
+only. The process host supports effects only when both the effect ledger and
+trusted occurrence capture are supplied; it does not offer observation or
+contribution routes. Unselected methods are refused by the codecs. Host 1.0
+feature-list overlap remains accepted and selected features are deduplicated.
+Pass `protocol`, `features`, selected `limits` and (for contribution
 messages or presentation effects) `contributionMode` in `PluginHostDecodeContext`.
 Contribution registration requires registry protocol 1.1; portable views also
 require `contribution.portable.v1`. Full envelopes obey both selected bounds.
@@ -116,6 +120,11 @@ and `plugin.contributions.v1` for `client.contributions.snapshot` and
 `runtime.contributions.changed`. Pass `PublicDecodeContext` after the selected
 limits to request/result/notification codecs. Contribution replacements require
 the selected contribution mode and matching attachment-local view bindings.
+Event notifications and replay events must match `PublicDecodeContext.protocol`;
+without a context, the codecs retain public 1.0 decoding. Command arguments use
+the same bounded JSON validator as host invocation input, including safe integers,
+string/key lengths and selected collection/nesting limits. Registration references
+and observation event references obey the selected identifier-byte limit.
 `PublicActionValue` is only press/choice/input, never arbitrary JSON.
 The existing `PublicExchange` is a legacy public-session exchange; use the codecs
 directly for these new selected methods. No sixth entrypoint or runtime internals

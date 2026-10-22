@@ -537,3 +537,27 @@ it("plugin request saturation retains cancellation control and duplicate identit
   model.fail(4);
   model.retireModel(receipt);
 });
+
+it("review R1 state model does not advertise unimplemented route facilities", () => {
+  const model = starting();
+  const result = model.handshake(
+    frame({
+      jsonrpc: "2.0",
+      id: "p:0",
+      method: "host.handshake",
+      params: {
+        protocols: [{ major: 1, minor: 1 }],
+        applicationVersion: version,
+        package: instance.package,
+        requiredFeatures: ["host.supervision.v1"],
+        optionalFeatures: ["host.effects.v1", "host.observation.v1", "host.contributions.v1"],
+        limits: PLUGIN_HOST_BOOTSTRAP_LIMITS,
+      },
+    }),
+    version,
+    { revision: "grants", actions: [] },
+    1,
+  );
+  expect(result).toMatchObject({ result: { features: ["host.supervision.v1"] } });
+  expect(model.decodeContext.features).toEqual(["host.supervision.v1"]);
+});

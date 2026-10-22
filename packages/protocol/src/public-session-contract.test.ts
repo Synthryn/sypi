@@ -21,6 +21,7 @@ import {
   type PublicDecodeContext,
 } from "./public-session-contract.ts";
 import { type ContributionMode } from "./plugin-contribution-contract.ts";
+import { encodePluginHostFrame } from "./plugin-host-contract.ts";
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
 const execution = {
@@ -728,4 +729,137 @@ it("public generic command and contribution methods require explicit selected fe
   expect(() =>
     parsePublicNotification(line(notification), undefined, { ...context, features: [] }),
   ).toThrow(/invalid public|unsupported-required-feature|stale-target|limit-exceeded/);
+});
+
+it("review R1 checks event and replay versions against the negotiated protocol", () => {
+  const context = { protocol: { major: 1, minor: 1 }, features: ["core.events.v1"] };
+  const event = {
+    kind: "event",
+    version: context.protocol,
+    identity,
+    cursor: "1",
+    event: { kind: "runtime.quiescence", state: "active" },
+  };
+  const notification = {
+    jsonrpc: "2.0",
+    method: "runtime.session.event",
+    params: { subscriptionId: "subscription", frame: event },
+  };
+  const replay = {
+    jsonrpc: "2.0",
+    id: "reply",
+    result: { kind: "events", identity, events: [event], cursor: "1", more: false },
+  };
+  expect(parsePublicNotification(line(notification), undefined, context)).toEqual(notification);
+  expect(() => parsePublicNotification(line(notification))).toThrow("unsupported-version");
+  expect(
+    parsePublicResult("client.session.replay", line(replay), "reply", undefined, context),
+  ).toEqual(replay.result);
+  expect(() => parsePublicResult("client.session.replay", line(replay), "reply")).toThrow(
+    "unsupported-version",
+  );
+  const baseline = { ...event, version: { major: 1, minor: 0 } };
+  expect(
+    parsePublicNotification(
+      line({ ...notification, params: { ...notification.params, frame: baseline } }),
+    ),
+  ).toMatchObject({
+    params: { frame: { version: baseline.version } },
+  });
+  expect(() =>
+    parsePublicNotification(
+      line({ ...notification, params: { ...notification.params, frame: baseline } }),
+      undefined,
+      context,
+    ),
+  ).toThrow("unsupported-version");
+});
+
+it("review R1 validates command arguments with the host JSON bounds", () => {
+  const context = { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] };
+  const selected = { ...handshake.limits, collectionEntries: 16, identifierBytes: 32 };
+  const params = {
+    attachmentId: "attachment",
+    command: { registrationId: "command", expectedRevision: "revision" },
+    submissionId: "submission",
+    profileId: "profile",
+    expectedConfigRevision: "config",
+    arguments: null as unknown,
+  };
+  const request = { jsonrpc: "2.0", id: "command", method: "client.command.invoke", params };
+  for (const argumentsValue of [
+    null,
+    true,
+    42,
+    "text",
+    "é".repeat(8192),
+    [1, null],
+    { key: [1, false] },
+    Object.fromEntries(Array.from({ length: 16 }, (_, index) => [`k${index}`, null])),
+  ]) {
+    const value = { ...request, params: { ...params, arguments: argumentsValue } };
+    expect(parsePublicRequest(line(value), selected, context)).toEqual(value);
+    const command = parsePublicRequest(line(value), selected, context);
+    if (command.method !== "client.command.invoke") throw new Error("expected command");
+    expect(() =>
+      encodePluginHostFrame(
+        {
+          jsonrpc: "2.0",
+          id: "h:1",
+          method: "plugin.invoke",
+          params: {
+            instanceId: "instance",
+            invocationId: "invocation",
+            scope: { ...identity, ...execution, operationId: "operation" },
+            handler: { id: "handler", inputContract: "input", outputContract: "output" },
+            remainingMs: 1000,
+            input: command.params.arguments,
+          },
+        },
+        { direction: "host-to-plugin", limits: selected },
+      ),
+    ).not.toThrow();
+  }
+  for (const argumentsValue of [
+    1.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    "x".repeat(16385),
+    Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`k${index}`, null])),
+    { ["k".repeat(33)]: null },
+  ]) {
+    expect(() =>
+      parsePublicRequest(
+        line({ ...request, params: { ...params, arguments: argumentsValue } }),
+        selected,
+        context,
+      ),
+    ).toThrow(/invalid public wire request|limit-exceeded/);
+  }
+});
+
+it("review R1 bounds command registration references by the selected identifier limit", () => {
+  const context = { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] };
+  const selected = { ...handshake.limits, identifierBytes: 16 };
+  const params = {
+    attachmentId: "attachment",
+    command: { registrationId: "command", expectedRevision: "revision" },
+    submissionId: "submission",
+    profileId: "profile",
+    expectedConfigRevision: "config",
+    arguments: null,
+  };
+  const request = { jsonrpc: "2.0", id: "command", method: "client.command.invoke", params };
+  expect(parsePublicRequest(line(request), selected, context)).toEqual(request);
+  for (const key of ["registrationId", "expectedRevision"]) {
+    expect(() =>
+      parsePublicRequest(
+        line({
+          ...request,
+          params: { ...params, command: { ...params.command, [key]: "x".repeat(17) } },
+        }),
+        selected,
+        context,
+      ),
+    ).toThrow("limit-exceeded");
+  }
 });

@@ -275,10 +275,12 @@ it("bidirectional effects complete during an invocation with reserved cancellati
     send({jsonrpc:"2.0",id:"p:handshake",method:"host.handshake",params:{
       protocols:[{major:1,minor:1}],applicationVersion:{major:0,minor:1,patch:0},
       package:pkg,requiredFeatures:["host.supervision.v1","host.effects.v1"],
-      optionalFeatures:[],limits:{frameBytes:65536,nesting:16,identifierBytes:256,collectionEntries:128}}});
+      optionalFeatures:["host.observation.v1","host.contributions.v1"],limits:{frameBytes:65536,nesting:16,identifierBytes:256,collectionEntries:128}}});
     require("node:readline").createInterface({input:process.stdin}).on("line", line => {
       const frame = JSON.parse(line);
       if(frame.id === "p:handshake") {
+        if(JSON.stringify(frame.result.features) !== JSON.stringify(["host.supervision.v1","host.effects.v1"]))
+          throw new Error("host advertised unimplemented routes");
         instanceId = frame.result.instance.instanceId;
         send({jsonrpc:"2.0",id:"p:ready",method:"host.ready",params:{instanceId,status:"ready"}});
       } else if(frame.method === "plugin.invoke") {
@@ -368,6 +370,61 @@ it("bidirectional effects complete during an invocation with reserved cancellati
   } finally {
     const result = await host?.shutdown("failed");
     expect(result?.cleanup.status).toBe("complete");
+    await rm(root, { recursive: true, force: true });
+  }
+}, 5000);
+
+it("review R1 process host omits routes without occurrence capture", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-capabilities-"));
+  const code = `
+    const send = value => process.stdout.write(JSON.stringify(value) + "\\n");
+    let instanceId, features;
+    send({jsonrpc:"2.0",id:"p:handshake",method:"host.handshake",params:{
+      protocols:[{major:1,minor:1}],applicationVersion:{major:0,minor:1,patch:0},
+      package:${JSON.stringify(pkg)},requiredFeatures:["host.supervision.v1"],
+      optionalFeatures:["host.effects.v1","host.observation.v1","host.contributions.v1"],
+      limits:{frameBytes:65536,nesting:16,identifierBytes:256,collectionEntries:128}}});
+    require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+      const frame = JSON.parse(line);
+      if(frame.id === "p:handshake") {
+        ({instance:{instanceId},features} = frame.result);
+        send({jsonrpc:"2.0",id:"p:ready",method:"host.ready",params:{instanceId,status:"ready"}});
+      } else if(frame.method === "plugin.invoke") {
+        send({jsonrpc:"2.0",id:frame.id,result:{instanceId,
+          invocationId:frame.params.invocationId,status:"completed",output:features}});
+      } else if(frame.method === "plugin.shutdown") process.exit(0);
+    });
+  `;
+  let host: ProcessPluginHost | undefined;
+  try {
+    host = await ProcessPluginHost.start({
+      executable: node,
+      argv: ["-e", code],
+      cwd: root,
+      env: {},
+      stateRoot: root,
+      instance: {
+        runtimeId: "runtime",
+        instanceId: "limited",
+        profileId: "profile",
+        generation: "generation",
+        configRevision: "config",
+        stateNamespace: "state",
+        package: pkg,
+      },
+      grants: { revision: "grants", actions: ["handler.invoke"] },
+      readiness: { packageCompatible: true, currentAuthority: true, registrationValidators: true },
+      handlers: [{ handler, validators }],
+      ledger: new PluginHostReservationModel(),
+      effects: new PluginEffectLedger({ current: () => ({ epoch: 0, allowed: true }) }, {}),
+    });
+    await host.ready;
+    expect(await host.invoke("capabilities", scope, handler, null)).toEqual({
+      status: "completed",
+      output: ["host.supervision.v1"],
+    });
+  } finally {
+    expect((await host?.shutdown("failed"))?.cleanup.status).toBe("complete");
     await rm(root, { recursive: true, force: true });
   }
 }, 5000);

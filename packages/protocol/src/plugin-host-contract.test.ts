@@ -11,6 +11,7 @@ import {
   type PluginHostInstance,
   type PluginHostRequest,
   type PluginHostDecodeContext,
+  type PluginHostFeature,
   type PluginHostMethod,
 } from "./plugin-host-contract.ts";
 import { type ContributionMode } from "./plugin-contribution-contract.ts";
@@ -442,7 +443,9 @@ it("generic route negotiates explicitly and refuses unselected methods", () => {
       optionalFeatures: [],
     },
   };
-  expect(negotiatePluginHost(offer, instance, version, grants)).toMatchObject({
+  expect(
+    negotiatePluginHost(offer, instance, version, grants, new Set(routeContext.features)),
+  ).toMatchObject({
     result: { protocol: { major: 1, minor: 1 }, features: routeContext.features },
   });
   expect(
@@ -451,6 +454,7 @@ it("generic route negotiates explicitly and refuses unselected methods", () => {
       instance,
       version,
       grants,
+      new Set(routeContext.features),
     ),
   ).toMatchObject({ result: { features: routeContext.features } });
   expect(
@@ -459,6 +463,7 @@ it("generic route negotiates explicitly and refuses unselected methods", () => {
       instance,
       version,
       grants,
+      new Set(routeContext.features),
     ),
   ).toMatchObject({ error: { data: { kind: "unsupported-required-feature" } } });
   expect(
@@ -467,6 +472,7 @@ it("generic route negotiates explicitly and refuses unselected methods", () => {
       instance,
       version,
       grants,
+      new Set(routeContext.features),
     ),
   ).toMatchObject({ error: { data: { kind: "unsupported-required-feature" } } });
   expect(negotiatePluginHost(original, instance, version, grants)).toMatchObject({
@@ -708,4 +714,82 @@ it("generic effects and event closure reject nested shape and identity substitut
     expect(() => decodePluginHostFrame(frame({ ...closed, params }), outbound)).toThrow(
       "invalid plugin host frame",
     );
+});
+
+it("review R1 negotiates only locally implemented host capabilities", () => {
+  const original = handshake();
+  const offer = {
+    ...original,
+    params: {
+      ...original.params,
+      protocols: [{ major: 1, minor: 1 }],
+      optionalFeatures: ["host.effects.v1", "host.observation.v1", "host.contributions.v1"],
+    },
+  };
+  expect(negotiatePluginHost(offer, instance, version, grants)).toMatchObject({
+    result: { features: ["host.supervision.v1"] },
+  });
+  const supported = new Set<PluginHostFeature>(["host.supervision.v1", "host.effects.v1"]);
+  expect(negotiatePluginHost(offer, instance, version, grants, supported)).toMatchObject({
+    result: { features: ["host.supervision.v1", "host.effects.v1"] },
+  });
+  expect(
+    negotiatePluginHost(
+      {
+        ...offer,
+        params: {
+          ...offer.params,
+          requiredFeatures: ["host.supervision.v1", "host.observation.v1"],
+          optionalFeatures: [],
+        },
+      },
+      instance,
+      version,
+      grants,
+      supported,
+    ),
+  ).toMatchObject({
+    error: { data: { kind: "unsupported-required-feature" } },
+  });
+});
+
+it("review R1 preserves overlapping baseline host 1.0 feature offers", () => {
+  const request = handshake();
+  expect(
+    negotiatePluginHost(
+      {
+        ...request,
+        params: { ...request.params, optionalFeatures: ["host.supervision.v1"] },
+      },
+      instance,
+      version,
+      grants,
+    ),
+  ).toMatchObject({
+    result: { protocol: { major: 1, minor: 0 }, features: ["host.supervision.v1"] },
+  });
+});
+
+it("review R1 bounds observation identifiers by the selected limit", () => {
+  const entry = routeCases.find(([method]) => method === "plugin.observe");
+  if (!entry) throw new Error("missing observation fixture");
+  const params = entry[1] as Record<string, unknown> & { event: Record<string, unknown> };
+  const context = {
+    ...routeContext,
+    direction: "host-to-plugin" as const,
+    limits: { ...PLUGIN_HOST_BOOTSTRAP_LIMITS, identifierBytes: 16 },
+  };
+  const request = { jsonrpc: "2.0", id: "h:1", method: "plugin.observe", params };
+  expect(decodePluginHostFrame(frame(request), context)).toEqual(request);
+  for (const key of ["eventId", "relatedId"]) {
+    expect(() =>
+      decodePluginHostFrame(
+        frame({
+          ...request,
+          params: { ...params, event: { ...params.event, [key]: "x".repeat(17) } },
+        }),
+        context,
+      ),
+    ).toThrow("invalid plugin host frame");
+  }
 });
