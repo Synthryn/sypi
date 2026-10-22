@@ -21,6 +21,7 @@ import {
   type PluginHostFeature,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
+import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 export type PluginHostPhase =
   | "starting"
@@ -319,8 +320,17 @@ export class PluginHostStateModel {
   private nextId = 0;
   private protocol: PluginHostProtocol = { major: 1, minor: 0 };
   private features: readonly PluginHostFeature[] = ["host.supervision.v1"];
+  private contributionMode: ContributionMode | undefined;
+  setContributionMode(mode: ContributionMode): void {
+    if (this.contributionMode) refuse("contributions already negotiated");
+    this.contributionMode = structuredClone(mode);
+  }
   get decodeContext() {
-    return { protocol: this.protocol, features: this.features };
+    return {
+      protocol: this.protocol,
+      features: this.features,
+      ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
+    };
   }
   private lastTraffic: number;
   private peerActive = 0;
