@@ -108,6 +108,7 @@ function snapshot(
     identity: source.identity,
     cursor: { streamId: "stream", sequence: "0" },
     registryRevision: "registry",
+    configRevision: "config",
     records: Array.from(
       { length: records },
       (_, index): NotificationSnapshot["records"][number] => ({
