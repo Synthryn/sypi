@@ -588,6 +588,13 @@ native provenance. Consent views and Full's composer/transcript use the React
 facade with caller-owned state. Usage retains a legacy native `Dialog` because
 of SYTUI-3131; no view loads both legacy and React renderers.
 
+Performance notes: ten interleaved local Darwin arm64 startup pairs measured Full
+median readiness at 1011.32 ms before the React migration and 1074.50 ms after it
+(+63.18 ms, +6.25%). This accepted cost includes Full's visible React composer and
+transcript at the first frame; they are not deferred. Minimal measured
+1000.91 ms → 1034.71 ms (+3.38%). These local measurements are not a
+cross-platform performance guarantee.
+
 An unsupported saved sidebar layout is reported as invalid before issuing a
 message-selection token. Unrelated profile edits cannot overwrite its saved bytes.
 

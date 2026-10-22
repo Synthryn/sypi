@@ -2256,9 +2256,6 @@ export async function startPrivateRuntimeApplication(
   }
   const queueFollowers = new Set<string>();
   const committedApprovals = new Map<string, JournalApprovalReceipt>();
-  for (const { receipt } of queue.values())
-    for (const approval of await journal.readApprovals(receipt.scope))
-      committedApprovals.set(approval.approvalId, approval);
   const approvalRecords = new Map<
     string,
     {
@@ -6403,6 +6400,9 @@ export async function startPrivateRuntimeApplication(
       onOwnershipAcquired: () =>
         serializeQueue(async () => {
           await restoreQueue();
+          for (const { receipt } of queue.values())
+            for (const approval of await journal.readApprovals(receipt.scope))
+              committedApprovals.set(approval.approvalId, approval);
           await originalCollector.collect();
         }),
       dispatch,
