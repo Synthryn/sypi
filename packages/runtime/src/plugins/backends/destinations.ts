@@ -15,6 +15,7 @@ export interface NetworkDestination {
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
   readonly credentialReference: string | null;
+  readonly returnCredentialedResponseBody?: boolean;
   readonly ca?: string;
 }
 const LIMIT = 64 * 1024;
@@ -28,13 +29,20 @@ function validate(value: unknown): asserts value is NetworkDestination {
     ![
       "allowPrivateAddresses,credentialReference,id,loopbackDevelopment,method,revision,url",
       "allowPrivateAddresses,ca,credentialReference,id,loopbackDevelopment,method,revision,url",
-    ].includes(Object.keys(d).toSorted().join()) ||
+    ].includes(
+      Object.keys(d)
+        .filter((key) => key !== "returnCredentialedResponseBody")
+        .toSorted()
+        .join(),
+    ) ||
     !identifier(d.id) ||
     !identifier(d.revision) ||
     d.method !== "POST" ||
     typeof d.allowPrivateAddresses !== "boolean" ||
     typeof d.loopbackDevelopment !== "boolean" ||
     (d.credentialReference !== null && !identifier(d.credentialReference)) ||
+    (d.returnCredentialedResponseBody !== undefined &&
+      typeof d.returnCredentialedResponseBody !== "boolean") ||
     (d.ca !== undefined &&
       (typeof d.ca !== "string" || !d.ca.trim() || Buffer.byteLength(d.ca) > 16384)) ||
     typeof d.url !== "string" ||

@@ -108,8 +108,14 @@ do not themselves provide contribution registration or live service dispatch.
 
 Trusted user configuration uses `PrivateNetworkDestinations(stateRoot, workspace)`
 and `setFromUser({id, url, method: "POST", allowPrivateAddresses,
-loopbackDevelopment, credentialReference, ca?})`. Optional `ca` is a PEM CA bundle
-(at most 16 KiB) scoped to that destination, replacing the default trust roots.
+loopbackDevelopment, credentialReference, returnCredentialedResponseBody?, ca?})`.
+The optional `returnCredentialedResponseBody` flag defaults to false. When host
+credential headers are attached, the response returns its `statusCode`, `body: ""`
+and `bodyWithheld: "credential-bearing response withheld"` without reading the body.
+Only the user can opt in with `returnCredentialedResponseBody: true`: **the endpoint
+can echo your credential to the package; only enable for endpoints you trust not to**.
+Optional `ca` is a PEM CA bundle (at most 16 KiB) scoped to that destination,
+replacing the default trust roots.
 Its private, locked, atomic version-1
 JSON store is `network-destinations/destinations.json` beneath the runtime state
 root (outside the workspace, owner-only directories/files). Every edit creates a
@@ -131,22 +137,27 @@ and TLS identity. Certificate verification is always enabled, even when
 
 Package headers cannot override credentials, Host, Cookie, Forwarded,
 `X-Forwarded-*`, `Proxy-*`, `Accept-Encoding` or transport framing
-(case-insensitive). The host sends `Accept-Encoding: identity`. A response with
-any non-identity `Content-Encoding` returns its status with an empty body and
-`bodyWithheld: "unsupported-content-encoding"`; compressed bytes are never exposed.
-Reflected host credential values, raw Bearer/Basic material and base64/base64url
-forms are replaced with `[redacted]` in response bodies. Matching permits each
-character to be literal or UTF-8 percent-encoded, with case-insensitive hexadecimal
-digits, so partial escaping and lowercase URL escapes are also masked.
-Transport errors expose only fixed settlement messages, never remote error
-details. Requests (body plus serialized headers) and response bodies are capped at
-16 KiB; oversized requests are refused. Responses without credentials are
-truncated without following redirects. Credential-bearing responses reaching the
-cap are conservatively withheld in full (`body: ""`,
-`bodyWithheld: "response-body-limit"`), since truncation could split an encoded
-secret. Withholding preserves the observed status and completed/known settlement.
-A 3xx response is returned as `{statusCode, body}`, not followed. Incomplete UTF-8
-tails are omitted. The monotonic effect deadline bounds DNS, credential acquisition and
+(case-insensitive). The host sends `Accept-Encoding: identity`. For bodies allowed
+by the destination policy (or requests with no attached credential), a response
+with any non-identity `Content-Encoding` returns its status with an empty body and
+`bodyWithheld: "unsupported-content-encoding"`. This relies on the endpoint's
+declared `Content-Encoding`; undeclared or falsely labelled compression is not detected.
+For opted-in credentialed bodies, reflected host credential values, raw Bearer/Basic
+material and base64/base64url forms are replaced with `[redacted]`. Matching permits
+each character to be literal or UTF-8 percent-encoded, with case-insensitive hexadecimal
+digits. This is defence-in-depth, not a credential confidentiality guarantee: JSON
+Unicode escapes, HTML entities, hex and arbitrary transformations can evade matching.
+Default body withholding prevents those body echoes, but status, response-length
+and timing side channels remain; this is not protection against a malicious endpoint
+communicating credentials through those channels.
+Transport errors expose only fixed settlement messages, never remote error details.
+Requests (body plus serialized headers) and returned response bodies are capped at
+16 KiB; oversized requests are refused. Responses without credentials are truncated
+without following redirects. Opted-in credential-bearing responses reaching the cap
+are conservatively withheld in full (`body: ""`, `bodyWithheld: "response-body-limit"`),
+since truncation could split an encoded secret. Withholding preserves the observed
+status and completed/known settlement. A 3xx status is returned, not followed.
+Incomplete UTF-8 tails are omitted. The monotonic effect deadline bounds DNS, credential acquisition and
 transport (120-second backend cap); cancellation destroys the owned connection.
 The backend makes one POST attempt, with no automatic retry or connection reuse.
 Observed bounded responses complete; transport failure after handing bytes to the

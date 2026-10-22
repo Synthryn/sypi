@@ -198,9 +198,11 @@ export class NetworkRequestBackend implements EffectBackend {
       throw error instanceof EffectRefusal ? error : new EffectRefusal("unavailable");
     }
     let used = false;
+    const withholdResponseBody =
+      secrets.size > 0 && destination.returnCredentialedResponseBody !== true;
     const redactions = [
       ...new Set(
-        [...secrets].flatMap((secret) => [
+        [...(withholdResponseBody ? [] : secrets)].flatMap((secret) => [
           secret,
           Buffer.from(secret).toString("base64"),
           Buffer.from(secret).toString("base64url"),
@@ -275,6 +277,15 @@ export class NetworkRequestBackend implements EffectBackend {
                 }
                 const statusCode = response.statusCode;
                 received = true;
+                if (withholdResponseBody) {
+                  finish({
+                    statusCode,
+                    body: "",
+                    bodyWithheld: "credential-bearing response withheld",
+                  });
+                  response.destroy();
+                  return;
+                }
                 const encoding = response.headers["content-encoding"];
                 if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
                   finish({ statusCode, body: "", bodyWithheld: "unsupported-content-encoding" });

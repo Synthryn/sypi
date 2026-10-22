@@ -186,7 +186,11 @@ it("credential headers cannot be supplied by the package", async () => {
       ).rejects.toBeInstanceOf(EffectRefusal);
     }
     const slot = await backend.prepare(effect, s.context);
-    expect(await slot.dispatch()).toEqual({ statusCode: 200, body: "ok" });
+    expect(await slot.dispatch()).toEqual({
+      statusCode: 200,
+      body: "",
+      bodyWithheld: "credential-bearing response withheld",
+    });
     slot.release();
   } finally {
     await s.close();
@@ -345,7 +349,7 @@ it("TLS verification cannot be disabled by the environment and accepts a configu
   }
 });
 
-it("reflected host credentials are redacted without changing response settlement", async () => {
+it("opted-in reflected host credentials are redacted without changing response settlement", async () => {
   let deliveries = 0;
   const token = "host-secret+private";
   const basic = `account:${token}`;
@@ -370,7 +374,11 @@ it("reflected host credentials are redacted without changing response settlement
     );
   });
   try {
-    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const destination = s.store.setFromUser({
+      ...s.input,
+      credentialReference: "profile-token",
+      returnCredentialedResponseBody: true,
+    });
     const backend = new NetworkRequestBackend(
       s.store,
       async () => ({
@@ -419,7 +427,11 @@ it("compressed credential echoes are withheld with truthful response settlement"
     res.end(gzipSync(token));
   });
   try {
-    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const destination = s.store.setFromUser({
+      ...s.input,
+      credentialReference: "profile-token",
+      returnCredentialedResponseBody: true,
+    });
     const backend = new NetworkRequestBackend(
       s.store,
       async () => ({ Authorization: `Bearer ${token}` }),
@@ -449,7 +461,11 @@ it("credential echoes crossing the response cap cannot disclose a prefix", async
     res.end(`${"x".repeat(16380)}${token}`);
   });
   try {
-    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const destination = s.store.setFromUser({
+      ...s.input,
+      credentialReference: "profile-token",
+      returnCredentialedResponseBody: true,
+    });
     const backend = new NetworkRequestBackend(
       s.store,
       async () => ({ Authorization: `Bearer ${token}` }),
@@ -464,6 +480,42 @@ it("credential echoes crossing the response cap cannot disclose a prefix", async
         statusCode: 200,
         body: "",
         bodyWithheld: "response-body-limit",
+      });
+    } finally {
+      slot.release();
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+it("credential-bearing response bodies with JSON-escaped echoes are withheld by default", async () => {
+  const token = "host-secret+private";
+  const escaped = Array.from(
+    token,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  ).join("");
+  const s = await setup((req, res) => {
+    expect(req.headers.authorization).toBe(`Bearer ${token}`);
+    res.writeHead(202);
+    res.end(`{"credential":"${escaped}"}`);
+  });
+  try {
+    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: `Bearer ${token}` }),
+      s.resolver,
+    );
+    const slot = await backend.prepare(
+      { ...s.effect, destinationRevision: destination.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toEqual({
+        statusCode: 202,
+        body: "",
+        bodyWithheld: "credential-bearing response withheld",
       });
     } finally {
       slot.release();

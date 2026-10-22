@@ -22,6 +22,21 @@ it("user destination edits revoke old revisions and retain private ownership", (
     const first = store.setFromUser(input);
     const reopened = new PrivateNetworkDestinations(state, workspace);
     expect(reopened.resolve(first.id, first.revision)).toEqual(first);
+    expect(first.returnCredentialedResponseBody).toBeUndefined();
+    for (const returnCredentialedResponseBody of [true, false]) {
+      const configured = reopened.setFromUser({ ...input, returnCredentialedResponseBody });
+      expect(store.resolve(configured.id, configured.revision).returnCredentialedResponseBody).toBe(
+        returnCredentialedResponseBody,
+      );
+    }
+    for (const invalid of ["true", 1, null]) {
+      expect(() =>
+        store.setFromUser({
+          ...input,
+          returnCredentialedResponseBody: invalid as unknown as boolean,
+        }),
+      ).toThrow("invalid destination");
+    }
     const second = reopened.setFromUser({ ...input, credentialReference: null });
     expect(second.revision).not.toBe(first.revision);
     expect(() => store.resolve(first.id, first.revision)).toThrow("missing or revised");
