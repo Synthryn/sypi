@@ -546,12 +546,17 @@ test("private pack retrieves retained file reads without reopening the producer"
     const terminal = new Promise((resolveTerminal) => {
       terminalResolve = resolveTerminal;
     });
+    const { promise: pendingApproval, resolve: approvalResolve } = Promise.withResolvers();
     const detach = user.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
-        return;
+      if (envelope.kind !== "notification") return;
       const params = packedControlObject(envelope.params);
-      if (params["submissionId"] === "read" && params["status"] === "completed")
+      if (envelope.method === "runtime.approval.pending") approvalResolve(params);
+      if (
+        envelope.method === "runtime.session.terminal" &&
+        params["submissionId"] === "read" &&
+        params["status"] === "completed"
+      )
         terminalResolve(params);
     });
     try {
@@ -565,6 +570,10 @@ test("private pack retrieves retained file reads without reopening the producer"
         )["status"],
         "admitted",
       );
+      const approval = await pendingApproval;
+      assert.equal(approval.operation, "read");
+      assert.equal(approval.path, "notes.txt");
+      await peer.decideApproval(approval, "allow-once");
       const completed = await terminal;
       assert.equal(completed["submissionId"], "read");
       assert.equal(completed["status"], "completed");
@@ -605,7 +614,11 @@ test("private pack retrieves retained file reads without reopening the producer"
     const previewBeforeMutation = await peer.getSessionOriginal("read", "read-once");
     assert.equal(previewBeforeMutation["status"], "available");
     assert.equal(previewBeforeMutation["truncated"], true);
-    assert.equal(packedControlObject(previewBeforeMutation["origin"])["grantId"], "read");
+    assert.match(
+      packedControlObject(previewBeforeMutation["origin"])["grantId"],
+      /^consent:sha256:[a-f0-9]{64}$/u,
+    );
+    assert.deepEqual(previewBeforeMutation["origin"], packedControlObject(stored)["operation"]);
     assert.ok(packedNonEmptyText(previewBeforeMutation["text"]).includes('"text":"é retained é'));
 
     writeFileSync(producerPath, "changed after completion");

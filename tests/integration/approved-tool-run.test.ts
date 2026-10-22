@@ -290,7 +290,7 @@ it("public client command approval stores original and reconnects without replay
     const operation = object(stored["operation"]);
     assert.equal(operation["kind"], "direct-command");
     assert.equal(operation["callId"], approved.callId);
-    assert.equal(operation["grantId"], "fixture-node");
+    assert.equal(operation["grantId"], `consent:${approved.callId}`);
     assert.deepEqual(operation["execution"], approved.execution);
     assert.deepEqual(object(operation["action"])["argv"], ["-e", script]);
     assert.equal(object(stored["result"])["stdout"], "approved-command-output\\u000a");

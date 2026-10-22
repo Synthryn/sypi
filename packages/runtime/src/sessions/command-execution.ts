@@ -715,6 +715,7 @@ export class RuntimeCommandExecutionOwner {
   readonly #grants: readonly CapturedGrant[];
   readonly #revoked = new Set<string>();
   readonly #active = new Map<string, Set<AbortController>>();
+  readonly #originalClaims = new Map<string, GrantClaim>();
   readonly #limits: NormalizedLimits;
   readonly #reviewBackends: CommandReviewBackends | undefined;
 
@@ -825,10 +826,27 @@ export class RuntimeCommandExecutionOwner {
         cwd,
         environment: {},
       };
-      const grant = this.#grants.find((candidate) => candidate.id === operation["grantId"]);
+      const consentBound = operation["grantId"] === `consent:${effect.effectId}`;
+      const claim = consentBound ? this.#originalClaims.get(effect.operationDigest) : undefined;
+      if (consentBound && !claim?.current()) return undefined;
+      const ceiling = this.#grants.find(
+        (candidate) =>
+          candidate.executable === action.executable &&
+          relativeWithin(candidate.resolvedDirectory, action.cwd),
+      );
+      const grant = consentBound
+        ? {
+            id: `consent:${effect.effectId}`,
+            executable: action.executable,
+            directory: relative(this.#workspaceRoot, action.cwd) || ".",
+            resolvedDirectory: action.cwd,
+            requireUserApproval: false,
+          }
+        : this.#grants.find((candidate) => candidate.id === operation["grantId"]);
       if (
         !grant ||
         this.#revoked.has(grant.id) ||
+        (consentBound && ceiling !== undefined && this.#revoked.has(ceiling.id)) ||
         grant.executable !== action.executable ||
         !relativeWithin(grant.resolvedDirectory, action.cwd) ||
         PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(action.executable).toLowerCase())
@@ -840,7 +858,14 @@ export class RuntimeCommandExecutionOwner {
         !matchesJournalOperation(effect, expected)
       )
         return undefined;
-      return { operation: expected, isCurrent: () => !this.#revoked.has(grant.id) };
+      return {
+        operation: expected,
+        isCurrent: () =>
+          !this.#revoked.has(grant.id) &&
+          (!consentBound ||
+            (claim?.current() === true &&
+              (ceiling === undefined || !this.#revoked.has(ceiling.id)))),
+      };
     } catch {
       return undefined;
     }
@@ -1196,6 +1221,9 @@ export class RuntimeCommandExecutionOwner {
           if (receipt.effect?.outcome !== "completed" || receipt.effect.resultSequence === null) {
             throw new Error("command result receipt is unavailable");
           }
+          const claim = claims.get(inputCommand.callId)?.claim;
+          if (claim && receipt.effect)
+            this.#originalClaims.set(receipt.effect.operationDigest, claim);
         } catch {
           return {
             kind: "command-result",

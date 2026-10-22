@@ -14,7 +14,10 @@ import {
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
-import { startPrivateRuntimeApplication } from "../../packages/runtime/src/main.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+} from "../../packages/runtime/src/main.ts";
 import { openSessionViewStore } from "../../packages/runtime/src/storage/session-views.ts";
 import {
   runPrivateNativeApplication,
@@ -82,6 +85,33 @@ function watchRuntimeCleanup(
   if (settled) close();
   else check();
   return { promise, close };
+}
+
+async function allowFixtureRead(runtime: PrivateRuntimeApplication): Promise<void> {
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  const pending = deferred<void>();
+  const detach = connection.onFrame((frame) => {
+    const envelope = parseRpcEnvelope(frame);
+    if (envelope.kind === "notification" && envelope.method === "runtime.approval.pending")
+      pending.resolve(undefined);
+  });
+  try {
+    const peer = createRemoteProfilePeer(connection);
+    let approval = (await peer.openWorkspace()).pendingApproval;
+    if (!approval) {
+      await pending.promise;
+      approval = (await peer.openWorkspace()).pendingApproval;
+    }
+    assert.ok(approval, "fixture read must request consent");
+    assert.equal(approval.operation, "read");
+    await peer.decideApproval(approval, "allow-once");
+  } finally {
+    detach();
+    await connection.close();
+  }
 }
 
 function trackActions(actions: ActionMap): {
@@ -532,7 +562,7 @@ test("private native slice saves profiles streams approved file work and reopens
             actions.wait("profile.theme.toggle"),
           );
           await waitForScreenText(renderer, "Appearance: dark", themeReceipt);
-          const saveReceipt = await click(renderer, "button", "Save", () =>
+          const saveReceipt = await click(renderer, "button", "Save ALL profile changes", () =>
             actions.wait("profile.save"),
           );
           await waitForScreenText(renderer, "Saved", saveReceipt);
@@ -571,6 +601,7 @@ test("private native slice saves profiles streams approved file work and reopens
           );
           assert.equal(provider.requests(), 1);
           provider.releaseFirstResponse();
+          await allowFixtureRead(runtime);
 
           const approvalWatcher = watchRuntimeCleanup(workspace, previousSubmissionIds);
           let approvalSignal: RuntimeCleanupSignal;
@@ -604,7 +635,7 @@ test("private native slice saves profiles streams approved file work and reopens
           });
           const reconnectPeer = createRemoteProfilePeer(staleUserConnection);
           const reconnected = await reconnectPeer.openWorkspace();
-          assert.deepEqual(reconnected.pendingApproval, approval);
+          assert.deepEqual(structuredClone(reconnected.pendingApproval), approval);
           assert.equal(provider.requests(), 2, "authenticated openWorkspace does not rerun work");
           await runPrivateNativeApplication({
             attach: {
@@ -625,7 +656,10 @@ test("private native slice saves profiles streams approved file work and reopens
               }
             },
           });
-          assert.deepEqual((await reconnectPeer.openWorkspace()).pendingApproval, approval);
+          assert.deepEqual(
+            structuredClone((await reconnectPeer.openWorkspace()).pendingApproval),
+            approval,
+          );
           assert.equal(
             provider.requests(),
             2,
@@ -1076,6 +1110,7 @@ test("private native slice saves profiles streams approved file work and reopens
               "Inspecting the approved workspace file.",
               sendReceipt,
             );
+            await allowFixtureRead(staleRuntime);
             const approvalWatcher = watchRuntimeCleanup(ownerWorkspace, before);
             let approvalSignal: RuntimeCleanupSignal;
             try {
@@ -1147,6 +1182,7 @@ test("private native slice saves profiles streams approved file work and reopens
               true,
             );
             const sendReceipt = await click(renderer, "button", "send");
+            await allowFixtureRead(staleRuntime);
             const approvalWatcher = watchRuntimeCleanup(secondWorkspace, before);
             let approvalSignal: RuntimeCleanupSignal;
             try {
@@ -1211,7 +1247,7 @@ test("private native slice saves profiles streams approved file work and reopens
         credentialPath: staleRuntime.credentialPaths.user,
       });
       const recoveredSecondApproval = await createRemoteProfilePeer(noticeObserver).openWorkspace();
-      assert.deepEqual(recoveredSecondApproval.pendingApproval, secondApproval);
+      assert.deepEqual(structuredClone(recoveredSecondApproval.pendingApproval), secondApproval);
       assert.equal(staleProvider.requests(), 5);
       assert.equal(readFileSync(staleSecondFile, "utf8"), "before second file\n");
       await noticeObserver.close();

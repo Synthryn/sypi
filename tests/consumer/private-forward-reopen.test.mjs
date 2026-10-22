@@ -275,22 +275,36 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       assert.deepEqual(jsonData(baselineResolved.sections[section].values), values);
     }
 
-    const ready = baselineWorkspace.runtime.projection.submissions.find(
+    const submissionWorkspace = await baselinePeer.openWorkspace();
+    const ready = submissionWorkspace.runtime.projection.submissions.find(
       (submission) => submission.terminal === null,
     );
     assert.ok(ready, "the compiled baseline must expose a ready session for explicit work");
     const submissionId = randomUUID();
+    const { promise: terminal, resolve: resolveTerminal } = Promise.withResolvers();
+    const detachTerminal = baselineConnection.onFrame((frame) => {
+      const envelope = baseline.rpc.parseRpcEnvelope(frame);
+      if (
+        envelope.kind === "notification" &&
+        envelope.method === "runtime.session.terminal" &&
+        envelope.params.submissionId === submissionId
+      )
+        resolveTerminal(envelope.params);
+    });
     const responseFrame = await baselineConnection.sendFrame(
       baseline.rpc.encodeRpcRequest("client.session.submit", `forward-reopen-${submissionId}`, {
         sequenceId: submissionId,
         payload: { text: "Create one deterministic saved session view." },
-        execution: ready.execution,
+        selectionRevision: submissionWorkspace.runtime.selectionRevision,
       }),
     );
     const submissionResponse = baseline.rpc.parseRpcEnvelope(responseFrame);
     assert.equal(submissionResponse.kind, "response");
     assert.ok("result" in submissionResponse);
     assert.equal(submissionResponse.result.status, "admitted");
+    const completed = await terminal;
+    detachTerminal();
+    assert.equal(completed.status, "completed");
     assert.equal(
       provider.requests(),
       1,
@@ -346,9 +360,11 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       "admissionSequence",
       "effects",
       "payloadDigest",
+      "queue",
       "recovery",
       "scope",
     ]);
+    assert.equal(receiptBeforeReopen.queue.state, "completed");
     assert.deepEqual(Object.keys(receiptBeforeReopen.scope).toSorted(), [
       "clientId",
       "identity",
@@ -376,27 +392,27 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const { operationDigest, ...providerEffectFields } = jsonData(providerEffect);
     assert.deepEqual(providerEffectFields, {
       effectId: "__sypi_file_loop_provider_round_1__",
-      intentSequence: "2",
+      intentSequence: "3",
       outcome: "completed",
       recovery: "completed",
-      resultSequence: "3",
+      resultSequence: "4",
     });
     assert.match(operationDigest, /^[a-f0-9]{64}$/u);
     assert.equal(view.sequence, receiptBeforeReopen.admissionSequence);
-    assert.equal(view.canonicalSequence, "3");
+    assert.equal(view.canonicalSequence, "4");
     assert.equal(view.effectStatus, "completed");
     assert.deepEqual(jsonData(view.effects), [
       {
         effectId: "__sypi_file_loop_provider_round_1__",
-        intentSequence: "2",
-        resultSequence: "3",
+        intentSequence: "3",
+        resultSequence: "4",
         outcome: "completed",
         recovery: "completed",
       },
     ]);
     const sequenceBeforeReopen = await journalOwner.lastSequence();
-    assert.equal(sequenceBeforeReopen, "3");
-    assert.equal(sequenceBeforeReopen, view.canonicalSequence);
+    assert.equal(sequenceBeforeReopen, "5");
+    assert.equal(sequenceBeforeReopen, receiptBeforeReopen.queue.terminalSequence);
     await releaseJournal();
 
     currentApplication = await current.runtime.startPrivateRuntimeApplication({
