@@ -22,6 +22,7 @@ export interface ObserverConnection {
   readonly queueEvents: number;
   eligible(record: ContributionRecord): boolean;
   associated(historyId: string, sessionId: string): boolean;
+  retain?(event: CommittedPluginEvent): () => void;
   observe(
     params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
   ): Promise<PluginHostMethodMap["plugin.observe"]["result"]>;
@@ -35,7 +36,7 @@ interface Subscription {
   readonly streamId: string;
   readonly connection: ObserverConnection;
   readonly record: ContributionRecord;
-  readonly queue: { value: CommittedPluginEvent; allocation: string }[];
+  readonly queue: { value: CommittedPluginEvent; allocation: string; release?: () => void }[];
   sequence: bigint;
   active?: string;
   closed: boolean;
@@ -106,7 +107,14 @@ export class PluginEventPublisher {
         this.close(subscription, "overflow");
         continue;
       }
-      subscription.queue.push({ value, allocation });
+      try {
+        const release = connection.retain?.(value);
+        subscription.queue.push({ value, allocation, ...(release ? { release } : {}) });
+      } catch {
+        connection.release(allocation);
+        this.close(subscription, "disabled");
+        continue;
+      }
       // Do not run plugin code on the committing owner's stack, or await recursive events.
       queueMicrotask(() => {
         void this.deliver(subscription);
@@ -142,6 +150,7 @@ export class PluginEventPublisher {
     const { connection, record } = subscription;
     if (!connection.eligible(record)) {
       connection.release(next.allocation);
+      next.release?.();
       this.close(subscription, "disabled");
       return;
     }
@@ -167,6 +176,7 @@ export class PluginEventPublisher {
       this.close(subscription, "disposed");
     } finally {
       connection.release(next.allocation);
+      next.release?.();
       delete subscription.active;
       if (!subscription.closed) void this.deliver(subscription);
     }
@@ -180,7 +190,10 @@ export class PluginEventPublisher {
     if (subscription.closed) return;
     subscription.closed = true;
     this.subscriptions.delete(subscription.id);
-    for (const pending of subscription.queue) subscription.connection.release(pending.allocation);
+    for (const pending of subscription.queue) {
+      subscription.connection.release(pending.allocation);
+      pending.release?.();
+    }
     subscription.queue.length = 0;
     subscription.connection.release(subscription.id);
     if (subscription.active) subscription.connection.cancel(subscription.active, reason);

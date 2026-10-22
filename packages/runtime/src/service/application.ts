@@ -192,6 +192,16 @@ import {
   type ChatCompletionsSelection,
 } from "../providers/chat-completions-request.ts";
 
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import type { PluginEventPublisher, CommittedPluginEvent } from "../plugins/hooks.ts";
+import type { GenerationLease } from "../plugins/generations.ts";
+import type { EffectCapability } from "../plugins/effects.ts";
+import type {
+  PluginObserverPhase,
+  PluginObserverInput,
+} from "../../../protocol/src/plugin-hooks-contract.ts";
+import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
+import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
@@ -288,6 +298,16 @@ export interface PrivateRuntimeApplicationOptions {
   readonly selectedSkillIds?: readonly string[];
   readonly commandPolicy?: RuntimeCommandPolicy;
   readonly selectMcpTools?: Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"];
+  readonly pluginRoute?: {
+    readonly dispatcher: PluginCommandDispatcher;
+    readonly events: PluginEventPublisher;
+    authenticateAttachment(
+      connectionId: string,
+      attachmentId: string,
+      identity: EventHistoryIdentity,
+    ): boolean;
+    permissions(profile: ResolvedProfile): readonly EffectCapability[];
+  };
 }
 
 export interface PrivateRuntimeProfileSummary {
@@ -1812,6 +1832,7 @@ export async function startPrivateRuntimeApplication(
     {
       receipt: JournalQueueReceipt;
       run?: () => Promise<void>;
+      lease?: GenerationLease;
     }
   >();
   const visibleQueue = new Map<string, JournalQueueReceipt>();
@@ -1860,6 +1881,113 @@ export async function startPrivateRuntimeApplication(
   let queueBusy = false;
   const continueAfterStop = new Set<string>();
   let arbitration = Promise.resolve();
+  let queueLocked = false;
+  const committedPluginEvents: CommittedPluginEvent[] = [];
+  const pluginOwners = new Map<string, Admitted>();
+  function publishPluginEvents(): void {
+    if (queueLocked) return;
+    for (const event of committedPluginEvents.splice(0)) options.pluginRoute?.events.publish(event);
+  }
+  function pluginEvent(
+    admitted: Admitted,
+    phase: PluginObserverPhase,
+    outcome: PluginObserverInput["outcome"],
+    relatedId: string | null = null,
+    revision = admitted.admission.sequence,
+  ): void {
+    if (!options.pluginRoute) return;
+    const { scope } = admitted.admission;
+    committedPluginEvents.push({
+      origin: {
+        profileId: admitted.admission.profileId,
+        configRevision: admitted.execution.configRevision,
+        submissionId: scope.submissionId,
+      },
+      event: {
+        phase,
+        eventId: randomUUID(),
+        revision,
+        outcome,
+        relatedId,
+        subject: { kind: "none" },
+        context: {
+          kind: "operation",
+          scope: {
+            ...scope.identity,
+            ...admitted.execution,
+            operationId: scope.submissionId,
+          },
+        },
+      },
+    });
+    publishPluginEvents();
+  }
+  if (options.pluginRoute) {
+    const durable = journal;
+    const messages = new WeakMap<Admitted, Set<string>>();
+    journal = {
+      ...durable,
+      async recordIntent(scope, effectId, operation) {
+        const receipt = await durable.recordIntent(scope, effectId, operation);
+        const owner = pluginOwners.get(JSON.stringify(scope));
+        if (receipt.created && owner && classifyUsageRequest(effectId))
+          pluginEvent(owner, "model.requested", "pending", effectId, receipt.sequence);
+        return receipt;
+      },
+      async recordResult(scope, effectId, outcome) {
+        const receipt = await durable.recordResult(scope, effectId, outcome);
+        const owner = pluginOwners.get(JSON.stringify(scope));
+        if (receipt.created && owner)
+          pluginEvent(
+            owner,
+            classifyUsageRequest(effectId)
+              ? "model.completed"
+              : outcome === "completed"
+                ? "tool.completed"
+                : "tool.failed",
+            outcome === "completed"
+              ? "completed"
+              : outcome === "cancelled"
+                ? "cancelled"
+                : "failed",
+            effectId,
+            receipt.sequence,
+          );
+        return receipt;
+      },
+      conversation: {
+        ...durable.conversation,
+        async appendRecord(input) {
+          const record = await durable.conversation.appendRecord(input);
+          const owner = pluginOwners.get(
+            JSON.stringify({
+              identity: input.identity,
+              clientId: input.clientId,
+              submissionId: input.submissionId,
+            }),
+          );
+          if (owner && record.kind !== "tool-result") {
+            let seen = messages.get(owner);
+            if (!seen) {
+              seen = new Set();
+              messages.set(owner, seen);
+            }
+            if (!seen.has(record.sequence)) {
+              seen.add(record.sequence);
+              pluginEvent(
+                owner,
+                "message.committed",
+                "completed",
+                record.recordId,
+                record.sequence,
+              );
+            }
+          }
+          return record;
+        },
+      },
+    };
+  }
   const queueFollowers = new Set<string>();
   const committedApprovals = new Map<string, JournalApprovalReceipt>();
   for (const { receipt } of queue.values())
@@ -1878,7 +2006,15 @@ export async function startPrivateRuntimeApplication(
   >();
   const queueReplay: { cursor: string; frame: Uint8Array }[] = [];
   function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = arbitration.then(operation);
+    const result = arbitration.then(async () => {
+      queueLocked = true;
+      try {
+        return await operation();
+      } finally {
+        queueLocked = false;
+        publishPluginEvents();
+      }
+    });
     arbitration = result.then(
       () => undefined,
       () => undefined,
@@ -2057,9 +2193,19 @@ export async function startPrivateRuntimeApplication(
             queueBusy = false;
             publishQueue();
           });
+          return undefined;
+        })
+        .catch(() => {
+          queuePaused = true;
+          queueBusy = false;
+          publishQueue();
+        })
+        .finally(() => {
+          head.lease?.release();
+          delete head.lease;
+          pluginOwners.delete(JSON.stringify(head.receipt.scope));
           activeDispatches.delete(work);
           promoteQueue();
-          return undefined;
         });
       activeDispatches.add(work);
     }).catch(() => {
@@ -2104,6 +2250,14 @@ export async function startPrivateRuntimeApplication(
         fanout,
       );
       entry.settle(receipt.decision);
+      const owner = pluginOwners.get(JSON.stringify(entry.scope));
+      if (owner)
+        pluginEvent(
+          owner,
+          "approval.resolved",
+          receipt.decision === "approved" ? "completed" : "cancelled",
+          approvalId,
+        );
       notify(fanout, "runtime.approval.resolved", receipt);
       publishQueue();
     }
@@ -2193,6 +2347,11 @@ export async function startPrivateRuntimeApplication(
         },
         fanout,
       );
+      const owner = pluginOwners.get(JSON.stringify(target.journalScope));
+      if (owner) {
+        pluginEvent(owner, "approval.waiting", "pending", approvalId);
+        pluginEvent(owner, "run.blocked", "pending", approvalId);
+      }
       notify(fanout, "runtime.approval.pending", projected);
       publishQueue();
     });
@@ -2256,6 +2415,11 @@ export async function startPrivateRuntimeApplication(
         },
         fanout,
       );
+      const owner = pluginOwners.get(JSON.stringify(entry.receipt.scope));
+      if (owner) {
+        pluginEvent(owner, "approval.waiting", "pending", request.approvalId);
+        pluginEvent(owner, "run.blocked", "pending", request.approvalId);
+      }
       notify(fanout, "runtime.command.approval.pending", request);
       publishQueue();
     });
@@ -2357,6 +2521,7 @@ export async function startPrivateRuntimeApplication(
     journal,
     skillSettings: skillSettingsStore,
     workspaceIdentity,
+    ...(options.pluginRoute ? { generations: options.pluginRoute.dispatcher.generations } : {}),
     checkResumeBindings: async (snapshot) =>
       providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
@@ -2462,6 +2627,7 @@ export async function startPrivateRuntimeApplication(
       },
       sendFrame,
     );
+    pluginEvent(admitted, "run.started", "pending");
     const admittedProfile = admitted.admission.profile.profile;
     const selectedProvider = providerBindingFor(admittedProfile, providers);
     const selection = selectionFor(selectedProvider);
@@ -2649,6 +2815,7 @@ export async function startPrivateRuntimeApplication(
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
       "client.runtime.open",
+      "client.command.invoke",
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
@@ -2965,6 +3132,70 @@ export async function startPrivateRuntimeApplication(
           );
       }
       switch (call.method) {
+        case "client.command.invoke": {
+          const params = objectParams(call.params, [
+            "attachmentId",
+            "command",
+            "submissionId",
+            "profileId",
+            "expectedConfigRevision",
+            "arguments",
+          ]);
+          const route = options.pluginRoute;
+          if (
+            !route ||
+            !params ||
+            !identifier(params["attachmentId"]) ||
+            !identifier(params["submissionId"]) ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["expectedConfigRevision"]) ||
+            !isRecord(params["command"]) ||
+            !exactKeys(params["command"], ["registrationId", "expectedRevision"]) ||
+            !identifier(params["command"]["registrationId"]) ||
+            !identifier(params["command"]["expectedRevision"])
+          )
+            return rpcError(call, -32602, "invalid command admission");
+          if (!route.authenticateAttachment(connectionId, params["attachmentId"], session.identity))
+            return rpcError(call, -32001, "attachment is not authorized");
+          const captured = profileCatalog.admit(connectionId, params["profileId"]);
+          if (captured.status !== "admitted" || session.profile.id !== params["profileId"])
+            return rpcError(call, -32008, "profile changed");
+          const configRevision = `sha256:${digest(
+            JSON.stringify([
+              params["profileId"],
+              captured.snapshot.revisions,
+              captured.snapshot.profile.sections,
+              skillSettingsStore.read().revision,
+              workspaceIdentity,
+            ]),
+          )}`;
+          if (params["expectedConfigRevision"] !== configRevision)
+            return rpcError(call, -32008, "configuration changed");
+          const dispatched = route.dispatcher.invoke(
+            params["command"] as unknown as ContributionReference,
+            params["arguments"] as PluginHostJson,
+            {
+              identity: session.identity,
+              clientId: clientInstances.get(connectionId) ?? connectionId,
+              submissionId: params["submissionId"],
+              profileId: params["profileId"],
+              configRevision,
+              admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
+              permissionCeiling: route.permissions(captured.snapshot.profile),
+            },
+          );
+          const completion = dispatched.completed.then(
+            () => undefined,
+            () => undefined,
+          );
+          activeDispatches.add(completion);
+          void completion.finally(() => activeDispatches.delete(completion));
+          return response(call, {
+            operationId: dispatched.operationId,
+            invocationId: dispatched.invocationId,
+            status: dispatched.status,
+          });
+        }
         case "client.queue.snapshot": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, queueSnapshot());
@@ -3157,13 +3388,31 @@ export async function startPrivateRuntimeApplication(
               const approvalSettings = commandExecution.approvalOptions(commandApprovalOptions);
               entry.run = () =>
                 executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
+              if (admitted.admission.generationLease)
+                entry.lease = admitted.admission.generationLease;
+              pluginOwners.set(JSON.stringify(scope), admitted);
             }
-            entry.receipt = await journal.transitionQueue({
-              scope,
-              expectedVersion: entry.receipt.version,
-              state: resume ? "queued" : "removed",
-              ...(resume ? { revalidated: true } : {}),
-            });
+            try {
+              entry.receipt = await journal.transitionQueue({
+                scope,
+                expectedVersion: entry.receipt.version,
+                state: resume ? "queued" : "removed",
+                ...(resume ? { revalidated: true } : {}),
+              });
+            } catch (error) {
+              if (resume) {
+                entry.lease?.release();
+                delete entry.lease;
+                delete entry.run;
+                pluginOwners.delete(JSON.stringify(scope));
+              }
+              throw error;
+            }
+            if (!resume) {
+              entry.lease?.release();
+              delete entry.lease;
+              pluginOwners.delete(JSON.stringify(scope));
+            }
             indexQueue(entry.receipt);
             if (
               current?.projection.submissions.some(
@@ -4962,6 +5211,7 @@ export async function startPrivateRuntimeApplication(
               )
                 return rpcError(call, -32006, "session lifecycle capacity is full");
             }
+            let untransferredLease: GenerationLease | undefined;
             try {
               const submit = createClientSubmitHandler({
                 runtime,
@@ -4974,10 +5224,11 @@ export async function startPrivateRuntimeApplication(
               if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
                 return admittedResult.response;
               const admitted = admittedResult.admitted;
+              untransferredLease = admitted.admission.generationLease;
               const key = JSON.stringify(admitted.admission.scope);
               if (!queue.has(key)) {
                 const receipt = await journal.readQueue(admitted.admission.scope);
-                if (!receipt) return rpcError(call, -32009, "queue admission receipt unavailable");
+                if (!receipt) throw new Error("queue admission receipt unavailable");
                 indexQueue(receipt);
                 const capturedMcpTools =
                   selectMcpTools === undefined
@@ -4994,6 +5245,9 @@ export async function startPrivateRuntimeApplication(
                       );
                 queue.set(key, {
                   receipt,
+                  ...(admitted.admission.generationLease
+                    ? { lease: admitted.admission.generationLease }
+                    : {}),
                   run: () =>
                     executeQueued(
                       current,
@@ -5004,6 +5258,15 @@ export async function startPrivateRuntimeApplication(
                       capturedMcpTools,
                     ),
                 });
+                untransferredLease = undefined;
+                pluginOwners.set(key, admitted);
+                pluginEvent(admitted, "run.admitted", "pending");
+                pluginEvent(
+                  admitted,
+                  "message.admitted",
+                  "pending",
+                  admitted.admission.scope.submissionId,
+                );
                 appendEvent(
                   current,
                   {
@@ -5020,6 +5283,7 @@ export async function startPrivateRuntimeApplication(
               promoteQueue();
               return admittedResult.response;
             } catch {
+              untransferredLease?.release();
               return rpcError(
                 call,
                 -32009,
@@ -5046,15 +5310,97 @@ export async function startPrivateRuntimeApplication(
     sendFrame: (frame: Uint8Array) => boolean,
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
+    let configuration: { profileId: string; before: string; project: string } | undefined;
+    if (options.pluginRoute) {
+      try {
+        const call = parseRpcEnvelope(frame);
+        if (call.kind === "request" && /^client\.(profile|skills|mcp)\./u.test(call.method)) {
+          const profileId =
+            isRecord(call.params) && typeof call.params["profileId"] === "string"
+              ? call.params["profileId"]
+              : session.profile.id;
+          configuration = {
+            profileId,
+            before: JSON.stringify(profileCatalog.admit(connectionId, profileId)),
+            project: JSON.stringify([
+              skillSettingsStore.read().revision,
+              mcpSettingsStore.read().revision,
+            ]),
+          };
+        }
+      } catch {
+        /* Invalid input has no committed configuration transition. */
+      }
+    }
     let release!: () => void;
     const settled = new Promise<void>((resolveSettled) => {
       release = resolveSettled;
     });
     activeDispatches.add(settled);
-    return dispatchCore(frame, principal, sendFrame, connectionId).finally(() => {
-      activeDispatches.delete(settled);
-      release();
-    });
+    return dispatchCore(frame, principal, sendFrame, connectionId)
+      .then((result) => {
+        if (configuration && options.pluginRoute) {
+          const captured = profileCatalog.admit(connectionId, configuration.profileId);
+          const project = JSON.stringify([
+            skillSettingsStore.read().revision,
+            mcpSettingsStore.read().revision,
+          ]);
+          const changed = configuration.before !== JSON.stringify(captured);
+          if (captured.status === "admitted" && (changed || configuration.project !== project)) {
+            const configRevision = `sha256:${digest(
+              JSON.stringify([
+                configuration.profileId,
+                captured.snapshot.revisions,
+                captured.snapshot.profile.sections,
+                skillSettingsStore.read().revision,
+                workspaceIdentity,
+              ]),
+            )}`;
+            const origin = {
+              profileId: configuration.profileId,
+              configRevision,
+              submissionId: null,
+            };
+            for (const phase of [
+              ...(changed ? ["config.changed" as const] : []),
+              ...(configuration.project !== project ? ["project.changed" as const] : []),
+            ]) {
+              committedPluginEvents.push({
+                origin,
+                event: {
+                  phase,
+                  eventId: randomUUID(),
+                  revision: configRevision,
+                  outcome: "completed",
+                  relatedId: null,
+                  subject: { kind: "none" },
+                  context:
+                    phase === "project.changed"
+                      ? {
+                          kind: "project",
+                          runtimeId: session.identity.runtimeId,
+                          profileId: configuration.profileId,
+                          configRevision,
+                          projectId: workspaceIdentity,
+                        }
+                      : {
+                          kind: "configuration",
+                          runtimeId: session.identity.runtimeId,
+                          profileId: configuration.profileId,
+                          configRevision,
+                        },
+                },
+              });
+            }
+            publishPluginEvents();
+          }
+        }
+        return result;
+      })
+      .finally(() => {
+        activeDispatches.delete(settled);
+        release();
+      });
   };
 
   function finishTurn(
@@ -5081,6 +5427,9 @@ export async function startPrivateRuntimeApplication(
       sendFrame,
     );
     appendEvent(current, { kind: "stream.completed", execution }, sendFrame);
+    if (outcome === "cancelled")
+      pluginEvent(admitted, "run.stopped", outcomeUnknown ? "unknown" : "cancelled");
+    pluginEvent(admitted, "run.settled", outcomeUnknown ? "unknown" : outcome);
     const nextExecution = Object.freeze({
       profileId: current.profile.id,
       runId: randomUUID(),
@@ -5159,6 +5508,7 @@ export async function startPrivateRuntimeApplication(
       await service.waitForActiveDispatches("client.provider.models.list");
       await service.close();
       service = undefined;
+      for (const entry of queue.values()) entry.lease?.release();
       await journal.close();
     },
   };

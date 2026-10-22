@@ -9,6 +9,7 @@ import {
 } from "../storage/journal.ts";
 import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { SkillSettingsSnapshot } from "../skills/settings.ts";
+import type { GenerationLease, PluginGenerationRegistry } from "../plugins/generations.ts";
 
 export interface RuntimeSubmissionInput {
   readonly scope: JournalScope;
@@ -29,6 +30,7 @@ export interface AcceptedRuntimeSubmission {
   readonly receipt: JournalSubmission;
   readonly sequence: string;
   readonly frozenSelection?: JournalFrozenSelection;
+  readonly generationLease?: GenerationLease;
 }
 
 export type RuntimeSubmissionAdmissionResult =
@@ -58,6 +60,7 @@ interface Entry {
   readonly selectionReferences?: Readonly<Record<string, string>>;
   readonly skillSettingsSnapshot?: SkillSettingsSnapshot;
   frozenSelection?: JournalFrozenSelection;
+  generationLease?: GenerationLease;
   pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
   result: RuntimeSubmissionAdmissionResult | undefined;
 }
@@ -139,10 +142,12 @@ function reconciliation(transition: JournalAdmission): RuntimeSubmissionAdmissio
 export class RuntimeSubmissionAdmission {
   readonly #profiles: ProfileDraftCatalog;
   readonly #journal: Journal;
+  readonly #generations: PluginGenerationRegistry | undefined;
   readonly #captureExecution:
     | ((
         profile: ProfileAdmissionSnapshot,
         settings?: SkillSettingsSnapshot,
+        generation?: GenerationLease,
       ) => Promise<ControlValue>)
     | undefined;
   // ponytail: entries live for this runtime instance; bound them when snapshot-owner release exists.
@@ -151,14 +156,17 @@ export class RuntimeSubmissionAdmission {
   constructor(input: {
     readonly profiles: ProfileDraftCatalog;
     readonly journal: Journal;
+    readonly generations?: PluginGenerationRegistry;
     readonly captureExecution?: (
       profile: ProfileAdmissionSnapshot,
       settings?: SkillSettingsSnapshot,
+      generation?: GenerationLease,
     ) => Promise<ControlValue>;
   }) {
     this.#profiles = input.profiles;
     this.#journal = input.journal;
     this.#captureExecution = input.captureExecution;
+    this.#generations = input.generations;
   }
 
   admit(
@@ -270,6 +278,12 @@ export class RuntimeSubmissionAdmission {
       pending: undefined,
       result: undefined,
     };
+    if (this.#generations)
+      entry.generationLease = this.#generations.acquire(
+        this.#generations.current().graph.revision,
+        "queued-work",
+        JSON.stringify(scope),
+      );
     this.#entries.set(key, entry);
     return this.#persist(entry);
   }
@@ -293,6 +307,11 @@ export class RuntimeSubmissionAdmission {
       error = "frozen selection authority is unavailable";
     }
     if (error) return { status: "invalid", error };
+    const generationLease = this.#generations?.acquire(
+      this.#generations.current().graph.revision,
+      "queued-work",
+      JSON.stringify(scope),
+    );
     return {
       status: "admitted",
       admission: freezeTree({
@@ -306,11 +325,18 @@ export class RuntimeSubmissionAdmission {
         frozenSelection: frozen,
         receipt,
         sequence: queue.admissionSequence,
+        ...(generationLease ? { generationLease } : {}),
       }),
     };
   }
 
   #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
+    if (this.#generations && !entry.generationLease && entry.profile)
+      entry.generationLease = this.#generations.acquire(
+        this.#generations.current().graph.revision,
+        "queued-work",
+        JSON.stringify(entry.scope),
+      );
     const pending = Promise.resolve()
       .then(async () => {
         if (!entry.frozenSelection && entry.profile) {
@@ -325,6 +351,7 @@ export class RuntimeSubmissionAdmission {
                   execution: await this.#captureExecution(
                     entry.profile,
                     entry.skillSettingsSnapshot,
+                    entry.generationLease,
                   ),
                 }),
           });
@@ -371,18 +398,23 @@ export class RuntimeSubmissionAdmission {
                     : { skillSettingsSnapshot: entry.skillSettingsSnapshot }),
                   receipt: transition.submission,
                   sequence: transition.sequence,
+                  ...(entry.generationLease ? { generationLease: entry.generationLease } : {}),
                   ...(entry.frozenSelection === undefined
                     ? {}
                     : { frozenSelection: entry.frozenSelection }),
                 }),
               })
             : reconciliation(transition);
+        if (result.status !== "admitted") entry.generationLease?.release();
         entry.result = result;
         entry.pending = undefined;
         return result;
       })
       .catch((error: unknown) => {
         entry.pending = undefined;
+        entry.generationLease?.release();
+        delete entry.generationLease;
+        delete entry.frozenSelection;
         if (error instanceof JournalConflictError) {
           const result = conflict();
           entry.result = result;

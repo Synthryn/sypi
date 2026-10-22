@@ -10,6 +10,8 @@ import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import type { RuntimeSubmissionInput } from "./admission.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
+import { PluginGenerationRegistry } from "../plugins/generations.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 const schemas: SectionSchemas = {
   authReferences: {
     kind: "object",
@@ -371,6 +373,115 @@ it("restart resume rehydrates the frozen selection and refuses revoked or delete
     await journal.close();
     expect(readFileSync(databasePath).includes(Buffer.from(secret))).toBe(false);
   } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("queued generation leases release on admission failure and resume against compatible current bytes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-generation-resume-"));
+  const workspaceRoot = join(root, "workspace");
+  mkdirSync(workspaceRoot);
+  const databasePath = join(root, "journal.sqlite");
+  let journal = await openJournal(databasePath);
+  const catalog = profiles();
+  const generations = new PluginGenerationRegistry();
+  const first = { revision: "one", packages: [] };
+  generations.commit(first, [], () => first);
+  const runtime = (registry = generations) =>
+    new RuntimeFileExecutionOwner({
+      workspaceRoot,
+      profiles: catalog,
+      journal,
+      generations: registry,
+      policy: { grants: [] },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: async () => false,
+        isRevokedNow: () => false,
+      },
+    });
+  const leases: { release(): void }[] = [];
+  try {
+    const pending = runtime().submit({
+      scope: scope("queued-generation"),
+      profileId: "profile-a",
+      message: { text: "later" },
+      selectionRevision: "selection",
+    });
+    expect(generations.drainStatus("one").references["queued-work"]).toBe(1);
+    const admitted = await pending;
+    if (admitted.status !== "admitted") throw new Error("admission failed");
+    if (admitted.admission.generationLease) leases.push(admitted.admission.generationLease);
+    expect(admitted.execution.generation).toBe("one");
+    await journal.close();
+    admitted.admission.generationLease?.release();
+    journal = await openJournal(databasePath);
+    const restarted = new PluginGenerationRegistry();
+    const current = { revision: "two", packages: [] };
+    restarted.commit(current, [], () => current);
+    expect((await journal.readQueue(scope("queued-generation")))?.state).toBe("suspended");
+    expect(restarted.drainStatus("two").drained).toBe(true);
+    const resumed = await runtime(restarted).rehydrate(scope("queued-generation"));
+    if (resumed.status !== "admitted") throw new Error(JSON.stringify(resumed));
+    if (resumed.admission.generationLease) leases.push(resumed.admission.generationLease);
+    expect(resumed.execution.generation).toBe("two");
+    expect(resumed.admission.profile).toEqual(admitted.admission.profile);
+    resumed.admission.generationLease?.release();
+    const manifest: PluginManifest = {
+      manifestVersion: 1,
+      identity: {
+        origin: "https://plugins.example",
+        id: "sample",
+        version: "1.0.0",
+        digest: `sha256:${"a".repeat(64)}`,
+      },
+      hostProtocol: "1.x",
+      platforms: ["darwin-arm64"],
+      dependencies: [],
+      entry: { kind: "declarative" },
+      runtimes: [],
+      commands: [],
+      tools: [],
+      hooks: [],
+      ui: { portable: true, surfaces: [] },
+      state: { schema: 1, concurrentGenerationWrites: false },
+      requestedCapabilities: [],
+      impact: {
+        staticPrompt: [],
+        conditionalPrompt: [],
+        modelCalls: { beforeInvocation: "none", afterInvocation: "none" },
+        contextBytes: { status: "estimated", value: 0 },
+        tokens: { status: "estimated", value: 0 },
+      },
+    };
+    const incompatible = {
+      revision: "three",
+      packages: [
+        {
+          directory: workspaceRoot,
+          review: { sha256: manifest.identity.digest, manifest },
+        },
+      ],
+    };
+    restarted.commit(incompatible, [], () => incompatible);
+    restarted.retire("two");
+    expect(await runtime(restarted).rehydrate(scope("queued-generation"))).toMatchObject({
+      status: "invalid",
+      error: "admitted plugin generation is incompatible",
+    });
+    expect(restarted.drainStatus("three").drained).toBe(true);
+    await journal.close();
+    await expect(
+      runtime(restarted).submit({
+        scope: scope("closed-journal"),
+        profileId: "profile-a",
+        message: { text: "refuse" },
+      }),
+    ).rejects.toThrow("journal worker is not open");
+    expect(restarted.drainStatus("three").drained).toBe(true);
+  } finally {
+    for (const lease of leases) lease.release();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
   }

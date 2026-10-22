@@ -404,6 +404,14 @@ export class ProcessPluginHost {
             queueEvents: this.contributionMode.limits.queueEvents,
             eligible: (record) => contributions.eligible(record),
             associated: (history, session) => contributions.associated(history, session),
+            retain: () => {
+              const lease = this.input.generations?.acquire(
+                this.input.instance.generation,
+                "callback",
+                subscriptionRecord.registrationId,
+              );
+              return () => lease?.release();
+            },
             observe: (params) => this.observe(params),
             cancel: (id, reason) => this.cancelObservation(id, reason),
             closed: (params) =>

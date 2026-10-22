@@ -259,9 +259,23 @@ Controllers are refused while an observer for that run is active, and terminal
 observations fence later controller calls for the settled run. Independent
 permission-checked effects remain available during the observer callback.
 
-These runtime components are not yet connected to application transition
-publication or queued-submission admission. The public command/client and
-generation-admission service joins are not qualified by the process-host tests.
+The private application accepts a trusted `pluginRoute` binding for the dispatcher,
+publisher, attachment authentication and profile permission capture. Command admission
+checks that binding, the selected profile and expected configuration revision; client
+arguments never supply a permission ceiling. Public transport feature negotiation and
+portable attachment delivery remain separate client integration work.
+
+Queued submissions acquire their generation lease synchronously before admission
+waits and retain it through execution or removal. Terminal queue paths release it;
+restart enumeration acquires none. Explicit Resume revalidates the frozen selection,
+acquires the current generation and refuses unavailable or changed plugin bytes.
+Observer queues and active callbacks retain independent leases, so settlement of the
+source submission cannot retire code still serving a terminal observation.
+
+Application observation captures include the original profile, configuration revision
+and submission ID. Durable message, model and tool receipts are published only after
+their commits; queue transition captures are flushed after the queue lock releases.
+No transcript, tool arguments or approval payload is added to these observer events.
 
 ## Build and external consumer qualification
 
