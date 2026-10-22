@@ -700,7 +700,7 @@ it("declared effects require current grants for the original profile and ceiling
     );
     expect(
       snapshot.grants
-        .map(({ selector }) => selector.family === "plugin" && selector.capability)
+        .map(({ selector }) => (selector.family === "plugin" ? selector.capability : ""))
         .toSorted(),
     ).toEqual([...review.binding.manifest.requestedCapabilities].toSorted());
     expect((await journal.grants.read("other")).grants).toEqual([]);

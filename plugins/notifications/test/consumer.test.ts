@@ -72,7 +72,7 @@ async function fixture(
     delivered(this: void): string[];
     deny(this: void, value: boolean): void;
     client: PrivateLocalConnection;
-    rpc(method: string, params: ControlObject): Promise<ControlObject>;
+    rpc(this: void, method: string, params: ControlObject): Promise<ControlObject>;
   }) => Promise<void>,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-notifications-")));
