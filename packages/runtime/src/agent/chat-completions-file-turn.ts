@@ -1,4 +1,4 @@
-import { compactProviderRequest } from "../context/compaction.ts";
+import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   withToolContributors,
@@ -597,12 +597,7 @@ async function executeTurn(
         ...context.fields,
         ...(toolDefinitions === undefined ? {} : { tools: toolDefinitions }),
       });
-      contributors = withToolContributors(
-        context.contributors,
-        "chat-completions",
-        toolDefinitions,
-      );
-      body = await compactProviderRequest({
+      const compacted = await compactProviderRequest({
         journal,
         admitted,
         context,
@@ -638,7 +633,19 @@ async function executeTurn(
           };
         },
         apiKey: selection.apiKey,
+        outputReserve:
+          options.service === "novita"
+            ? options.novita.maxOutputTokens
+            : options.service === "moonshot"
+              ? options.moonshot.maxCompletionTokens
+              : 0,
       });
+      body = compacted.body;
+      contributors = withToolContributors(
+        compacted.contributors,
+        "chat-completions",
+        toolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "chat-completions",
         phase: "loop-round",
@@ -654,6 +661,10 @@ async function executeTurn(
         chatCompletionsOptions: options,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (input.signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }
@@ -741,6 +752,10 @@ async function executeTurn(
         opaque,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (input.signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }

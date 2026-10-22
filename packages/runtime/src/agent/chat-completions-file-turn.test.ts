@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
 import {
   parseControlFrame,
   type ControlObject,
@@ -5991,3 +5992,95 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+for (const service of ["novita", "moonshot"] as const) {
+  it(`${service} checks the admitted serialized output reserve and permits continuation`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-output-reserve-"));
+    mkdirSync(join(root, "allowed"));
+    const journal = await openJournal(join(root, "journal.sqlite"));
+    try {
+      const runtime = readOnlyRuntime(root, journal, () => undefined);
+      const states: ContextReadback[] = [];
+      let maximum = 32;
+      let decisions = 0;
+      bindCompactionHost(journal, {
+        limits: () => ({
+          contextWindow: 30000,
+          maxInputTokens: null,
+          maxOutputTokens: maximum,
+          source: "trusted output maximum",
+        }),
+        publish: (state) => states.push(state),
+        decide: async () => {
+          decisions++;
+          return "decline";
+        },
+      });
+      const requests: ControlObject[] = [];
+      const options =
+        service === "novita"
+          ? { service, novita: { maxOutputTokens: 64 } }
+          : {
+              service,
+              moonshot: {
+                thinking: { type: "disabled" as const, keep: null },
+                maxCompletionTokens: 64,
+                responseMode: "sse" as const,
+                cacheWriteTtl: "5m" as const,
+              },
+            };
+      const selected = {
+        ...selection,
+        model: service === "moonshot" ? "kimi-k2.6" : selection.model,
+      };
+      const run = async (sequence: string) =>
+        runAdmittedChatCompletionsFileLoop({
+          ...options,
+          selection: selected,
+          journal,
+          admitted: await startAdmitted(
+            journal,
+            await admit(runtime, sequence, `session-${service}-reserve`),
+          ),
+          maxModelRequests: 1,
+          fetcher: async (_url, init) => {
+            if (typeof init?.body !== "string") throw new Error("Missing serialized request");
+            requests.push(object(JSON.parse(init.body)) as ControlObject);
+            return service === "novita"
+              ? cnCompletion("permitted", { role: "assistant", content: "Allowed." }, "stop")
+              : new Response(
+                  sse({
+                    id: "permitted",
+                    object: "chat.completion.chunk",
+                    created: 1,
+                    model: selected.model,
+                    choices: [
+                      {
+                        index: 0,
+                        delta: { role: "assistant", content: "Allowed." },
+                        finish_reason: "stop",
+                      },
+                    ],
+                  }) + "data: [DONE]\n\n",
+                  { headers: { "content-type": "text/event-stream" } },
+                );
+          },
+        });
+      expect((await run("refused")).status).toBe("context-unavailable");
+      expect(requests).toHaveLength(0);
+      expect(decisions).toBe(1);
+      expect(states.at(-1)?.capacity).toMatchObject({
+        trigger: "known-overflow",
+        outputReserve: 64,
+      });
+      maximum = 64;
+      expect((await run("permitted")).status).toBe("completed");
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.[service === "novita" ? "max_tokens" : "max_completion_tokens"]).toBe(64);
+      expect(decisions).toBe(1);
+    } finally {
+      await journal.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}

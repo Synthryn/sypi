@@ -493,6 +493,19 @@ it.each(["responses", "messages", "generate-content"] as const)(
         };
         application = await startPrivateRuntimeApplication(options);
         client = await connect(application);
+        const approvals: Promise<ControlValue>[] = [];
+        const detachApprovals = client.onFrame((frame) => {
+          const notice = parseRpcEnvelope(frame);
+          if (notice.kind === "notification" && notice.method === "runtime.approval.pending") {
+            if (!client) throw new Error("Approval client closed");
+            approvals.push(
+              rpc(client, "client.approval.decide", {
+                approval: object(notice.params),
+                decision: "allow-once",
+              }),
+            );
+          }
+        });
         const opened = object(await rpc(client, "client.runtime.open", {}));
         const identity = historyIdentity(opened);
         const profileId = object(opened["profile"])["id"];
@@ -507,6 +520,10 @@ it.each(["responses", "messages", "generate-content"] as const)(
           selectionRevision: selected["selectionRevision"],
         });
         expect(requests).toHaveLength(2);
+        detachApprovals();
+        expect(approvals.length).toBeGreaterThan(0);
+        for (const approval of await Promise.all(approvals))
+          expect(approval).toMatchObject({ decision: "allow-once" });
         await close(client, application);
         client = undefined;
         application = undefined;

@@ -1287,6 +1287,11 @@ profile Context routes edit local settings or follow/freeze/detach their source;
 Save is still explicit.
 A next-run checkpoint is prepared at most once in its creating run, including
 tool follow-ups; that run keeps its original projection until the next run.
+Compaction refusals and failed preparation close submissions only when all effects
+are settled, so the next message can continue. Stop preserves an interrupted
+summary request's unknown outcome without inventing a provider result; ordinary
+queue pause/resume controls still apply. Contributor receipts describe the final
+dispatched projection, not the history omitted by its checkpoint.
 
 Import creates and persists a new independent UUID, even when display names match.
 It never overwrites the source, selects the imported profile, binds a provider or

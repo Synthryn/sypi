@@ -1208,7 +1208,10 @@ export async function captureProviderRequestContext(input: {
   readonly contributors: readonly RequestContributor[];
   readonly cut: ConversationRequestCut;
   project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
-  finalize(): Promise<ControlObject>;
+  finalize(): Promise<{
+    readonly fields: ControlObject;
+    readonly contributors: readonly RequestContributor[];
+  }>;
 }> {
   const service = input.provider === "chat-completions" ? (input.service ?? "openai") : undefined;
   if (
@@ -1332,30 +1335,44 @@ export async function captureProviderRequestContext(input: {
         includedConversationSourceId(input.admitted, record),
       ),
     );
-  const history =
-    input.provider === "responses" ||
-    input.provider === "xai-responses" ||
-    input.provider === "azure-responses"
-      ? responsesHistory(
-          cut.records,
-          providerId,
-          input.accountBindingId,
-          input.provider === "responses" && input.responsesService === "meta",
-          included,
-        )
-      : input.provider === "messages"
-        ? messagesHistory(cut.records, providerId, input.accountBindingId, included)
-        : input.provider === "generate-content"
-          ? generateContentHistory(cut.records, providerId, input.accountBindingId, included)
-          : input.provider === "bedrock-converse"
-            ? bedrockHistory(cut.records, providerId, input.accountBindingId, included)
-            : chatCompletionsHistory(
-                cut.records,
-                providerId,
-                input.accountBindingId,
-                service ?? "openai",
-                included,
-              );
+  let history: ControlValue[];
+  try {
+    history =
+      input.provider === "responses" ||
+      input.provider === "xai-responses" ||
+      input.provider === "azure-responses"
+        ? responsesHistory(
+            cut.records,
+            providerId,
+            input.accountBindingId,
+            input.provider === "responses" && input.responsesService === "meta",
+            included,
+          )
+        : input.provider === "messages"
+          ? messagesHistory(cut.records, providerId, input.accountBindingId, included)
+          : input.provider === "generate-content"
+            ? generateContentHistory(cut.records, providerId, input.accountBindingId, included)
+            : input.provider === "bedrock-converse"
+              ? bedrockHistory(cut.records, providerId, input.accountBindingId, included)
+              : chatCompletionsHistory(
+                  cut.records,
+                  providerId,
+                  input.accountBindingId,
+                  service ?? "openai",
+                  included,
+                );
+  } catch (error) {
+    if (error instanceof ProviderRequestContextError && input.planning && !input.projection) {
+      // A refused native projection still retains its canonical request cut.
+      await input.journal.conversation.captureRequestCut({
+        ...scopeOf(input.admitted),
+        requestId: input.requestId,
+        providerId,
+        accountBindingId: input.accountBindingId,
+      });
+    }
+    throw error;
+  }
   if (cut.checkpoint) history.unshift(derivedContextItem(input.provider, cut.checkpoint.text));
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
@@ -1422,7 +1439,7 @@ export async function captureProviderRequestContext(input: {
     cut,
     finalize: async () => {
       const finalized = await captureProviderRequestContext({ ...input, planning: false });
-      return finalized.fields;
+      return { fields: finalized.fields, contributors: finalized.contributors };
     },
     project: async (checkpoint: CompactionCheckpoint) => {
       const removed = new Set(checkpoint.plan.sourceSequences);

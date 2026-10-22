@@ -69,10 +69,11 @@ const echo = {
 } satisfies ContributionDescriptor;
 ```
 
-`ToolSchema` is a closed, bounded, non-executable subset: root object, declared
-properties/required keys, `additionalProperties:false`, bounded strings/arrays,
-booleans/null, numbers/integers, enums and numeric bounds. Remote references,
-regular expressions, custom validators, coercion and default insertion are not
+`ToolSchema` is a closed, non-executable subset: root object, declared
+properties/required keys, `additionalProperties:false`, strings with optional
+length bounds and `pattern`, bounded arrays, booleans/null, numbers/integers,
+enums and numeric bounds. Omitting `maxLength` adds no host string length limit.
+Remote references, custom validators, coercion and default insertion are not
 supported. `isToolSchema` validates declarations; `matchesToolSchema` validates
 values against an already validated declaration. The runtime validates invocation
 inputs and successful outputs too.

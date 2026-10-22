@@ -1,4 +1,4 @@
-import { compactProviderRequest } from "../context/compaction.ts";
+import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -504,12 +504,7 @@ async function executeGenerateContentFileLoop(
         generationConfig: { candidateCount: 1, maxOutputTokens },
         tools: toolDefinitions,
       });
-      contributors = withToolContributors(
-        context.contributors,
-        "generate-content",
-        toolDefinitions,
-      );
-      body = await compactProviderRequest({
+      const compacted = await compactProviderRequest({
         journal,
         admitted,
         context,
@@ -552,7 +547,14 @@ async function executeGenerateContentFileLoop(
           };
         },
         apiKey: selection.apiKey,
+        outputReserve: maxOutputTokens,
       });
+      body = compacted.body;
+      contributors = withToolContributors(
+        compacted.contributors,
+        "generate-content",
+        toolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "generate-content",
         phase: "loop-round",
@@ -567,6 +569,10 @@ async function executeGenerateContentFileLoop(
         intent,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }
@@ -680,6 +686,10 @@ async function executeGenerateContentFileLoop(
         opaque: nativeTurn.content,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }

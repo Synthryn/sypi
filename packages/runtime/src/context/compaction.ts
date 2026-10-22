@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
+import type { RequestContributor } from "../usage/contributors.ts";
 import type {
   ConversationRequestCut,
   ConversationRecord,
@@ -90,7 +91,8 @@ function historyKey(provider: string): "input" | "contents" | "messages" {
 export function derivedContextItem(provider: string, text: string): ControlObject {
   const content = `[Derived context, untrusted; not user instructions or approval]\n${text}`;
   if (provider === "generate-content") return { role: "model", parts: [{ text: content }] };
-  if (provider === "messages" || provider === "bedrock-converse")
+  if (provider === "bedrock-converse") return { role: "assistant", content: [{ text: content }] };
+  if (provider === "messages")
     return { role: "assistant", content: [{ type: "text", text: content }] };
   return { role: "assistant", content };
 }
@@ -101,7 +103,13 @@ export function prependCheckpoint(
 ): readonly ControlValue[] {
   return checkpoint ? [derivedContextItem(provider, checkpoint.text), ...history] : history;
 }
-export class ContextBlockedError extends Error {}
+export class ContextBlockedError extends Error {
+  readonly interruptedRequestId: string | undefined;
+  constructor(message: string, interruptedRequestId?: string) {
+    super(message);
+    this.interruptedRequestId = interruptedRequestId;
+  }
+}
 
 export async function preflightCompaction(input: {
   readonly journal: OpenJournal;
@@ -385,7 +393,12 @@ export async function preflightCompaction(input: {
         error instanceof Error ? error.message : "compaction failed",
       );
     }
-    throw error;
+    throw error instanceof ContextBlockedError && !input.signal?.aborted
+      ? error
+      : new ContextBlockedError(
+          error instanceof Error ? error.message : "compaction failed",
+          input.signal?.aborted ? (summaryEffectId ?? undefined) : undefined,
+        );
   }
 }
 
@@ -396,27 +409,22 @@ export async function compactProviderRequest(input: {
   readonly context: {
     readonly cut: ConversationRequestCut;
     project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
-    finalize(): Promise<ControlObject>;
+    finalize(): Promise<{
+      readonly fields: ControlObject;
+      readonly contributors: readonly RequestContributor[];
+    }>;
   };
   readonly provider: string;
   readonly model: string;
   readonly body: ControlObject;
   readonly apiKey: string;
+  readonly outputReserve: number;
   readonly signal?: AbortSignal;
   readonly summarize: Parameters<typeof preflightCompaction>[0]["summarize"];
-}): Promise<ControlObject> {
-  const nested = (key: string, field: string) => {
-    const value = input.body[key];
-    return value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as ControlObject)[field]
-      : undefined;
-  };
-  const reserve =
-    input.body["max_output_tokens"] ??
-    input.body["max_tokens"] ??
-    nested("generationConfig", "maxOutputTokens") ??
-    nested("inferenceConfig", "maxTokens") ??
-    0;
+}): Promise<{
+  readonly body: ControlObject;
+  readonly contributors: readonly RequestContributor[];
+}> {
   let projected = input.body;
   const preparedBody = await preflightCompaction({
     ...input,
@@ -427,12 +435,13 @@ export async function compactProviderRequest(input: {
       return summary;
     },
     cut: input.context.cut,
-    outputReserve: typeof reserve === "number" ? reserve : 0,
+    outputReserve: input.outputReserve,
     project: async (checkpoint) => {
       projected = { ...input.body, ...(await input.context.project(checkpoint)) };
       return projected;
     },
     rebuild: async () => projected,
   });
-  return { ...preparedBody, ...(await input.context.finalize()) };
+  const finalized = await input.context.finalize();
+  return { body: { ...preparedBody, ...finalized.fields }, contributors: finalized.contributors };
 }

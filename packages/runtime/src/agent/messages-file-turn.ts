@@ -1,4 +1,4 @@
-import { compactProviderRequest } from "../context/compaction.ts";
+import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -476,8 +476,7 @@ async function executeMessagesFileLoop(
         ...context.fields,
         tools: requestToolDefinitions,
       });
-      contributors = withToolContributors(context.contributors, "messages", requestToolDefinitions);
-      body = await compactProviderRequest({
+      const compacted = await compactProviderRequest({
         journal,
         admitted,
         context,
@@ -512,7 +511,14 @@ async function executeMessagesFileLoop(
           };
         },
         apiKey: selection.apiKey,
+        outputReserve: maxOutputTokens,
       });
+      body = compacted.body;
+      contributors = withToolContributors(
+        compacted.contributors,
+        "messages",
+        requestToolDefinitions,
+      );
       intent = buildProviderRequestIntent({
         provider: "messages",
         phase: "loop-round",
@@ -527,6 +533,10 @@ async function executeMessagesFileLoop(
         intent,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }
@@ -618,6 +628,10 @@ async function executeMessagesFileLoop(
         opaque: responseContent,
       });
     } catch (error) {
+      if (error instanceof ContextBlockedError) {
+        if (signal?.aborted) return stop(error.interruptedRequestId);
+        return refuseContext();
+      }
       if (error instanceof ProviderRequestContextError) return refuseContext();
       throw error;
     }

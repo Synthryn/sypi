@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { eventFrame } from "../../../../tests/helpers/aws-event-stream.ts";
+import { parseContributorReadback } from "../usage/contributors.ts";
 import { object, result, notification } from "../../../../tests/helpers/service-provider-rpc.ts";
 import {
   connectPrivateLocalService,
@@ -19,6 +21,76 @@ import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
 
 const older = "Older factual conversation. ".repeat(500);
 const customPrompt = "Preserve the unique acceptance task and decisions.";
+type Family =
+  | "responses"
+  | "messages"
+  | "generate-content"
+  | "bedrock-converse"
+  | "chat-completions";
+const event = (type: string, fields: ControlObject) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
+const sse = (body: string) =>
+  new Response(body, { headers: { "content-type": "text/event-stream" } });
+function nativeReply(family: Family, text: string): Response {
+  if (family === "chat-completions") return reply(text);
+  if (family === "generate-content")
+    return sse(
+      `data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }] })}\n\n`,
+    );
+  if (family === "messages")
+    return sse(
+      event("message_start", {
+        message: {
+          id: "reply",
+          type: "message",
+          role: "assistant",
+          model: "selected-model",
+          content: [],
+        },
+      }) +
+        event("content_block_start", { index: 0, content_block: { type: "text", text } }) +
+        event("content_block_stop", { index: 0 }) +
+        event("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null } }) +
+        event("message_stop", {}),
+    );
+  if (family === "responses") {
+    const item = {
+      id: "text",
+      type: "message",
+      status: "completed",
+      role: "assistant",
+      content: [{ type: "output_text", text, annotations: [] }],
+    };
+    return sse(
+      event("response.output_item.added", {
+        response_id: "reply",
+        output_index: 0,
+        item: { ...item, content: [] },
+      }) +
+        event("response.output_text.done", {
+          response_id: "reply",
+          output_index: 0,
+          content_index: 0,
+          item_id: "text",
+          text,
+        }) +
+        event("response.output_item.done", { response_id: "reply", output_index: 0, item }) +
+        event("response.completed", {
+          response_id: "reply",
+          response: { id: "reply", status: "completed", output: [item] },
+        }),
+    );
+  }
+  return new Response(
+    Buffer.concat([
+      eventFrame("messageStart", { role: "assistant" }),
+      eventFrame("contentBlockDelta", { contentBlockIndex: 0, delta: { text } }),
+      eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
+      eventFrame("messageStop", { stopReason: "end_turn" }),
+    ]),
+    { headers: { "content-type": "application/vnd.amazon.eventstream" } },
+  );
+}
 function reply(text: string): Response {
   return new Response(
     `data: ${JSON.stringify({ id: "reply", object: "chat.completion.chunk", created: 1, model: "selected-model", choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
@@ -28,8 +100,10 @@ function reply(text: string): Response {
 async function fixture(
   options: {
     settings?: ControlObject;
+    family?: Family;
     limits?: ModelContextLimits;
     cancelSummary?: boolean;
+    failSummary?: boolean;
     toolFollowup?: boolean;
   } = {},
 ) {
@@ -37,14 +111,14 @@ async function fixture(
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   writeFileSync(join(root, "workspace", "note.txt"), "Retained original output.");
+  const family = options.family ?? "chat-completions";
   const requests: ControlObject[] = [];
   let sentinelCalls = 0;
   let summaryStarted!: () => void;
   const summarizing = new Promise<void>((resolve) => {
     summaryStarted = resolve;
   });
-  const provider: PrivateRuntimeProvider = {
-    kind: "chat-completions",
+  const base = {
     label: "Selected",
     credentialReference: "selected-credential",
     modelReference: "selected-reference",
@@ -56,11 +130,12 @@ async function fixture(
       maxOutputTokens: null,
       source: "acceptance limit",
     },
-    fetcher: async (_url, init) => {
+    fetcher: async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       if (typeof init?.body !== "string") throw new Error("Expected serialized model request");
       const body = object(JSON.parse(init.body));
       requests.push(body);
       if (JSON.stringify(body).includes(customPrompt)) {
+        if (options.failSummary) return nativeReply(family, "");
         summaryStarted();
         if (options.cancelSummary) {
           await new Promise<void>((_resolve, reject) => {
@@ -69,7 +144,7 @@ async function fixture(
             else init?.signal?.addEventListener("abort", abort, { once: true });
           });
         }
-        return reply("A concise task handoff.");
+        return nativeReply(family, "A concise task handoff.");
       }
       if (options.toolFollowup && requests.length === 2) {
         return new Response(
@@ -77,9 +152,20 @@ async function fixture(
           { headers: { "content-type": "text/event-stream" } },
         );
       }
-      return reply(requests.length === 1 ? older : "Continued.");
+      return nativeReply(family, requests.length === 1 ? older : "Continued.");
     },
   };
+  const provider: PrivateRuntimeProvider =
+    family === "bedrock-converse"
+      ? {
+          ...base,
+          kind: family,
+          maxOutputTokens: 32,
+          selection: { ...base.selection, region: "us-east-1" },
+        }
+      : family === "messages" || family === "generate-content"
+        ? { ...base, kind: family, maxOutputTokens: 32 }
+        : { ...base, kind: family };
   const application = await startPrivateRuntimeApplication({
     stateDirectory: join(root, "state"),
     workspaceDirectory: join(root, "workspace"),
@@ -87,7 +173,8 @@ async function fixture(
     provider,
     additionalProviders: [
       {
-        ...provider,
+        ...base,
+        kind: "chat-completions",
         label: "Sentinel",
         credentialReference: "sentinel-credential",
         modelReference: "sentinel-reference",
@@ -295,6 +382,52 @@ it("unknown limits proceed and report unknown allowance", async () => {
   }
 });
 
+for (const scenario of ["decline", "summary-failure", "next-run"] as const) {
+  it(`continues after overflow ${scenario} without leaving an open submission`, async () => {
+    const f = await fixture({
+      failSummary: scenario === "summary-failure",
+      limits: {
+        contextWindow: scenario === "summary-failure" ? 30000 : 2000,
+        maxInputTokens: null,
+        maxOutputTokens: null,
+        source: "continuation boundary",
+      },
+      settings: {
+        compaction: scenario === "summary-failure" ? "ask" : "auto",
+        ...(scenario === "next-run" ? { method: "truncate", boundary: "next-run" } : {}),
+      },
+    });
+    try {
+      const pending = notification(f.control, "runtime.context.consent.pending");
+      const terminal = f.submit("Overflow preparation.");
+      const consent = parseContextConsent((await pending).params);
+      expect(consent.offer.capacity.trigger).toBe(
+        scenario === "summary-failure" ? "warning" : "estimated-overflow",
+      );
+      await f.peer.decideContextConsent(
+        consent.target,
+        scenario === "decline" ? "decline" : "once",
+      );
+      expect((await terminal).params).toMatchObject({ status: "failed" });
+      await f.peer.setContextSettings(f.profileId, {
+        updates: { warningThreshold: 100, compaction: "ask", method: "truncate" },
+      });
+      const following = f.submit("Continue after preparation.");
+      if (scenario === "decline") {
+        const nextConsent = parseContextConsent(
+          (await notification(f.control, "runtime.context.consent.pending")).params,
+        );
+        await f.peer.decideContextConsent(nextConsent.target, "send-unchanged");
+      }
+      expect((await following).params).toMatchObject({ status: "completed" });
+      expect(JSON.stringify(f.requests.at(-1))).toContain("Continue after preparation.");
+      expect(JSON.stringify(f.requests.at(-1)).includes(older)).toBe(scenario !== "next-run");
+    } finally {
+      await f.close();
+    }
+  });
+}
+
 it("Stop during summary reports cancellation without installing a checkpoint or rewriting history", async () => {
   const f = await fixture({ cancelSummary: true, settings: { compaction: "auto" } });
   try {
@@ -306,7 +439,7 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
     const snapshot = object(result(await f.rpc(f.control, "client.runtime.open", {})));
     const activeStop = object(snapshot["activeStop"]);
     result(
-      await f.rpc(f.control, "client.session.stop", {
+      await f.rpc(f.control, "client.session.stopAndContinue", {
         identity: activeStop["identity"],
         submissionId: activeStop["submissionId"],
         execution: activeStop["execution"],
@@ -315,6 +448,9 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
     expect((await terminal).params).toMatchObject({ status: "stopped" });
     expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "cancelled" });
     expect(f.requests).toHaveLength(2);
+    await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 100 } });
+    expect((await f.submit("Continue after Stop.")).params).toMatchObject({ status: "completed" });
+    expect(f.requests).toHaveLength(3);
     await f.client.close();
     await f.control.close();
     await f.application.close();
@@ -327,6 +463,11 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
       expect((await journal.compaction.attempts(plan.scope, plan.requestId)).at(-1)?.status).toBe(
         "cancelled",
       );
+      const interrupted = (await journal.readSubmission(plan.scope))?.effects.find(
+        (effect) => effect.effectId === `context-summary:${plan.id}`,
+      );
+      expect(interrupted).toBeDefined();
+      expect(interrupted?.outcome).toBeNull();
     } finally {
       await journal.close();
     }
@@ -548,3 +689,67 @@ it("known overflow refuses Send unchanged and prevents a provider request", asyn
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+for (const family of [
+  "responses",
+  "messages",
+  "generate-content",
+  "bedrock-converse",
+  "chat-completions",
+] as const) {
+  it(`${family} dispatches native checkpoint blocks with finalized contributor receipts`, async () => {
+    const f = await fixture({ family, settings: { compaction: "auto", method: "truncate" } });
+    try {
+      const terminal = await f.submit("Newest projection.");
+      expect(terminal.params).toMatchObject({ status: "completed" });
+      expect(f.requests).toHaveLength(2);
+      const dispatched = f.requests[1];
+      if (!dispatched) throw new Error("Missing dispatched request");
+      const key =
+        family === "responses" ? "input" : family === "generate-content" ? "contents" : "messages";
+      const history = dispatched[key];
+      if (!Array.isArray(history)) throw new Error("Missing native history");
+      const checkpoint = object(history[0]);
+      const text = JSON.stringify(checkpoint);
+      expect(text).toContain("omitted deterministically");
+      const checkpointText = expect.stringContaining("omitted deterministically");
+      const expectedCheckpoint = {
+        messages: { role: "assistant", content: [{ type: "text", text: checkpointText }] },
+        "bedrock-converse": { role: "assistant", content: [{ text: checkpointText }] },
+        "generate-content": { role: "model", parts: [{ text: checkpointText }] },
+        responses: { role: "assistant", content: checkpointText },
+        "chat-completions": { role: "assistant", content: checkpointText },
+      }[family];
+      expect(checkpoint).toEqual(expectedCheckpoint);
+      expect(JSON.stringify(dispatched)).not.toContain(older);
+      expect(JSON.stringify(dispatched)).toContain("Newest projection.");
+      const receipt = parseContributorReadback(
+        result(
+          await f.rpc(f.control, "client.session.contributors.get", {
+            profileId: f.profileId,
+            submissionId: object(terminal.params)["submissionId"],
+          }),
+        ),
+      );
+      if (!receipt) throw new Error("Missing contributor readback");
+      expect(receipt.requests).toHaveLength(1);
+      const contributors = receipt.requests[0]?.contributors ?? [];
+      expect(contributors.filter((entry) => entry.redacted.kind === "user-message")).toHaveLength(
+        1,
+      );
+      expect(
+        contributors.filter((entry) => entry.redacted.kind === "assistant-message"),
+      ).toHaveLength(0);
+      const plan = (await f.peer.getContextState(f.profileId))?.offer?.plan;
+      if (!plan) throw new Error("Missing compaction provenance");
+      for (const sequence of plan.sourceSequences)
+        expect(
+          contributors.some(
+            (entry) => entry.sourceId === `conversation-v1:${f.profileId}:${sequence}`,
+          ),
+        ).toBe(false);
+    } finally {
+      await f.close();
+    }
+  });
+}
