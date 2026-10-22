@@ -105,6 +105,7 @@ import {
 import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
 import { createOriginalOutputs } from "../sessions/originals.tsx";
+import { createContextView } from "../context/view.tsx";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -124,6 +125,8 @@ export interface ClientWorkspaceOptions {
     Partial<
       Pick<
         RemoteProfilePeer,
+        | "getContextState"
+        | "decideContextConsent"
         | "getMcpSettings"
         | "setMcpSettings"
         | "clearMcpSettings"
@@ -983,6 +986,26 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editorClosed = true;
   let unsubscribeEditor: (() => void) | undefined;
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
+  const contextView = createContextView({
+    peer: options.profilePeer,
+    identity: () =>
+      !disposed &&
+      transportAvailable &&
+      view === "session" &&
+      runtimeSnapshot.connection === "connected"
+        ? {
+            key: JSON.stringify([runtimeSnapshot.projection.identity, runtimeSnapshot.profile.id]),
+            profileId: runtimeSnapshot.profile.id,
+          }
+        : undefined,
+    settings: async () => {
+      const owner = profileOwnerScope();
+      await showProfiles();
+      if (!disposed && owner === profileOwnerScope() && editorLive) editor.showContext();
+    },
+  });
+  const unsubscribeContext = contextView.source.subscribe(invalidate);
+  Object.assign(actions, contextView.actions);
   const originals = options.profilePeer.getSessionOriginal
     ? createOriginalOutputs(options.profilePeer, () =>
         !disposed && view === "session" && runtimeSnapshot.connection === "connected"
@@ -3544,6 +3567,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             ? "Usage unavailable · no completed request"
             : "Usage unavailable · unsupported peer";
       const presentationMode = options.presentationMode ?? "full";
+      let showContextUsage = true;
+      try {
+        showContextUsage =
+          options.profilePeer.resolveDraft(runtimeSnapshot.profile.id).sections.appearance.values[
+            "contextUsage"
+          ] !== "hide";
+      } catch {
+        // Profiles not yet read use the default visible usage indicator.
+      }
       // Controls flow left to right and wrap by their label widths.
       const toolbarLayout = (
         mode: PresentationMode,
@@ -3585,6 +3617,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (stopStatus)
           rows.push([toolbarText("stopStatus", displayAppearanceText(stopStatus, textDisplay))]);
         if (continuationNotice) rows.push([toolbarText("continuation", continuationNotice)]);
+        if (
+          view === "session" &&
+          showContextUsage &&
+          (region === undefined || region === "priority") &&
+          options.profilePeer.getContextState
+        )
+          rows.push([toolbarText("contextUsage", contextView.usage())]);
         return rows;
       };
       const frame: WorkspacePresentationFrame = {
@@ -3842,6 +3881,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 tone: stopRequest?.status === "unknown" ? ("danger" as const) : ("muted" as const),
               };
           const nodes: Record<string, UIElement | null> = {
+            contextUsage: <Text text={contextView.usage()} />,
             originals: originals?.entry() ?? null,
             search: (
               <Button
@@ -4036,6 +4076,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           <Stack className="col w-full h-full" direction="column" gap={0}>
             {renderedWorkspace}
             {pluginsPage?.source.render(pluginsPage.source.getSnapshot(), context) ?? null}
+            {view === "session"
+              ? contextView.source.render(contextView.source.getSnapshot(), context)
+              : null}
             {renderedSearch ?? null}
             {renderSavedUsageSelector(viewport.columns)}
             {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
@@ -4111,6 +4154,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       transientUsage = undefined;
       unsubscribeShell();
       unsubscribeOriginals?.();
+      unsubscribeContext();
+      contextView.dispose();
       originals?.dispose();
       unsubscribeSavedSidebar?.();
       withdrawSavedSidebar();
@@ -4478,6 +4523,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }
       if (envelope.kind !== "notification" || !record(envelope.params)) return;
       const params = envelope.params;
+      if (envelope.method.startsWith("runtime.context.")) {
+        void contextView.refresh();
+        return;
+      }
       if (envelope.method === "runtime.queue.changed") {
         try {
           applyQueue(privateRuntimeQueue(params));

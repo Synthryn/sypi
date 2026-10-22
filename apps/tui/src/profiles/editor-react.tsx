@@ -92,6 +92,7 @@ import { NAMED_APPEARANCE_PRESETS, type NamedAppearancePresetName } from "../pre
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
@@ -109,6 +110,8 @@ export interface ProfileAppearancePreview {
 }
 
 export interface ProfileEditorPeer {
+  setContextSettings?: RemoteProfilePeer["setContextSettings"];
+  setContextSource?: RemoteProfilePeer["setContextSource"];
   openProfileEditor?: RemoteProfilePeerWithTransfer["openProfileEditor"];
   setSidebarLayout?: RemoteProfilePeerWithTransfer["setSidebarLayout"];
   saveProfileEditor?: RemoteProfilePeerWithTransfer["saveProfileEditor"];
@@ -253,6 +256,7 @@ function optionalAppearanceSettings(profile: ResolvedProfile | null): OptionalAp
   const values = profile.sections.appearance.values;
   const settings: {
     colors?: Partial<Record<AppearanceColorRole, string>>;
+    contextUsage?: "show" | "hide";
     contrast?: "normal" | "high";
     spacing?: "compact" | "comfortable";
     textDisplay?: "unicode" | "ascii";
@@ -272,6 +276,8 @@ function optionalAppearanceSettings(profile: ResolvedProfile | null): OptionalAp
   if (spacing === "compact" || spacing === "comfortable") settings.spacing = spacing;
   const textDisplay = values["textDisplay"];
   if (textDisplay === "unicode" || textDisplay === "ascii") settings.textDisplay = textDisplay;
+  const usage = values["contextUsage"];
+  if (usage === "show" || usage === "hide") settings.contextUsage = usage;
   return settings;
 }
 
@@ -623,6 +629,7 @@ export function createProfileEditor(
     | "authReferences"
     | "pluginConfiguration"
     | "instructions"
+    | "context"
     | "skills" = "appearance";
   let optionalAppearanceOpen = false;
   let settingsSearchOpen = false;
@@ -670,6 +677,9 @@ export function createProfileEditor(
   let starterPending = false;
   const instructionsText = new TextInputController({ multiline: true });
   const appearanceSourceId = new TextInputController();
+  const contextThreshold = new TextInputController({ maxLength: 5 });
+  const contextPrompt = new TextInputController({ multiline: true, maxLength: 16384 });
+  const contextSource = new TextInputController({ maxLength: 256 });
   const authReferencesSourceId = new TextInputController();
   const pluginConfigurationSourceId = new TextInputController();
   const instructionsSourceId = new TextInputController();
@@ -2223,6 +2233,74 @@ export function createProfileEditor(
             ) : (
               <Text text={`Appearance: ${theme}`} />
             )}
+            <Button
+              label="Context settings"
+              commandId="profile.settings.context.open"
+              id={profileActionId("profile.settings.context.open")}
+              disabled={!canEdit || saving}
+              {...compactButtonProps("Context")}
+            />
+            {compactSection === "context" ? (
+              <Stack direction="column" gap={0}>
+                <Text text="Context · changes are drafts until Save ALL profile changes" />
+                <Text
+                  text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
+                />
+                <Input
+                  label="Context warning threshold percent"
+                  controller={contextThreshold}
+                  {...compactInputProps}
+                />
+                <Button
+                  label="Apply warning threshold"
+                  commandId="profile.settings.context.threshold"
+                  id={profileActionId("profile.settings.context.threshold")}
+                  disabled={!canEdit || saving}
+                  {...compactButtonProps("Apply threshold")}
+                />
+                {(["compaction", "boundary", "method"] as const).map((field) => (
+                  <Button
+                    key={field}
+                    label={`Context ${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
+                    commandId={`profile.settings.context.${field}`}
+                    id={profileActionId(`profile.settings.context.${field}`)}
+                    disabled={!canEdit || saving}
+                    {...compactButtonProps(
+                      `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
+                    )}
+                  />
+                ))}
+                <Input
+                  label="Custom summary prompt"
+                  controller={contextPrompt}
+                  {...compactInputProps}
+                />
+                <Button
+                  label="Apply summary prompt"
+                  commandId="profile.settings.context.prompt"
+                  id={profileActionId("profile.settings.context.prompt")}
+                  disabled={!canEdit || saving}
+                  {...compactButtonProps("Apply prompt")}
+                />
+                <Input
+                  label="Context follow source ID"
+                  controller={contextSource}
+                  {...compactInputProps}
+                />
+                <Stack direction="row" gap={1}>
+                  {(["follow", "freeze", "detach", "inherit"] as const).map((action) => (
+                    <Button
+                      key={action}
+                      label={`Context ${action}`}
+                      commandId={`profile.settings.context.${action}`}
+                      id={profileActionId(`profile.settings.context.${action}`)}
+                      disabled={!canEdit || saving}
+                      {...compactButtonProps(action)}
+                    />
+                  ))}
+                </Stack>
+              </Stack>
+            ) : null}
             {compact && compactSection === "appearance" && hasAppearanceSettings ? (
               <Button
                 label={
@@ -2305,6 +2383,13 @@ export function createProfileEditor(
             ) : null}
             {showAppearanceControls ? (
               <>
+                <Button
+                  label={`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
+                  commandId="profile.settings.context.display"
+                  id={profileActionId("profile.settings.context.display")}
+                  disabled={!canEdit || saving}
+                  {...compactButtonProps("Context usage")}
+                />
                 {!compactAppearanceEditor ? (
                   <>
                     <Text
@@ -3948,6 +4033,9 @@ export function createProfileEditor(
   const source = createControllerSource({
     controllers: {
       profileName,
+      contextThreshold,
+      contextPrompt,
+      contextSource,
       instructionsText,
       instructionsSourceId,
       skillsSourceId,
@@ -4701,6 +4789,110 @@ export function createProfileEditor(
     "profile.instructions.preview.close": () => previewActions.closeInstructionPreview(),
     "profile.instructions.preview.scroll": (input) =>
       previewActions.scrollInstructionPreview(input),
+    "profile.settings.context.open": () => {
+      if (editorMutationBlocked()) return;
+      compactSection = "context";
+      const settings = contextSettings(resolved?.sections.context?.values ?? {});
+      contextThreshold.setValue(String(settings.warningThreshold));
+      contextPrompt.setValue(settings.summaryPrompt);
+      refresh();
+    },
+    "profile.settings.context.display": () =>
+      updateOptionalAppearance(
+        {
+          updates: {
+            contextUsage:
+              resolved?.sections.appearance.values["contextUsage"] === "hide" ? "show" : "hide",
+          },
+        },
+        "Context display draft updated",
+      ),
+    ...Object.fromEntries(
+      [
+        "threshold",
+        "prompt",
+        "compaction",
+        "boundary",
+        "method",
+        "follow",
+        "freeze",
+        "detach",
+        "inherit",
+      ].map((action) => [
+        `profile.settings.context.${action}`,
+        async () => {
+          if (
+            editorMutationBlocked() ||
+            saving ||
+            !resolved ||
+            !peer.setContextSettings ||
+            !peer.setContextSource
+          )
+            return;
+          const profileId = identity.id;
+          const revision = selectionRevision;
+          const current = contextSettings(resolved.sections.context?.values ?? {});
+          const setContextSource = peer.setContextSource.bind(peer);
+          const setContextSettings = peer.setContextSettings.bind(peer);
+          saving = true;
+          refresh();
+          try {
+            const updated = await enqueueDraftMutation(() =>
+              action === "follow" || action === "freeze" || action === "detach"
+                ? setContextSource(
+                    profileId,
+                    action,
+                    action === "follow" ? contextSource.snapshot.value : undefined,
+                  )
+                : setContextSettings(
+                    profileId,
+                    action === "inherit"
+                      ? {
+                          clear: [
+                            "compaction",
+                            "warningThreshold",
+                            "boundary",
+                            "method",
+                            "summaryPrompt",
+                          ],
+                        }
+                      : {
+                          updates:
+                            action === "threshold"
+                              ? { warningThreshold: Number(contextThreshold.snapshot.value) }
+                              : action === "prompt"
+                                ? { summaryPrompt: contextPrompt.snapshot.value }
+                                : action === "compaction"
+                                  ? { compaction: current.compaction === "auto" ? "ask" : "auto" }
+                                  : action === "boundary"
+                                    ? {
+                                        boundary:
+                                          current.boundary === "next-request"
+                                            ? "next-run"
+                                            : "next-request",
+                                      }
+                                    : {
+                                        method:
+                                          current.method === "summary" ? "truncate" : "summary",
+                                      },
+                        },
+                  ),
+            );
+            if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+            resolved = updated;
+            status = "Context draft updated";
+          } catch (error) {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+            status = mutationFailure(`Context draft update failed: ${String(error)}`);
+          } finally {
+            if (!disposed && revision === selectionRevision && identity.id === profileId) {
+              saving = false;
+              refresh();
+            }
+          }
+        },
+      ]),
+    ),
     "profile.skills.section": () => {
       if (
         editorMutationBlocked() ||
@@ -5442,6 +5634,13 @@ export function createProfileEditor(
     previewGeneration: () => instructionPreviewGeneration,
     source: editorSource,
     actions,
+    showContext(): void {
+      compactSection = "context";
+      const settings = contextSettings(resolved?.sections.context?.values ?? {});
+      contextThreshold.setValue(String(settings.warningThreshold));
+      contextPrompt.setValue(settings.summaryPrompt);
+      refresh();
+    },
     // Native hosts validate each supplied command/node/route against this live projection.
     getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[] {
       reconcileSettings();

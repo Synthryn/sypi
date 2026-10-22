@@ -1289,6 +1289,14 @@ original outputs: offers disclose original identities, pins, expiry tombstones
 and normal age deadlines; active ownership may delay collection. The private
 profile Context routes edit local settings or follow/freeze/detach their source;
 Save is still explicit.
+Full and Minimal show Context usage and a request-bound compaction consent dialog.
+Choose Once, Decline, or Settings (opens the profile Context section); estimated
+overflow additionally offers Send unchanged. Known overflow cannot be sent unchanged.
+The dialog names the method/model, retained records and referenced originals;
+references do not pin original bytes or prevent their normal expiry. Context
+settings edit the current draft; use Save ALL profile changes to publish. Follow,
+Freeze, Detach and Inherit retain the ordinary profile inheritance semantics.
+Appearance's Context usage control hides or shows the usage indicator.
 A next-run checkpoint is prepared at most once in its creating run, including
 tool follow-ups; that run keeps its original projection until the next run.
 Compaction refusals and failed preparation close submissions only when all effects

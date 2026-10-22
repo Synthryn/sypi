@@ -15,6 +15,7 @@ export const APPEARANCE_COLOR_ROLES = [
 export type AppearanceColorRole = (typeof APPEARANCE_COLOR_ROLES)[number];
 export type AppearanceSettingName =
   | "sidebar"
+  | "contextUsage"
   | "contrast"
   | "spacing"
   | "textDisplay"
@@ -22,6 +23,7 @@ export type AppearanceSettingName =
 
 export interface OptionalAppearanceSettings {
   readonly sidebar?: SidebarLayoutV1;
+  readonly contextUsage?: "show" | "hide";
   readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
   readonly contrast?: "normal" | "high";
   readonly spacing?: "compact" | "comfortable";
@@ -88,6 +90,7 @@ export interface AppearanceSettingsPatch {
 }
 
 export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
+  contextUsage: { kind: "string" },
   sidebar: {
     kind: "object",
     fields: {
@@ -130,6 +133,7 @@ export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
 const COLOR_ROLE_SET = new Set<string>(APPEARANCE_COLOR_ROLES);
 const CLEARABLE_SETTING_SET = new Set<string>([
   "sidebar",
+  "contextUsage",
   "contrast",
   "spacing",
   "textDisplay",
@@ -185,13 +189,17 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
     if (!record(raw) || Object.keys(raw).length === 0) return undefined;
     if (
       Object.keys(raw).some(
-        (key) => !["colors", "contrast", "spacing", "textDisplay", "sidebar"].includes(key),
+        (key) =>
+          !["colors", "contrast", "spacing", "textDisplay", "sidebar", "contextUsage"].includes(
+            key,
+          ),
       )
     )
       return undefined;
 
     const parsed: {
       sidebar?: SidebarLayoutV1;
+      contextUsage?: "show" | "hide";
       colors?: Partial<Record<AppearanceColorRole, string>>;
       contrast?: "normal" | "high";
       spacing?: "compact" | "comfortable";
@@ -205,6 +213,11 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
       updatedNames.add("sidebar");
     }
 
+    if (Object.hasOwn(raw, "contextUsage")) {
+      if (!enumValue(raw["contextUsage"], ["show", "hide"])) return undefined;
+      parsed.contextUsage = raw["contextUsage"];
+      updatedNames.add("contextUsage");
+    }
     if (Object.hasOwn(raw, "colors")) {
       const rawColors = raw["colors"];
       if (!record(rawColors) || Object.keys(rawColors).length === 0) return undefined;
