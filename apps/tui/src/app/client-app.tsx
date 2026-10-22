@@ -3396,7 +3396,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (stopTarget && activeStop && sameStopTarget(stopTarget, activeStop)) requestStop(true);
       };
       const commandViewSelected =
-        view === "approval" && approval === null && commandApprovalViewSelected;
+        view === "approval" && !mcpApproval && approval === null && commandApprovalViewSelected;
       const fileApprovalViewSelected = view === "approval" && !commandViewSelected;
       const sessionViewSelected =
         view === "session" &&
@@ -4220,7 +4220,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         return;
       if (mcpApproval && mcpApprovalView)
         return mcpApprovalView.actions["consent.activate"](context);
-      return commandApprovalViewSelected
+      return approval === null && commandApprovalViewSelected
         ? commandApprovalView.actions["consent.activate"]?.(context)
         : approvalView.actions["consent.activate"]?.(context);
     },
@@ -4513,7 +4513,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       } else if (envelope.method === "runtime.approval.pending") {
         const next = approvalProjection(params);
         if (!next) return;
-        if (mcpApproval) return;
         showApprovalForPending();
         commandApprovalViewSelected = false;
         setApproval(
@@ -4529,7 +4528,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         if (!next) return;
-        if (mcpApproval) return;
         showApprovalForPending();
         commandApprovalViewSelected = true;
         setCommandApproval(next, "User decision required for this exact command");

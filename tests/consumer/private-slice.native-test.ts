@@ -365,10 +365,20 @@ async function waitForSourceRenderedText(
       const finish = (error?: Error): void => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeout);
         unsubscribe?.();
         if (error) reject(error);
         else resolve();
       };
+      const timeout = setTimeout(
+        () =>
+          finish(
+            new Error(
+              `runtime source did not render ${JSON.stringify(text)}\nnative receipt: ${nativeReceipt ?? "<none>"}\nscreen:\n${renderer.screen.captureText()}`,
+            ),
+          ),
+        5_000,
+      );
       const check = (): void => {
         if (settled || checking) return;
         checking = true;
@@ -717,7 +727,7 @@ test("private native slice saves profiles streams approved file work and reopens
           await waitForSourceRenderedText(
             workspace,
             renderer,
-            "Runtime accepted this approval",
+            "Runtime accepted the displayed consent choice",
             decisionReceipt,
           );
           assert.equal(workspace.getPendingApproval(), null);
@@ -1135,7 +1145,7 @@ test("private native slice saves profiles streams approved file work and reopens
             await waitForSourceRenderedText(
               ownerWorkspace,
               renderer,
-              "Runtime accepted this approval",
+              "Runtime accepted the displayed consent choice",
               approvalReceipt,
             );
             const terminalWatcher = watchRuntimeCleanup(ownerWorkspace, before);
@@ -1219,9 +1229,7 @@ test("private native slice saves profiles streams approved file work and reopens
               await waitForSourceRenderedText(
                 secondWorkspace,
                 renderer,
-                decision === "approve"
-                  ? "Runtime accepted this approval"
-                  : "File edit denied; no edit authorized",
+                "Runtime accepted the displayed consent choice",
                 decisionReceipt,
               );
             }

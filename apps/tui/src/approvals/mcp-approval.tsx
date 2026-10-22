@@ -34,7 +34,7 @@ export function createMcpApprovalView(
                 {
                   kind: "paragraph",
                   text: target
-                    ? `Original profile: ${target.execution.profileId} · Tool and exact arguments: ${JSON.stringify(target.selector)}`
+                    ? `Original profile: ${target.execution.profileId} · Tool: ${target.tool} · Exact arguments: ${JSON.stringify(target.arguments)} · Future selector: ${JSON.stringify(target.selector)}`
                     : "No pending MCP approval.",
                 },
               ]}
