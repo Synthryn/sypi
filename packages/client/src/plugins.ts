@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   approvalBinding,
@@ -9,11 +10,21 @@ import type {
   PluginInstallReview,
 } from "../../runtime/src/service/plugin-management.ts";
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
+import { isPluginHostId } from "../../protocol/src/plugin-host-contract.ts";
+import type { PluginRemovalResult } from "../../runtime/src/plugins/removal.ts";
 
 export interface PluginManagementPeer {
   listPlugins(): Promise<InstalledPlugins>;
   reviewPlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
   approvePlugin(reviewId: string): Promise<InstalledPlugins>;
+  /** Review the replacement bytes; approval of the returned review commits the next generation. */
+  updatePlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
+  removePlugin(
+    origin: string,
+    packageId: string,
+    mode: "drain" | "cancel",
+    uninstall: boolean,
+  ): Promise<PluginRemovalResult>;
   setPluginEnabled(
     origin: string,
     packageId: string,
@@ -24,14 +35,22 @@ export interface PluginManagementPeer {
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function binding(value: unknown): value is ApprovalBinding {
+function exact(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+function requireIds(...values: unknown[]): void {
+  if (!values.every(isPluginHostId)) throw new TypeError("invalid plugin identifier");
+}
+function isApprovalBinding(value: unknown): value is ApprovalBinding {
   if (!object(value) || !object(value["manifest"]) || typeof value["sha256"] !== "string")
     return false;
   try {
     const input = value as unknown as ApprovalBinding;
-    return (
-      validatePluginManifestGraph([input.manifest], [input.manifest.identity]).status ===
-        "disclosed" && isDeepStrictEqual(input, approvalBinding(input))
+    return isDeepStrictEqual(
+      input,
+      approvalBinding({ manifest: input.manifest, sha256: input.sha256 }),
     );
   } catch {
     return false;
@@ -40,13 +59,30 @@ function binding(value: unknown): value is ApprovalBinding {
 function installed(value: unknown): InstalledPlugins {
   if (
     !object(value) ||
-    typeof value["generation"] !== "string" ||
+    !exact(value, ["generation", "packages"]) ||
+    !isPluginHostId(value["generation"]) ||
     !Array.isArray(value["packages"]) ||
     value["packages"].length > 128 ||
     !value["packages"].every(
       (item: unknown) =>
         object(item) &&
-        binding(item["binding"]) &&
+        exact(item, [
+          "binding",
+          "label",
+          "enabled",
+          "state",
+          "remaining",
+          "source",
+          "global",
+          "project",
+        ]) &&
+        ["active", "disabled", "failed", "removal-incomplete"].includes(String(item["state"])) &&
+        Array.isArray(item["remaining"]) &&
+        item["remaining"].length <= 128 &&
+        item["remaining"].every(
+          (resource: unknown) => typeof resource === "string" && resource.length <= 65536,
+        ) &&
+        isApprovalBinding(item["binding"]) &&
         typeof item["label"] === "string" &&
         typeof item["enabled"] === "boolean" &&
         ["project", "global", "inherit"].includes(String(item["source"])) &&
@@ -55,7 +91,16 @@ function installed(value: unknown): InstalledPlugins {
     )
   )
     throw new Error("invalid installed plugin response");
-  return value as unknown as InstalledPlugins;
+  const result = value as unknown as InstalledPlugins;
+  const manifests = result.packages.map(({ binding }) => binding.manifest);
+  if (
+    validatePluginManifestGraph(
+      manifests,
+      manifests.map(({ identity }) => identity),
+    ).status !== "disclosed"
+  )
+    throw new Error("invalid installed plugin graph");
+  return result;
 }
 export function pluginManagementMethods(
   call: (method: string, params: ControlObject) => Promise<unknown>,
@@ -65,18 +110,26 @@ export function pluginManagementMethods(
       return installed(await call("client.plugins.list", {}));
     },
     async reviewPlugin(artifactPath, sha256) {
+      if (
+        typeof artifactPath !== "string" ||
+        !artifactPath.endsWith(".tgz") ||
+        !/^sha256:[a-f0-9]{64}$/u.test(sha256)
+      )
+        throw new TypeError("invalid plugin artifact");
       const value = await call("client.plugins.review", { artifactPath, sha256 });
       if (
         !object(value) ||
-        typeof value["reviewId"] !== "string" ||
+        !exact(value, ["reviewId", "label", "binding", "impact"]) ||
+        !isPluginHostId(value["reviewId"]) ||
         typeof value["label"] !== "string" ||
-        !binding(value["binding"]) ||
+        !isApprovalBinding(value["binding"]) ||
         !object(value["impact"]) ||
         value["impact"]["status"] !== "inspection-only"
       )
         throw new Error("invalid plugin review response");
       // The impact reader's complete declaration graph is validated independently of its prose.
       const impact = value["impact"];
+      const reviewedManifest = value["binding"].manifest;
       const declared = impact["declared"];
       if (
         !object(declared) ||
@@ -85,22 +138,100 @@ export function pluginManagementMethods(
       )
         throw new Error("invalid plugin impact response");
       const manifests = declared["manifests"] as ApprovalBinding["manifest"][];
+      const graph = validatePluginManifestGraph(
+        manifests,
+        manifests.map(({ identity }) => identity),
+      );
+      const qualification = declared["qualification"];
       if (
-        validatePluginManifestGraph(
-          manifests,
-          manifests.map(({ identity }) => identity),
-        ).status !== "disclosed"
+        graph.status !== "disclosed" ||
+        !exact(declared, ["status", "manifests", "impact", "qualification"]) ||
+        declared["status"] !== "disclosed" ||
+        !isDeepStrictEqual(declared["impact"], graph.impact) ||
+        !object(qualification) ||
+        !(qualification["status"] === "matched-supplied-inputs"
+          ? exact(qualification, ["status"])
+          : qualification["status"] === "unqualified" &&
+            exact(qualification, ["status", "missing"]) &&
+            Array.isArray(qualification["missing"]) &&
+            qualification["missing"].every((entry: unknown) => typeof entry === "string")) ||
+        !exact(impact, [
+          "status",
+          "metadataIdentity",
+          "declared",
+          "review",
+          "installReady",
+          "authorizesInstallation",
+          "dependencyScope",
+          "missing",
+        ]) ||
+        impact["installReady"] !== false ||
+        impact["authorizesInstallation"] !== false ||
+        impact["dependencyScope"] !== "declared-metadata-only" ||
+        !Array.isArray(impact["missing"]) ||
+        impact["missing"].length > 128 ||
+        !impact["missing"].every(
+          (entry: unknown) => typeof entry === "string" && entry.length <= 1024,
+        ) ||
+        !isDeepStrictEqual(impact["metadataIdentity"], {
+          kind: "sha256-selected-declared-metadata",
+          digest: `sha256:${createHash("sha256").update(JSON.stringify(declared)).digest("hex")}`,
+        }) ||
+        !isDeepStrictEqual(
+          impact["review"],
+          manifests.map((manifest) => ({
+            identity: manifest.identity,
+            signature: "unsigned",
+            executionTrust:
+              manifest.entry.kind === "process" ? "user-full-access" : "declarative-only",
+            permissions:
+              manifest.permissionMode === "inherit-profile"
+                ? { mode: "inherit-profile" }
+                : { mode: "required", capabilities: manifest.requestedCapabilities },
+          })),
+        ) ||
+        value["binding"].sha256 !== sha256 ||
+        !manifests.some((manifest) => isDeepStrictEqual(manifest, reviewedManifest))
       )
         throw new Error("invalid plugin impact graph");
       return value as unknown as PluginInstallReview;
     },
     async approvePlugin(reviewId) {
+      requireIds(reviewId);
       return installed(await call("client.plugins.approve", { reviewId }));
     },
     async setPluginEnabled(origin, packageId, scope, enabled) {
+      requireIds(origin, packageId);
+      if (
+        !["project", "global"].includes(scope) ||
+        (enabled !== null && typeof enabled !== "boolean")
+      )
+        throw new TypeError("invalid plugin enablement");
       return installed(
         await call("client.plugins.enabled.set", { origin, packageId, scope, enabled }),
       );
+    },
+    updatePlugin(artifactPath, sha256) {
+      return this.reviewPlugin(artifactPath, sha256);
+    },
+    async removePlugin(origin, packageId, mode, uninstall) {
+      requireIds(origin, packageId);
+      if (!["drain", "cancel"].includes(mode) || typeof uninstall !== "boolean")
+        throw new TypeError("invalid plugin removal");
+      const value = await call("client.plugins.remove", { origin, packageId, mode, uninstall });
+      if (
+        !object(value) ||
+        !exact(value, ["status", "remaining"]) ||
+        !["removed", "removal-incomplete"].includes(String(value["status"])) ||
+        !Array.isArray(value["remaining"]) ||
+        value["remaining"].length > 128 ||
+        !value["remaining"].every(
+          (item: unknown) => typeof item === "string" && item.length <= 65536,
+        ) ||
+        (value["status"] === "removed") !== (value["remaining"].length === 0)
+      )
+        throw new Error("invalid plugin removal response");
+      return value as unknown as PluginRemovalResult;
     },
   };
 }

@@ -29,10 +29,15 @@ export interface PluginManagementHost {
   /** Withdraw discovery, callbacks and observers synchronously before returning. */
   disable(origin: string, packageId: string): void;
   enable(origin: string, packageId: string): Promise<void>;
+  status?(
+    origin: string,
+    packageId: string,
+  ): { state: "active" | "disabled" | "failed"; remaining: readonly string[] };
   remove?(
     origin: string,
     packageId: string,
     mode: "drain" | "cancel",
+    uninstall: boolean,
   ): Promise<PluginRemovalResult>;
 }
 export interface PluginInstallReview {
@@ -47,6 +52,8 @@ export interface InstalledPlugins {
     readonly binding: ApprovalBinding;
     readonly label: string;
     readonly enabled: boolean;
+    readonly state: "active" | "disabled" | "failed" | "removal-incomplete";
+    readonly remaining: readonly string[];
     readonly source: "project" | "global" | "inherit";
     readonly global: boolean | null;
     readonly project: boolean | null;
@@ -68,6 +75,7 @@ export class PrivatePluginManagement {
     { user: string; artifactPath: string; review: ReviewedArtifact; base: string }
   >();
   private pending = false;
+  private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
   constructor(options: {
     stateDirectory: string;
@@ -110,31 +118,53 @@ export class PrivatePluginManagement {
     const graph = this.store.currentGraphRevisionForAdmission();
     return {
       generation: graph.revision,
-      packages: graph.packages.map(({ review }) => {
-        const key = JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id]);
-        const project = settings.project[JSON.stringify([this.projectIdentity, key])];
-        const global = settings.global[key];
-        return {
-          binding: approvalBinding(review),
-          label: LABEL,
-          enabled: project ?? global ?? true,
-          source:
-            project !== undefined
-              ? ("project" as const)
-              : global !== undefined
-                ? ("global" as const)
-                : ("inherit" as const),
-          global: global ?? null,
-          project: project ?? null,
-        };
-      }),
+      packages: [
+        ...graph.packages.map(({ review }) => {
+          const key = JSON.stringify([
+            review.manifest.identity.origin,
+            review.manifest.identity.id,
+          ]);
+          const project = settings.project[JSON.stringify([this.projectIdentity, key])];
+          const global = settings.global[key];
+          return {
+            binding: approvalBinding(review),
+            label: LABEL,
+            enabled: project ?? global ?? true,
+            ...(this.host.status?.(
+              review.manifest.identity.origin,
+              review.manifest.identity.id,
+            ) ?? { state: "failed" as const, remaining: ["live host status unavailable"] }),
+            source:
+              project !== undefined
+                ? ("project" as const)
+                : global !== undefined
+                  ? ("global" as const)
+                  : ("inherit" as const),
+            global: global ?? null,
+            project: project ?? null,
+          };
+        }),
+        ...this.removed.values(),
+      ],
     };
   }
-  async remove(origin: string, packageId: string, mode: "drain" | "cancel") {
+  async remove(origin: string, packageId: string, mode: "drain" | "cancel", uninstall = true) {
     if (this.pending || !this.host.remove) throw new Error("plugin removal unavailable");
+    const selected = this.list().packages.find(
+      ({ binding }) =>
+        binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+    );
+    if (!selected) throw new Error("package not installed");
+    const key = JSON.stringify([origin, packageId]);
     this.pending = true;
     try {
-      return await this.host.remove(origin, packageId, mode);
+      const result = await this.host.remove(origin, packageId, mode, uninstall);
+      if (result.status === "removal-incomplete")
+        this.removed.set(key, { ...selected, state: result.status, remaining: result.remaining });
+      else if (!uninstall)
+        this.removed.set(key, { ...selected, enabled: false, state: "disabled", remaining: [] });
+      else this.removed.delete(key);
+      return result;
     } finally {
       this.pending = false;
     }
@@ -185,6 +215,11 @@ export class PrivatePluginManagement {
       },
     }).end(bytes);
     if (!manifest) throw new Error("archive manifest missing");
+    if (
+      this.removed.get(JSON.stringify([manifest.identity.origin, manifest.identity.id]))?.state ===
+      "removal-incomplete"
+    )
+      throw new Error("finish package removal before reviewing replacement");
     const review: ReviewedArtifact = { sha256, manifest };
     const directory = stageLocalArtifact({
       artifactPath,
@@ -258,6 +293,12 @@ export class PrivatePluginManagement {
         requested: packages.map(({ review }) => review.manifest.identity),
       });
       this.store.acknowledge(result.transactionId);
+      this.removed.delete(
+        JSON.stringify([
+          selected.review.manifest.identity.origin,
+          selected.review.manifest.identity.id,
+        ]),
+      );
       return this.list();
     } finally {
       this.pending = false;
@@ -269,6 +310,8 @@ export class PrivatePluginManagement {
     scope: "project" | "global",
     enabled: boolean | null,
   ) {
+    if (this.removed.has(JSON.stringify([origin, packageId])))
+      throw new Error("package withdrawn; review again before enabling");
     if (
       !this.list().packages.some(
         ({ binding }) =>

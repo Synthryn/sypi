@@ -1,3 +1,4 @@
+import { pluginManagementMethods } from "../../../client/src/plugins.ts";
 import { createHash } from "node:crypto";
 import { c } from "tar";
 import { createPluginRuntime, portableContributionMode } from "../plugins/runtime.ts";
@@ -256,9 +257,11 @@ async function managedFixture(
       dispatcher: PluginCommandDispatcher;
       events: PluginEventPublisher;
       contributions: { presentation: PluginPresentationBackend };
+      close(): Promise<void>;
     };
     artifactPath: string;
     sha256: string;
+    replacement(this: void): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
 ) {
@@ -348,7 +351,30 @@ async function managedFixture(
     host: runtime.host,
   });
   try {
-    await check({ management, runtime, artifactPath, sha256 });
+    await check({
+      management,
+      runtime,
+      artifactPath,
+      sha256,
+      replacement() {
+        writeFileSync(
+          join(source, "plugin-manifest.json"),
+          JSON.stringify({
+            ...reviewed,
+            identity: { ...reviewed.identity, version: "0.1.1" },
+          }),
+        );
+        const next = join(root, "replacement.tgz");
+        c({ cwd: source, gzip: true, sync: true, file: next }, [
+          "plugin-manifest.json",
+          "peer.mjs",
+        ]);
+        return {
+          artifactPath: next,
+          sha256: `sha256:${createHash("sha256").update(readFileSync(next)).digest("hex")}`,
+        };
+      },
+    });
   } finally {
     await runtime.close();
     makePluginFixtureWritable(root);
@@ -490,4 +516,103 @@ it("inherit-profile effects explicitly report approval support pending beside a 
       );
     }, inheritProfile);
   }
+});
+
+it("replacement digest requires fresh approval and truthful live state follows enablement", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, replacement }) => {
+    const first = await management.review("user", artifactPath, sha256);
+    const installed = await management.approve("user", first.reviewId);
+    expect(installed.packages[0]).toMatchObject({ state: "active", remaining: [] });
+    const next = replacement();
+    const review = await management.review("user", next.artifactPath, next.sha256);
+    expect(management.list().generation).toBe(installed.generation);
+    expect(management.list().packages[0]?.binding.sha256).toBe(sha256);
+    await expect(management.approve("other", review.reviewId)).rejects.toThrow(
+      "review unavailable",
+    );
+    const updated = await management.approve("user", review.reviewId);
+    expect(updated.generation).not.toBe(installed.generation);
+    expect(updated.packages[0]?.binding.sha256).toBe(next.sha256);
+    expect(
+      (await management.setEnabled("fixture", "managed", "project", false)).packages[0],
+    ).toMatchObject({ state: "disabled", enabled: false, remaining: [] });
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(
+      (await management.setEnabled("fixture", "managed", "project", true)).packages[0],
+    ).toMatchObject({ state: "active", enabled: true, remaining: [] });
+  });
+});
+
+it("removal without uninstall retains bytes for explicit subsequent uninstall", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId);
+    expect(await management.remove("fixture", "managed", "drain", false)).toEqual({
+      status: "removed",
+      remaining: [],
+    });
+    expect(management.list().packages[0]).toMatchObject({ state: "disabled", enabled: false });
+    expect(await management.remove("fixture", "managed", "cancel", true)).toEqual({
+      status: "removed",
+      remaining: [],
+    });
+    expect(management.list().packages).toEqual([]);
+  });
+});
+
+it("client validates actual review and approval receipts without trusting injected fields", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    let response: unknown = review;
+    const client = pluginManagementMethods(async () => response);
+    expect(await client.updatePlugin(artifactPath, sha256)).toEqual(review);
+    response = { ...review, impact: { ...review.impact, authorizesInstallation: true } };
+    await expect(client.reviewPlugin(artifactPath, sha256)).rejects.toThrow(
+      "invalid plugin impact graph",
+    );
+    response = await management.approve("user", review.reviewId);
+    expect(await client.listPlugins()).toEqual(response);
+  });
+});
+
+it("incomplete removal remains listed with retained resources and retries without restart", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    const installed = await management.approve("user", review.reviewId);
+    const lease = runtime.dispatcher.generations.acquire(
+      installed.generation,
+      "queued-work",
+      "retained command",
+    );
+    try {
+      const result = await management.remove("fixture", "managed", "cancel", true);
+      expect(result.status).toBe("removal-incomplete");
+      expect(result.remaining.length).toBeGreaterThan(0);
+      expect(management.list().packages[0]).toMatchObject({
+        state: "removal-incomplete",
+        remaining: result.remaining,
+      });
+      await expect(management.review("user", artifactPath, sha256)).rejects.toThrow(
+        "finish package removal",
+      );
+    } finally {
+      lease.release();
+    }
+    expect(await management.remove("fixture", "managed", "cancel", true)).toEqual({
+      status: "removed",
+      remaining: [],
+    });
+    expect(management.list().packages).toEqual([]);
+  });
+});
+
+it("lost live host is reported failed rather than enabled preference being reported active", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    expect((await management.approve("user", review.reviewId)).packages[0]?.state).toBe("active");
+    await runtime.close();
+    const selected = management.list().packages[0];
+    expect(selected).toMatchObject({ enabled: true, state: "failed" });
+    expect(selected?.remaining.length).toBeGreaterThan(0);
+  });
 });

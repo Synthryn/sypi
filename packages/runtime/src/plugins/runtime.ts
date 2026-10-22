@@ -67,7 +67,9 @@ export function createPluginRuntime(input: {
   const dispatcher = new PluginCommandDispatcher(registry, generations);
   const events = new PluginEventPublisher();
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
+  const endedHosts = new WeakSet<ProcessPluginHost>();
   const disabled = new Set<string>();
+  const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
     !disabled.has(packageKey(instance.package.origin, instance.package.id));
   const presentation = new PluginPresentationBackend(
@@ -251,6 +253,7 @@ export function createPluginRuntime(input: {
         );
         resources.signal.throwIfAborted();
         hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
+        void host.completed.then(() => endedHosts.add(host));
         removal.bind({ host, instance: binding.instance });
         dispatcher.bind({
           host,
@@ -293,6 +296,24 @@ export function createPluginRuntime(input: {
       },
       events,
     },
+    status(origin, id) {
+      if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
+      const current = store.currentGraphRevisionForAdmission().revision;
+      const selected = [...hosts.values()].filter(
+        ({ instance }) =>
+          instance.package.origin === origin &&
+          instance.package.id === id &&
+          instance.generation === current,
+      );
+      const remaining = selected.flatMap((target) => {
+        const status = target.host.removalStatus();
+        if (endedHosts.has(target.host)) return [status.failure ?? "host process stopped"];
+        return status.failure ? [status.failure] : [];
+      });
+      return selected.length && !remaining.length
+        ? { state: "active", remaining: [] }
+        : { state: "failed", remaining: remaining.length ? remaining : ["no active host"] };
+    },
     disable(origin, id) {
       disabled.add(packageKey(origin, id));
       for (const target of hosts.values())
@@ -319,15 +340,20 @@ export function createPluginRuntime(input: {
         throw error;
       }
     },
-    remove: async (origin, id, mode) => {
-      const selected = store
-        .currentGraphRevisionForAdmission()
-        .packages.find(
-          ({ review }) =>
-            review.manifest.identity.origin === origin && review.manifest.identity.id === id,
-        );
+    remove: async (origin, id, mode, uninstall) => {
+      const key = packageKey(origin, id);
+      const selected =
+        store
+          .currentGraphRevisionForAdmission()
+          .packages.find(
+            ({ review }) =>
+              review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+          ) ?? removing.get(key);
       if (!selected) throw new Error("package not installed");
-      return removal.remove({ review: selected.review, mode, uninstall: true });
+      removing.set(key, selected);
+      const result = await removal.remove({ review: selected.review, mode, uninstall });
+      if (result.status === "removed" && uninstall) removing.delete(key);
+      return result;
     },
   };
   return {

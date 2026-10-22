@@ -2991,6 +2991,7 @@ export async function startPrivateRuntimeApplication(
       "client.command.invoke",
       "client.contributions.snapshot",
       "client.session.subscribe",
+      "client.session.unsubscribe",
       "client.view.action",
       "client.plugins.list",
       "client.plugins.remove",
@@ -3371,12 +3372,17 @@ export async function startPrivateRuntimeApplication(
           return response(call, result);
         }
         case "client.plugins.remove": {
-          const params = objectParams(call.params, ["origin", "packageId", "mode"]);
+          const params = objectParamsWithOptional(
+            call.params,
+            ["origin", "packageId", "mode"],
+            ["uninstall"],
+          );
           if (
             !params ||
             !identifier(params["origin"]) ||
             !identifier(params["packageId"]) ||
-            (params["mode"] !== "drain" && params["mode"] !== "cancel")
+            (params["mode"] !== "drain" && params["mode"] !== "cancel") ||
+            (params["uninstall"] !== undefined && typeof params["uninstall"] !== "boolean")
           )
             return rpcError(call, -32602, "invalid plugin removal");
           if (!options.pluginManagement)
@@ -3385,9 +3391,21 @@ export async function startPrivateRuntimeApplication(
             params["origin"],
             params["packageId"],
             params["mode"],
+            params["uninstall"] !== false,
           );
           portable?.changed();
           return response(call, result);
+        }
+        case "client.session.unsubscribe": {
+          const params = objectParams(call.params, ["subscriptionId"]);
+          if (!params || !identifier(params["subscriptionId"]))
+            return rpcError(call, -32602, "invalid subscription");
+          return response(
+            call,
+            portable?.unsubscribeConnection(connectionId, params["subscriptionId"]) ?? {
+              status: "already-unsubscribed",
+            },
+          );
         }
         case "client.contributions.snapshot":
         case "client.session.subscribe":

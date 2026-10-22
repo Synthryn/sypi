@@ -127,6 +127,15 @@ export class AttachmentContributions {
     entry.subscriptionId = randomUUID();
     return { subscriptionId: entry.subscriptionId, identity: entry.identity, cursor: "0" };
   }
+  unsubscribeConnection(connectionId: string, subscriptionId: string) {
+    for (const entry of this.attachments.values()) {
+      if (entry.connectionId !== connectionId || entry.subscriptionId !== subscriptionId) continue;
+      entry.subscriptionId = null;
+      entry.bindings = [];
+      return { status: "unsubscribed" as const };
+    }
+    return { status: "already-unsubscribed" as const };
+  }
   async action(connectionId: string, action: PublicParams<"client.view.action">) {
     const entry = this.attachment(connectionId, action.attachmentId);
     const item = entry.deliveries.find(

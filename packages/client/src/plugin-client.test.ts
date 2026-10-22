@@ -1,0 +1,205 @@
+import { expect, it } from "vitest";
+import { createPluginClient } from "./plugin-client.ts";
+import { pluginManagementMethods } from "./plugins.ts";
+import { portableContributionMode } from "../../runtime/src/plugins/runtime.ts";
+import { encodeRpcResponse, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
+import {
+  encodePublicNotification,
+  encodePublicResult,
+} from "../../protocol/src/public-session-contract.ts";
+import type { PrivateLocalConnection } from "./local-connection.ts";
+import type { ContributionRecord } from "../../protocol/src/plugin-contribution-snapshot.ts";
+
+it("plugin client validates command and snapshot responses and subscribes before reading", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const replacement = {
+    snapshot: {
+      identity,
+      cursor: { streamId: "stream", sequence: "0" },
+      registryRevision: "registry",
+      records: [] as ContributionRecord[],
+      deliveries: [],
+    },
+    viewBindings: [],
+  };
+  const context = {
+    protocol: { major: 1, minor: 1 },
+    features: ["plugin.commands.v1", "plugin.contributions.v1"],
+    contributionMode: portableContributionMode,
+  };
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  const calls: string[] = [];
+  let invalid = false;
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") throw new Error("request required");
+      calls.push(call.method);
+      if (invalid)
+        return encodeRpcResponse(call.id, {
+          result: {
+            status: "admitted",
+            operationId: "operation",
+            invocationId: "invoke",
+            injected: true,
+          },
+        });
+      if (call.method === "client.command.invoke")
+        return encodePublicResult(
+          call.method,
+          String(call.id),
+          { status: "admitted", operationId: "operation", invocationId: "invoke" },
+          undefined,
+          context,
+        );
+      if (call.method === "client.session.subscribe")
+        return encodePublicResult(call.method, String(call.id), {
+          subscriptionId: "subscription",
+          identity,
+          cursor: "0",
+        });
+      if (call.method === "client.session.unsubscribe")
+        return encodePublicResult(call.method, String(call.id), { status: "unsubscribed" });
+      if (call.method === "client.view.action")
+        return encodePublicResult(call.method, String(call.id), {
+          status: "accepted",
+          viewRevision: "view-revision",
+        });
+      return encodePublicResult(
+        "client.contributions.snapshot",
+        String(call.id),
+        replacement,
+        undefined,
+        context,
+      );
+    },
+    onFrame(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async close() {},
+  };
+  const client = createPluginClient(connection, portableContributionMode);
+  const received: unknown[] = [];
+  const errors: unknown[] = [];
+  const unsubscribe = await client.subscribeContributions(
+    { attachmentId: "attachment", identity, afterCursor: "0" },
+    (value) => received.push(value),
+    (error) => errors.push(error),
+  );
+  expect(calls).toEqual(["client.session.subscribe", "client.contributions.snapshot"]);
+  const changed = encodePublicNotification(
+    {
+      jsonrpc: "2.0",
+      method: "runtime.contributions.changed",
+      params: { subscriptionId: "subscription", ...replacement },
+    },
+    undefined,
+    context,
+  );
+  for (const listener of listeners) listener(changed);
+  expect(received).toHaveLength(2);
+  expect(errors).toEqual([]);
+  expect(await client.listPluginCommands("attachment")).toEqual([]);
+  const record: ContributionRecord = {
+    key: {
+      origin: "fixture",
+      packageId: "plugin",
+      contributionId: "command",
+      generation: "generation",
+    },
+    package: {
+      origin: "fixture",
+      id: "plugin",
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+    registrationId: "command",
+    revision: "revision",
+    state: "eligible",
+    descriptor: {
+      kind: "command",
+      contributionId: "command",
+      name: "status",
+      description: "Status",
+      placement: { surface: "command-palette", position: 0 },
+      handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+    },
+  };
+  replacement.snapshot.records.push(record);
+  expect(await client.listPluginCommands("attachment")).toEqual([record]);
+  expect(
+    await client.pluginViewAction({
+      attachmentId: "attachment",
+      target: { identity, operationId: "operation" },
+      execution: {
+        profileId: "profile",
+        configRevision: "config",
+        generation: "generation",
+        runId: "run",
+      },
+      scope: {
+        pluginId: "plugin",
+        pluginGeneration: "generation",
+        viewId: "view",
+        viewRevision: "view-revision",
+      },
+      nodeId: "save",
+      actionId: "action",
+      actionNonce: "nonce",
+      value: { kind: "press" },
+    }),
+  ).toEqual({ status: "accepted", viewRevision: "view-revision" });
+  const command = {
+    attachmentId: "attachment",
+    command: { registrationId: "command", expectedRevision: "revision" },
+    profileId: "profile",
+    expectedConfigRevision: "config",
+    submissionId: "submission",
+    arguments: {},
+  };
+  expect(await client.invokePluginCommand(command)).toEqual({
+    status: "admitted",
+    operationId: "operation",
+    invocationId: "invoke",
+  });
+  invalid = true;
+  await expect(client.invokePluginCommand(command)).rejects.toThrow(
+    "invalid public session contract",
+  );
+  await expect(client.invokePluginCommand({ ...command, attachmentId: "" })).rejects.toThrow(
+    "invalid public session contract",
+  );
+  invalid = false;
+  await unsubscribe();
+  expect(listeners.size).toBe(0);
+  expect(calls.at(-1)).toBe("client.session.unsubscribe");
+});
+
+it("plugin management refuses malformed state and removal receipts beside a valid control", async () => {
+  let result: unknown = { generation: "generation", packages: [] };
+  const calls: unknown[] = [];
+  const client = pluginManagementMethods(async (method, params) => {
+    calls.push({ method, params });
+    return result;
+  });
+  expect(await client.listPlugins()).toEqual(result);
+  result = { generation: "generation", packages: [], hidden: true };
+  await expect(client.listPlugins()).rejects.toThrow("invalid installed");
+  result = { status: "removal-incomplete", remaining: ["pending effect"] };
+  expect(await client.removePlugin("origin", "plugin", "drain", false)).toEqual(result);
+  expect(calls.at(-1)).toEqual({
+    method: "client.plugins.remove",
+    params: { origin: "origin", packageId: "plugin", mode: "drain", uninstall: false },
+  });
+  result = { status: "removed", remaining: ["pending effect"] };
+  await expect(client.removePlugin("origin", "plugin", "cancel", true)).rejects.toThrow(
+    "invalid plugin removal",
+  );
+  const before = calls.length;
+  await expect(client.approvePlugin("")).rejects.toThrow("invalid plugin identifier");
+  await expect(client.reviewPlugin("plugin.tgz", "bad")).rejects.toThrow("invalid plugin artifact");
+  expect(calls).toHaveLength(before);
+});
