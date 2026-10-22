@@ -36,3 +36,9 @@ export {
   getPublicClientNodeInteractions,
   isPublicClientNode,
 } from "../../protocol/src/public-session-contract.ts";
+export { parseControlFrame } from "../../protocol/src/session-contract.ts";
+export type {
+  ControlObject,
+  ControlValue,
+  ParsedControlFrame,
+} from "../../protocol/src/session-contract.ts";

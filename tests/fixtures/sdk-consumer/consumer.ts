@@ -4,6 +4,9 @@ import {
   encodePublicResult,
   encodePublicRequest,
   parsePublicRequest,
+  parseControlFrame,
+  type ParsedControlFrame,
+  type ControlValue,
   type PublicResult,
   type PublicActionValue,
 } from "sypi/sdk/protocol";
@@ -21,6 +24,12 @@ import {
 import { type PluginObservationOrigin } from "sypi/sdk/hooks";
 
 export async function consume(): Promise<void> {
+  const control: ParsedControlFrame = parseControlFrame(
+    new TextEncoder().encode('{"enabled":false}\n'),
+  );
+  const controlValue: ControlValue = control.value;
+  assert.deepEqual(controlValue, Object.assign(Object.create(null), { enabled: false }));
+  assert.throws(() => parseControlFrame(new TextEncoder().encode('{"x":1,"x":2}\n')), SyntaxError);
   const exchange = new PublicExchange();
   const first = exchange.prepare("client.session.detach", { attachmentId: "first" });
   const second = exchange.prepare("client.session.unsubscribe", { subscriptionId: "second" });

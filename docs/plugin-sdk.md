@@ -39,6 +39,14 @@ projection and history helpers are not exported. Root imports and undocumented d
 imports (including `sypi/dist/...`) are now rejected by package exports. Declaration
 support modules in the archive are not supported entrypoints.
 
+`parseControlFrame(Uint8Array)` parses one LF-delimited JSON control frame, bounded
+to 1 MiB and 64 nesting levels. It rejects malformed UTF-8/Unicode, duplicate keys,
+non-finite numbers and invalid framing with the standard `SyntaxError` (there is
+no SDK-specific error class). Its `ParsedControlFrame` result exposes a
+`ControlValue` and canonical `logicalIdentity`; `ControlObject` describes object
+values. The identity is not a digest or replay guarantee. Callers still validate
+method schemas and authority; parsing alone grants neither.
+
 ## Generic route contracts (host/public 1.1)
 
 Host 1.1 selects required/optional `host.effects.v1`, `host.observation.v1` and

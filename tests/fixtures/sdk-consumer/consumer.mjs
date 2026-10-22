@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { PublicExchange } from "sypi/sdk/client";
-import { encodePublicResult, parsePublicRequest } from "sypi/sdk/protocol";
+import { encodePublicResult, parsePublicRequest, parseControlFrame } from "sypi/sdk/protocol";
 import { PluginHostFramer } from "sypi/sdk/host";
 import { isPluginHookPhase } from "sypi/sdk/hooks";
 import { isContributionDescriptor } from "sypi/sdk/contributions";
@@ -8,6 +8,11 @@ import { isContributionDescriptor } from "sypi/sdk/contributions";
 assert.equal(typeof PluginHostFramer, "function");
 assert.equal(isPluginHookPhase("before.message"), false);
 assert.equal(isContributionDescriptor({}), false);
+assert.deepEqual(
+  parseControlFrame(Buffer.from('{"enabled":false}\n')).value,
+  Object.assign(Object.create(null), { enabled: false }),
+);
+assert.throws(() => parseControlFrame(Buffer.from('{"x":1,"x":2}\n')), SyntaxError);
 const exchange = new PublicExchange();
 const first = exchange.prepare("client.session.detach", { attachmentId: "first" });
 const second = exchange.prepare("client.session.unsubscribe", { subscriptionId: "second" });
