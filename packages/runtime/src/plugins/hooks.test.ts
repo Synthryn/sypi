@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type {
   ContributionMode,
   ContributionDescriptor,
@@ -18,6 +18,43 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
+
+it("an unsubscribed publisher commits safety transitions without cloning observer delivery", () => {
+  const events = new PluginEventPublisher();
+  const input: CommittedPluginEvent = {
+    origin: { profileId: "profile", configRevision: "config", submissionId: null },
+    event: {
+      phase: "session.closed",
+      eventId: "closed",
+      revision: "revision",
+      outcome: "completed",
+      relatedId: null,
+      subject: { kind: "none" },
+      context: {
+        kind: "session",
+        runtimeId: "runtime",
+        historyId: "history",
+        sessionId: "session",
+      },
+    },
+  };
+  const committed = vi.fn<(value: CommittedPluginEvent) => void>();
+  const unlisten = events.listen(committed);
+  const clone = vi.spyOn(globalThis, "structuredClone");
+  try {
+    events.publish(input);
+    expect(committed).toHaveBeenCalledWith(input);
+    expect(clone).not.toHaveBeenCalled();
+    unlisten();
+    committed.mockClear();
+    events.publish(input);
+    expect(committed).not.toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+  } finally {
+    unlisten();
+    clone.mockRestore();
+  }
+});
 
 async function fixture(
   run: (input: {

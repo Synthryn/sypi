@@ -48,6 +48,9 @@ export class PluginEventPublisher {
   private readonly subscriptions = new Map<string, Subscription>();
   private readonly activated = new Map<string, PluginHostInstance>();
   private readonly transitions = new Set<(value: CommittedPluginEvent) => void>();
+  get hasConsumers(): boolean {
+    return this.subscriptions.size > 0 || this.transitions.size > 0;
+  }
   listen(listener: (value: CommittedPluginEvent) => void): () => void {
     this.transitions.add(listener);
     return () => this.transitions.delete(listener);
@@ -146,6 +149,10 @@ export class PluginEventPublisher {
   publish(input: CommittedPluginEvent): void {
     if (!isPluginObserverInput(input.event))
       throw new TypeError("invalid committed observer event");
+    if (this.subscriptions.size === 0) {
+      this.commit(input);
+      return;
+    }
     const value = structuredClone(input);
     this.commit(value);
     for (const subscription of this.subscriptions.values()) {

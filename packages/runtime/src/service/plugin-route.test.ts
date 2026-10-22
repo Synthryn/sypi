@@ -18,7 +18,7 @@ import {
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
-import { startPrivateRuntimeApplication } from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -270,6 +270,90 @@ it("generation one callbacks retain their lease while generation two owns new ad
   expect(generations.drainStatus("two").drained).toBe(true);
 });
 
+it.each([false, true])(
+  "sessions avoid unobserved plugin events (route configured: %s)",
+  async (route) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-core-only-sessions-")));
+    const workspaceDirectory = join(root, "workspace");
+    const stateDirectory = join(root, "state");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory);
+    const publish = vi.spyOn(PluginEventPublisher.prototype, "publish").mockImplementation(() => {
+      throw new Error("core-only sessions must not publish plugin events");
+    });
+    const commit = vi.spyOn(PluginEventPublisher.prototype, "commit").mockImplementation(() => {
+      throw new Error("core-only sessions must not commit plugin events");
+    });
+    let application: PrivateRuntimeApplication | undefined;
+    let client: PrivateLocalConnection | undefined;
+    try {
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        ...(route
+          ? {
+              pluginRoute: {
+                dispatcher: new PluginCommandDispatcher(
+                  new ContributionRegistry("unobserved", {
+                    protocol: { major: 1, minor: 1 },
+                    features: ["contribution.registry.v1"],
+                    interactions: [],
+                    limits: {
+                      frameBytes: 65536,
+                      nesting: 16,
+                      collectionEntries: 128,
+                      queueEvents: 2,
+                    },
+                  }),
+                  new PluginGenerationRegistry(),
+                ),
+                events: new PluginEventPublisher(),
+                authenticateAttachment: () => false,
+                permissions: () => [],
+              },
+            }
+          : {}),
+      });
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      const owner = client;
+      let serial = 0;
+      const rpc = async (method: string, params: ControlObject = {}) => {
+        const reply = parseRpcEnvelope(
+          await owner.sendFrame(encodeRpcRequest(method, `core-${++serial}`, params)),
+        );
+        if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+        return reply.result as ControlObject;
+      };
+      const first = await rpc("client.runtime.open");
+      const firstId = (first["profile"] as ControlObject)["id"];
+      const created = await rpc("client.profile.create", { displayName: "Second" });
+      const secondId = ((created["result"] as ControlObject)["profile"] as ControlObject)["id"];
+      const second = await rpc("client.profile.select", { profileId: secondId });
+      expect((second["profile"] as ControlObject)["id"]).toBe(secondId);
+      const restored = await rpc("client.profile.select", { profileId: firstId });
+      expect(restored["projection"]).toEqual(first["projection"]);
+      await rpc("client.profile.select", { profileId: secondId });
+      const deleted = await rpc("client.profile.delete", { profileId: secondId });
+      expect(((deleted["snapshot"] as ControlObject)["profile"] as ControlObject)["id"]).toBe(
+        firstId,
+      );
+      await client.close();
+      await application.close();
+      expect(publish).not.toHaveBeenCalled();
+      expect(commit).not.toHaveBeenCalled();
+    } finally {
+      await client?.close();
+      await application?.close();
+      publish.mockRestore();
+      commit.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 it("application publishes captured session lifecycle and scoped run message and model events without transcript payloads", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-observers-")));
   const stateDirectory = join(root, "state");
@@ -286,6 +370,7 @@ it("application publishes captured session lifecycle and scoped run message and 
   const graph = { revision: "application-generation", packages: [] };
   generations.commit(graph, [], () => graph);
   const events = new PluginEventPublisher();
+  events.listen(({ event }) => expect(event.context.kind).toMatch(/^(session|operation)$/u));
   const captures: CommittedPluginEvent[] = [];
   const publish = events.publish.bind(events);
   const observation = vi.spyOn(events, "publish").mockImplementation((input) => {
@@ -457,6 +542,7 @@ it.each([false, true])(
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
     };
     const events = new PluginEventPublisher();
+    events.listen(({ event }) => expect(event.context.kind).toMatch(/^(session|configuration)$/u));
     const captures: CommittedPluginEvent[] = [];
     const publish = events.publish.bind(events);
     const observation = vi.spyOn(events, "publish").mockImplementation((input) => {
@@ -597,10 +683,8 @@ async function withApplicationCommand(
   const dispatcher = new PluginCommandDispatcher(registry, generations);
   const events = new PluginEventPublisher();
   let admitted: CommittedPluginEvent | undefined;
-  const publish = events.publish.bind(events);
-  vi.spyOn(events, "publish").mockImplementation((event) => {
+  events.listen((event) => {
     if (event.event.phase === "run.admitted") admitted = structuredClone(event);
-    publish(event);
   });
   let ownerConnection: string | undefined;
   const application = await startPrivateRuntimeApplication({

@@ -39,6 +39,11 @@ projection and history helpers are not exported. Root imports and undocumented d
 imports (including `sypi/dist/...`) are now rejected by package exports. Declaration
 support modules in the archive are not supported entrypoints.
 
+Core-only sessions do not capture or track plugin lifecycle state. A configured
+route without observers or commit-time listeners skips event construction; an
+unsubscribed publisher skips delivery cloning while retaining synchronous safety
+listeners for committed transitions.
+
 `parseControlFrame(Uint8Array)` parses one LF-delimited JSON control frame, bounded
 to 1 MiB and 64 nesting levels. It rejects malformed UTF-8/Unicode, duplicate keys,
 non-finite numbers and invalid framing with the standard `SyntaxError` (there is

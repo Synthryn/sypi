@@ -66,6 +66,7 @@ import {
   encodeRpcResponse,
   parseRpcEnvelope,
   type RpcCallEnvelope,
+  type RpcEnvelope,
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
 import {
@@ -1896,6 +1897,7 @@ export async function startPrivateRuntimeApplication(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
   ): void {
+    if (!options.pluginRoute?.events.hasConsumers) return;
     const captured = pluginSessions.get(sessionId);
     if (!captured) return;
     committedPluginEvents.push({
@@ -1915,10 +1917,9 @@ export async function startPrivateRuntimeApplication(
   function trackSessionAttachment(
     connectionId: string,
     sessionId: string,
-    outgoing: Uint8Array,
-  ): Uint8Array {
-    const encoded = parseRpcEnvelope(outgoing);
-    if (encoded.kind !== "response" || !("result" in encoded)) return outgoing;
+    encoded: RpcEnvelope,
+  ): void {
+    if (!options.pluginRoute || encoded.kind !== "response" || !("result" in encoded)) return;
     let attached = pluginAttachments.get(connectionId);
     if (!attached) pluginAttachments.set(connectionId, (attached = new Set()));
     // A returned session replaces this connection's view, not another connection's attachment.
@@ -1931,10 +1932,10 @@ export async function startPrivateRuntimeApplication(
       attached.add(sessionId);
       sessionPluginEvent(sessionId, "session.attached");
     }
-    return outgoing;
   }
   function rememberSession(profileId: string, current: SessionContext): void {
     sessions.set(profileId, current);
+    if (!options.pluginRoute) return;
     if (!pluginSessions.has(current.identity.sessionId)) {
       pluginSessions.set(current.identity.sessionId, {
         origin: {
@@ -1948,8 +1949,8 @@ export async function startPrivateRuntimeApplication(
     }
   }
   function publishPluginEvents(): void {
-    if (queueLocked) return;
-    for (const event of committedPluginEvents.splice(0)) options.pluginRoute?.events.publish(event);
+    if (!options.pluginRoute || queueLocked) return;
+    for (const event of committedPluginEvents.splice(0)) options.pluginRoute.events.publish(event);
   }
   function pluginEvent(
     admitted: Admitted,
@@ -1958,7 +1959,7 @@ export async function startPrivateRuntimeApplication(
     relatedId: string | null = null,
     revision = admitted.admission.sequence,
   ): void {
-    if (!options.pluginRoute) return;
+    if (!options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
     const value: CommittedPluginEvent = {
       origin: {
@@ -3470,7 +3471,7 @@ export async function startPrivateRuntimeApplication(
                 executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
               if (admitted.admission.generationLease)
                 entry.lease = admitted.admission.generationLease;
-              pluginOwners.set(JSON.stringify(scope), admitted);
+              if (options.pluginRoute) pluginOwners.set(JSON.stringify(scope), admitted);
             }
             try {
               entry.receipt = await journal.transitionQueue({
@@ -3538,9 +3539,9 @@ export async function startPrivateRuntimeApplication(
             savedNoticeChannels.has(connectionId)
           )
             savedSubscribers.add(connectionId);
-          return call.method === "client.runtime.open"
-            ? trackSessionAttachment(connectionId, session.identity.sessionId, outgoing)
-            : outgoing;
+          if (options.pluginRoute && call.method === "client.runtime.open")
+            trackSessionAttachment(connectionId, session.identity.sessionId, encoded);
+          return outgoing;
         }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
@@ -4551,23 +4552,26 @@ export async function startPrivateRuntimeApplication(
             rememberSession(selectedId, session);
             await refreshAssistantWindow(session);
           }
-          return trackSessionAttachment(
-            connectionId,
-            session.identity.sessionId,
-            response(call, {
-              deleted: true,
-              profiles: profileCatalog.listProfiles().map(profileSummary),
-              snapshot: snapshotFor(
-                session,
-                profileCatalog,
-                views,
-                providers,
-                connectionId,
-                pendingApprovalSnapshot(),
-                activeStopSnapshot(),
-              ),
-            }),
-          );
+          const outgoing = response(call, {
+            deleted: true,
+            profiles: profileCatalog.listProfiles().map(profileSummary),
+            snapshot: snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              providers,
+              connectionId,
+              pendingApprovalSnapshot(),
+              activeStopSnapshot(),
+            ),
+          });
+          if (options.pluginRoute)
+            trackSessionAttachment(
+              connectionId,
+              session.identity.sessionId,
+              parseRpcEnvelope(outgoing),
+            );
+          return outgoing;
         }
         case "client.profile.select": {
           const params = objectParams(call.params, ["profileId"]);
@@ -4586,22 +4590,25 @@ export async function startPrivateRuntimeApplication(
             initialSession(stateDirectory, entry.definition, providers.length > 0);
           rememberSession(selectedId, session);
           await refreshAssistantWindow(session);
-          return trackSessionAttachment(
-            connectionId,
-            session.identity.sessionId,
-            response(
-              call,
-              snapshotFor(
-                session,
-                profileCatalog,
-                views,
-                providers,
-                connectionId,
-                pendingApprovalSnapshot(),
-                activeStopSnapshot(),
-              ),
+          const outgoing = response(
+            call,
+            snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              providers,
+              connectionId,
+              pendingApprovalSnapshot(),
+              activeStopSnapshot(),
             ),
           );
+          if (options.pluginRoute)
+            trackSessionAttachment(
+              connectionId,
+              session.identity.sessionId,
+              parseRpcEnvelope(outgoing),
+            );
+          return outgoing;
         }
         case "client.command.approval.mode.set": {
           const params = objectParams(call.params, ["mode"]);
@@ -5349,7 +5356,7 @@ export async function startPrivateRuntimeApplication(
                     ),
                 });
                 untransferredLease = undefined;
-                pluginOwners.set(key, admitted);
+                if (options.pluginRoute) pluginOwners.set(key, admitted);
                 pluginEvent(admitted, "run.admitted", "pending");
                 pluginEvent(
                   admitted,
@@ -5401,7 +5408,7 @@ export async function startPrivateRuntimeApplication(
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
     let configuration: { profileId: string; before: string; project: string } | undefined;
-    if (options.pluginRoute) {
+    if (options.pluginRoute?.events.hasConsumers) {
       try {
         const call = parseRpcEnvelope(frame);
         if (call.kind === "request" && /^client\.(profile|skills|mcp)\./u.test(call.method)) {
@@ -5429,7 +5436,7 @@ export async function startPrivateRuntimeApplication(
     activeDispatches.add(settled);
     return dispatchCore(frame, principal, sendFrame, connectionId)
       .then((result) => {
-        if (configuration && options.pluginRoute) {
+        if (configuration && options.pluginRoute?.events.hasConsumers) {
           const captured = profileCatalog.admit(connectionId, configuration.profileId);
           const project = JSON.stringify([
             skillSettingsStore.read().revision,
