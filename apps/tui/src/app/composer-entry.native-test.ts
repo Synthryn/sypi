@@ -89,15 +89,21 @@ function request(frame: Uint8Array) {
   return params;
 }
 
-function fixture() {
+function fixture(presentation: "full" | "minimal" = "full") {
   const sent: Uint8Array[] = [];
   const pending: ReturnType<typeof deferred>[] = [];
-  const shell = createRuntimeClientShell(capture().snapshot, (frame) => {
-    sent.push(frame.slice());
-    const response = deferred();
-    pending.push(response);
-    return response.promise;
-  });
+  const shell = createRuntimeClientShell(
+    capture().snapshot,
+    (frame) => {
+      sent.push(frame.slice());
+      const response = deferred();
+      pending.push(response);
+      return response.promise;
+    },
+    false,
+    undefined,
+    presentation,
+  );
   const renderer = testRender(shell.source, {
     viewport: { columns: 100, rows: 40 },
     actions: shell.actions,
@@ -129,128 +135,132 @@ function fixture() {
   };
 }
 
-void test("shell composer preserves streamed resized selection and submits exact captured bytes once", async () => {
-  const current = fixture();
-  try {
-    await current.idle();
-    await current.focus();
-    const text = "Notes 資料 👩🏽‍💻\nsecond line\nthird line";
-    assert.equal((await current.renderer.user.paste(text)).ok, true);
-    await current.idle();
-    assert.deepEqual(current.sent, []);
-    const editor = current.renderer.screen.getByRole("textbox", { name: "Message input" });
-    const placement = current.renderer.native.applied.geometry?.placements.find(
-      (candidate) => candidate.node === editor.nodeId,
-    );
-    assert.ok(placement, "composer must have applied native geometry");
-    assert.equal(
-      placement.contentRect.height,
-      3,
-      "three-line host draft grows to its three-row bound",
-    );
-    current.shell.draft.setSelection(2, 7);
-    const before = current.shell.draft.snapshot;
-    current.shell.updateSnapshot(capture("history-1", "generation-1", "Streamed answer").snapshot);
-    assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
-    await current.idle();
-    const after = current.shell.draft.snapshot;
-    assert.deepEqual(
-      [after.value, after.cursor, after.selectionStart, after.selectionEnd],
-      [before.value, before.cursor, before.selectionStart, before.selectionEnd],
-    );
-    assert.match(current.renderer.screen.captureText(), /Streamed answer/u);
-    assert.equal((await current.renderer.user.keyboard({ key: "Enter" })).ok, true);
-    current.shell.submit();
-    assert.equal(current.sent.length, 1);
-    const firstFrame = current.sent[0];
-    assert.ok(firstFrame);
-    const first = request(firstFrame);
-    assert.equal(first.selectionRevision, JSON.stringify(execution));
-    assert.equal(first.payload.text, text);
-    assert.equal(current.shell.draft.snapshot.value, text);
-    await current.idle();
-    assert.match(current.renderer.screen.captureText(), /Sending message/u);
-    current.shell.draft.setValue("New draft while admission is pending");
-    const firstPending = current.pending[0];
-    assert.ok(firstPending);
-    firstPending.resolve();
-    await current.idle();
-    assert.equal(current.shell.draft.snapshot.value, "New draft while admission is pending");
-    assert.doesNotMatch(current.renderer.screen.captureText(), /Sending message/u);
-    assert.equal(
-      (
-        await current.renderer.user.clickTarget(
-          current.renderer.screen.getByRole("button", { name: "send" }),
-        )
-      ).ok,
-      true,
-    );
-    assert.equal(current.sent.length, 2);
-    const secondFrame = current.sent[1];
-    const secondPending = current.pending[1];
-    assert.ok(secondFrame);
-    assert.ok(secondPending);
-    assert.notEqual(request(secondFrame).sequenceId, first.sequenceId);
-    secondPending.resolve();
-    await current.idle();
-    assert.equal(current.shell.draft.snapshot.value, "");
-  } finally {
-    current.dispose();
-  }
-});
+for (const presentation of ["full", "minimal"] as const) {
+  void test(`${presentation} shell composer preserves streamed resized selection and submits exact captured bytes once`, async () => {
+    const current = fixture(presentation);
+    try {
+      await current.idle();
+      await current.focus();
+      const text = "Notes 資料 👩🏽‍💻\nsecond line\nthird line";
+      assert.equal((await current.renderer.user.paste(text)).ok, true);
+      await current.idle();
+      assert.deepEqual(current.sent, []);
+      const editor = current.renderer.screen.getByRole("textbox", { name: "Message input" });
+      const placement = current.renderer.native.applied.geometry?.placements.find(
+        (candidate) => candidate.node === editor.nodeId,
+      );
+      assert.ok(placement, "composer must have applied native geometry");
+      assert.equal(
+        placement.contentRect.height,
+        3,
+        "three-line host draft grows to its three-row bound",
+      );
+      current.shell.draft.setSelection(2, 7);
+      const before = current.shell.draft.snapshot;
+      current.shell.updateSnapshot(
+        capture("history-1", "generation-1", "Streamed answer").snapshot,
+      );
+      assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
+      await current.idle();
+      const after = current.shell.draft.snapshot;
+      assert.deepEqual(
+        [after.value, after.cursor, after.selectionStart, after.selectionEnd],
+        [before.value, before.cursor, before.selectionStart, before.selectionEnd],
+      );
+      assert.match(current.renderer.screen.captureText(), /Streamed answer/u);
+      assert.equal((await current.renderer.user.keyboard({ key: "Enter" })).ok, true);
+      current.shell.submit();
+      assert.equal(current.sent.length, 1);
+      const firstFrame = current.sent[0];
+      assert.ok(firstFrame);
+      const first = request(firstFrame);
+      assert.equal(first.selectionRevision, JSON.stringify(execution));
+      assert.equal(first.payload.text, text);
+      assert.equal(current.shell.draft.snapshot.value, text);
+      await current.idle();
+      assert.match(current.renderer.screen.captureText(), /Sending message/u);
+      current.shell.draft.setValue("New draft while admission is pending");
+      const firstPending = current.pending[0];
+      assert.ok(firstPending);
+      firstPending.resolve();
+      await current.idle();
+      assert.equal(current.shell.draft.snapshot.value, "New draft while admission is pending");
+      assert.doesNotMatch(current.renderer.screen.captureText(), /Sending message/u);
+      assert.equal(
+        (
+          await current.renderer.user.clickTarget(
+            current.renderer.screen.getByRole("button", { name: "send" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal(current.sent.length, 2);
+      const secondFrame = current.sent[1];
+      const secondPending = current.pending[1];
+      assert.ok(secondFrame);
+      assert.ok(secondPending);
+      assert.notEqual(request(secondFrame).sequenceId, first.sequenceId);
+      secondPending.resolve();
+      await current.idle();
+      assert.equal(current.shell.draft.snapshot.value, "");
+    } finally {
+      current.dispose();
+    }
+  });
 
-void test("shell composer retains failed unknown and stale admissions without replay or draft clearing", async () => {
-  const current = fixture();
-  try {
-    await current.idle();
-    current.shell.draft.setValue("retry only after known refusal");
-    current.shell.submit();
-    const failedPending = current.pending[0];
-    assert.ok(failedPending);
-    failedPending.reject(new Error("known send failure"));
-    await current.idle();
-    assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
-    assert.match(current.renderer.screen.captureText(), /Send failed/u);
-    current.shell.submit();
-    assert.equal(current.sent.length, 2, "known failure permits a new explicit attempt");
-    current.shell.updateSnapshot(capture("history-2").snapshot);
-    const stalePending = current.pending[1];
-    assert.ok(stalePending);
-    stalePending.resolve();
-    await current.idle();
-    assert.equal(
-      current.shell.draft.snapshot.value,
-      "retry only after known refusal",
-      "changed history fences an otherwise identical execution",
-    );
-    current.shell.submit();
-    assert.equal(current.sent.length, 3);
-    const thirdFrame = current.sent[2];
-    const uncertainPending = current.pending[2];
-    assert.ok(thirdFrame);
-    assert.ok(uncertainPending);
-    const third = request(thirdFrame);
-    uncertainPending.resolve({
-      status: "reconciliation-required",
-      sequenceId: third.sequenceId,
-    });
-    await current.idle();
-    assert.match(current.renderer.screen.captureText(), /Admission uncertain/u);
-    current.shell.updateSnapshot(capture("history-2", "generation-2").snapshot);
-    current.shell.submit();
-    current.shell.actions["message.submit"]();
-    await current.idle();
-    assert.equal(
-      current.sent.length,
-      3,
-      "unknown admission is not replayed or rebound to the new generation",
-    );
-    assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
-    assert.equal(request(thirdFrame).selectionRevision, JSON.stringify(execution));
-  } finally {
-    current.dispose();
-  }
-});
+  void test(`${presentation} shell composer retains failed unknown and stale admissions without replay or draft clearing`, async () => {
+    const current = fixture(presentation);
+    try {
+      await current.idle();
+      current.shell.draft.setValue("retry only after known refusal");
+      current.shell.submit();
+      const failedPending = current.pending[0];
+      assert.ok(failedPending);
+      failedPending.reject(new Error("known send failure"));
+      await current.idle();
+      assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
+      assert.match(current.renderer.screen.captureText(), /Send failed/u);
+      current.shell.submit();
+      assert.equal(current.sent.length, 2, "known failure permits a new explicit attempt");
+      current.shell.updateSnapshot(capture("history-2").snapshot);
+      const stalePending = current.pending[1];
+      assert.ok(stalePending);
+      stalePending.resolve();
+      await current.idle();
+      assert.equal(
+        current.shell.draft.snapshot.value,
+        "retry only after known refusal",
+        "changed history fences an otherwise identical execution",
+      );
+      current.shell.submit();
+      assert.equal(current.sent.length, 3);
+      const thirdFrame = current.sent[2];
+      const uncertainPending = current.pending[2];
+      assert.ok(thirdFrame);
+      assert.ok(uncertainPending);
+      const third = request(thirdFrame);
+      uncertainPending.resolve({
+        status: "reconciliation-required",
+        sequenceId: third.sequenceId,
+      });
+      await current.idle();
+      assert.match(current.renderer.screen.captureText(), /Admission uncertain/u);
+      current.shell.updateSnapshot(capture("history-2", "generation-2").snapshot);
+      current.shell.submit();
+      current.shell.actions["message.submit"]();
+      await current.idle();
+      assert.equal(
+        current.sent.length,
+        3,
+        "unknown admission is not replayed or rebound to the new generation",
+      );
+      assert.equal(current.shell.draft.snapshot.value, "retry only after known refusal");
+      assert.equal(request(thirdFrame).selectionRevision, JSON.stringify(execution));
+    } finally {
+      current.dispose();
+    }
+  });
+}
 
 void test("workspace composer actions cannot submit or expand behind profile and approval views", async () => {
   const initial = capture();
@@ -541,50 +551,58 @@ void test("trusted matching admission clears the sent draft before a deferred tu
   }
 });
 
-void test("draft content edits away and back survive admission and RPC settlement while untouched drafts clear", async () => {
-  for (const viaProjection of [true, false]) {
-    for (const edited of [true, false]) {
-      const current = fixture();
-      try {
-        await current.idle();
-        current.shell.draft.setValue("same bytes");
-        current.shell.submit();
-        const frame = current.sent[0];
-        const response = current.pending[0];
-        assert.ok(frame);
-        assert.ok(response);
-        if (edited) {
-          current.shell.draft.setValue("different draft");
+for (const presentation of ["full", "minimal"] as const) {
+  void test(`${presentation} draft content edits away and back survive admission and RPC settlement while untouched drafts clear`, async () => {
+    for (const viaProjection of [true, false]) {
+      for (const edited of [true, false]) {
+        const current = fixture(presentation);
+        try {
+          await current.idle();
           current.shell.draft.setValue("same bytes");
-        } else {
-          current.shell.draft.setSelection(1, 3);
-          assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
-        }
-        if (viaProjection) current.shell.updateSnapshot(admitted(request(frame).sequenceId));
-        else response.resolve();
-        await current.idle();
-        assert.equal(
-          current.shell.draft.snapshot.value,
-          edited ? "same bytes" : "",
-          `${viaProjection ? "projection" : "RPC"} settlement must respect content-edit identity`,
-        );
-        if (viaProjection) {
-          current.shell.draft.setValue("same bytes");
-          response.resolve();
+          current.shell.submit();
+          const frame = current.sent[0];
+          const response = current.pending[0];
+          assert.ok(frame);
+          assert.ok(response);
+          if (edited) {
+            current.shell.draft.setValue("different draft");
+            current.shell.draft.setValue("same bytes");
+            current.shell.draft.setSelection(2, 5);
+          } else {
+            current.shell.draft.setSelection(1, 3);
+            assert.equal((await current.renderer.user.resize({ columns: 80, rows: 36 })).ok, true);
+          }
+          if (viaProjection) current.shell.updateSnapshot(admitted(request(frame).sequenceId));
+          else response.resolve();
           await current.idle();
           assert.equal(
             current.shell.draft.snapshot.value,
-            "same bytes",
-            "late RPC must not clear a new draft with identical bytes",
+            edited ? "same bytes" : "",
+            `${viaProjection ? "projection" : "RPC"} settlement must respect content-edit identity`,
           );
+          if (edited) {
+            assert.equal(current.shell.draft.snapshot.cursor, 5);
+            assert.equal(current.shell.draft.snapshot.selectionStart, 2);
+            assert.equal(current.shell.draft.snapshot.selectionEnd, 5);
+          }
+          if (viaProjection) {
+            current.shell.draft.setValue("same bytes");
+            response.resolve();
+            await current.idle();
+            assert.equal(
+              current.shell.draft.snapshot.value,
+              "same bytes",
+              "late RPC must not clear a new draft with identical bytes",
+            );
+          }
+          assert.equal(current.sent.length, 1);
+        } finally {
+          current.dispose();
         }
-        assert.equal(current.sent.length, 1);
-      } finally {
-        current.dispose();
       }
     }
-  }
-});
+  });
+}
 
 void test("submission key option reaches both presentation composers", async () => {
   for (const presentationMode of ["full", "minimal"] as const) {

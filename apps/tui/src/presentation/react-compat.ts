@@ -1,7 +1,7 @@
 import { createRoot } from "@sytui/react";
 import type { ReactNode } from "react";
 import { createAppSource, type UIViewport } from "sytui";
-import { createElement, type UIElement } from "@sytui/jsx";
+import { createElement, resolveViewportTree, type UIElement } from "@sytui/jsx";
 
 /** Only the legacy workspace embedding owns this viewport/source boundary. */
 export function createEmbeddedReactSource(render: (viewport: UIViewport) => ReactNode) {
@@ -11,7 +11,9 @@ export function createEmbeddedReactSource(render: (viewport: UIViewport) => Reac
     render: (_state, context) => {
       root.render(render(context?.viewport ?? { columns: 80, rows: 24 }));
       root.flush();
-      const element = root.source.render(null, context);
+      const element = resolveViewportTree(root.source.render(null, context), {
+        viewport: context?.viewport ?? { columns: 80, rows: 24 },
+      });
       return element.kind === "fragment" && element.children.length === 1
         ? (element.children[0] ?? element)
         : element;

@@ -1,5 +1,7 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Dialog, Panel, Stack, Text } from "@sytui/react";
+import { Button, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
+import { createHash } from "node:crypto";
+import type { ScrollBarModel } from "sytui/ui";
 import type { ComponentType } from "react";
 import {
   appearanceTextColor,
@@ -19,6 +21,10 @@ export interface MinimalShellState {
   readonly profileId: string;
   readonly runId: string;
   readonly generation: string;
+  readonly queueExpanded: boolean;
+  readonly queueError: string;
+  readonly queueMutable: boolean;
+  readonly resizeQueue: (contentRows: number, height: number) => ScrollBarModel;
 }
 
 export function createMinimalShell(
@@ -51,6 +57,33 @@ export function createMinimalShell(
           },
         }
       : { className: "fg-muted", tone: "muted" as const };
+    const queueRows =
+      snapshot.queue?.rows.filter(
+        (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
+      ) ?? [];
+    const expanded = columns >= 60 || state.queueExpanded;
+    const queueHeight = snapshot.queue
+      ? Math.min(
+          Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
+          4 + (expanded ? queueRows.length * 3 : 0),
+        )
+      : 0;
+    const queueContentRows =
+      2 +
+      (snapshot.queue?.paused ? 1 : 0) +
+      (columns < 60 ? 1 : 0) +
+      (state.queueError ? 1 : 0) +
+      (queueRows.some((row) => row.state === "running") ? 1 : 0) +
+      (expanded
+        ? queueRows.reduce(
+            (total, row) =>
+              total + 1 + (row.state !== "running" ? 1 : 0) + (row.state === "suspended" ? 1 : 0),
+            0,
+          )
+        : 0);
+    const queueScroll = state.resizeQueue(queueContentRows, queueHeight);
+    const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    const queueDisabled = !state.queueMutable || snapshot.connection !== "connected";
     return (
       <Stack
         {...surface(palette.canvas)}
@@ -75,9 +108,90 @@ export function createMinimalShell(
         <Panel {...surface(palette.canvas)} className="col grow overflow-clip" label="conversation">
           <Navigation
             columns={columns}
-            rows={Math.max(0, rows - 10 - (state.sidebarNotice ? 1 : 0))}
+            rows={Math.max(
+              0,
+              rows - (rows <= 18 ? 7 : 10) - queueHeight - (state.sidebarNotice ? 1 : 0),
+            )}
           />
         </Panel>
+        {snapshot.queue ? (
+          <Stack
+            direction="column"
+            gap={0}
+            style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
+          >
+            <ScrollArea
+              label="queue items"
+              className="col grow min-h-0 min-w-0 w-full"
+              scrollbar={queueScroll}
+              scrollCommandId="queue.scroll"
+            >
+              <Text
+                style={queueLine}
+                text={`Queue${snapshot.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
+              />
+              <Text
+                style={queueLine}
+                text={`Global capacity: 1 provider turn${snapshot.queue.mode === "single-controller" ? ` · single-controller: ${snapshot.queue.controller}` : ""}`}
+              />
+              {snapshot.queue.paused ? (
+                <Button
+                  style={queueLine}
+                  label="Resume queue"
+                  commandId="queue.continue"
+                  disabled={queueDisabled}
+                />
+              ) : null}
+              {columns < 60 ? (
+                <Button
+                  style={queueLine}
+                  label={state.queueExpanded ? "Collapse queue" : "Expand queue"}
+                  commandId="queue.expand"
+                />
+              ) : null}
+              {state.queueError ? <Text style={queueLine} text={state.queueError} /> : null}
+              {queueRows.some((row) => row.state === "running") ? (
+                <Button
+                  style={queueLine}
+                  label="Stop and continue queue"
+                  commandId="workspace.stop-continue-pointer"
+                  disabled={queueDisabled}
+                />
+              ) : null}
+              {expanded
+                ? queueRows.map((row, index) => {
+                    const key = createHash("sha256")
+                      .update(JSON.stringify(row.scope))
+                      .digest("hex");
+                    return (
+                      <Stack key={key} direction="column" gap={0}>
+                        <Text
+                          style={queueLine}
+                          text={`${index + 1}. ${row.state === "queued" && snapshot.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
+                        />
+                        {row.state !== "running" ? (
+                          <Button
+                            style={queueLine}
+                            label={`Remove ${index + 1}`}
+                            commandId={`queue.remove.${key}`}
+                            disabled={queueDisabled}
+                          />
+                        ) : null}
+                        {row.state === "suspended" ? (
+                          <Button
+                            style={queueLine}
+                            label={`Resume ${index + 1}`}
+                            commandId={`queue.resume.${key}`}
+                            disabled={queueDisabled}
+                          />
+                        ) : null}
+                      </Stack>
+                    );
+                  })
+                : null}
+            </ScrollArea>
+          </Stack>
+        ) : null}
         <Panel
           {...surface(palette.surface)}
           className="col gap-1 bg-surface border-border"

@@ -4,11 +4,14 @@ import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
-import { createRoot } from "@sytui/react";
+import { Button, createRoot } from "@sytui/react";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
 import { prepareMinimalPresentation, selectPresentation } from "../presentation/select.ts";
+import { FULL_PALETTE } from "../presentation/full.tsx";
+import { createAppSource } from "sytui";
+import { createElement as nativeElement } from "@sytui/jsx";
 
 assert.throws(() => selectPresentation("minimal"), /await prepareMinimalPresentation/u);
 assert.throws(
@@ -218,6 +221,7 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
     };
   };
   const sent: string[] = [];
+  let stops = 0;
   const composer = createMinimalComposer({
     controller: draft,
     submit: () => {
@@ -225,17 +229,31 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
     },
     getState: () => ({ disabled: false, status: "idle" }),
   });
+  const actions = {
+    ...composer.actions,
+    "workspace.stop": () => {
+      stops++;
+    },
+  };
+  const tree = () =>
+    createElement(
+      StrictMode,
+      null,
+      createElement(composer.Component, { key: "draft" }),
+      createElement(Button<{ label: string; commandId: string }>, {
+        label: "Stop",
+        commandId: "workspace.stop",
+      }),
+    );
   try {
     for (let cycle = 0; cycle < 3; cycle++) {
-      const root = createRoot({ actions: composer.actions });
-      root.render(
-        createElement(StrictMode, null, createElement(composer.Component, { key: "draft" })),
-      );
+      const root = createRoot({ actions });
+      root.render(tree());
       root.flush();
       assert.equal(subscriptions, 1, "StrictMode leaves exactly one draft subscriber");
       const renderer = testRender(root.source, {
         viewport: { columns: 80, rows: 24 },
-        actions: composer.actions,
+        actions,
       });
       try {
         assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -248,9 +266,7 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
           true,
         );
         assert.equal((await renderer.user.text(`cycle-${cycle}`)).ok, true);
-        root.render(
-          createElement(StrictMode, null, createElement(composer.Component, { key: "draft" })),
-        );
+        root.render(tree());
         root.flush();
         assert.equal((await renderer.user.idle()).ok, true);
         assert.equal(draft.snapshot.focused, true, "React commits retain native editor focus");
@@ -262,6 +278,12 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
         assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
         assert.equal(sent.length, cycle + 1, "one native activation sends once");
         assert.equal(sent[cycle], draft.snapshot.value, "activation reads the current draft");
+        assert.equal(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Stop" })))
+            .ok,
+          true,
+        );
+        assert.equal(stops, cycle + 1, "one Stop activation under double-mount");
       } finally {
         try {
           assert.equal(renderer.dispose().ok, true);
@@ -288,5 +310,43 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
   } finally {
     composer.dispose();
     draft.dispose();
+  }
+});
+
+void test("comfortable Minimal preserves complete Markdown paragraphs across resize", async () => {
+  const content =
+    "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu";
+  const shell = createRuntimeClientShell(
+    snapshot(content),
+    async () => {},
+    false,
+    () => ({ ...FULL_PALETTE, spacing: "comfortable" }),
+    "minimal",
+  );
+  const source = createAppSource({
+    initialState: null,
+    render: (_state, context) =>
+      selectPresentation("minimal")({
+        viewport: context?.viewport ?? { columns: 64, rows: 40 },
+        palette: { ...FULL_PALETTE, spacing: "comfortable" },
+        renderToolbar: () => nativeElement("fragment", {}, []),
+        renderContent: (viewport) =>
+          shell.source.render(shell.source.getSnapshot(), { ...context, viewport }),
+      }),
+  });
+  const renderer = testRender(source, {
+    viewport: { columns: 64, rows: 40 },
+    actions: shell.actions,
+  });
+  try {
+    for (const columns of [64, 48, 80]) {
+      assert.equal((await renderer.user.resize({ columns, rows: 40 })).ok, true);
+      const text = renderer.screen.captureText().replace(/\s+/gu, "");
+      assert.ok(text.includes(content.replace(/\s+/gu, "")), text);
+    }
+  } finally {
+    renderer.dispose();
+    source.dispose();
+    shell.dispose();
   }
 });

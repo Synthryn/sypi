@@ -49,7 +49,8 @@ can be entered immediately. A disconnected or uncertain submission keeps the dra
 The runtime has one global provider-turn slot, disclosed with the queue. Single-controller
 mode, when selected, also displays its controller; other clients do not gain admission authority.
 Reopening never automatically resumes suspended queued items.
-Minimal (`--ui minimal`) renders its session shell, draft editor and captured
+
+Minimal (`--ui minimal`) renders its session shell, queue panel, draft editor and captured
 transcript with `@sytui/react`; Full keeps its existing presentation. Both use
 the same submission and transcript-navigation state logic. Native controllers
 still own focus, editing and scrolling. React commits and navigation preserve

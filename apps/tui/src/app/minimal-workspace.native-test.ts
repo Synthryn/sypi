@@ -52,6 +52,7 @@ function capture(profileId = "work") {
   if (result.status !== "applied") throw new Error("invalid search workspace snapshot");
   const snapshot: RuntimeClientSnapshot = {
     connection: "connected",
+    selectionRevision: JSON.stringify(execution),
     profile: { id: profileId, label: profileId === "work" ? "Work" : "Personal" },
     projection: result.projection,
     transcript: [

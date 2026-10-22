@@ -20,6 +20,9 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { prepareMinimalPresentation } from "../presentation/select.ts";
+
+await prepareMinimalPresentation();
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "work" };
 const execution = {
@@ -210,80 +213,82 @@ function fixture(
   };
 }
 
-void test("queue readback merges terminal receipts after concurrent workspace notifications", async () => {
-  const initial = queued();
-  const active = initial.rows[0];
-  const pending = initial.rows[1];
-  assert.ok(active && pending);
-  const f = fixture("minimal", 110, initial);
-  const terminal = { ...active, state: "completed" as const, version: "3" };
-  const cut: Queue = { ...initial, cursor: "200", rows: [pending] };
-  const newer: Queue = {
-    ...cut,
-    cursor: "201",
-    paused: true,
-    rows: [{ ...pending, state: "running", version: "2" }],
-  };
-  let following = false;
-  let read = false;
-  const peer = createRemoteProfilePeer({
-    async sendFrame(frame) {
-      const request = parseRpcEnvelope(frame);
-      assert.equal(request.kind, "request");
-      if (request.kind !== "request") throw new Error("Expected request");
-      if (request.method === "client.queue.read") {
-        assert.deepEqual(JSON.parse(JSON.stringify(request.params)), { scope: active.scope });
-        read = true;
-        // A publication lands while targeted receipt readback is in flight.
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} queue readback merges terminal receipts after concurrent workspace notifications`, async () => {
+    const initial = queued();
+    const active = initial.rows[0];
+    const pending = initial.rows[1];
+    assert.ok(active && pending);
+    const f = fixture(mode, 110, initial);
+    const terminal = { ...active, state: "completed" as const, version: "3" };
+    const cut: Queue = { ...initial, cursor: "200", rows: [pending] };
+    const newer: Queue = {
+      ...cut,
+      cursor: "201",
+      paused: true,
+      rows: [{ ...pending, state: "running", version: "2" }],
+    };
+    let following = false;
+    let read = false;
+    const peer = createRemoteProfilePeer({
+      async sendFrame(frame) {
+        const request = parseRpcEnvelope(frame);
+        assert.equal(request.kind, "request");
+        if (request.kind !== "request") throw new Error("Expected request");
+        if (request.method === "client.queue.read") {
+          assert.deepEqual(JSON.parse(JSON.stringify(request.params)), { scope: active.scope });
+          read = true;
+          // A publication lands while targeted receipt readback is in flight.
+          f.workspace.receiveNotification(
+            encodeRpcNotification("runtime.queue.changed", newer as never),
+          );
+          return encodeRpcResponse(request.id, { result: terminal as never });
+        }
+        assert.equal(request.method, "client.queue.follow");
+        if (!following) {
+          following = true;
+          return encodeRpcResponse(request.id, {
+            result: { status: "resync-required", snapshot: cut } as never,
+          });
+        }
+        assert.ok(read);
         f.workspace.receiveNotification(
           encodeRpcNotification("runtime.queue.changed", newer as never),
         );
-        return encodeRpcResponse(request.id, { result: terminal as never });
-      }
-      assert.equal(request.method, "client.queue.follow");
-      if (!following) {
-        following = true;
-        return encodeRpcResponse(request.id, {
-          result: { status: "resync-required", snapshot: cut } as never,
-        });
-      }
-      assert.ok(read);
-      f.workspace.receiveNotification(
-        encodeRpcNotification("runtime.queue.changed", newer as never),
-      );
-      return encodeRpcResponse(request.id, { result: { status: "following" } });
-    },
-    onFrame: () => () => {},
-    async close() {},
-  });
-  try {
-    if (!peer.followQueue) throw new Error("Queue following unavailable");
-    f.workspace.updateQueue(await peer.followQueue(initial));
-    const recovered = f.workspace.session.snapshot?.queue;
-    assert.equal(recovered?.cursor, "201");
-    assert.equal(recovered?.paused, true);
-    assert.deepEqual(JSON.parse(JSON.stringify(recovered?.rows)), [newer.rows[0], terminal]);
-    // An older receipt for the same identity cannot roll its terminal version back.
-    f.workspace.updateQueue({
-      ...initial,
-      rows: [{ ...terminal, state: "cancelled", version: "2" }],
+        return encodeRpcResponse(request.id, { result: { status: "following" } });
+      },
+      onFrame: () => () => {},
+      async close() {},
     });
-    assert.deepEqual(f.workspace.session.snapshot?.queue, recovered);
-    // The same submission string in another history is a different identity.
-    const other = {
-      ...terminal,
-      scope: { ...terminal.scope, identity: { ...terminal.scope.identity, historyId: "other" } },
-    };
-    f.workspace.updateQueue({ ...initial, rows: [other] });
-    assert.deepEqual(JSON.parse(JSON.stringify(f.workspace.session.snapshot?.queue?.rows)), [
-      newer.rows[0],
-      terminal,
-      other,
-    ]);
-  } finally {
-    f.dispose();
-  }
-});
+    try {
+      if (!peer.followQueue) throw new Error("Queue following unavailable");
+      f.workspace.updateQueue(await peer.followQueue(initial));
+      const recovered = f.workspace.session.snapshot?.queue;
+      assert.equal(recovered?.cursor, "201");
+      assert.equal(recovered?.paused, true);
+      assert.deepEqual(JSON.parse(JSON.stringify(recovered?.rows)), [newer.rows[0], terminal]);
+      // An older receipt for the same identity cannot roll its terminal version back.
+      f.workspace.updateQueue({
+        ...initial,
+        rows: [{ ...terminal, state: "cancelled", version: "2" }],
+      });
+      assert.deepEqual(f.workspace.session.snapshot?.queue, recovered);
+      // The same submission string in another history is a different identity.
+      const other = {
+        ...terminal,
+        scope: { ...terminal.scope, identity: { ...terminal.scope.identity, historyId: "other" } },
+      };
+      f.workspace.updateQueue({ ...initial, rows: [other] });
+      assert.deepEqual(JSON.parse(JSON.stringify(f.workspace.session.snapshot?.queue?.rows)), [
+        newer.rows[0],
+        terminal,
+        other,
+      ]);
+    } finally {
+      f.dispose();
+    }
+  });
+}
 
 void test("both clients show queued order and targeted remove by keyboard and pointer", async () => {
   for (const mode of ["full", "minimal"] as const) {
@@ -315,44 +320,46 @@ void test("both clients show queued order and targeted remove by keyboard and po
     }
   }
 });
-void test("Escape stops running work while queued rows remain explicitly paused", async () => {
-  const f = fixture();
-  try {
-    await f.renderer.user.idle();
-    await f.renderer.user.clickTarget(
-      f.renderer.screen.getByRole("textbox", { name: "Message input" }),
-    );
-    assert.ok((await f.renderer.user.keyboard({ key: "Escape" })).ok);
-    await f.renderer.user.idle();
-    assert.deepEqual(f.calls, ["stop"]);
-    assert.match(f.renderer.screen.captureText(), /Queue PAUSED/u);
-    assert.match(f.renderer.screen.captureText(), /1\. paused/u);
-    await f.click("Resume queue");
-    assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
-  } finally {
-    f.dispose();
-  }
-});
-void test("shift escape stops and continues the queue", async () => {
-  const f = fixture();
-  try {
-    const queue = queued();
-    f.publish({
-      ...queue,
-      rows: queue.rows.map((row, index) => (index === 0 ? { ...row, state: "running" } : row)),
-    });
-    await f.renderer.user.idle();
-    await f.renderer.user.clickTarget(
-      f.renderer.screen.getByRole("textbox", { name: "Message input" }),
-    );
-    assert.ok((await f.renderer.user.keyboard({ key: "Escape", modifiers: ["shift"] })).ok);
-    await f.renderer.user.idle();
-    assert.deepEqual(f.calls, ["continue"]);
-    assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
-  } finally {
-    f.dispose();
-  }
-});
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} Escape stops running work while queued rows remain explicitly paused`, async () => {
+    const f = fixture(mode);
+    try {
+      await f.renderer.user.idle();
+      await f.renderer.user.clickTarget(
+        f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+      );
+      assert.ok((await f.renderer.user.keyboard({ key: "Escape" })).ok);
+      await f.renderer.user.idle();
+      assert.deepEqual(f.calls, ["stop"]);
+      assert.match(f.renderer.screen.captureText(), /Queue PAUSED/u);
+      assert.match(f.renderer.screen.captureText(), /1\. paused/u);
+      await f.click("Resume queue");
+      assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
+    } finally {
+      f.dispose();
+    }
+  });
+  void test(`${mode} shift escape stops and continues the queue`, async () => {
+    const f = fixture(mode);
+    try {
+      const queue = queued();
+      f.publish({
+        ...queue,
+        rows: queue.rows.map((row, index) => (index === 0 ? { ...row, state: "running" } : row)),
+      });
+      await f.renderer.user.idle();
+      await f.renderer.user.clickTarget(
+        f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+      );
+      assert.ok((await f.renderer.user.keyboard({ key: "Escape", modifiers: ["shift"] })).ok);
+      await f.renderer.user.idle();
+      assert.deepEqual(f.calls, ["continue"]);
+      assert.doesNotMatch(f.renderer.screen.captureText(), /Queue PAUSED/u);
+    } finally {
+      f.dispose();
+    }
+  });
+}
 void test("narrow terminal shows queue count and expands", async () => {
   for (const mode of ["full", "minimal"] as const) {
     const f = fixture(mode, 48);
@@ -369,56 +376,58 @@ void test("narrow terminal shows queue count and expands", async () => {
     }
   }
 });
-void test("reopen shows suspended queued items without sending a provider request", async () => {
-  const initial = queued();
-  const f = fixture("minimal", 110, {
-    ...initial,
-    rows: initial.rows.map((row) => ({ ...row, state: "suspended" })),
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} reopen shows suspended queued items without sending a provider request`, async () => {
+    const initial = queued();
+    const f = fixture(mode, 110, {
+      ...initial,
+      rows: initial.rows.map((row) => ({ ...row, state: "suspended" })),
+    });
+    try {
+      await f.renderer.user.idle();
+      assert.match(f.renderer.screen.captureText(), /suspended/u);
+      assert.deepEqual(f.calls, []);
+      await f.click("Resume 2");
+      assert.match(f.renderer.screen.captureText(), /profile was deleted/u);
+      assert.deepEqual(f.calls, []);
+      await f.click("Remove 2");
+      assert.deepEqual(f.removed, ["message-1"]);
+    } finally {
+      f.dispose();
+    }
   });
-  try {
-    await f.renderer.user.idle();
-    assert.match(f.renderer.screen.captureText(), /suspended/u);
-    assert.deepEqual(f.calls, []);
-    await f.click("Resume 2");
-    assert.match(f.renderer.screen.captureText(), /profile was deleted/u);
-    assert.deepEqual(f.calls, []);
-    await f.click("Remove 2");
-    assert.deepEqual(f.removed, ["message-1"]);
-  } finally {
-    f.dispose();
-  }
-});
-void test("late old-profile terminal events preserve selected profile and queued ownership", async () => {
-  const f = fixture();
-  try {
-    await f.renderer.user.idle();
-    f.workspace.updateSnapshot(
-      { ...f.snapshot, profile: { id: "personal", label: "Personal" } },
-      f.frame,
-      undefined,
-      undefined,
-    );
-    f.workspace.receiveNotification(
-      encodeRpcNotification("runtime.session.terminal", {
-        identity: { ...identity, sessionId: "old" },
-        execution,
-        submissionId: "old",
-        status: "completed",
-        text: "OLD RESULT",
-        snapshot: {},
-      }),
-    );
-    await f.renderer.user.idle();
-    assert.equal(f.workspace.session.snapshot?.profile.id, "personal");
-    assert.deepEqual(
-      f.workspace.session.snapshot?.queue?.rows.map((row) => row.profileId),
-      ["work", "personal"],
-    );
-    assert.doesNotMatch(f.renderer.screen.captureText(), /OLD RESULT/u);
-  } finally {
-    f.dispose();
-  }
-});
+  void test(`${mode} late old-profile terminal events preserve selected profile and queued ownership`, async () => {
+    const f = fixture(mode);
+    try {
+      await f.renderer.user.idle();
+      f.workspace.updateSnapshot(
+        { ...f.snapshot, profile: { id: "personal", label: "Personal" } },
+        f.frame,
+        undefined,
+        undefined,
+      );
+      f.workspace.receiveNotification(
+        encodeRpcNotification("runtime.session.terminal", {
+          identity: { ...identity, sessionId: "old" },
+          execution,
+          submissionId: "old",
+          status: "completed",
+          text: "OLD RESULT",
+          snapshot: {},
+        }),
+      );
+      await f.renderer.user.idle();
+      assert.equal(f.workspace.session.snapshot?.profile.id, "personal");
+      assert.deepEqual(
+        f.workspace.session.snapshot?.queue?.rows.map((row) => row.profileId),
+        ["work", "personal"],
+      );
+      assert.doesNotMatch(f.renderer.screen.captureText(), /OLD RESULT/u);
+    } finally {
+      f.dispose();
+    }
+  });
+}
 
 void test("short narrow queue preserves the composer and scrolls to queued controls", async () => {
   for (const mode of ["full", "minimal"] as const) {
@@ -464,35 +473,37 @@ void test("short narrow queue preserves the composer and scrolls to queued contr
   }
 });
 
-void test("stop shortcut rejects reserved keys and takes precedence over focused composer editing", async () => {
-  const base = ["--state-directory", "/tmp/sypi-keymap-state"];
-  for (const keys of ["Escape", "Esc", "Enter", "Ctrl+Enter", "Tab", "Shift+Tab", "F4"]) {
-    assert.throws(
-      () => parsePrivateNativeArguments([...base, "--stop-continue-key", keys]),
-      /conflicts.*composer\/navigation/u,
-    );
-    assert.throws(
-      () => fixture("full", 110, queued(), 50, keys),
-      /conflicts.*composer\/navigation/u,
-    );
-  }
-  const f = fixture("full", 110, queued(), 50, "Shift+Enter");
-  try {
-    await f.renderer.user.idle();
-    assert.ok(
-      (
-        await f.renderer.user.clickTarget(
-          f.renderer.screen.getByRole("textbox", { name: "Message input" }),
-        )
-      ).ok,
-    );
-    assert.ok((await f.renderer.user.keyboard({ key: "Enter", modifiers: ["shift"] })).ok);
-    await f.renderer.user.idle();
-    assert.deepEqual(f.calls, ["continue"]);
-  } finally {
-    f.dispose();
-  }
-});
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} stop shortcut rejects reserved keys and takes precedence over focused composer editing`, async () => {
+    const base = ["--state-directory", "/tmp/sypi-keymap-state"];
+    for (const keys of ["Escape", "Esc", "Enter", "Ctrl+Enter", "Tab", "Shift+Tab", "F4"]) {
+      assert.throws(
+        () => parsePrivateNativeArguments([...base, "--stop-continue-key", keys]),
+        /conflicts.*composer\/navigation/u,
+      );
+      assert.throws(
+        () => fixture(mode, 110, queued(), 50, keys),
+        /conflicts.*composer\/navigation/u,
+      );
+    }
+    const f = fixture(mode, 110, queued(), 50, "Shift+Enter");
+    try {
+      await f.renderer.user.idle();
+      assert.ok(
+        (
+          await f.renderer.user.clickTarget(
+            f.renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+      );
+      assert.ok((await f.renderer.user.keyboard({ key: "Enter", modifiers: ["shift"] })).ok);
+      await f.renderer.user.idle();
+      assert.deepEqual(f.calls, ["continue"]);
+    } finally {
+      f.dispose();
+    }
+  });
+}
 
 void test(
   "two private-runtime clients converge on FIFO order and remote removal",
