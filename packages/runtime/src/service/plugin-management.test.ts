@@ -1101,9 +1101,9 @@ it("empty authenticated runtime streams first installation and fresh configurati
       const result = await originalOpen(...args);
       openedJournal = result;
       originalMethods = [
-        openedJournal.recordIntent,
-        openedJournal.recordResult,
-        openedJournal.conversation.appendRecord,
+        Reflect.get(openedJournal, "recordIntent"),
+        Reflect.get(openedJournal, "recordResult"),
+        Reflect.get(openedJournal.conversation, "appendRecord"),
       ];
       return result;
     });
@@ -1170,9 +1170,9 @@ it("empty authenticated runtime streams first installation and fresh configurati
       const identity = replay.projection.identity;
       const assertLifecycle = (active: boolean) => {
         const methods = [
-          openedJournal.recordIntent,
-          openedJournal.recordResult,
-          openedJournal.conversation.appendRecord,
+          Reflect.get(openedJournal, "recordIntent"),
+          Reflect.get(openedJournal, "recordResult"),
+          Reflect.get(openedJournal.conversation, "appendRecord"),
         ];
         expect(methods.map((method, index) => method === originalMethods[index])).toEqual([
           !active,
@@ -1190,11 +1190,11 @@ it("empty authenticated runtime streams first installation and fresh configurati
         if (current.kind !== "response" || !("result" in current)) throw new Error("open failed");
         const selected = current.result as unknown as PrivateRuntimeSnapshot;
         let detach!: () => void;
-        const terminal = new Promise<void>((resolve) => {
+        const terminal = new Promise<unknown>((resolve) => {
           detach = client.onFrame((frame) => {
             const notice = parseRpcEnvelope(frame);
             if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
-              resolve();
+              resolve(notice.params);
           });
         });
         const result = parseRpcEnvelope(
@@ -1210,7 +1210,7 @@ it("empty authenticated runtime streams first installation and fresh configurati
           kind: "response",
           result: { status: "admitted" },
         });
-        await terminal;
+        expect(await terminal).toMatchObject({ status: "completed", text: "core-answer" });
         detach();
       };
       assertLifecycle(false);
@@ -1280,6 +1280,16 @@ it("empty authenticated runtime streams first installation and fresh configurati
         }),
       ).toMatchObject({ status: "admitted" });
       expect(invoke).toHaveBeenCalledTimes(1);
+      const restored = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.skills.settings.set", "restore-skills", {
+            scope: "global",
+            expectedRevision: 1,
+            selectedSkillIds: [],
+          }),
+        ),
+      );
+      expect(restored).toMatchObject({ kind: "response", result: { status: "updated" } });
       expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
         status: "removed",
       });

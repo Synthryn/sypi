@@ -2152,9 +2152,7 @@ export async function startPrivateRuntimeApplication(
     if (active === pluginLifecycleActive) return;
     pluginLifecycleActive = active;
     if (!active) {
-      journal.recordIntent = durableJournal.recordIntent;
-      journal.recordResult = durableJournal.recordResult;
-      journal.conversation.appendRecord = durableJournal.conversation.appendRecord;
+      Object.assign(journal, durableJournal);
       pluginSessions.clear();
       pluginAttachments.clear();
       pluginOwners.clear();
@@ -2225,9 +2223,7 @@ export async function startPrivateRuntimeApplication(
         },
       },
     };
-    journal.recordIntent = wrapped.recordIntent;
-    journal.recordResult = wrapped.recordResult;
-    journal.conversation.appendRecord = wrapped.conversation.appendRecord;
+    Object.assign(journal, wrapped);
   }
   const queueFollowers = new Set<string>();
   const committedApprovals = new Map<string, JournalApprovalReceipt>();

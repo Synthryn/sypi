@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PluginManifestIdentity } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { validatePluginManifestGraph, type PluginManifestQualificationInput } from "./manifest.ts";
-import { stageLocalArtifact } from "./installer.ts";
 import type {
   ActivationResources,
   InstallReceiptStore,
@@ -52,6 +51,8 @@ export async function activateLocalGraph(
   const resources = store.beginActivation(packages.map((item) => item.review));
   let didPublish = false;
   try {
+    // Keep archive parsing out of core startup; activation is an explicit managed operation.
+    const { stageLocalArtifact } = await import("./installer.ts");
     const current = store.currentGraphRevisionForAdmission();
     const base = current.revision;
     const graph: GraphRevision = {

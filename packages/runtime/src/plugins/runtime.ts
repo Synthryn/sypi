@@ -24,12 +24,13 @@ import {
   type PluginConsentTarget,
 } from "./dispatch.ts";
 import { PluginEventPublisher } from "./hooks.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
-import { ProcessPluginHost } from "./process-host.ts";
+import type { PluginHostReservationModel } from "./host-state.ts";
+import type { ProcessPluginHost } from "./process-host.ts";
 import { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import {
   EffectRefusal,
   type EffectAuthority,
+  type PluginEffectLedger,
   type EffectBackendContext,
   type EffectCapability,
   type EffectOccurrenceInput,
@@ -100,11 +101,12 @@ export function createPluginRuntime(input: {
   activate(active: boolean): void;
 }) {
   const store = new InstallReceiptStore(input);
-  const authorityDatabase = new DatabaseSync(join(input.stateDirectory, "journal.sqlite"), {
-    readOnly: true,
-  });
+  let authorityDatabase: DatabaseSync | undefined;
   const workspaceId = realpathSync(input.workspaceDirectory);
   const authority = (profileId: string): AuthoritySnapshot => {
+    authorityDatabase ??= new DatabaseSync(join(input.stateDirectory, "journal.sqlite"), {
+      readOnly: true,
+    });
     authorityDatabase.exec("BEGIN");
     try {
       return applyGrantCommand(authorityDatabase, { kind: "read", profileId }) as AuthoritySnapshot;
@@ -156,51 +158,53 @@ export function createPluginRuntime(input: {
     input.stateDirectory,
     input.workspaceDirectory,
   );
-  const effects = createPluginEffectLedger({
-    ...input,
-    mode: portableContributionMode,
-    presentation,
-    destinations,
-    credentials: async () => {
-      throw new EffectRefusal("unavailable");
-    },
-    authority: {
-      ...(input.consent
-        ? {
-            prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
-              const consent = input.consent;
-              if (!consent) throw new EffectRefusal("not-authorized");
-              return pluginConsentPreparation(
-                consent.enforcement,
-                (request, signal) => consent.request(request, signal),
-                (id, revision) => destinations.resolve(id, revision).url,
-              )(...args);
-            },
-          }
-        : {}),
-      current: (occurrence, effect) => {
-        if (occurrence.permissionMode === "inherit-profile" && !input.consent)
-          throw new EffectRefusal("not-authorized");
-        const snapshot = authority(occurrence.instance.profileId);
-        const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
-        const profile = input
-          .profiles()
-          .find((item) => item.profileId === occurrence.instance.profileId);
-        return {
-          epoch: snapshot.epoch,
-          allowed:
-            enabled(occurrence.instance) &&
-            hosts.has(occurrence.instance.instanceId) &&
-            profile !== undefined &&
-            (profile.permissions === undefined || profile.permissions.includes(capability)) &&
-            (occurrence.permissionMode === "inherit-profile" ||
-              granted(occurrence.instance, capability, snapshot)),
-        };
+  let effects: Promise<PluginEffectLedger> | undefined;
+  const effectLedger = () =>
+    (effects ??= createPluginEffectLedger({
+      ...input,
+      mode: portableContributionMode,
+      presentation,
+      destinations,
+      credentials: async () => {
+        throw new EffectRefusal("unavailable");
       },
-    },
-  });
+      authority: {
+        ...(input.consent
+          ? {
+              prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
+                const consent = input.consent;
+                if (!consent) throw new EffectRefusal("not-authorized");
+                return pluginConsentPreparation(
+                  consent.enforcement,
+                  (request, signal) => consent.request(request, signal),
+                  (id, revision) => destinations.resolve(id, revision).url,
+                )(...args);
+              },
+            }
+          : {}),
+        current: (occurrence, effect) => {
+          if (occurrence.permissionMode === "inherit-profile" && !input.consent)
+            throw new EffectRefusal("not-authorized");
+          const snapshot = authority(occurrence.instance.profileId);
+          const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;
+          const profile = input
+            .profiles()
+            .find((item) => item.profileId === occurrence.instance.profileId);
+          return {
+            epoch: snapshot.epoch,
+            allowed:
+              enabled(occurrence.instance) &&
+              hosts.has(occurrence.instance.instanceId) &&
+              profile !== undefined &&
+              (profile.permissions === undefined || profile.permissions.includes(capability)) &&
+              (occurrence.permissionMode === "inherit-profile" ||
+                granted(occurrence.instance, capability, snapshot)),
+          };
+        },
+      },
+    }));
   const removal = new PluginRemovalController(store, generations);
-  const ledger = new PluginHostReservationModel();
+  let ledger: PluginHostReservationModel | undefined;
   const discard = async (graph: GraphRevision) => {
     const targets = [...hosts.values()].filter(
       ({ instance }) => instance.generation === graph.revision,
@@ -215,6 +219,12 @@ export function createPluginRuntime(input: {
     generations.discard(graph.revision);
   };
   const ready = async (graph: GraphRevision, resources: ActivationResources) => {
+    // Process supervision is unused until an installed graph needs readiness.
+    const [{ ProcessPluginHost }, { PluginHostReservationModel }] = await Promise.all([
+      import("./process-host.ts"),
+      import("./host-state.ts"),
+    ]);
+    ledger ??= new PluginHostReservationModel();
     resources.signal.throwIfAborted();
     const bindings = graph.packages
       .filter(
@@ -320,7 +330,7 @@ export function createPluginRuntime(input: {
               registrationValidators: true,
             },
             handlers: [],
-            effects,
+            effects: await effectLedger(),
             events,
             generations,
             contributionMode: portableContributionMode,
@@ -548,7 +558,7 @@ export function createPluginRuntime(input: {
     },
     async close() {
       await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
-      if (authorityDatabase.isOpen) authorityDatabase.close();
+      if (authorityDatabase?.isOpen) authorityDatabase.close();
     },
   };
 }

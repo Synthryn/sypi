@@ -26,7 +26,7 @@ import {
   type EffectOccurrenceInput,
 } from "./effects.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
-import { NetworkRequestBackend, type NetworkCredentialResolver } from "./backends/network.ts";
+import type { NetworkCredentialResolver } from "./backends/network.ts";
 import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
 import type { GrantSelector } from "../permissions/grants.ts";
@@ -506,7 +506,7 @@ export class PluginPresentationBackend implements EffectBackend {
   }
 }
 
-export function createPluginEffectLedger(input: {
+export async function createPluginEffectLedger(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly authority: EffectAuthority;
@@ -514,7 +514,9 @@ export function createPluginEffectLedger(input: {
   readonly presentation: PluginPresentationBackend;
   readonly destinations: PrivateNetworkDestinations;
   readonly credentials: NetworkCredentialResolver;
-}): PluginEffectLedger {
+}): Promise<PluginEffectLedger> {
+  // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
+  const { NetworkRequestBackend } = await import("./backends/network.ts");
   const state = new PrivateEffectState(input.stateDirectory, input.workspaceDirectory);
   return new PluginEffectLedger(
     input.authority,

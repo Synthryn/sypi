@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { t } from "tar";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { activateLocalGraph, type LocalActivationInput } from "../plugins/activation.ts";
 import {
@@ -11,7 +10,6 @@ import {
   type ApprovalBinding,
   type ReviewedArtifact,
 } from "../plugins/install-receipts.ts";
-import { ARCHIVE_LIMITS, stageLocalArtifact } from "../plugins/installer.ts";
 import {
   inspectPluginInstallation,
   type InstallationInspectionPreview,
@@ -179,6 +177,11 @@ export class PrivatePluginManagement {
     if (!artifactPath.endsWith(".tgz") || !/^sha256:[a-f0-9]{64}$/u.test(sha256))
       throw new Error("local .tgz and sha256 digest required");
     if (this.reviews.size >= 32) throw new Error("too many pending plugin reviews");
+    // Archive code is needed for explicit review, not empty runtime readiness.
+    const [{ t }, { ARCHIVE_LIMITS, stageLocalArtifact }] = await Promise.all([
+      import("tar"),
+      import("../plugins/installer.ts"),
+    ]);
     const fd = openSync(
       artifactPath,
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,

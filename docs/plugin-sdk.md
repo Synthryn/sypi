@@ -47,6 +47,10 @@ route without observers or commit-time listeners skips event construction; an
 unsubscribed publisher skips delivery cloning while retaining synchronous safety
 listeners for committed transitions.
 
+Archive parsing is loaded on explicit package review/activation, and process
+supervision and effect backends initialize only when a package needs them.
+The journal schema/version gate still completes before runtime readiness.
+
 `parseControlFrame(Uint8Array)` parses one LF-delimited JSON control frame, bounded
 to 1 MiB and 64 nesting levels. It rejects malformed UTF-8/Unicode, duplicate keys,
 non-finite numbers and invalid framing with the standard `SyntaxError` (there is
