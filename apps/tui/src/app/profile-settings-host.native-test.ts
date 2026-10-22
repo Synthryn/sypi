@@ -621,6 +621,122 @@ void test("workspace command granularity uses distinct offers and once and deny 
   }
 });
 
+function queuedCommand(id: string) {
+  return {
+    approvalId: id,
+    callId: `call-${id}`,
+    execution: consentExecution,
+    mode: "always-ask" as const,
+    reason: "always-ask" as const,
+    rationale: `Check ${id}`,
+    grantId: "grant",
+    bindings: { action: "action", context: "context", policy: "policy", decision: `binding-${id}` },
+    action: {
+      executable: "/usr/bin/env",
+      argv: [id],
+      cwd: "/workspace",
+      environment: [],
+      redacted: false,
+      truncated: false,
+    },
+  };
+}
+
+void test("external command settlement promotes the observing client's queued approval", async (t) => {
+  const a = queuedCommand("A");
+  const b = queuedCommand("B");
+  const c = queuedCommand("C");
+  const decisions: string[] = [];
+  const settings = { mode: "always-ask" as const, grants: [] };
+  const observer = fixture(t, undefined, false, {
+    initialCommandState: { settings, pendingApproval: a },
+    commandPeer: {
+      decideCommandApproval: async (target) => {
+        decisions.push(target.approvalId);
+      },
+      setCommandApprovalMode: async () => settings,
+      revokeCommandGrant: async () => settings,
+    },
+  });
+  const other = fixture(t, undefined, false, {
+    initialCommandState: { settings, pendingApproval: a },
+    commandPeer: {
+      decideCommandApproval: async () => {
+        observer.workspace.receiveNotification(
+          encodeRpcNotification("runtime.command.approval.resolved", {
+            approval: a,
+            decision: "denied",
+          }),
+        );
+      },
+      setCommandApprovalMode: async () => settings,
+      revokeCommandGrant: async () => settings,
+    },
+  });
+  observer.workspace.receiveNotification(
+    encodeRpcNotification("runtime.command.approval.pending", b),
+  );
+  observer.workspace.receiveNotification(
+    encodeRpcNotification("runtime.command.approval.pending", c),
+  );
+  observer.workspace.receiveNotification(
+    encodeRpcNotification("runtime.command.approval.resolved", {
+      approval: c,
+      decision: "cancelled",
+    }),
+  );
+  await observer.renderer.user.idle();
+  // A binding mismatch must not dismiss the displayed request.
+  observer.workspace.receiveNotification(
+    encodeRpcNotification("runtime.command.approval.resolved", {
+      approval: { ...a, bindings: { ...a.bindings, decision: "wrong" } },
+      decision: "denied",
+    }),
+  );
+  await observer.renderer.user.idle();
+  assert.match(observer.renderer.screen.captureText(), /call-A/u);
+  await other.click("Deny this exact command");
+  await observer.renderer.user.idle();
+  assert.match(observer.renderer.screen.captureText(), /call-B/u);
+  await observer.click("Deny this exact command");
+  assert.deepEqual(decisions, ["B"]);
+  assert.doesNotMatch(observer.renderer.screen.captureText(), /call-C/u);
+});
+
+void test("command reconciliation after a lost committed response does not queue B twice", async (t) => {
+  const [a, b, c] = ["A", "B", "C"].map(queuedCommand);
+  assert.ok(a && b && c);
+  const decisions: string[] = [];
+  const reasons: string[] = [];
+  const settings = { mode: "always-ask" as const, grants: [] };
+  const f = fixture(t, undefined, false, {
+    initialCommandState: { settings, pendingApproval: a },
+    requestCommandResync: (reason) => reasons.push(reason),
+    commandPeer: {
+      decideCommandApproval: async (target) => {
+        decisions.push(target.approvalId);
+        if (target.approvalId === "A") throw new Error("response lost after commit");
+      },
+      setCommandApprovalMode: async () => settings,
+      revokeCommandGrant: async () => settings,
+    },
+  });
+  for (const approval of [b, c])
+    f.workspace.receiveNotification(
+      encodeRpcNotification("runtime.command.approval.pending", approval),
+    );
+  await f.renderer.user.idle();
+  await f.click("Deny this exact command");
+  assert.deepEqual(reasons, ["command-decision-outcome-unknown"]);
+  f.workspace.updateCommandState({ settings, pendingApproval: b }, { reconciled: true });
+  await f.renderer.user.idle();
+  assert.match(f.renderer.screen.captureText(), /call-B/u);
+  await f.click("Deny this exact command");
+  assert.match(f.renderer.screen.captureText(), /call-C/u);
+  await f.click("Deny this exact command");
+  assert.deepEqual(decisions, ["A", "B", "C"]);
+});
+
 void test("workspace failed consent reloads offers only after trusted reconciliation", async (t) => {
   let loads = 0;
   let decisions = 0;

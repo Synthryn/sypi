@@ -135,6 +135,30 @@ it("command exposure follows admitted configured or persistent authority and sti
       credentialPath: application.credentialPaths.user,
     });
     const notifications = notificationReader(client);
+    const observer = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const observerNotifications = notificationReader(observer);
+    const untrusted = await Promise.all(
+      (["model", "plugin"] as const).map((principal) =>
+        connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths[principal],
+        }),
+      ),
+    );
+    const untrustedSettlements: unknown[] = [];
+    const detachUntrusted = untrusted.map((connection) =>
+      connection.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (
+          envelope.kind === "notification" &&
+          envelope.method === "runtime.command.approval.resolved"
+        )
+          untrustedSettlements.push(envelope);
+      }),
+    );
     const peer = createRemoteProfilePeer(client);
     try {
       const opened = object(result(await rpc(client, "client.runtime.open", {})));
@@ -182,6 +206,8 @@ it("command exposure follows admitted configured or persistent authority and sti
       const submit = async (id: string, exposed: boolean) => {
         const start = requests.length;
         let offered = false;
+        const settlements: unknown[] = [];
+        const expectedSettlements: unknown[] = [];
         requestCommand = exposed;
         const terminal = notifications.wait("runtime.session.terminal");
         const submission = rpc(client, "client.session.submit", {
@@ -203,7 +229,10 @@ it("command exposure follows admitted configured or persistent authority and sti
             result(await rpc(client, "client.command.approval.offers.get", { target })),
           );
           offered = Array.isArray(offers["offers"]) && offers["offers"].length >= 2;
-          await rpc(client, "client.command.approval.decide", {
+          const observedSettlement = observerNotifications.wait(
+            "runtime.command.approval.resolved",
+          );
+          await rpc(observer, "client.command.approval.decide", {
             target,
             decision: "deny",
             offerId: offers["defaultOfferId"],
@@ -211,8 +240,18 @@ it("command exposure follows admitted configured or persistent authority and sti
             revision: offers["revision"],
             highRiskConfirmed: false,
           });
+          settlements.push(
+            (await observedSettlement).params,
+            (await notifications.wait("runtime.command.approval.resolved")).params,
+          );
+          expectedSettlements.push(
+            { approval, decision: "denied" },
+            { approval, decision: "denied" },
+          );
         }
         await terminal;
+        expect(settlements).toEqual(expectedSettlements);
+        expect(untrustedSettlements).toEqual([]);
         expect(result(await submission)).toMatchObject({ status: "admitted" });
         const tools = requests[start]?.body["tools"] as ControlObject[];
         expect(tools.some((tool) => tool["name"] === "command")).toBe(exposed);
@@ -232,6 +271,9 @@ it("command exposure follows admitted configured or persistent authority and sti
       }
     } finally {
       notifications.close();
+      observerNotifications.close();
+      detachUntrusted.forEach((detach) => detach());
+      await Promise.all([observer, ...untrusted].map((connection) => connection.close()));
       await client.close();
       await application.close();
       rmSync(temporary, { recursive: true, force: true });

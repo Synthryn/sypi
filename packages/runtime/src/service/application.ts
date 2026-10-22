@@ -2830,6 +2830,10 @@ export async function startPrivateRuntimeApplication(
         settle: (decision) => {
           pendingCommandApprovals.delete(request.approvalId);
           commandConsentActions.delete(request.approvalId);
+          notify(fanout, "runtime.command.approval.resolved", {
+            approval: controlValue(request),
+            decision,
+          });
           resolveDecision({
             status: decision === "approved" ? "approved" : "denied",
             binding: prompt.bindings.decision,

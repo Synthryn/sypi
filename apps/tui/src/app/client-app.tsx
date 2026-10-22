@@ -4653,6 +4653,27 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         showApprovalForPending();
         commandApprovalViewSelected = true;
         setCommandApproval(next, "User decision required for this exact command");
+      } else if (envelope.method === "runtime.command.approval.resolved") {
+        if (
+          params["decision"] !== "approved" &&
+          params["decision"] !== "denied" &&
+          params["decision"] !== "cancelled"
+        )
+          return;
+        let settled: PrivateRuntimeCommandApproval | undefined;
+        try {
+          settled = privateRuntimeCommandApproval(params["approval"]);
+        } catch {
+          options.requestCommandResync?.("invalid-command-settlement-notification");
+          return;
+        }
+        if (!settled) return;
+        const target = { ...settled, binding: settled.bindings.decision };
+        for (let index = commandApprovalQueue.length - 1; index >= 0; index--)
+          if (sameCommandTarget(commandApprovalQueue[index] ?? null, target))
+            commandApprovalQueue.splice(index, 1);
+        if (sameCommandTarget(commandApproval, target))
+          setCommandApproval(null, "Command decision settled");
       } else if (envelope.method === "runtime.mcp.approval.pending") {
         if (!mcpApprovalView || !transportAvailable) return;
         let next: McpApproval;
@@ -4793,12 +4814,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }
       commandActiveStop = next.activeStop;
       if (next.pendingApproval) {
+        const target = {
+          ...next.pendingApproval,
+          binding: next.pendingApproval.bindings.decision,
+        };
+        // The runtime snapshot names the oldest pending command; earlier entries have settled.
+        const index = commandApprovalQueue.findIndex((entry) => sameCommandTarget(entry, target));
+        if (index !== -1) commandApprovalQueue.splice(0, index + 1);
         commandApproval = next.pendingApproval;
         commandApprovalPending = false;
         commandApprovalStatus = "Command decision state confirmed by runtime";
         commandApprovalViewSelected = true;
         showApprovalForPending();
       } else if (commandApproval) {
+        commandApprovalQueue.length = 0;
         commandApproval = null;
         commandApprovalPending = false;
         commandApprovalStatus = "No command approval is pending";

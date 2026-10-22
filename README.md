@@ -24,6 +24,10 @@ full security support.
   `tests/platform/` contains narrow synthetic OS probes. Neither is broad
   platform or security support.
 
+Command approval settlements are broadcast only to authenticated user clients.
+Observing workspaces remove the exact settled request and promote the next queued
+approval; trusted reconciliation after a lost reply does not repeat settled requests.
+
 ## Development checks
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
