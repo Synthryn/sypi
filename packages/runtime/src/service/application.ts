@@ -3008,6 +3008,17 @@ export async function startPrivateRuntimeApplication(
       return;
     }
     const commandExecutor = (() => {
+      const commandAuthorityAvailable =
+        options.commandPolicy !== undefined ||
+        admitted.grantAuthority?.grants.some(
+          (grant) =>
+            grant.profileId === admitted.admission.profileId &&
+            grant.status === "active" &&
+            grant.selector.family === "command" &&
+            (grant.scope.kind === "all-workspaces" ||
+              grant.scope.workspaceId === workspaceIdentity),
+        );
+      if (!commandAuthorityAvailable) return undefined;
       const owned = commandExecution.createTurnExecutor({
         admitted,
         journal,

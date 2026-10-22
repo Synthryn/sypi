@@ -624,6 +624,7 @@ it("trusted contributor readback identifies only included private profile instru
         id: string,
         sequenceId: string,
       ) => {
+        await confirmReadConsent(stateDirectory, workspaceDirectory, id);
         const selected = result(await rpc(client, "client.profile.select", { profileId: id }));
         const frame = object(
           parseControlFrame(new TextEncoder().encode(selected["frame"] as string)).value,

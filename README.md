@@ -453,8 +453,13 @@ instructions or their authority callback.
 ### Configure direct command execution
 
 Commands are absent and denied by default; file grants do not grant command
-authority. To expose the command tool, explicitly allow an absolute executable
-path. Each `--allow-command <absolute-executable>` grant permits that exact
+authority. The model receives the command tool only when its admitted profile
+has a configured command policy or a current persistent command grant for this
+workspace (or all workspaces). Revoking the last persistent command grant removes
+the tool on the next admission unless configured authority remains. Exposure does
+not authorize unmatched commands: they still require the four-choice consent.
+To configure legacy authority, explicitly allow an absolute executable path.
+Each `--allow-command <absolute-executable>` grant permits that exact
 executable with arguments supplied by the model, from within the selected
 workspace directory. You can repeat the flag for separately selected executables. The
 runtime does not invoke a shell and passes an empty environment; it does not

@@ -53,6 +53,7 @@ import {
   ProviderRequestContextError,
 } from "../context/request-context.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { createGrantService } from "./grants.ts";
 import * as localService from "./local-service.ts";
 import {
   startPrivateRuntimeApplication,
@@ -88,6 +89,155 @@ const progress = "Checking the selected file.";
 const finalText = "Updated the approved file.";
 const maxOutputTokens = 41;
 
+it("command exposure follows admitted configured or persistent authority and still requires consent", async () => {
+  for (const authority of ["none", "policy", "persistent"] as const) {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-exposure-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    const requests: CapturedRequest[] = [];
+    let requestCommand = false;
+    const provider = createProvider(
+      "responses",
+      async (input, init) => {
+        requests.push(captureRequest(input, init));
+        if (requestCommand) {
+          requestCommand = false;
+          const call = {
+            type: "function_call",
+            id: "unmatched-item",
+            call_id: "unmatched-command",
+            name: "command",
+            arguments: JSON.stringify({
+              executable: realpathSync(process.execPath),
+              argv: ["--version"],
+              cwd: ".",
+              why: "Check the runtime version.",
+            }),
+          };
+          return response(
+            responsesCall("command-request", 0, call) + responsesDone("command-request", [call]),
+          );
+        }
+        return response(providerEvents("responses", "final").join(""));
+      },
+      {},
+    );
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+      ...(authority === "policy" ? { commandPolicy: { grants: [] } } : {}),
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const notifications = notificationReader(client);
+    const peer = createRemoteProfilePeer(client);
+    try {
+      const opened = object(result(await rpc(client, "client.runtime.open", {})));
+      const profileId = object(opened["profile"])["id"] as string;
+      if (authority === "persistent") {
+        const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+        try {
+          const service = createGrantService({
+            store: journal.grants,
+            workspaceId: realpathSync(workspaceDirectory),
+            notify: () => {},
+          });
+          const target = { fixture: "command-authority" };
+          const displayed = await service.offers({
+            approvalId: "seed-command",
+            target,
+            execution: { profileId, runId: "seed", generation: "1", configRevision: "seed" },
+            selectors: [
+              {
+                family: "command",
+                mode: "exact",
+                executable: realpathSync(process.execPath),
+                cwd: { kind: "exact", path: "." },
+                argv: ["--help"],
+                environmentDigest: "sha256:" + "0".repeat(64),
+              },
+            ],
+          });
+          await service.decide(
+            "seed-command",
+            target,
+            {
+              decision: "always-workspace",
+              offerId: displayed.defaultOfferId,
+              expectedEpoch: displayed.epoch,
+              revision: displayed.revision,
+              highRiskConfirmed: true,
+            },
+            () => true,
+          );
+        } finally {
+          await journal.close();
+        }
+      }
+      const submit = async (id: string, exposed: boolean) => {
+        const start = requests.length;
+        let offered = false;
+        requestCommand = exposed;
+        const terminal = notifications.wait("runtime.session.terminal");
+        const submission = rpc(client, "client.session.submit", {
+          sequenceId: id,
+          payload: { text: "Check authority." },
+          selectionRevision: opened["selectionRevision"],
+        });
+        if (exposed) {
+          const approval = object(
+            (await notifications.wait("runtime.command.approval.pending")).params,
+          );
+          const target = {
+            approvalId: approval["approvalId"],
+            callId: approval["callId"],
+            execution: approval["execution"],
+            binding: object(approval["bindings"])["decision"],
+          };
+          const offers = object(
+            result(await rpc(client, "client.command.approval.offers.get", { target })),
+          );
+          offered = Array.isArray(offers["offers"]) && offers["offers"].length >= 2;
+          await rpc(client, "client.command.approval.decide", {
+            target,
+            decision: "deny",
+            offerId: offers["defaultOfferId"],
+            expectedEpoch: offers["epoch"],
+            revision: offers["revision"],
+            highRiskConfirmed: false,
+          });
+        }
+        await terminal;
+        expect(result(await submission)).toMatchObject({ status: "admitted" });
+        const tools = requests[start]?.body["tools"] as ControlObject[];
+        expect(tools.some((tool) => tool["name"] === "command")).toBe(exposed);
+        expect(offered).toBe(exposed);
+        const denied = exposed
+          ? capturedFileToolResult(requests.slice(start), "unmatched-command")
+          : undefined;
+        expect(denied).toEqual(exposed ? { status: "denied", reason: "policy" } : undefined);
+      };
+      await submit(`authority-${authority}`, authority !== "none");
+      if (authority === "persistent") {
+        const listed = await peer.listProfileGrants(profileId);
+        const grant = listed.grants.find((item) => item.selector.family === "command");
+        if (!grant) throw new Error("persistent command grant missing");
+        await peer.revokeProfileGrant(listed, grant);
+        await submit("authority-revoked", false);
+      }
+    } finally {
+      notifications.close();
+      await client.close();
+      await application.close();
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+}, 20_000);
 it("starter authority requires explicit confirmation by the authenticated user", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-starter-user-"));
   mkdirSync(join(temporary, "state"), { mode: 0o700 });
@@ -2762,6 +2912,7 @@ it("private runtime binds selected native provider and approved file continuatio
         stateDirectory,
         workspaceDirectory,
         provider,
+        commandPolicy: { grants: [] },
         grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
       });
       toolDescriptions.read = "Late bootstrap mutation must not affect an admitted request.";
