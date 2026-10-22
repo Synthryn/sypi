@@ -26,6 +26,7 @@ import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.
 import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
+import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { parseControlFrame } from "../../../../packages/protocol/src/session-contract.ts";
@@ -115,6 +116,12 @@ export interface ClientWorkspaceOptions {
         | "subscribeSavedSidebarChanges"
         | "refreshSavedSidebar"
         | "getSelectionRevision"
+        | "listPlugins"
+        | "reviewPlugin"
+        | "approvePlugin"
+        | "updatePlugin"
+        | "removePlugin"
+        | "setPluginEnabled"
       >
     >;
   readonly requestResync: (reason: string) => void;
@@ -961,6 +968,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let mcpUnavailableDialogId = "";
   let mcpUnavailableCloseId = "";
   const mcpSettingsActions = new Map<string, (input?: UIActionContext) => void>();
+  let pluginsPage: PluginsPage | undefined;
+  let unsubscribePlugins: (() => void) | undefined;
+  let pluginsIdentity = "";
+  const pluginsInvokerId = allocateNodeId();
+  const pluginsActions = new Map<string, (input?: UIActionContext) => void>();
   let admissionPreview:
     | {
         readonly instance: ReturnType<typeof createAdmissionPreview>;
@@ -1794,6 +1806,78 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
+  function closePlugins(): void {
+    unsubscribePlugins?.();
+    unsubscribePlugins = undefined;
+    pluginsPage?.dispose();
+    pluginsPage = undefined;
+    for (const [id, action] of pluginsActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    pluginsActions.clear();
+  }
+
+  function showPlugins(): void {
+    const peer = options.profilePeer;
+    if (
+      disposed ||
+      !globalSearchContext().connected ||
+      !peer.listPlugins ||
+      !peer.reviewPlugin ||
+      !peer.approvePlugin ||
+      !peer.updatePlugin ||
+      !peer.removePlugin ||
+      !peer.setPluginEnabled
+    )
+      return;
+    showSession();
+    pluginsIdentity = JSON.stringify(modelBrowserContext());
+    pluginsPage = createPluginsPage({
+      peer: {
+        listPlugins: peer.listPlugins.bind(peer),
+        reviewPlugin: peer.reviewPlugin.bind(peer),
+        approvePlugin: peer.approvePlugin.bind(peer),
+        updatePlugin: peer.updatePlugin.bind(peer),
+        removePlugin: peer.removePlugin.bind(peer),
+        setPluginEnabled: peer.setPluginEnabled.bind(peer),
+      },
+      connected: () =>
+        globalSearchContext().connected &&
+        pluginsIdentity === JSON.stringify(modelBrowserContext()),
+      onClose: () => {
+        closePlugins();
+        invalidate();
+      },
+      invokerId: pluginsInvokerId,
+    });
+    unsubscribePlugins = pluginsPage.source.subscribe(invalidate);
+    void pluginsPage.refresh();
+    invalidate();
+  }
+
+  function refreshPluginsActions(): void {
+    for (const [id, action] of pluginsActions) {
+      if (actions[id] === action) Reflect.deleteProperty(actions, id);
+    }
+    pluginsActions.clear();
+    const instance = pluginsPage;
+    if (!instance || globalSearch?.isOpen()) return;
+    for (const [commandId, childAction] of Object.entries(instance.actions)) {
+      const action = (input?: UIActionContext) => {
+        if (
+          input &&
+          instance === pluginsPage &&
+          actions[commandId] === action &&
+          retainedWorkspaceNodeIds.has(input.nodeId) &&
+          !globalSearch?.isOpen()
+        )
+          return childAction(input);
+      };
+      actions[commandId] = action;
+      pluginsActions.set(commandId, action);
+    }
+  }
+
   function renderMcpSettings(context: Parameters<AppSource<number>["render"]>[1]): UIElement {
     const rendered = mcpSettings ? (
       mcpSettings.source.render(mcpSettings.source.getSnapshot(), context)
@@ -2210,6 +2294,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         ["workspace.recorded-identities", "Recorded identities", !recordedLibrary],
         ["workspace.models", "Model destinations", configuredModelPeer() !== undefined],
         ["workspace.mcp-settings", "MCP preferences", !mcpSettingsOpen],
+        ["workspace.plugins", "Plugins", !!options.profilePeer.listPlugins && !pluginsPage],
         ["workspace.profiles", "Profiles", view !== "profiles"],
         ["workspace.approvals", "Approvals", view !== "approval" || commandApprovalViewSelected],
         ["workspace.commands", "Commands", !!options.commandPeer && view !== "approval"],
@@ -2350,6 +2435,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (view !== "session" && recordedLibrary) closeRecordedLibrary();
     if ((view !== "session" || approval || commandApproval) && modelBrowser) closeModelBrowser();
     if ((view !== "session" || approval || commandApproval) && mcpSettingsOpen) closeMcpSettings();
+    if (
+      pluginsPage &&
+      (view !== "session" ||
+        approval ||
+        commandApproval ||
+        pluginsIdentity !== JSON.stringify(modelBrowserContext()))
+    )
+      closePlugins();
     const mcpIdentity = JSON.stringify(mcpSettingsContext());
     if (mcpSettingsOpen && mcpIdentity !== mcpSettingsIdentity) {
       mcpSettingsGeneration++;
@@ -2960,6 +3053,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !savedUsage &&
         !savedUsageSelector &&
         !modelBrowser &&
+        !pluginsPage &&
         !mcpSettingsOpen;
       const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
       const currentDestination = options.nextDestinationForProfile
@@ -3007,6 +3101,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           control("search", mode === "minimal" ? "Menu" : "Search"),
           control("session", "Session", sessionViewSelected),
           control("profiles", "Profiles", view === "profiles"),
+          ...(options.profilePeer.listPlugins
+            ? [control("plugins", "Plugins", !!pluginsPage)]
+            : []),
         ];
         const priority = [
           control("approvals", "Approvals", fileApprovalViewSelected),
@@ -3303,6 +3400,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 Profiles
               </Button>
             ),
+            plugins: (
+              <Button
+                id={pluginsInvokerId}
+                label="Plugins"
+                commandId="workspace.plugins"
+                {...buttonProps(!!pluginsPage)}
+              >
+                Plugins
+              </Button>
+            ),
             approvals: (
               <Button
                 label="Approvals"
@@ -3454,6 +3561,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         rendered = resolveViewportTree(
           <Stack className="col w-full h-full" direction="column" gap={0}>
             {renderedWorkspace}
+            {pluginsPage?.source.render(pluginsPage.source.getSnapshot(), context) ?? null}
             {renderedSearch ?? null}
             {renderSavedUsageSelector(viewport.columns)}
             {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
@@ -3483,6 +3591,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       refreshAdmissionPreviewActions();
       refreshModelBrowserActions();
       refreshMcpSettingsActions();
+      refreshPluginsActions();
       refreshSavedUsageActions();
       const entryContext = globalSearchContext();
       const searchEntry = (input?: UIActionContext) => {
@@ -3519,6 +3628,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       closeAdmissionPreview();
       closeModelBrowser();
       closeMcpSettings();
+      closePlugins();
       unsubscribeGlobalSearch?.();
       globalSearch?.dispose();
       transientUsage = undefined;
@@ -3543,6 +3653,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     closeAdmissionPreview();
     closeModelBrowser();
     closeMcpSettings();
+    closePlugins();
     returnToSessionWhenSettled = false;
     view = "session";
     invalidate();
@@ -3610,6 +3721,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.recorded-identities": showRecordedLibrary,
     "workspace.models": showModelBrowser,
     "workspace.mcp-settings": showMcpSettings,
+    "workspace.plugins": showPlugins,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,

@@ -1,0 +1,407 @@
+/** @jsxImportSource sytui */
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import {
+  createAppSource,
+  createControllerSource,
+  createInputRef,
+  type SytuiControllerSource,
+  type UIActionContext,
+} from "sytui";
+import {
+  Button,
+  Dialog,
+  Input,
+  RichText,
+  ScrollArea,
+  Stack,
+  Text,
+  TextInputController,
+  createActionBinding,
+} from "sytui/ui";
+import { collectSceneNodeIds } from "@sytui/jsx";
+import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
+import type {
+  InstalledPlugins,
+  PluginInstallReview,
+} from "../../../../packages/runtime/src/service/plugin-management.ts";
+import { ARCHIVE_LIMITS } from "../../../../packages/runtime/src/plugins/installer.ts";
+import { allocateNodeId } from "../presentation/node-id.ts";
+import { disclosure } from "./impact.tsx";
+
+type Action = (context?: UIActionContext) => void | Promise<void>;
+export interface PluginsPage {
+  readonly source: SytuiControllerSource<null>;
+  readonly actions: Record<string, Action>;
+  readonly getActionOrigins: () => readonly { commandId: string; nodeId: string }[];
+  readonly refresh: () => Promise<void>;
+  readonly dispose: () => void;
+}
+
+/** Management stays on the authenticated client route; package code never enters this view. */
+export function createPluginsPage(options: {
+  readonly peer: PluginManagementPeer;
+  readonly connected: () => boolean;
+  readonly onClose: () => void;
+  readonly invokerId: string;
+}): PluginsPage {
+  const path = new TextInputController({ maxLength: 4096 });
+  const pathRef = createInputRef(path);
+  const scrollId = allocateNodeId();
+  const dialogId = allocateNodeId();
+  const ids = new Map<string, string>();
+  const id = (command: string) => {
+    let value = ids.get(command);
+    if (!value) {
+      value = allocateNodeId();
+      ids.set(command, value);
+    }
+    return value;
+  };
+  let installed: InstalledPlugins | undefined;
+  let review: PluginInstallReview | undefined;
+  let selected = 0;
+  let scope: "project" | "global" = "project";
+  let removalMode: "drain" | "cancel" = "drain";
+  let removalConfirmation = false;
+  let status = "Refresh to read installed packages";
+  let busy = false;
+  let disposed = false;
+  let epoch = 0;
+  let offset = 0;
+  let origins: readonly { commandId: string; nodeId: string }[] = [];
+  const actions: Record<string, Action> = {};
+  const available = () => !disposed && options.connected();
+  function bind(command: string, callback: Action): void {
+    actions[command] = (context) => {
+      if (
+        !context ||
+        !available() ||
+        context.commandId !== command ||
+        (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
+        !origins.some((origin) => origin.commandId === command && origin.nodeId === context.nodeId)
+      )
+        return;
+      return callback(context);
+    };
+  }
+  function button(command: string, label: string, callback: Action, disabled = busy) {
+    bind(command, callback);
+    return (
+      <Button
+        id={id(command)}
+        commandId={command}
+        label={label}
+        disabled={disabled || !available()}
+        style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+      >
+        {label}
+      </Button>
+    );
+  }
+  async function run(operation: () => Promise<void>, mutation = false): Promise<void> {
+    if (busy || !available()) return;
+    busy = true;
+    const token = ++epoch;
+    app.invalidate();
+    try {
+      await operation();
+    } catch {
+      if (!disposed && token === epoch) {
+        status = mutation
+          ? "Change outcome unknown; Refresh to reconcile"
+          : "Request failed; Refresh or review again";
+        review = undefined;
+        if (mutation) installed = undefined;
+      }
+    } finally {
+      if (!disposed && token === epoch) {
+        busy = false;
+        app.invalidate();
+      }
+    }
+  }
+  async function refresh(): Promise<void> {
+    const result = await options.peer.listPlugins();
+    if (!available()) return;
+    installed = result;
+    selected = Math.min(selected, Math.max(0, result.packages.length - 1));
+    status = "Installed packages loaded";
+  }
+  const app = createAppSource({
+    initialState: null,
+    render: (_state, context) => {
+      const columns = context?.viewport.columns ?? 80;
+      const item = installed?.packages[selected];
+      const binding = review?.binding ?? item?.binding;
+      const manifest = binding?.manifest;
+      const details =
+        binding && manifest
+          ? [
+              review?.label ?? item?.label ?? "",
+              `Package: ${manifest.identity.id}@${manifest.identity.version}`,
+              `Origin: ${manifest.identity.origin}`,
+              `Artifact digest: ${binding.sha256}`,
+              `Generation: ${installed?.generation ?? "not installed"}`,
+              `Permissions: ${manifest.permissionMode === "inherit-profile" ? "inherits profile permissions" : manifest.requestedCapabilities.join(", ") || "none"}`,
+              ...(item && !review
+                ? [
+                    `Effective enable state: ${item.enabled ? "enabled" : "disabled"}; source: ${item.source}`,
+                    `Runtime state: ${item.state}`,
+                    ...item.remaining.map((resource) => `Remaining: ${resource}`),
+                  ]
+                : []),
+            ]
+          : [];
+      const controls = (
+        <Stack direction="column" gap={0}>
+          {button("plugins.refresh", "Refresh", () => run(refresh))}
+          {pathRef.attach(
+            <Input label="Local .tgz path" controller={path} disabled={busy || !available()} />,
+          )}
+          {button(
+            "plugins.review",
+            "Review local .tgz / update",
+            () =>
+              run(async () => {
+                review = undefined;
+                const artifactPath = path.snapshot.value;
+                const hash = createHash("sha256");
+                const file = await open(
+                  artifactPath,
+                  constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+                );
+                try {
+                  const stat = await file.stat();
+                  if (!stat.isFile() || stat.size > ARCHIVE_LIMITS.archiveBytes)
+                    throw new Error("Invalid local archive");
+                  let length = 0;
+                  for await (const bytes of file.createReadStream({
+                    autoClose: false,
+                    start: 0,
+                    end: stat.size,
+                  })) {
+                    length += bytes.length;
+                    hash.update(bytes);
+                  }
+                  if (length !== stat.size) throw new Error("Archive changed during hashing");
+                } finally {
+                  await file.close();
+                }
+                if (!available()) return;
+                const result = await (
+                  item
+                    ? options.peer.updatePlugin.bind(options.peer)
+                    : options.peer.reviewPlugin.bind(options.peer)
+                )(artifactPath, `sha256:${hash.digest("hex")}`);
+                if (!available() || path.snapshot.value !== artifactPath) return;
+                review = result;
+                offset = 0;
+                status =
+                  "Review only; package not approved. Read disclosure, then explicitly approve.";
+              }),
+            busy || !path.snapshot.value.endsWith(".tgz"),
+          )}
+          {review
+            ? button("plugins.approve", "Approve reviewed installation", () =>
+                run(async () => {
+                  const captured = review;
+                  if (!captured) return;
+                  review = undefined;
+                  const result = await options.peer.approvePlugin(captured.reviewId);
+                  if (!available()) return;
+                  installed = result;
+                  status = "Installation approved; installed graph refreshed";
+                }, true),
+              )
+            : null}
+          {review
+            ? button("plugins.reject", "Discard review", () => {
+                review = undefined;
+                app.invalidate();
+              })
+            : null}
+          {!review && item ? (
+            <Stack direction="column" gap={0}>
+              {button("plugins.scope", `Edit scope: ${scope}`, () => {
+                scope = scope === "project" ? "global" : "project";
+                app.invalidate();
+              })}
+              {([true, false, null] as const).map((enabled) =>
+                button(
+                  `plugins.enabled.${enabled}`,
+                  enabled === null ? "Clear override / inherit" : enabled ? "Enable" : "Disable",
+                  () =>
+                    run(async () => {
+                      installed = await options.peer.setPluginEnabled(
+                        item.binding.manifest.identity.origin,
+                        item.binding.manifest.identity.id,
+                        scope,
+                        enabled,
+                      );
+                      if (available()) status = "Enable preference applied; permissions unchanged";
+                    }, true),
+                ),
+              )}
+              {button("plugins.remove-mode", `Removal mode: ${removalMode}`, () => {
+                removalMode = removalMode === "drain" ? "cancel" : "drain";
+                removalConfirmation = false;
+                app.invalidate();
+              })}
+              <Text
+                text={
+                  removalMode === "drain"
+                    ? "Drain: finish admitted work before removal"
+                    : "Cancel: request cancellation of admitted work; external effects are not rolled back"
+                }
+              />
+              {button(
+                "plugins.remove",
+                removalConfirmation ? `Confirm remove (${removalMode})` : "Remove package",
+                () => {
+                  if (!removalConfirmation) {
+                    removalConfirmation = true;
+                    app.invalidate();
+                    return;
+                  }
+                  return run(async () => {
+                    removalConfirmation = false;
+                    const result = await options.peer.removePlugin(
+                      item.binding.manifest.identity.origin,
+                      item.binding.manifest.identity.id,
+                      removalMode,
+                      true,
+                    );
+                    await refresh();
+                    if (available())
+                      status =
+                        result.status === "removed"
+                          ? "Package removed"
+                          : `Removal incomplete: ${result.remaining.join(", ")}`;
+                  }, true);
+                },
+              )}
+            </Stack>
+          ) : null}
+        </Stack>
+      );
+      const rendered = (
+        <Dialog
+          id={dialogId}
+          open={!disposed}
+          title="Plugins"
+          label="Plugins"
+          columns={columns}
+          invokerId={options.invokerId}
+          dismissible
+          closeId={id("plugins.close")}
+          closeCommandId="plugins.close"
+          closeLabel="Close"
+          style={{
+            layout: {
+              padding: 0,
+              gap: 0,
+              height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 2) },
+              width: { kind: "cells", value: Math.max(1, columns - 2) },
+            },
+          }}
+          partStyles={{
+            close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
+          }}
+        >
+          <Text text={status} />
+          <ScrollArea
+            id={scrollId}
+            label="Plugin details and installation review"
+            offsetRow={offset}
+            scrollCommandId="plugins.scroll"
+            bindings={[
+              createActionBinding({
+                commandId: "plugins.scroll",
+                title: "Scroll plugin details",
+                keyboardRoutes: ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].map((key) => ({
+                  keys: [key],
+                })),
+                pointerRoutes: [{ gesture: "scroll", button: null }],
+              }),
+            ]}
+            className="col grow min-h-0 w-full"
+          >
+            {!review
+              ? (installed?.packages ?? []).map((entry, index) =>
+                  button(
+                    `plugins.select.${index}`,
+                    `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
+                    () => {
+                      selected = index;
+                      removalConfirmation = false;
+                      offset = 0;
+                      app.invalidate();
+                    },
+                  ),
+                )
+              : null}
+            {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
+            {[...details, ...(review ? disclosure(review.impact) : [])].map((text) => (
+              <RichText
+                columns={Math.max(1, columns - 4)}
+                wrap
+                gap={0}
+                blocks={[{ kind: "paragraph", text }]}
+              />
+            ))}
+          </ScrollArea>
+          {controls}
+        </Dialog>
+      );
+      bind("plugins.close", () => options.onClose());
+      bind("plugins.scroll", (input) => {
+        const key = input?.key?.toLowerCase();
+        offset = Math.max(
+          0,
+          offset + (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
+        );
+        app.invalidate();
+      });
+      const nextOrigins: { commandId: string; nodeId: string }[] = [];
+      function visit(node: typeof rendered): void {
+        const bindings = node.props["bindings"];
+        if (Array.isArray(bindings))
+          for (const actionBinding of bindings) {
+            if (
+              actionBinding &&
+              typeof actionBinding === "object" &&
+              "commandId" in actionBinding &&
+              typeof actionBinding.commandId === "string"
+            )
+              for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
+                nextOrigins.push({ commandId: actionBinding.commandId, nodeId });
+          }
+        for (const child of node.children) visit(child);
+      }
+      visit(rendered);
+      origins = nextOrigins;
+      return rendered;
+    },
+  });
+  const source = createControllerSource({ source: app, controllers: { path } });
+  const unsubscribe = path.subscribe(() => {
+    review = undefined;
+    app.invalidate();
+  });
+  return {
+    source,
+    actions,
+    getActionOrigins: () => origins,
+    refresh: () => run(refresh),
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      epoch++;
+      unsubscribe();
+      source.dispose();
+      path.dispose();
+    },
+  };
+}

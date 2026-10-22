@@ -23,7 +23,7 @@ const scrollBinding = createActionBinding({
   pointerRoutes: [{ gesture: "scroll", button: null }],
 });
 
-function disclosure(preview: InstallationInspectionPreview | null): string[] {
+export function disclosure(preview: InstallationInspectionPreview | null): string[] {
   if (!preview) return [];
   if (preview.status === "rejected") return ["Inspection rejected. No installation authorized."];
   const { declared } = preview;

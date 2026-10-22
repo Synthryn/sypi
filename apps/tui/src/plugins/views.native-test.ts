@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import {
+  matchPublicAction,
+  type PublicParams,
+  type PublicView,
+  type PublicViewBinding,
+} from "../../../../packages/protocol/src/public-session-contract.ts";
+import { createPortableContributionView } from "./views.tsx";
+
+void test("portable forms and choices dispatch attachment bound actions and detach stale callbacks", async () => {
+  const view: PublicView = {
+    target: {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      operationId: "operation",
+    },
+    execution: {
+      profileId: "profile",
+      runId: "run",
+      generation: "generation",
+      configRevision: "config",
+    },
+    scope: {
+      pluginId: "plugin",
+      pluginGeneration: "generation",
+      viewId: "preferences",
+      viewRevision: "revision",
+    },
+    requiredInteractions: ["group", "text", "input", "choice", "button"],
+    fallback: { kind: "text", text: "Preferences" },
+    root: {
+      kind: "group",
+      nodeId: "root",
+      label: "Preferences",
+      children: [
+        { kind: "text", nodeId: "intro", text: "Choose preferences" },
+        { kind: "input", nodeId: "name", label: "Name", value: "Ada", maxBytes: 64 },
+        {
+          kind: "choice",
+          nodeId: "color",
+          label: "Color",
+          options: [
+            { id: "blue", label: "Blue" },
+            { id: "red", label: "Red" },
+          ],
+          selectedId: "blue",
+        },
+        { kind: "button", nodeId: "save", label: "Save" },
+      ],
+    },
+  };
+  const binding: PublicViewBinding = {
+    target: view.target,
+    execution: view.execution,
+    scope: view.scope,
+    actions: ["name", "color", "save"].map((nodeId) => ({
+      nodeId,
+      handle: { actionId: `action-${nodeId}`, actionNonce: `nonce-${nodeId}` },
+    })),
+  };
+  const sent: PublicParams<"client.view.action">[] = [];
+  const portable = createPortableContributionView({
+    delivery: { kind: "form", view, fieldNodeIds: ["name"], submitNodeId: "save" },
+    attachmentId: "attachment",
+    binding,
+    dispatch: async (request) => {
+      matchPublicAction(request, "attachment", view, binding);
+      sent.push(request);
+    },
+  });
+  let captured: UIActionContext | undefined;
+  const renderer = testRender(portable.source, {
+    viewport: { columns: 36, rows: 24 },
+    actions: new Proxy(portable.actions, {
+      get: (target, command: string) =>
+        target[command]
+          ? async (context: UIActionContext) => {
+              captured = context;
+              await target[command]?.(context);
+            }
+          : undefined,
+    }),
+  });
+  try {
+    assert.match(renderer.screen.captureText(), /Choose preferences/u);
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("textbox", { name: "Name" }))).ok,
+    );
+    assert.ok((await renderer.user.fill("Grace")).ok);
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Apply Name" })))
+        .ok,
+    );
+    await renderer.user.idle();
+    assert.deepEqual(sent[0]?.value, { kind: "input", text: "Grace" });
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Red" }))).ok,
+    );
+    await renderer.user.idle();
+    assert.deepEqual(sent[1]?.value, { kind: "choice", optionId: "red" });
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Save" }))).ok,
+    );
+    await renderer.user.idle();
+    assert.deepEqual(sent[2]?.value, { kind: "press" });
+    assert.ok(captured);
+    const stale = portable.actions[captured.commandId];
+    portable.dispose();
+    await stale?.(captured);
+    assert.equal(sent.length, 3, "Detached actions must not dispatch again");
+  } finally {
+    renderer.dispose();
+    portable.dispose();
+  }
+});
