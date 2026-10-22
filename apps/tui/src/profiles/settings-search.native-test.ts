@@ -62,254 +62,264 @@ function assertSearchInvoker(renderer: ReturnType<typeof testRender>): string {
   return opener.nodeId;
 }
 
-void test(
-  "compact settings header keeps search close models and MCP reachable",
-  { timeout: 15_000 },
-  async (context) => {
-    const profileId = "compact-header";
-    const catalog = new ProfileDraftCatalog({
-      profiles: new Map([
-        [
-          profileId,
-          {
-            status: "available" as const,
-            definition: { id: profileId, displayName: "Compact", revision: "1", sections: {} },
-          },
-        ],
-      ]),
-      schemas,
-      builtin: {
-        revision: "1",
-        sections: {
-          authReferences: {},
-          appearance: { theme: "light" },
-          permissionRequests: {},
-          pluginConfiguration: {},
-        },
-      },
-      bindings: { credential: new Set<string>(), model: new Set<string>() },
-    });
-    const base = createProfileEditorPeer(catalog, "compact-header-client");
-    base.openDraft(profileId);
-    await base.updateDraftName?.(profileId, "Draft compact");
-    const snapshotFrame = new TextEncoder().encode(
-      `${JSON.stringify({
-        kind: "snapshot",
-        version: { major: 1, minor: 0 },
-        identity: {
-          runtimeId: "header-runtime",
-          historyId: "header-history",
-          sessionId: "header-session",
-        },
-        cursor: "0",
-        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
-        recent: [],
-      })}\n`,
-    );
-    const replay = replayEventProjection(snapshotFrame, []);
-    assert.equal(replay.status, "applied");
-    if (replay.status !== "applied") throw new Error("invalid compact header fixture");
-    const effects: string[] = [];
-    const peer: ProfileEditorPeer = {
-      ...base,
-      async loadDraft(id) {
-        base.openDraft(id);
-        return base.resolveDraft(id);
-      },
-      async openWorkspace() {
-        return {
-          snapshotFrame,
-          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
-          runtime: {
-            connection: "connected",
-            profile: { id: profileId, label: "Compact" },
-            projection: replay.projection,
-            transcript: [],
-          },
-          profiles: [{ id: profileId, label: "Compact", revision: "1" }],
-          providerLabel: "Synthetic",
-        };
-      },
-      async listProviderBindings() {
-        return [
-          {
-            label: "Synthetic",
-            credentialReference: "fixture-account",
-            modelReference: "fixture-model",
-          },
-        ];
-      },
-      async selectProviderBinding() {
-        effects.push("destination");
-        throw new Error("header navigation must not change destination");
-      },
-      async listReportedModels() {
-        effects.push("reported-models");
-        throw new Error("header navigation must not request reported model identifiers");
-      },
-      async getMcpSettings(id) {
-        assert.equal(id, profileId);
-        return {
-          revision: 0,
-          servers: {
-            inert: {
-              definition: {
-                id: "inert",
-                name: "Inert",
-                enabled: false,
-                transport: { kind: "stdio", command: "/not-an-executable", argv: [] },
-              },
-              source: "global",
+for (const viewport of [
+  { columns: 40, rows: 32 },
+  { columns: 50, rows: 50 },
+]) {
+  void test(
+    `compact settings header keeps search close models and MCP reachable at ${viewport.columns}x${viewport.rows}`,
+    { timeout: 15_000 },
+    async (context) => {
+      const profileId = "compact-header";
+      const catalog = new ProfileDraftCatalog({
+        profiles: new Map([
+          [
+            profileId,
+            {
+              status: "available" as const,
+              definition: { id: profileId, displayName: "Compact", revision: "1", sections: {} },
             },
+          ],
+        ]),
+        schemas,
+        builtin: {
+          revision: "1",
+          sections: {
+            authReferences: {},
+            appearance: { theme: "light" },
+            permissionRequests: {},
+            pluginConfiguration: {},
           },
-        };
-      },
-      async setMcpSettings() {
-        effects.push("mcp-save");
-        throw new Error("header navigation must not change preferences");
-      },
-      async clearMcpSettings() {
-        effects.push("mcp-clear");
-        throw new Error("header navigation must not clear preferences");
-      },
-      saveDraft() {
-        effects.push("save");
-        throw new Error("header navigation must not publish the draft");
-      },
-      discardDraft() {
-        effects.push("discard");
-        throw new Error("header navigation must not discard the draft");
-      },
-    };
-    let closed = 0;
-    const editor = createProfileEditor({ id: profileId, label: "Compact" }, peer, () => closed++);
-    const extra: Record<string, (input?: UIActionContext) => void | Promise<void>> = {
-      "profile.close.request": () => editor.requestClose(),
-      "profile.close.cancel": () => editor.cancelClose(),
-    };
-    const actions = new Proxy(extra, {
-      get: (target, key: string | symbol) =>
-        typeof key === "string" ? (target[key] ?? editor.actions[key]) : Reflect.get(target, key),
-      ownKeys: (target) => [...new Set([...Object.keys(target), ...Object.keys(editor.actions)])],
-      getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
-    });
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 40, rows: 32 },
-      actions,
-    });
-    context.after(() => {
-      assert.ok(renderer.dispose().ok);
-      editor.dispose();
-    });
-    async function idle() {
-      await editor.source.whenIdle();
-      assert.ok((await renderer.user.idle()).ok);
-    }
-    async function click(name: string) {
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        },
+        bindings: { credential: new Set<string>(), model: new Set<string>() },
+      });
+      const base = createProfileEditorPeer(catalog, "compact-header-client");
+      base.openDraft(profileId);
+      await base.updateDraftName?.(profileId, "Draft compact");
+      const snapshotFrame = new TextEncoder().encode(
+        `${JSON.stringify({
+          kind: "snapshot",
+          version: { major: 1, minor: 0 },
+          identity: {
+            runtimeId: "header-runtime",
+            historyId: "header-history",
+            sessionId: "header-session",
+          },
+          cursor: "0",
+          state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+          recent: [],
+        })}\n`,
       );
-      await idle();
-    }
-    async function press(name: string) {
-      const target = renderer.screen.getByRole("button", { name });
-      const focusCount = renderer.output.interaction.focusOrder.length;
-      for (
-        let index = 0;
-        index < focusCount && renderer.screen.queryFocused() !== target.nodeId;
-        index++
-      ) {
-        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+      const replay = replayEventProjection(snapshotFrame, []);
+      assert.equal(replay.status, "applied");
+      if (replay.status !== "applied") throw new Error("invalid compact header fixture");
+      const effects: string[] = [];
+      const peer: ProfileEditorPeer = {
+        ...base,
+        async loadDraft(id) {
+          base.openDraft(id);
+          return base.resolveDraft(id);
+        },
+        async openWorkspace() {
+          return {
+            snapshotFrame,
+            savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
+            runtime: {
+              connection: "connected",
+              profile: { id: profileId, label: "Compact" },
+              projection: replay.projection,
+              transcript: [],
+            },
+            profiles: [{ id: profileId, label: "Compact", revision: "1" }],
+            providerLabel: "Synthetic",
+          };
+        },
+        async listProviderBindings() {
+          return [
+            {
+              label: "Synthetic",
+              credentialReference: "fixture-account",
+              modelReference: "fixture-model",
+            },
+          ];
+        },
+        async selectProviderBinding() {
+          effects.push("destination");
+          throw new Error("header navigation must not change destination");
+        },
+        async listReportedModels() {
+          effects.push("reported-models");
+          throw new Error("header navigation must not request reported model identifiers");
+        },
+        async getMcpSettings(id) {
+          assert.equal(id, profileId);
+          return {
+            revision: 0,
+            servers: {
+              inert: {
+                definition: {
+                  id: "inert",
+                  name: "Inert",
+                  enabled: false,
+                  transport: { kind: "stdio", command: "/not-an-executable", argv: [] },
+                },
+                source: "global",
+              },
+            },
+          };
+        },
+        async setMcpSettings() {
+          effects.push("mcp-save");
+          throw new Error("header navigation must not change preferences");
+        },
+        async clearMcpSettings() {
+          effects.push("mcp-clear");
+          throw new Error("header navigation must not clear preferences");
+        },
+        saveDraft() {
+          effects.push("save");
+          throw new Error("header navigation must not publish the draft");
+        },
+        discardDraft() {
+          effects.push("discard");
+          throw new Error("header navigation must not discard the draft");
+        },
+      };
+      let closed = 0;
+      const editor = createProfileEditor({ id: profileId, label: "Compact" }, peer, () => closed++);
+      const extra: Record<string, (input?: UIActionContext) => void | Promise<void>> = {
+        "profile.close.request": () => editor.requestClose(),
+        "profile.close.cancel": () => editor.cancelClose(),
+      };
+      const actions = new Proxy(extra, {
+        get: (target, key: string | symbol) =>
+          typeof key === "string" ? (target[key] ?? editor.actions[key]) : Reflect.get(target, key),
+        ownKeys: (target) => [...new Set([...Object.keys(target), ...Object.keys(editor.actions)])],
+        getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+      });
+      const renderer = testRender(editor.source, {
+        viewport,
+        actions,
+      });
+      context.after(() => {
+        assert.ok(renderer.dispose().ok);
+        editor.dispose();
+      });
+      async function idle() {
+        await editor.source.whenIdle();
+        assert.ok((await renderer.user.idle()).ok);
+      }
+      async function click(name: string) {
+        assert.ok(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        );
         await idle();
       }
-      assert.equal(renderer.screen.queryFocused(), target.nodeId);
-      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
-      await idle();
-    }
-    function assertHeader() {
-      assertSearchInvoker(renderer);
-      for (const name of [
-        "Preview composed instructions",
-        "Search profile settings",
-        "Close editor",
-        "Models",
-        "MCP preferences",
-      ]) {
-        const nodeId = renderer.screen.getByRole("button", { name }).nodeId;
-        const target = renderer.output.interaction.targets.find(
-          (entry) => entry.nodeId.toString() === nodeId,
-        );
-        assert.ok(target?.visible && target.focusable && !target.disabled, name);
-        assert.ok(
-          renderer.output.interaction.focusOrder.some((id) => id.toString() === nodeId),
-          name,
-        );
-        const placement = renderer.native.geometry?.placements.find(
-          (entry) => entry.node === nodeId,
-        );
-        assert.ok(placement?.visible && placement.clippedRect, name);
-        assert.ok(placement.clippedRect.width > 0 && placement.clippedRect.height > 0, name);
-        assert.equal(placement.clippedRect.width, placement.rect.width, name);
-        assert.equal(placement.clippedRect.height, placement.rect.height, name);
-        assert.ok(
-          placement.rect.column >= 0 && placement.rect.column + placement.rect.width <= 40,
-          name,
-        );
-        assert.ok(
-          placement.rect.row >= 0 && placement.rect.row + placement.rect.height <= 32,
-          name,
-        );
+      async function press(name: string) {
+        const target = renderer.screen.getByRole("button", { name });
+        const focusCount = renderer.output.interaction.focusOrder.length;
+        for (
+          let index = 0;
+          index < focusCount && renderer.screen.queryFocused() !== target.nodeId;
+          index++
+        ) {
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          await idle();
+        }
+        assert.equal(renderer.screen.queryFocused(), target.nodeId);
+        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+        await idle();
       }
-    }
-    await idle();
-    const draftBefore = plainJson(peer.resolveDraft(profileId));
-    const savedBefore = plainJson(catalog.resolve("compact-saved-observer", profileId));
-    assertHeader();
-    const searchBounds = renderer.screen.getByRole("button", {
-      name: "Search profile settings",
-    }).node?.bounds;
-    const mcpBounds = renderer.screen.getByRole("button", { name: "MCP preferences" }).node?.bounds;
-    assert.ok(searchBounds && mcpBounds);
-    assert.ok(
-      mcpBounds.row > searchBounds.row,
-      "compact settings navigation occupies a second row",
-    );
-    context.diagnostic(JSON.stringify({ searchBounds, mcpBounds }));
-    await press("Search profile settings");
-    assertSearchInvoker(renderer);
-    assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
-    await idle();
-    assertHeader();
-    assert.equal(renderer.screen.queryFocused(), assertSearchInvoker(renderer));
-    await click("Models");
-    assert.ok(renderer.screen.queryByRole("dialog", { name: "Model destinations" }));
-    await click("Refresh configured destinations");
-    assert.ok(
-      renderer.screen.getByRole("listitem", { name: /fixture-account \/ fixture-model/u }).nodeId,
-    );
-    await click("Back to settings");
-    assertHeader();
-    for (const open of [click, press]) {
-      await open("MCP preferences");
-      assert.ok(renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
-      await click("Refresh");
+      function assertHeader() {
+        assertSearchInvoker(renderer);
+        for (const name of [
+          "Preview composed instructions",
+          "Search profile settings",
+          "Close editor",
+          "Models",
+          "MCP preferences",
+        ]) {
+          const nodeId = renderer.screen.getByRole("button", { name }).nodeId;
+          const target = renderer.output.interaction.targets.find(
+            (entry) => entry.nodeId.toString() === nodeId,
+          );
+          assert.ok(target?.visible && target.focusable && !target.disabled, name);
+          assert.ok(
+            renderer.output.interaction.focusOrder.some((id) => id.toString() === nodeId),
+            name,
+          );
+          const placement = renderer.native.geometry?.placements.find(
+            (entry) => entry.node === nodeId,
+          );
+          assert.ok(placement?.visible && placement.clippedRect, name);
+          assert.ok(placement.clippedRect.width > 0 && placement.clippedRect.height > 0, name);
+          assert.equal(placement.clippedRect.width, placement.rect.width, name);
+          assert.equal(placement.clippedRect.height, placement.rect.height, name);
+          assert.ok(
+            placement.rect.column >= 0 &&
+              placement.rect.column + placement.rect.width <= viewport.columns,
+            name,
+          );
+          assert.ok(
+            placement.rect.row >= 0 && placement.rect.row + placement.rect.height <= viewport.rows,
+            name,
+          );
+        }
+      }
+      await idle();
+      const draftBefore = plainJson(peer.resolveDraft(profileId));
+      const savedBefore = plainJson(catalog.resolve("compact-saved-observer", profileId));
+      assertHeader();
+      const searchBounds = renderer.screen.getByRole("button", {
+        name: "Search profile settings",
+      }).node?.bounds;
+      const mcpBounds = renderer.screen.getByRole("button", { name: "MCP preferences" }).node
+        ?.bounds;
+      assert.ok(searchBounds && mcpBounds);
       assert.ok(
-        renderer.screen.getByRole("listitem", { name: /inert: disabled · global/u }).nodeId,
+        mcpBounds.row > searchBounds.row,
+        "compact settings navigation occupies a second row",
+      );
+      context.diagnostic(JSON.stringify({ searchBounds, mcpBounds }));
+      await press("Search profile settings");
+      assertSearchInvoker(renderer);
+      assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+      await idle();
+      assertHeader();
+      assert.equal(renderer.screen.queryFocused(), assertSearchInvoker(renderer));
+      await click("Models");
+      assert.ok(renderer.screen.queryByRole("dialog", { name: "Model destinations" }));
+      await click("Refresh configured destinations");
+      assert.ok(
+        renderer.screen.getByRole("listitem", { name: /fixture-account \/ fixture-model/u }).nodeId,
       );
       await click("Back to settings");
       assertHeader();
-    }
-    await click("Close editor");
-    assert.ok(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }));
-    await click("Cancel");
-    assertHeader();
-    assert.equal(closed, 0);
-    assert.deepEqual(effects, []);
-    assert.equal(peer.getDraftName?.(profileId), "Draft compact");
-    assert.deepEqual(plainJson(peer.resolveDraft(profileId)), draftBefore);
-    assert.deepEqual(plainJson(catalog.resolve("compact-saved-observer", profileId)), savedBefore);
-  },
-);
+      for (const open of [click, press]) {
+        await open("MCP preferences");
+        assert.ok(renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
+        await click("Refresh");
+        assert.ok(
+          renderer.screen.getByRole("listitem", { name: /inert: disabled · global/u }).nodeId,
+        );
+        await click("Back to settings");
+        assertHeader();
+      }
+      await click("Close editor");
+      assert.ok(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }));
+      await click("Cancel");
+      assertHeader();
+      assert.equal(closed, 0);
+      assert.deepEqual(effects, []);
+      assert.equal(peer.getDraftName?.(profileId), "Draft compact");
+      assert.deepEqual(plainJson(peer.resolveDraft(profileId)), draftBefore);
+      assert.deepEqual(
+        plainJson(catalog.resolve("compact-saved-observer", profileId)),
+        savedBefore,
+      );
+    },
+  );
+}
 
 void test(
   "settings search preserves pending appearance input and current task controls",

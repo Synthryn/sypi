@@ -983,6 +983,7 @@ export function createProfileEditor(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
+      const compactHeader = columns <= 60;
       const dense = compact || rows < 64;
       const compactAppearanceEditor = compact && optionalAppearanceOpen;
       const showAllSettings = !compact && compactSection !== "instructions";
@@ -1630,8 +1631,8 @@ export function createProfileEditor(
       const header = (
         <Stack
           className="bg-raised"
-          direction={columns <= 60 ? "column" : "row"}
-          gap={columns <= 60 ? 0 : 1}
+          direction={compactHeader ? "column" : "row"}
+          gap={compactHeader ? 0 : 1}
           style={{
             layout: { width: { kind: "fraction", weight: 1 } },
             ...(palette
@@ -1692,7 +1693,7 @@ export function createProfileEditor(
             >
               Search
             </Button>
-            {!compact ? (
+            {!compactHeader ? (
               <>
                 <Text
                   className="fg-accent bold"
