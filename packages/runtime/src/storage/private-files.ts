@@ -164,7 +164,13 @@ function existingPrivateTarget(path: string): void {
   }
 }
 
-export function writePrivateJsonAtomic(path: string, value: unknown, maxBytes: number): void {
+/** onPublished runs at rename, before cleanup that may still fail. */
+export function writePrivateJsonAtomic(
+  path: string,
+  value: unknown,
+  maxBytes: number,
+  onPublished?: () => void,
+): void {
   privateDirectory(dirname(path));
   const serialized = JSON.stringify(value);
   if (serialized === undefined) throw new TypeError("private state must be JSON-compatible");
@@ -187,6 +193,7 @@ export function writePrivateJsonAtomic(path: string, value: unknown, maxBytes: n
     existingPrivateTarget(path);
     // Atomic rename publishes complete JSON; power-loss durability is not promised.
     renameSync(temporary, path);
+    onPublished?.();
   } catch (error) {
     operationFailed = true;
     operationError = error;

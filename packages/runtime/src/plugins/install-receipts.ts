@@ -128,8 +128,7 @@ export class InstallReceiptStore {
     return withPrivateFileLock(this.path, () => {
       const state = this.read();
       const result = action(state);
-      writePrivateJsonAtomic(this.path, state, LIMIT);
-      published?.(result);
+      writePrivateJsonAtomic(this.path, state, LIMIT, () => published?.(result));
       return result;
     });
   }
@@ -159,7 +158,7 @@ export class InstallReceiptStore {
     });
     return id;
   }
-  /** Record publication before lock cleanup; cleanup failure cannot authorize a state rollback. */
+  /** Record publication at rename; cleanup failure cannot authorize a state rollback. */
   commit(id: string, published?: (graph: GraphRevision) => void): GraphRevision {
     return this.update((state) => {
       const transaction = state.transactions.find((item) => item.id === id);

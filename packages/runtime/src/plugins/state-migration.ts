@@ -118,7 +118,7 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
     !input.previous.concurrentGenerationWrites || !input.next.concurrentGenerationWrites;
   const release =
     transaction || incompatible
-      ? await input.registry.quiesceWriters(input.generation, path, input.waitMs)
+      ? await input.registry.quiesceWriters(input.generation, path, input.waitMs, !transaction)
       : () => {};
   let retained = false;
   let published = false;
@@ -127,8 +127,9 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
     const old = readPrivateJson(path, input.maxBytes) as PluginHostJson | undefined;
     const next = input.transform(old);
     if (!transaction) {
-      writePrivateJsonAtomic(path, next, input.maxBytes);
-      published = true;
+      writePrivateJsonAtomic(path, next, input.maxBytes, () => {
+        published = true;
+      });
       return;
     }
     const staged = `${path}.migration-${randomUUID()}`;

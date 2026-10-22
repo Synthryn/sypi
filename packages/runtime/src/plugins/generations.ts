@@ -148,11 +148,14 @@ export class PluginGenerationRegistry {
     return { generation, status: "retired" };
   }
 
-  /** Fence a store temporarily; successful incompatible publication excludes retained old writers. */
+  /** Fence a store; incompatible publication excludes old writers. Standalone callers hold
+   * generation admission through release; activation instead publishes inside registry.commit.
+   */
   async quiesceWriters(
     generation: string,
     stateIdentity: string,
     waitMs = 1000,
+    blockAdmissionsUntilRelease = false,
   ): Promise<(published?: boolean) => void> {
     if (this.entry(generation).retired) throw new Error("generation writers unavailable");
     if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("invalid writer wait");
@@ -162,7 +165,11 @@ export class PluginGenerationRegistry {
     this.migrating++;
     const entries = [...this.entries.entries()].filter(([, entry]) => !entry.retired);
     const retained = entries.map(([id]) => this.acquire(id, "resource", "state migration"));
+    let released = false;
     const release = (published = false) => {
+      if (released) return;
+      released = true;
+      if (blockAdmissionsUntilRelease) this.migrating--;
       if (published) for (const [, entry] of entries) entry.incompatibleStores.add(stateIdentity);
       this.fences.delete(stateIdentity);
       for (const lease of retained) lease.release();
@@ -209,7 +216,7 @@ export class PluginGenerationRegistry {
     } finally {
       clearTimeout(timer);
       if (notify) for (const [, entry] of entries) entry.writerWaiters.delete(notify);
-      this.migrating--;
+      if (!blockAdmissionsUntilRelease) this.migrating--;
     }
   }
 

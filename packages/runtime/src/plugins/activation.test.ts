@@ -404,9 +404,14 @@ it.each(["readiness", "binding", "receipt"] as const)(
   },
 );
 
-it.each([true, false])(
-  "preserves published migrated state after lock cleanup failure with live registry %s",
-  async (live) => {
+it.each([
+  [true, "lock"],
+  [false, "lock"],
+  [true, "temporary"],
+  [false, "temporary"],
+] as const)(
+  "preserves published migrated state with live registry %s after %s cleanup failure",
+  async (live, cleanup) => {
     const f = fixture();
     const registry = new PluginGenerationRegistry();
     const selection = live ? { generations: { registry, bindings: () => [] } } : {};
@@ -436,17 +441,21 @@ it.each([true, false])(
               transform: (old) => ({ newFormat: old ?? null }),
             });
             unlink.mockImplementation((file) => {
-              if (String(file).endsWith(".json.lock")) {
+              if (
+                cleanup === "lock"
+                  ? String(file).endsWith(".json.lock")
+                  : String(file).includes(".json.tmp-")
+              ) {
                 // Only receipt commit runs after readiness; prepare/approval already finished.
                 injected = true;
                 revisionAtCleanup = f.store.currentGraphRevisionForAdmission().revision;
-                throw new Error("receipt lock cleanup failed");
+                throw new Error("receipt cleanup failed");
               }
               realUnlink(file);
             });
           },
         }),
-      ).rejects.toThrow("receipt lock cleanup failed");
+      ).rejects.toThrow("receipt cleanup failed");
       unlink.mockImplementation(realUnlink);
       expect(injected).toBe(true);
       const published = f.store.currentGraphRevisionForAdmission();

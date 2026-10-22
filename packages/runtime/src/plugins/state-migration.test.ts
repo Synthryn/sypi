@@ -1,10 +1,20 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import type * as NodeFs from "node:fs";
+import { mkdtempSync, realpathSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
 import { migratePluginState, withStateMigrationPublication } from "./state-migration.ts";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof NodeFs>();
+  return {
+    ...fs,
+    renameSync: vi.fn<typeof NodeFs.renameSync>(fs.renameSync),
+    unlinkSync: vi.fn<typeof NodeFs.unlinkSync>(fs.unlinkSync),
+  };
+});
 
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-migration-")));
@@ -276,6 +286,103 @@ it("restores existing and absent stores together when receipt publication fails"
     expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial"] } });
     expect(readPrivateJson(absent, 4096)).toEqual({ migrated: null });
     expect(f.registry.drainStatus("one").drained).toBe(true);
+  } finally {
+    f.cleanup();
+  }
+});
+
+it.each(["before rename", "after rename"] as const)(
+  "keeps writer authority consistent when standalone publication fails %s",
+  async (boundary) => {
+    const f = fixture();
+    const fs = await vi.importActual<typeof NodeFs>("node:fs");
+    let injected = false;
+    try {
+      if (boundary === "before rename")
+        vi.mocked(renameSync).mockImplementation((source, target) => {
+          if (String(source).startsWith(`${f.path}.tmp-`)) {
+            injected = true;
+            throw new Error("before rename");
+          }
+          fs.renameSync(source, target);
+        });
+      else
+        vi.mocked(unlinkSync).mockImplementation((file) => {
+          if (String(file).startsWith(`${f.path}.tmp-`)) {
+            injected = true;
+            throw new Error("after rename");
+          }
+          fs.unlinkSync(file);
+        });
+      await expect(
+        migratePluginState({
+          registry: f.registry,
+          generation: "one",
+          path: f.path,
+          maxBytes: 4096,
+          previous: { schema: 1, concurrentGenerationWrites: false },
+          next: { schema: 2, concurrentGenerationWrites: false },
+          transform: (old) => ({ migrated: old ?? null }),
+        }),
+      ).rejects.toThrow(boundary);
+      expect(injected).toBe(true);
+      expect(readPrivateJson(f.path, 4096)).toEqual(
+        boundary === "after rename"
+          ? { migrated: { writes: ["initial"] } }
+          : { writes: ["initial"] },
+      );
+      let writerFailure: unknown;
+      try {
+        f.registry.acquire("one", "state-writer", "predecessor", f.path).release();
+      } catch (error) {
+        writerFailure = error;
+      }
+      expect(writerFailure).toEqual(
+        boundary === "after rename"
+          ? new Error("generation incompatible with migrated state")
+          : undefined,
+      );
+      vi.mocked(renameSync).mockImplementation(fs.renameSync);
+      vi.mocked(unlinkSync).mockImplementation(fs.unlinkSync);
+      const successor = { revision: "successor", packages: [] };
+      f.registry.commit(successor, [], () => successor);
+      const writer = f.registry.acquire(successor.revision, "state-writer", "permitted", f.path);
+      writePrivateJsonAtomic(f.path, { permitted: true }, 4096);
+      writer.release();
+      expect(readPrivateJson(f.path, 4096)).toEqual({ permitted: true });
+    } finally {
+      vi.mocked(renameSync).mockImplementation(fs.renameSync);
+      vi.mocked(unlinkSync).mockImplementation(fs.unlinkSync);
+      f.cleanup();
+    }
+  },
+);
+
+it("blocks generation admission until standalone migration publication completes", async () => {
+  const f = fixture();
+  try {
+    const migration = migratePluginState({
+      registry: f.registry,
+      generation: "one",
+      path: f.path,
+      maxBytes: 4096,
+      previous: { schema: 1, concurrentGenerationWrites: false },
+      next: { schema: 2, concurrentGenerationWrites: false },
+      transform: (old) => ({ migrated: old ?? null }),
+    });
+    const predecessor = { revision: "two", packages: [] };
+    expect(() => f.registry.commit(predecessor, [], () => predecessor)).toThrow(
+      "migration in progress",
+    );
+    await migration;
+    expect(() => f.registry.acquire("one", "state-writer", "old", f.path)).toThrow("incompatible");
+    const successor = { revision: "three", packages: [] };
+    f.registry.commit(successor, [], () => successor);
+    const writer = f.registry.acquire("three", "state-writer", "new", f.path);
+    expect(readPrivateJson(f.path, 4096)).toEqual({ migrated: { writes: ["initial"] } });
+    writePrivateJsonAtomic(f.path, { newFormat: true }, 4096);
+    writer.release();
+    expect(readPrivateJson(f.path, 4096)).toEqual({ newFormat: true });
   } finally {
     f.cleanup();
   }

@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
@@ -33,6 +33,25 @@ function createPrivateDirectory(): { root: string; path: string } {
     path: openPrivateSubdirectory(stateDirectory, workspaceDirectory, "memory"),
   };
 }
+
+it("signals publication only after the complete private JSON is visible", () => {
+  const { root, path } = createPrivateDirectory();
+  const file = join(path, "published.json");
+  const published = vi.fn<() => void>(() => {
+    expect(readPrivateJson(file, 1024)).toEqual({ selected: true });
+  });
+  try {
+    expect(() => writePrivateJsonAtomic(file, { selected: true }, 1, published)).toThrow(
+      RangeError,
+    );
+    expect(published).not.toHaveBeenCalled();
+    expect(readPrivateJson(file, 1024)).toBeUndefined();
+    writePrivateJsonAtomic(file, { selected: true }, 1024, published);
+    expect(published).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it("SyPi private UTF8 preserves raw bytes and legacy JSON acceptance", () => {
   const { root, path } = createPrivateDirectory();
