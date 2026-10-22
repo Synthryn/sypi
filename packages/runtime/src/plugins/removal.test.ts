@@ -249,6 +249,7 @@ it("remove fences late callback before cleanup and preserves completed history",
       { status: "removed", remaining: [] },
     );
     expect(existsSync(f.installedDirectory)).toBe(false);
+    expect(host.removalStatus().failure).toBeUndefined();
     expect(() =>
       f.generations.acquire(f.instance.generation, "queued-work", "stale draft"),
     ).toThrow("generation retired");

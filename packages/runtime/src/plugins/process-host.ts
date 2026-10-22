@@ -123,6 +123,7 @@ export class ProcessPluginHost {
   private stopping: Promise<OwnedCommandResult> | undefined;
   private failed = false;
   private fenced = false;
+  private shutdownSent = false;
   private failure: string | undefined;
   private readonly callbackGuard = new PluginCallbackGuard();
   private unlisten: (() => void) | undefined;
@@ -742,7 +743,8 @@ export class ProcessPluginHost {
     if (this.failed) return;
     this.unlisten?.();
     this.failed = true;
-    this.failure = error instanceof Error ? error.message : String(error);
+    if (!this.shutdownSent || !(error instanceof Error) || error.message !== "plugin exited")
+      this.failure = error instanceof Error ? error.message : String(error);
     this.readyGate.reject(error);
     this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
     for (const callback of this.callbacks.values()) callback.reject(error);
@@ -803,6 +805,7 @@ export class ProcessPluginHost {
       for (const key of this.occurrences.keys()) this.closeOccurrence(key);
       const request = this.model.shutdown(reason, Math.floor(performance.now()));
       this.send(request);
+      this.shutdownSent = true;
       const timeout = deferred<void>();
       const timer = setTimeout(() => timeout.resolve(), 500);
       await Promise.race([this.session.exited, timeout.promise]);
