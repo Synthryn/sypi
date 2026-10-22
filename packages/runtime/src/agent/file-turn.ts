@@ -1,3 +1,4 @@
+import { compactProviderRequest } from "../context/compaction.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -619,6 +620,45 @@ async function executeTurn(
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";
       contributors = withToolContributors(context.contributors, "responses", toolDefinitions);
+      body = await compactProviderRequest({
+        journal,
+        admitted,
+        context,
+        provider: nativeProvider,
+        model: selection.model,
+        body,
+        ...(signal === undefined ? {} : { signal }),
+        summarize: async (summaryBody, effectId) => {
+          const summary = await requestRound({
+            journal,
+            scope,
+            admitted,
+            requestId: effectId,
+            selection,
+            body: summaryBody,
+            intent: buildProviderRequestIntent({
+              provider: nativeProvider,
+              phase: "loop-round",
+              accountId: selection.accountId,
+              model: selection.model,
+              body: summaryBody,
+              ...(selection.azureResourceHost === undefined
+                ? {}
+                : { azureResourceHost: selection.azureResourceHost }),
+            }),
+            contributors: [],
+            advertisedMcpTools: [],
+            ...(recordUsage === undefined ? {} : { recordUsage }),
+            ...(fetcher === undefined ? {} : { fetcher }),
+            ...(signal === undefined ? {} : { signal }),
+          });
+          return {
+            text: summary.status === "response" ? summary.response.text : "",
+            completed: summary.status === "response" && summary.response.status === "completed",
+          };
+        },
+        apiKey: selection.apiKey,
+      });
       intent = buildProviderRequestIntent({
         provider: nativeProvider,
         phase,
@@ -929,7 +969,9 @@ async function requestRound(input: {
             ? 1
             : input.requestId === CONTINUATION_REQUEST_ID
               ? 2
-              : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+              : input.requestId.startsWith("context-summary:")
+                ? 1
+                : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
           response,
         ),
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),

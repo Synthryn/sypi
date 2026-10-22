@@ -1,3 +1,4 @@
+import { compactProviderRequest } from "../context/compaction.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -507,6 +508,50 @@ async function executeGenerateContentFileLoop(
         "generate-content",
         toolDefinitions,
       );
+      body = await compactProviderRequest({
+        journal,
+        admitted,
+        context,
+        provider: "generate-content",
+        model: selection.model,
+        body,
+        ...(signal === undefined ? {} : { signal }),
+        summarize: async (summaryBody, effectId) => {
+          const summary = await requestRound({
+            journal,
+            scope,
+            admitted,
+            requestId: effectId,
+            selection,
+            body: summaryBody,
+            intent: buildProviderRequestIntent({
+              provider: "generate-content",
+              phase: "loop-round",
+              accountId: selection.accountId,
+              model: selection.model,
+              body: summaryBody,
+            }),
+            contributors: [],
+            advertisedMcpTools: [],
+            ...(recordUsage === undefined ? {} : { recordUsage }),
+            ...(fetcher === undefined ? {} : { fetcher }),
+            ...(signal === undefined ? {} : { signal }),
+          });
+          const candidate =
+            summary.status === "response" && summary.response.candidates.length === 1
+              ? summary.response.candidates[0]
+              : undefined;
+          return {
+            text: candidate?.text ?? "",
+            completed:
+              summary.status === "response" &&
+              summary.response.status === "completed" &&
+              candidate?.index === 0 &&
+              candidate.functionCalls.length === 0,
+          };
+        },
+        apiKey: selection.apiKey,
+      });
       intent = buildProviderRequestIntent({
         provider: "generate-content",
         phase: "loop-round",
@@ -867,7 +912,9 @@ async function requestRound(input: {
       call: () =>
         reportedUsage(
           "generate-content",
-          Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          input.requestId.startsWith("context-summary:")
+            ? 1
+            : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
           response,
         ),
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),

@@ -1,3 +1,4 @@
+import { compactProviderRequest } from "../context/compaction.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -478,6 +479,42 @@ async function executeFileLoop(
         "bedrock-converse",
         toolDefinitions,
       );
+      body = await compactProviderRequest({
+        journal,
+        admitted,
+        context,
+        provider: "bedrock-converse",
+        model: selection.model,
+        body,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+        summarize: async (summaryBody, effectId) => {
+          const summary = await requestRound({
+            journal,
+            scope,
+            admitted,
+            requestId: effectId,
+            selection,
+            body: summaryBody,
+            intent: buildProviderRequestIntent({
+              provider: "bedrock-converse",
+              phase: "loop-round",
+              accountId: selection.accountId,
+              model: selection.model,
+              body: summaryBody,
+            }),
+            contributors: [],
+            advertisedMcpTools: [],
+            ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+            ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+          });
+          return {
+            text: summary.status === "response" ? summary.response.text : "",
+            completed: summary.status === "response" && summary.response.status === "completed",
+          };
+        },
+        apiKey: selection.apiKey,
+      });
       intent = buildProviderRequestIntent({
         provider: "bedrock-converse",
         phase: "loop-round",
@@ -782,7 +819,9 @@ async function requestRound(input: {
       call: () =>
         reportedUsage(
           "bedrock-converse",
-          Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
+          input.requestId.startsWith("context-summary:")
+            ? 1
+            : Number(input.requestId.slice(LOOP_REQUEST_PREFIX.length, -2)),
           response,
         ),
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),

@@ -1,0 +1,131 @@
+import type { ContextReadback, CompactionOffer } from "../../runtime/src/context/compaction.ts";
+import {
+  assessContextCapacity,
+  modelContextLimits,
+  type ContextCapacity,
+} from "../../runtime/src/context/capacity.ts";
+import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
+
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(text);
+}
+function capacity(value: unknown): ContextCapacity {
+  if (!object(value) || !object(value["input"])) throw new Error("invalid Context capacity");
+  const observation = value["input"];
+  if (
+    !["known", "estimated", "unknown"].includes(String(observation["status"])) ||
+    !text(observation["source"]) ||
+    typeof value["outputReserve"] !== "number"
+  )
+    throw new Error("invalid Context capacity");
+  const parsed = assessContextCapacity({
+    observation: observation as unknown as ContextCapacity["input"],
+    limits: modelContextLimits(value["limits"]),
+    outputReserve: value["outputReserve"],
+    warningThreshold: 100,
+  });
+  if (
+    value["inputAllowance"] !== parsed.inputAllowance ||
+    value["ratio"] !== parsed.ratio ||
+    !["none", "warning", "estimated-overflow", "known-overflow"].includes(
+      String(value["trigger"]),
+    ) ||
+    (parsed.trigger.endsWith("overflow") && parsed.trigger !== value["trigger"]) ||
+    (!parsed.trigger.endsWith("overflow") && String(value["trigger"]).endsWith("overflow"))
+  )
+    throw new Error("invalid Context capacity");
+  return { ...parsed, trigger: value["trigger"] as ContextCapacity["trigger"] };
+}
+function offer(value: unknown): CompactionOffer | null {
+  if (value === null) return null;
+  if (
+    !object(value) ||
+    !object(value["plan"]) ||
+    !strings(value["retainedRecordIds"]) ||
+    !strings(value["removedRecordIds"]) ||
+    !text(value["disclosure"])
+  )
+    throw new Error("invalid Context offer");
+  const plan = value["plan"];
+  const scope = plan["scope"];
+  if (
+    !object(scope) ||
+    !object(scope["identity"]) ||
+    !["runtimeId", "historyId", "sessionId"].every((key) =>
+      text((scope["identity"] as Record<string, unknown>)[key]),
+    ) ||
+    !["clientId", "submissionId", "profileId"].every((key) => text(scope[key])) ||
+    ![
+      "id",
+      "requestId",
+      "sourceSequence",
+      "providerId",
+      "accountBindingId",
+      "model",
+      "configRevision",
+      "promptDigest",
+    ].every((key) => text(plan[key])) ||
+    (plan["parentId"] !== null && !text(plan["parentId"])) ||
+    !["summary", "truncate"].includes(String(plan["method"])) ||
+    !["next-request", "next-run"].includes(String(plan["boundary"])) ||
+    !["sourceSequences", "retainedSequences", "originalReferences"].every((key) =>
+      strings(plan[key]),
+    )
+  )
+    throw new Error("invalid Context plan");
+  return { ...(value as unknown as CompactionOffer), capacity: capacity(value["capacity"]) };
+}
+export function parseContextReadback(value: unknown): ContextReadback | null {
+  if (value === null) return null;
+  if (
+    !object(value) ||
+    !["profileId", "runId", "requestId", "model", "reason"].every((key) => text(value[key])) ||
+    ![
+      "ready",
+      "awaiting-consent",
+      "preparing",
+      "committed",
+      "declined",
+      "failed",
+      "cancelled",
+      "blocked",
+    ].includes(String(value["state"]))
+  )
+    throw new Error("invalid Context readback");
+  const parsedOffer = offer(value["offer"]);
+  if (
+    parsedOffer &&
+    (parsedOffer.plan.scope.profileId !== value["profileId"] ||
+      parsedOffer.plan.requestId !== value["requestId"])
+  )
+    throw new Error("invalid Context offer identity");
+  return {
+    ...(value as unknown as ContextReadback),
+    capacity: capacity(value["capacity"]),
+    offer: parsedOffer,
+  };
+}
+export function parseContextConsent(value: unknown): {
+  readonly target: ContextDecisionTarget;
+  readonly offer: CompactionOffer;
+} {
+  if (!object(value) || !object(value["target"])) throw new Error("invalid Context consent");
+  const target = value["target"];
+  const parsedOffer = offer(value["offer"]);
+  if (
+    !parsedOffer ||
+    Object.keys(target).length !== 4 ||
+    !["planId", "profileId", "runId", "requestId"].every((key) => text(target[key])) ||
+    target["planId"] !== parsedOffer.plan.id ||
+    target["profileId"] !== parsedOffer.plan.scope.profileId ||
+    target["requestId"] !== parsedOffer.plan.requestId
+  )
+    throw new Error("invalid Context consent target");
+  return { target: target as unknown as ContextDecisionTarget, offer: parsedOffer };
+}

@@ -1,3 +1,6 @@
+import { createContextControl } from "./context-control.ts";
+import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
+import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
@@ -255,6 +258,7 @@ interface PrivateRuntimeProviderBase {
   readonly modelReference: string;
   readonly fetcher: typeof fetch;
   readonly toolDescriptions?: FileToolDescriptions;
+  readonly contextLimits?: ModelContextLimits;
 }
 
 export type PrivateRuntimeProvider =
@@ -298,6 +302,7 @@ export interface PrivateRuntimeProviderBindingSummary {
   readonly label: string;
   readonly credentialReference: string;
   readonly modelReference: string;
+  readonly contextLimits?: ModelContextLimits;
 }
 
 type RuntimePeerSelection =
@@ -562,6 +567,7 @@ function captureProvider(
     modelReference: provider.modelReference,
     selection,
     fetcher: provider.fetcher,
+    contextLimits: modelContextLimits(provider.contextLimits),
     toolDescriptions: captureFileToolDescriptions(
       provider.toolDescriptions,
       anonymousLocal && selection.apiKey === "" ? "\0" : selection.apiKey,
@@ -991,7 +997,12 @@ function assertProviderMetadataSecretFree(providers: readonly PrivateRuntimeProv
     .map((provider) => provider.selection.apiKey)
     .filter((key) => key.length > 0);
   for (const provider of providers) {
-    const metadata = [provider.label, provider.credentialReference, provider.modelReference];
+    const metadata = [
+      provider.label,
+      provider.credentialReference,
+      provider.modelReference,
+      provider.contextLimits?.source ?? "",
+    ];
     const published = JSON.stringify(metadata);
     if (
       apiKeys.some(
@@ -1050,8 +1061,13 @@ function providerBindingSummaries(
   providers: readonly PrivateRuntimeProvider[],
 ): readonly PrivateRuntimeProviderBindingSummary[] {
   return Object.freeze(
-    providers.map(({ label, credentialReference, modelReference }) =>
-      Object.freeze({ label, credentialReference, modelReference }),
+    providers.map(({ label, credentialReference, modelReference, contextLimits }) =>
+      Object.freeze({
+        label,
+        credentialReference,
+        modelReference,
+        contextLimits: modelContextLimits(contextLimits),
+      }),
     ),
   );
 }
@@ -2674,6 +2690,11 @@ export async function startPrivateRuntimeApplication(
     },
   });
   options.pluginRoute?.bindConsent?.(grantService.enforcement, requestPluginConsent);
+  const contextControl = createContextControl({
+    journal,
+    providers,
+    publish: (method, value) => notify(fanout, method, value),
+  });
   const approvalChannels = new Map<
     string,
     { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
@@ -3342,6 +3363,7 @@ export async function startPrivateRuntimeApplication(
       closing &&
       call.method !== "client.approval.decide" &&
       call.method !== "client.command.approval.decide" &&
+      call.method !== "client.context.consent.decide" &&
       call.method !== "client.session.stop"
     )
       return rpcError(call, -32011, "runtime is draining admitted work");
@@ -3372,6 +3394,9 @@ export async function startPrivateRuntimeApplication(
       "client.profile.name.set",
       "client.profile.theme.set",
       "client.profile.appearance.settings.set",
+      "client.profile.context.settings.set",
+      "client.context.state.get",
+      "client.context.consent.decide",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
       "client.profile.authReferences.detach",
@@ -3440,6 +3465,23 @@ export async function startPrivateRuntimeApplication(
     ]);
     if (userOnly.has(call.method) && principal !== "user")
       return rpcError(call, -32001, "user principal required");
+    if (call.method === "client.context.state.get") {
+      const params = objectParams(call.params, ["profileId"]);
+      if (!params || !identifier(params["profileId"]))
+        return rpcError(call, -32602, "invalid Context profile");
+      return response(call, { context: contextControl.state(params["profileId"]) });
+    }
+    if (call.method === "client.context.consent.decide") {
+      const params = objectParams(call.params, ["target", "choice"]);
+      if (!params) return rpcError(call, -32602, "invalid Context decision");
+      try {
+        return response(call, {
+          choice: contextControl.decide(params["target"], params["choice"]),
+        });
+      } catch {
+        return rpcError(call, -32006, "Context decision is invalid, stale or not offered");
+      }
+    }
     if (Object.hasOwn(GRANT_ROUTES, call.method)) {
       if (principal !== "user") return rpcError(call, -32001, "user principal required");
       return serializeQueue(async () => {
@@ -4560,6 +4602,47 @@ export async function startPrivateRuntimeApplication(
               ...appearance,
               local: { ...appearance.local, theme: params["theme"] },
             },
+          });
+          return response(
+            call,
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+          );
+        }
+        case "client.profile.context.settings.set": {
+          const params =
+            isRecord(call.params) &&
+            Object.keys(call.params).every((key) => ["profileId", "updates", "clear"].includes(key))
+              ? call.params
+              : undefined;
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (params["updates"] !== undefined && !isRecord(params["updates"])) ||
+            (params["clear"] !== undefined &&
+              (!Array.isArray(params["clear"]) ||
+                !params["clear"].every(
+                  (key) => typeof key === "string" && Object.hasOwn(DEFAULT_CONTEXT_SETTINGS, key),
+                )))
+          )
+            return rpcError(call, -32602, "invalid Context settings");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile is unavailable");
+          const section = draft.sections.context ?? {};
+          const local = {
+            ...section.local,
+            ...(params["updates"] as Record<string, PatchValue> | undefined),
+          };
+          for (const key of (params["clear"] ?? []) as string[]) Reflect.deleteProperty(local, key);
+          try {
+            contextSettings(local as ControlObject);
+          } catch {
+            return rpcError(call, -32602, "invalid Context settings");
+          }
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            context: { ...section, local },
           });
           return response(
             call,

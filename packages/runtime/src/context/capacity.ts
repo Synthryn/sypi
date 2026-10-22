@@ -25,6 +25,29 @@ export const UNKNOWN_MODEL_LIMITS: ModelContextLimits = Object.freeze({
   maxOutputTokens: null,
   source: "model limits unavailable",
 });
+
+export function modelContextLimits(value: unknown): ModelContextLimits {
+  if (value === undefined) return UNKNOWN_MODEL_LIMITS;
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).toSorted().join(",") !==
+      "contextWindow,maxInputTokens,maxOutputTokens,source"
+  )
+    throw new TypeError("invalid model context limits");
+  const limits = value as ModelContextLimits;
+  if (
+    typeof limits.source !== "string" ||
+    limits.source.length === 0 ||
+    limits.source.length > 512 ||
+    ![limits.contextWindow, limits.maxInputTokens, limits.maxOutputTokens].every(
+      (limit) => limit === null || (Number.isSafeInteger(limit) && limit > 0),
+    )
+  )
+    throw new TypeError("invalid model context limits");
+  return Object.freeze({ ...limits });
+}
 /** Includes tools and instructions; local estimate, not a provider count or invoice. */
 export function estimateRequestTokens(body: ControlObject): TokenObservation {
   return {

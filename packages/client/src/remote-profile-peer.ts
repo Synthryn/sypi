@@ -1,3 +1,11 @@
+import { parseContextReadback } from "./context.ts";
+import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
+import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
+import { modelContextLimits } from "../../runtime/src/context/capacity.ts";
+import {
+  contextSettings,
+  type ContextSettings,
+} from "../../runtime/src/profiles/context-settings.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   validateGrantSelector,
@@ -571,6 +579,15 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   updateDraftName(profileId: string, displayName: string): Promise<ProfileDraftNameResult>;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): Promise<void>;
+  setContextSettings(
+    profileId: string,
+    patch: {
+      readonly updates?: Partial<ContextSettings>;
+      readonly clear?: readonly (keyof ContextSettings)[];
+    },
+  ): Promise<ResolvedProfile>;
+  getContextState(profileId: string): Promise<ContextReadback | null>;
+  decideContextConsent(target: ContextDecisionTarget, choice: CompactionChoice): Promise<void>;
   setAppearanceSettings(
     profileId: string,
     patch: {
@@ -889,7 +906,7 @@ function providerBindingSummaries(value: unknown): readonly PrivateRuntimeProvid
     value.map((candidate) => {
       if (
         !record(candidate) ||
-        Object.keys(candidate).length !== 3 ||
+        Object.keys(candidate).length !== (Object.hasOwn(candidate, "contextLimits") ? 4 : 3) ||
         !text(candidate["label"]) ||
         !text(candidate["credentialReference"]) ||
         !text(candidate["modelReference"])
@@ -900,6 +917,7 @@ function providerBindingSummaries(value: unknown): readonly PrivateRuntimeProvid
         label: candidate["label"],
         credentialReference: candidate["credentialReference"],
         modelReference: candidate["modelReference"],
+        contextLimits: modelContextLimits(candidate["contextLimits"]),
       });
     }),
   );
@@ -3015,6 +3033,24 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned an invalid model catalogue");
       return { ...identity, status: "reported", modelIds, capabilities: "unknown" };
+    },
+    async setContextSettings(profileId, patch) {
+      if (patch.updates !== undefined) contextSettings(patch.updates);
+      return cacheView(await call("client.profile.context.settings.set", { profileId, ...patch }))
+        .resolved;
+    },
+    async getContextState(profileId) {
+      const result = resultObject(await call("client.context.state.get", { profileId }));
+      const state = parseContextReadback(result["context"]);
+      if (state !== null && state.profileId !== profileId)
+        throw new Error("invalid Context profile");
+      return state;
+    },
+    async decideContextConsent(target, choice) {
+      if (!["once", "decline", "settings", "send-unchanged"].includes(choice))
+        throw new Error("invalid Context decision");
+      const result = resultObject(await call("client.context.consent.decide", { target, choice }));
+      if (result["choice"] !== choice) throw new Error("invalid Context decision receipt");
     },
     async listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]> {
       const result = resultObject(await call("client.profile.providerBindings.list", {}));

@@ -1,3 +1,4 @@
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import { randomUUID } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
@@ -45,7 +46,7 @@ export interface ContextReadback {
 }
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
 export interface CompactionHost {
-  limits(providerId: string, model: string): ModelContextLimits;
+  limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
 }
@@ -115,7 +116,7 @@ export async function preflightCompaction(input: {
     admitted.admission.profile.profile.sections.context?.values ?? {},
   );
   const host = hosts.get(journal);
-  const limits = host?.limits(cut.providerId, model) ?? UNKNOWN_MODEL_LIMITS;
+  const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const assess = (body: ControlObject) =>
     assessContextCapacity({
       observation: estimateRequestTokens(body),
@@ -144,14 +145,6 @@ export async function preflightCompaction(input: {
   if (capacity.trigger === "none") return input.body;
   const newestUser = cut.records.findLast((record) => record.kind === "user-message");
   const removed = cut.records.filter((record) => record !== newestUser);
-  if (removed.length === 0) {
-    if (capacity.trigger === "warning") return input.body;
-    publish(
-      "blocked",
-      "Irreducible context: newest user input plus required instructions and tools cannot be reduced.",
-    );
-    throw new ContextBlockedError("irreducible-context");
-  }
   const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
   if (priorAttempts.length > 0) {
     if (capacity.trigger === "warning") return input.body;
@@ -217,6 +210,13 @@ export async function preflightCompaction(input: {
       return input.body;
     throw new ContextBlockedError("context exceeds selected model allowance");
   }
+  if (removed.length === 0) {
+    publish(
+      "blocked",
+      "Irreducible context: newest user input and required instructions cannot be reduced.",
+    );
+    throw new ContextBlockedError("irreducible-context");
+  }
   await journal.compaction.appendAttempt({
     plan,
     status: "approved",
@@ -250,9 +250,11 @@ export async function preflightCompaction(input: {
       summaryBody[key] =
         provider === "generate-content"
           ? [{ role: "user", parts: [{ text: prompt }] }]
-          : provider === "bedrock-converse" || provider === "messages"
-            ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
-            : [{ role: "user", content: prompt }];
+          : provider === "bedrock-converse"
+            ? [{ role: "user", content: [{ text: prompt }] }]
+            : provider === "messages"
+              ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
+              : [{ role: "user", content: prompt }];
       const summaryCapacity = assess(summaryBody);
       if (
         summaryCapacity.trigger === "known-overflow" ||
@@ -354,4 +356,50 @@ export async function preflightCompaction(input: {
     }
     throw error;
   }
+}
+
+/** Runs after tools/output settings are assembled, before the coding request is receipted. */
+export async function compactProviderRequest(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: Admitted;
+  readonly context: {
+    readonly cut: ConversationRequestCut;
+    project(checkpoint: CompactionCheckpoint): Promise<ControlObject>;
+  };
+  readonly provider: string;
+  readonly model: string;
+  readonly body: ControlObject;
+  readonly apiKey: string;
+  readonly signal?: AbortSignal;
+  readonly summarize: Parameters<typeof preflightCompaction>[0]["summarize"];
+}): Promise<ControlObject> {
+  const nested = (key: string, field: string) => {
+    const value = input.body[key];
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as ControlObject)[field]
+      : undefined;
+  };
+  const reserve =
+    input.body["max_output_tokens"] ??
+    input.body["max_tokens"] ??
+    nested("generationConfig", "maxOutputTokens") ??
+    nested("inferenceConfig", "maxTokens") ??
+    0;
+  let projected = input.body;
+  return preflightCompaction({
+    ...input,
+    summarize: async (body, effectId) => {
+      const summary = await input.summarize(body, effectId);
+      if (input.apiKey !== "" && reflectsSelectedCredential(summary.text, input.apiKey))
+        throw new Error("Summary contained selected credential bytes; checkpoint not installed.");
+      return summary;
+    },
+    cut: input.context.cut,
+    outputReserve: typeof reserve === "number" ? reserve : 0,
+    project: async (checkpoint) => {
+      projected = { ...input.body, ...(await input.context.project(checkpoint)) };
+      return projected;
+    },
+    rebuild: async () => projected,
+  });
 }
