@@ -3222,6 +3222,33 @@ export async function startPrivateRuntimeApplication(
       if (principal !== "user") return rpcError(call, -32001, "user principal required");
       return serializeQueue(async () => {
         try {
+          if (
+            call.method === "client.approval.decide" ||
+            call.method === "client.command.approval.decide"
+          ) {
+            const command = call.method === "client.command.approval.decide";
+            const params = objectParams(call.params, [command ? "target" : "approval", "decision"]);
+            const target =
+              params &&
+              (command
+                ? commandApprovalTarget(params["target"])
+                : encodeApprovalBinding(params["approval"]));
+            if (
+              target &&
+              (params?.["decision"] === "allow-once" || params?.["decision"] === "deny") &&
+              committedApprovals.has(target.approvalId)
+            ) {
+              await commitApproval(
+                target.approvalId,
+                controlValue(target),
+                params["decision"] === "deny" ? "denied" : "approved",
+              );
+              return response(call, {
+                approvalId: target.approvalId,
+                decision: params["decision"],
+              });
+            }
+          }
           return response(call, await grantRoutes(call.method, call.params));
         } catch {
           return rpcError(

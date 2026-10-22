@@ -502,6 +502,7 @@ export class RuntimeFileExecutionOwner {
     if (context.skillStatus !== "ready") return "admitted Skill snapshot is unavailable";
     if (context.executionIdentity.profileId !== frozen.profile.profile.profileId)
       return "admitted execution identity is unavailable";
+    if (this.#grants) await this.#grants.capture(context.executionIdentity.profileId);
     if (
       this.#grants &&
       (!context.grantAuthority ||

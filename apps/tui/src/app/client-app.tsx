@@ -2078,7 +2078,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           retainedWorkspaceNodeIds.has(input.nodeId) &&
           !globalSearch?.isOpen()
         )
-          return childAction(input);
+          void childAction(input);
       };
       actions[commandId] = action;
       pluginsActions.set(commandId, action);
