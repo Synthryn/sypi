@@ -929,6 +929,7 @@ it("sidebar unsupported saved layout blocks unrelated save and preserves origina
     });
     expect(opened["profile"]).toBeUndefined();
     expect(opened["nextDestination"]).toBeUndefined();
+    expect(opened["selectionRevision"]).toBeUndefined();
     for (const [method, params] of [
       ["client.profile.name.set", { displayName: "Do not save" }],
       ["client.profile.theme.set", { theme: "dark" }],

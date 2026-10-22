@@ -458,6 +458,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
         initialSnapshotFrame: controlSnapshotFrame,
         initialSnapshot: {
           connection: "connected",
+          selectionRevision: "disconnect-controls-selection",
           profile: { id: "profile-work", label: "Work" },
           projection: controlProjection.projection,
           transcript: [],

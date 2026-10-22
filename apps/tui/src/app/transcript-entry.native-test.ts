@@ -48,6 +48,7 @@ function capture(profileId = "profile-work", historyId = "history-1", count = 10
   if (result.status !== "applied") throw new Error("invalid transcript workspace fixture");
   const snapshot: RuntimeClientSnapshot = {
     connection: "connected",
+    selectionRevision: "transcript-selection",
     profile: { id: profileId, label: profileId === "profile-work" ? "Work" : "Personal" },
     projection: result.projection,
     transcript: Array.from(
