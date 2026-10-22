@@ -685,12 +685,12 @@ it("duplicate approvals produce one execution", async () => {
     const pending = await f.notice(a, (notice) => notice["method"] === "runtime.approval.pending");
     const approval = object(pending["params"]);
     const decisions = await Promise.all([
-      f.raw(a, "client.approval.decide", { approval, decision: "approve" }),
-      f.raw(b, "client.approval.decide", { approval, decision: "approve" }),
+      f.raw(a, "client.approval.decide", { approval, decision: "allow-once" }),
+      f.raw(b, "client.approval.decide", { approval, decision: "allow-once" }),
     ]);
     expect(decisions).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ result: expect.objectContaining({ decision: "approve" }) }),
+        expect.objectContaining({ result: expect.objectContaining({ decision: "allow-once" }) }),
       ]),
     );
     await f.state(a, "edit", "completed");
@@ -706,9 +706,9 @@ it("duplicate approvals produce one execution", async () => {
     expect(
       await f.rpc(reconnected, "client.approval.decide", {
         approval,
-        decision: "approve",
+        decision: "allow-once",
       }),
-    ).toMatchObject({ decision: "approve" });
+    ).toMatchObject({ decision: "allow-once" });
     expect(
       await f.raw(reconnected, "client.approval.decide", {
         approval,
@@ -743,13 +743,13 @@ it("approve and stop race preserves exact target and truthful outcome", async ()
     expect(
       await f.raw(b, "client.approval.decide", {
         approval: { ...approval, replacementDigest: `sha256:${"0".repeat(64)}` },
-        decision: "approve",
+        decision: "allow-once",
       }),
     ).toMatchObject({ error: { code: -32007 } });
     const target = await f.target(a);
     const { status: _status, ...exact } = target;
     const outcomes = await Promise.all([
-      f.raw(b, "client.approval.decide", { approval, decision: "approve" }),
+      f.raw(b, "client.approval.decide", { approval, decision: "allow-once" }),
       f.raw(a, "client.session.stop", exact),
     ]);
     expect(outcomes[1]).toMatchObject({
@@ -790,7 +790,10 @@ it("snapshot follow handoff replays queue and approval decisions to both clients
     const before = await f.rpc(a, "client.queue.snapshot");
     await f.submit(a, "edit");
     const pending = await f.notice(a, (notice) => notice["method"] === "runtime.approval.pending");
-    await f.rpc(b, "client.approval.decide", { approval: pending["params"], decision: "approve" });
+    await f.rpc(b, "client.approval.decide", {
+      approval: pending["params"],
+      decision: "allow-once",
+    });
     await f.state(a, "edit", "completed");
     for (const client of [a, b]) {
       const offset = f.notices.get(client)?.length ?? 0;

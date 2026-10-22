@@ -75,5 +75,52 @@ backup also restores its incarnation: backup detection/reconciliation must be do
 by the runtime owner before using a restored store; this module cannot detect an
 out-of-band rollback. Never use an old receipt or backup to resume/replay an effect.
 Corrupt/unreadable storage errors propagate, not permissive defaults. This record
-layer does not yet connect service approval routes, file/command/plugin/MCP dispatch,
-UI or starter setup; those consumers must use these boundaries explicitly.
+layer connects the private file/command consent routes, but not persistent-grant
+enforcement in execution, plugin/MCP consent, the four-choice UI or starter setup.
+
+## Private service and client APIs
+
+Only authenticated private user connections may call these routes. Models, plugins,
+reviewers and project configuration cannot choose a principal or mint an offer.
+
+- `client.approval.offers.get {approval}` and
+  `client.command.approval.offers.get {target}` return runtime-issued selectors,
+  the original admitted profile/workspace, authority incarnation/epoch, display
+  revision and default exact offer id. The adapters remain separate.
+- The existing `client.approval.decide` / `client.command.approval.decide` accept
+  `deny | allow-once | always-workspace | always-all`. Persistent decisions must
+  echo `offerId`, `revision`, `expectedEpoch`, and `highRiskConfirmed` alongside
+  the exact displayed `approval` / `target`. They cannot supply a profile, scope
+  or selector. Deny/once may send only the exact operation and decision; they
+  never grant reusable authority. The client peer fetches and validates the offer
+  for those choices too.
+- Command offers default to exact argv/cwd/environment binding. For normalized
+  relative path arguments, separately displayed per-position sibling-path patterns
+  retain fixed arity and all other literals. Shell/eval payloads stay opaque.
+  Program-in-folder permits arbitrary argv and is explicitly high risk. Broader
+  selectors cannot receive all-workspaces offers. All-workspaces exact offers and
+  broader workspace offers require explicit risk confirmation. Redacted/truncated
+  commands allow deny/once only and disclose why persistence is unavailable;
+  unredacted secret-bearing argv is not written to consent/grant projections.
+- `client.profile.grants.list {profileId}` returns incarnation, epoch, grants with
+  exact selector/scope/status/revision, and disclosed legacy configured sources.
+  `client.profile.grants.revoke {profileId, incarnation, expectedEpoch, grantId,
+expectedRevision}` compares the displayed identity and returns the committed
+  snapshot. Neither route switches the active run's profile.
+
+`RemoteProfilePeer` exposes `getApprovalOffers`, `getCommandApprovalOffers`,
+`listProfileGrants`, and `revokeProfileGrant`; persistent decision methods require
+the displayed offer choice. Parsing rejects changed scope, offer identity, stale
+epoch and mismatched grant revisions. Clients receive `runtime.consent.resolved`
+and `runtime.grants.changed` only after the consent transaction commits, including
+epoch and grant revision. An identical retry reconciles a lost response without
+creating another grant; a conflicting reply loses the journal CAS. Reconnect
+within the same runtime may retry the retained displayed decision. Restart does
+not resume an old operation or turn a receipt into a dispatch token.
+
+Consent/grant creation has one journal transaction. The existing operation
+approval receipt is subsequently committed through its existing owner before
+settling the effect; failure there remains fail-closed and a retry reconciles
+the already committed consent. No execution path matches remembered grants yet:
+file/command hard gates, legacy authority and exact once approval behavior remain
+unchanged until the enforcement leaf.

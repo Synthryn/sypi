@@ -453,8 +453,8 @@ it("trusted contributor readback identifies only included private profile instru
       void submitPromise.catch(() => undefined);
       const approval = await approvalPromise;
       expect(
-        await rpc(control, "client.approval.decide", { approval, decision: "approve" }),
-      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+        await rpc(control, "client.approval.decide", { approval, decision: "allow-once" }),
+      ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
       expect(result(await submitPromise)).toMatchObject({ status: "admitted" });
       const terminal = await terminalPromise;
       expect(terminal["status"]).toBe(providerKind === "generate-content" ? "failed" : "completed");

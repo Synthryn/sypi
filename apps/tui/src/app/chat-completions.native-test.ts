@@ -173,7 +173,7 @@ void test("native chat destination and approval keep the captured target", async
   const resyncs: string[] = [];
   const decisions: {
     readonly approval: PrivateRuntimeApproval;
-    readonly decision: "approve" | "deny";
+    readonly decision: "deny" | "allow-once" | "always-workspace" | "always-all";
   }[] = [];
   const workspace = createClientWorkspace({
     initialSnapshotFrame: frame,
@@ -254,7 +254,7 @@ void test("native chat destination and approval keep the captured target", async
     assert.deepEqual(
       JSON.parse(JSON.stringify(decisions)),
       JSON.parse(
-        JSON.stringify([{ approval: openedApproval.pendingApproval, decision: "approve" }]),
+        JSON.stringify([{ approval: openedApproval.pendingApproval, decision: "allow-once" }]),
       ),
     );
     assert.equal(workspace.getPendingApproval(), null);

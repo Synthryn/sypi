@@ -206,7 +206,7 @@ it("private chat completions uses the selected account without replay", async ()
       expectedRevision: revision(initialText),
       replacement: replacementText,
     });
-    await approvalPeer.decideApproval(approval, "approve");
+    await approvalPeer.decideApproval(approval, "allow-once");
     const submission = parseRpcEnvelope(await submissionPromise);
     expect(result(submission)).toMatchObject({ status: "admitted" });
     const terminal = await terminalPromise;

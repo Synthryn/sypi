@@ -1,3 +1,11 @@
+import {
+  createGrantRoutes,
+  createGrantService,
+  commandConsentSelectors,
+  fileConsentSelectors,
+  GRANT_ROUTES,
+} from "./grants.ts";
+import type { CommandAction } from "../commands/command-review.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
@@ -2452,6 +2460,65 @@ export async function startPrivateRuntimeApplication(
   }
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
+  const commandConsentActions = new Map<string, CommandAction>();
+  const grantService = createGrantService({
+    store: journal.grants,
+    workspaceId: workspaceIdentity,
+    notify: (method, value) => notify(fanout, method, value),
+  });
+  const grantRoutes = createGrantRoutes({
+    service: grantService,
+    file: (target) => {
+      const supplied = encodeApprovalBinding(target);
+      const pending = supplied && pendingApprovals.get(supplied.approvalId);
+      if (
+        !supplied ||
+        !pending ||
+        JSON.stringify(publicApproval(supplied.approvalId, pending.request)) !==
+          JSON.stringify(supplied)
+      )
+        return undefined;
+      return {
+        approvalId: supplied.approvalId,
+        target: supplied,
+        execution: pending.request.target.execution,
+        selectors: fileConsentSelectors(pending.request.operation, pending.request.target.path),
+      };
+    },
+    command: (target) => {
+      const supplied = commandApprovalTarget(target);
+      const pending = supplied && pendingCommandApprovals.get(supplied.approvalId);
+      const action = supplied && commandConsentActions.get(supplied.approvalId);
+      const record = supplied && approvalRecords.get(supplied.approvalId);
+      if (
+        !supplied ||
+        !pending ||
+        !action ||
+        !record ||
+        JSON.stringify(record.target) !== JSON.stringify(controlValue(supplied))
+      )
+        return undefined;
+      return {
+        approvalId: supplied.approvalId,
+        target: supplied,
+        execution: pending.request.execution,
+        selectors: commandConsentSelectors(action, workspaceDirectory),
+        ...(pending.request.action["redacted"] || pending.request.action["truncated"]
+          ? {
+              persistentUnavailableReason:
+                "Persistent consent is unavailable for redacted or truncated command arguments.",
+            }
+          : {}),
+      };
+    },
+    isPending: (approvalId) => {
+      const entry = approvalRecords.get(approvalId);
+      return entry !== undefined && entry.receipt === undefined;
+    },
+    profileAvailable: (profileId) => profileCatalog.loadProfile(profileId)?.status === "available",
+    commit: (approvalId, target, decision) =>
+      commitApproval(approvalId, controlValue(target), decision),
+  });
   const approvalChannels = new Map<
     string,
     { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
@@ -2545,6 +2612,7 @@ export async function startPrivateRuntimeApplication(
   };
   const requestCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
+    consentAction: CommandAction,
   ): Promise<{ readonly status: "approved" | "denied"; readonly binding: string }> =>
     new Promise((resolveDecision) => {
       const channel = commandApprovalChannels.get(prompt.execution.runId);
@@ -2557,6 +2625,7 @@ export async function startPrivateRuntimeApplication(
         ...prompt,
         approvalId: randomUUID(),
       });
+      commandConsentActions.set(request.approvalId, consentAction);
       pendingCommandApprovals.set(request.approvalId, {
         request,
         resolve: resolveDecision,
@@ -2585,6 +2654,7 @@ export async function startPrivateRuntimeApplication(
         }),
         settle: (decision) => {
           pendingCommandApprovals.delete(request.approvalId);
+          commandConsentActions.delete(request.approvalId);
           resolveDecision({
             status: decision === "approved" ? "approved" : "denied",
             binding: prompt.bindings.decision,
@@ -3093,6 +3163,24 @@ export async function startPrivateRuntimeApplication(
     ]);
     if (userOnly.has(call.method) && principal !== "user")
       return rpcError(call, -32001, "user principal required");
+    if (Object.hasOwn(GRANT_ROUTES, call.method)) {
+      if (principal !== "user") return rpcError(call, -32001, "user principal required");
+      return serializeQueue(async () => {
+        try {
+          return response(call, await grantRoutes(call.method, call.params));
+        } catch {
+          return rpcError(
+            call,
+            -32007,
+            call.method === "client.approval.decide"
+              ? "approval decision conflicts or could not commit"
+              : call.method === "client.command.approval.decide"
+                ? "command approval decision conflicts or could not commit"
+                : "consent identity changed or could not commit",
+          );
+        }
+      });
+    }
 
     const readRetainedOriginal = async (submissionId: string, effectId: string) => {
       const selected = session;
@@ -4917,49 +5005,6 @@ export async function startPrivateRuntimeApplication(
             }
           });
           return response(call, { revoked: true });
-        }
-        case "client.approval.decide": {
-          const params = objectParams(call.params, ["approval", "decision"]);
-          const supplied = params && encodeApprovalBinding(params["approval"]);
-          const decision = params?.["decision"];
-          if (!params || !supplied || (decision !== "approve" && decision !== "deny"))
-            return rpcError(call, -32602, "invalid approval decision");
-          return serializeQueue(async () => {
-            try {
-              const receipt = await commitApproval(
-                supplied.approvalId,
-                controlValue(supplied),
-                decision === "approve" ? "approved" : "denied",
-              );
-              return response(call, { decision, approvalId: supplied.approvalId, receipt });
-            } catch {
-              return rpcError(call, -32007, "approval decision conflicts or could not commit");
-            }
-          });
-        }
-        case "client.command.approval.decide": {
-          const params = objectParams(call.params, ["target", "decision"]);
-          const supplied = params && commandApprovalTarget(params["target"]);
-          const decision = params?.["decision"];
-          if (!params || !supplied || (decision !== "approve" && decision !== "deny")) {
-            return rpcError(call, -32602, "invalid command approval decision");
-          }
-          return serializeQueue(async () => {
-            try {
-              const receipt = await commitApproval(
-                supplied.approvalId,
-                controlValue(supplied),
-                decision === "approve" ? "approved" : "denied",
-              );
-              return response(call, { decision, approvalId: supplied.approvalId, receipt });
-            } catch {
-              return rpcError(
-                call,
-                -32007,
-                "command approval decision conflicts or could not commit",
-              );
-            }
-          });
         }
         case "client.session.admission.metadata.get": {
           const params = objectParams(call.params, ["submissionId"]);

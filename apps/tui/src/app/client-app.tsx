@@ -2894,7 +2894,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       decision === "approve" ? "Sending command approval" : "Sending command denial";
     refreshCommandApprovalView();
     try {
-      await peer.decideCommandApproval(target, decision);
+      await peer.decideCommandApproval(target, decision === "approve" ? "allow-once" : "deny");
       if (disposed || !sameCommandDecisionTarget(target)) return;
       commandRecoveryTarget = undefined;
       setCommandApproval(
@@ -3231,7 +3231,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       decision === "approve" ? "Sending approval to runtime" : "Sending denial to runtime";
     refreshApprovalView();
     void Promise.resolve()
-      .then(() => peer.decideApproval(target, decision))
+      .then(() => peer.decideApproval(target, decision === "approve" ? "allow-once" : "deny"))
       .then(
         () => {
           if (disposed || !sameFileApprovalTarget(approval, target)) return null;

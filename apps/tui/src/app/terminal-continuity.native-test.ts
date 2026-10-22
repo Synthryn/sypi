@@ -71,7 +71,10 @@ void test(
       replacementDigest: "digest-b",
       replacement: "replacement-b",
     };
-    const decisions: { target: PrivateRuntimeApproval; decision: "approve" | "deny" }[] = [];
+    const decisions: {
+      target: PrivateRuntimeApproval;
+      decision: "deny" | "allow-once" | "always-workspace" | "always-all";
+    }[] = [];
     const resyncs: string[] = [];
     let acknowledgeA!: () => void;
     const decisionResponse = new Promise<void>((resolve) => {
@@ -123,7 +126,7 @@ void test(
         true,
       );
       await renderer.user.idle();
-      assert.deepEqual(decisions, [{ target: approval, decision: "approve" }]);
+      assert.deepEqual(decisions, [{ target: approval, decision: "allow-once" }]);
       workspace.receiveNotification(
         encodeRpcNotification("runtime.approval.pending", {
           approvalId: nextApproval.approvalId,
@@ -166,8 +169,8 @@ void test(
       assert.equal((await renderer.user.clickTarget(approveB)).ok, true);
       await renderer.user.idle();
       assert.deepEqual(decisions, [
-        { target: approval, decision: "approve" },
-        { target: nextApproval, decision: "approve" },
+        { target: approval, decision: "allow-once" },
+        { target: nextApproval, decision: "allow-once" },
       ]);
       assert.match(renderer.screen.captureText(), /No pending file approval/u);
     } finally {

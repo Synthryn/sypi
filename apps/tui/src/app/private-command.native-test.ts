@@ -156,7 +156,7 @@ void test("private command approval controls preserve exact action and Stop", as
         readonly execution: ExecutionIdentity;
         readonly binding: string;
       },
-      decision: "approve" | "deny",
+      decision: "deny" | "allow-once" | "always-workspace" | "always-all",
     ): Promise<void> {
       decisions.push({ target, decision });
       if (decisions.length === 1) throw new Error("synthetic command response loss");
@@ -182,7 +182,7 @@ void test("private command approval controls preserve exact action and Stop", as
   const approvalPeer = {
     async decideApproval(
       _approval: PrivateRuntimeApproval,
-      _decision: "approve" | "deny",
+      _decision: "deny" | "allow-once" | "always-workspace" | "always-all",
     ): Promise<void> {},
     async stopSession(
       stopIdentity: EventHistoryIdentity,
@@ -290,7 +290,7 @@ void test("private command approval controls preserve exact action and Stop", as
           execution,
           binding: approval.bindings.decision,
         },
-        decision: "approve",
+        decision: "allow-once",
       },
       {
         target: {
@@ -299,7 +299,7 @@ void test("private command approval controls preserve exact action and Stop", as
           execution,
           binding: approval.bindings.decision,
         },
-        decision: "approve",
+        decision: "allow-once",
       },
     ]);
 

@@ -416,14 +416,14 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     });
     const wrongTarget = await rpc(approvalClient, "client.approval.decide", {
       approval: { ...approvalControl(approval), path: "allowed/other.txt" },
-      decision: "approve",
+      decision: "allow-once",
     });
     expect(wrongTarget).toMatchObject({
       kind: "response",
       error: { code: -32007, message: "approval decision conflicts or could not commit" },
     });
     expect(readFileSync(allowedFile, "utf8")).toBe(initialText);
-    await approvalPeer.decideApproval(approval, "approve");
+    await approvalPeer.decideApproval(approval, "allow-once");
     const submitted = parseRpcEnvelope(await submissionPromise);
     expect(result(submitted)).toMatchObject({ status: "admitted", receipt: expect.any(Object) });
     const terminalResult = await completed;

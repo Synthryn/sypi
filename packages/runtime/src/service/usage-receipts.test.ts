@@ -409,8 +409,8 @@ it("trusted usage readback binds all native request receipts without replay", as
       void submitPromise.catch(() => undefined);
       const approval = await approvalPromise;
       expect(
-        await rpc(control, "client.approval.decide", { approval, decision: "approve" }),
-      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+        await rpc(control, "client.approval.decide", { approval, decision: "allow-once" }),
+      ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
       expect(result(await submitPromise)).toMatchObject({ status: "admitted" });
       const terminal = await terminalPromise,
         transient = await usagePromise;

@@ -1335,7 +1335,7 @@ void test("file approval decisions reject replaced request contexts", async () =
   };
 
   const peerDecisions: {
-    readonly decision: "approve" | "deny";
+    readonly decision: "deny" | "allow-once" | "always-workspace" | "always-all";
     readonly approvalId: string;
     readonly approvalBinding: string;
     readonly execution: PrivateRuntimeApproval["execution"];
@@ -1476,7 +1476,7 @@ void test("file approval decisions reject replaced request contexts", async () =
     assert.equal(pointerContext.inputRoute, "pointer");
     assert.deepEqual(peerDecisions, [
       {
-        decision: "approve",
+        decision: "allow-once",
         approvalId: approvalB.approvalId,
         approvalBinding: approvalB.approvalBinding,
         execution: approvalB.execution,
@@ -1509,7 +1509,7 @@ void test("file approval decisions reject replaced request contexts", async () =
     assert.equal(keyboardContext.inputRoute, "keyboard");
     assert.deepEqual(peerDecisions, [
       {
-        decision: "approve",
+        decision: "allow-once",
         approvalId: approvalB.approvalId,
         approvalBinding: approvalB.approvalBinding,
         execution: approvalB.execution,

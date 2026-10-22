@@ -1051,3 +1051,228 @@ it("validates shared queue ownership and preserves cancelled terminal rows", () 
     "invalid queue",
   );
 });
+
+it("grant decisions and revocations preserve displayed offer identity", async () => {
+  const selector = {
+    family: "file" as const,
+    operations: ["edit" as const],
+    resource: { kind: "exact" as const, path: "src/file.ts" },
+  };
+  const scope = { kind: "workspace" as const, workspaceId: "workspace" };
+  const execution = {
+    profileId: "original",
+    runId: "run",
+    generation: "1",
+    configRevision: "config",
+  };
+  const approval = {
+    approvalId: "approval",
+    approvalBinding: "binding",
+    execution,
+    grantId: "legacy",
+    path: "src/file.ts",
+    resourcePath: "/workspace/src/file.ts",
+    expectedRevision: "before",
+    replacementDigest: "digest",
+    replacement: "after",
+  };
+  const displayed = {
+    approvalId: "approval",
+    profileId: "original",
+    workspaceId: "workspace",
+    incarnation: "incarnation",
+    epoch: 3,
+    revision: "risk-1",
+    defaultOfferId: "offer",
+    persistentUnavailableReason: null,
+    offers: [
+      { id: "offer", selector, scope, risk: "Files change workspace data.", highRisk: false },
+    ],
+  };
+  const grant = {
+    id: "grant",
+    schemaVersion: 1 as const,
+    profileId: "original",
+    scope,
+    family: "file" as const,
+    selector,
+    status: "active" as const,
+    revision: 1,
+    createdByConsentId: "consent",
+    createdAt: "created",
+  };
+  const receipt = {
+    approvalId: "approval",
+    decision: "always-workspace",
+    offerId: "offer",
+    revision: "risk-1",
+    receipt: {
+      offer: {
+        approvalId: "approval",
+        consentId: "consent",
+        profileId: "original",
+        workspaceId: "workspace",
+        incarnation: "incarnation",
+        expectedEpoch: 3,
+        userOrigin: "private-local-user",
+        executionId: "execution",
+        configRevision: "config",
+        operationDigest: "operation",
+        riskRevision: "risk-1",
+        scope,
+        selector,
+        grantId: "grant",
+        highRiskConfirmed: false,
+      },
+      choice: "workspace",
+      createdAt: "created",
+      epoch: 4,
+      grant,
+    },
+  };
+  const authority = {
+    profileId: "original",
+    incarnation: "incarnation",
+    epoch: 4,
+    grants: [grant],
+    legacySources: [],
+  };
+  const revoked = {
+    ...authority,
+    epoch: 5,
+    grants: [{ ...grant, status: "revoked", revision: 2, revokedAt: "revoked" }],
+  };
+  const commandSelector = {
+    family: "command",
+    executable: "/usr/bin/tool",
+    cwd: { kind: "exact", path: "." },
+    environmentDigest: "environment",
+    mode: "exact",
+    argv: ["src/file.ts"],
+  };
+  const commandDisplayed = {
+    ...displayed,
+    offers: displayed.offers.map((offer) => ({ ...offer, selector: commandSelector })),
+  };
+  const commandReceipt = {
+    ...receipt,
+    receipt: {
+      ...receipt.receipt,
+      offer: { ...receipt.receipt.offer, selector: commandSelector },
+      grant: { ...grant, family: "command", selector: commandSelector },
+    },
+  };
+  const requests: { method: string; params: unknown }[] = [];
+  let corrupt: "none" | "offer" | "receipt" | "epoch" | "revoke" = "none";
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") throw new Error("request required");
+      requests.push({ method: call.method, params: call.params });
+      let value: unknown;
+      switch (call.method) {
+        case "client.approval.offers.get":
+          value = corrupt === "offer" ? { ...displayed, profileId: "other" } : displayed;
+          break;
+        case "client.command.approval.offers.get":
+          value = commandDisplayed;
+          break;
+        case "client.approval.decide":
+          value =
+            corrupt === "receipt"
+              ? {
+                  ...receipt,
+                  receipt: {
+                    ...receipt.receipt,
+                    offer: { ...receipt.receipt.offer, scope: { kind: "all-workspaces" } },
+                  },
+                }
+              : corrupt === "epoch"
+                ? { ...receipt, receipt: { ...receipt.receipt, epoch: 3 } }
+                : receipt;
+          break;
+        case "client.command.approval.decide":
+          value = commandReceipt;
+          break;
+        case "client.profile.grants.list":
+          value = authority;
+          break;
+        case "client.profile.grants.revoke":
+          value = corrupt === "revoke" ? { ...revoked, epoch: 4 } : revoked;
+          break;
+        default:
+          throw new Error("unexpected route");
+      }
+      return encodeRpcResponse(call.id, {
+        result: JSON.parse(JSON.stringify(value)) as ControlObject,
+      });
+    },
+    onFrame: () => () => {},
+    onClose: () => () => {},
+    close: async () => {},
+  });
+  const offers = await peer.getApprovalOffers(approval);
+  const choice = { displayed: offers, offerId: offers.defaultOfferId, highRiskConfirmed: false };
+  await peer.decideApproval(approval, "always-workspace", choice);
+  expect(requests.at(-1)).toEqual({
+    method: "client.approval.decide",
+    params: {
+      approval,
+      decision: "always-workspace",
+      offerId: "offer",
+      revision: "risk-1",
+      expectedEpoch: 3,
+      highRiskConfirmed: false,
+    },
+  });
+  corrupt = "receipt";
+  await expect(peer.decideApproval(approval, "always-workspace", choice)).rejects.toThrow(
+    "identity changed",
+  );
+  corrupt = "epoch";
+  await expect(peer.decideApproval(approval, "always-workspace", choice)).rejects.toThrow("epoch");
+  corrupt = "offer";
+  await expect(peer.getApprovalOffers(approval)).rejects.toThrow("offers");
+  corrupt = "none";
+  const target = {
+    approvalId: approval.approvalId,
+    callId: "call",
+    execution,
+    binding: "command-binding",
+  };
+  const commandOffers = await peer.getCommandApprovalOffers(target);
+  await peer.decideCommandApproval(target, "always-workspace", {
+    ...choice,
+    displayed: commandOffers,
+  });
+  expect(requests.at(-1)?.method).toBe("client.command.approval.decide");
+  await expect(
+    peer.decideApproval(
+      { ...approval, execution: { ...execution, profileId: "other" } },
+      "always-workspace",
+      choice,
+    ),
+  ).rejects.toThrow("displayed approval changed");
+  const listed = await peer.listProfileGrants("original");
+  const displayedGrant = listed.grants[0];
+  if (!displayedGrant) throw new Error("expected displayed grant");
+  const result = await peer.revokeProfileGrant(listed, displayedGrant);
+  expect(result.grants[0]).toMatchObject({ status: "revoked", revision: 2 });
+  expect(requests.at(-1)).toEqual({
+    method: "client.profile.grants.revoke",
+    params: {
+      profileId: "original",
+      incarnation: "incarnation",
+      expectedEpoch: 4,
+      grantId: "grant",
+      expectedRevision: 1,
+    },
+  });
+  corrupt = "revoke";
+  await expect(peer.revokeProfileGrant(listed, displayedGrant)).rejects.toThrow(
+    "revocation identity",
+  );
+  await expect(peer.revokeProfileGrant(listed, { ...displayedGrant, revision: 2 })).rejects.toThrow(
+    "displayed grant changed",
+  );
+});

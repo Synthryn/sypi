@@ -173,7 +173,7 @@ void test("native Bedrock approval preserves caller identity and destination", a
   const resyncs: string[] = [];
   const decisions: {
     readonly approval: PrivateRuntimeApproval;
-    readonly decision: "approve" | "deny";
+    readonly decision: "deny" | "allow-once" | "always-workspace" | "always-all";
   }[] = [];
   const workspace = createClientWorkspace({
     initialSnapshotFrame: frame,
@@ -254,7 +254,7 @@ void test("native Bedrock approval preserves caller identity and destination", a
     assert.deepEqual(
       JSON.parse(JSON.stringify(decisions)),
       JSON.parse(
-        JSON.stringify([{ approval: openedApproval.pendingApproval, decision: "approve" }]),
+        JSON.stringify([{ approval: openedApproval.pendingApproval, decision: "allow-once" }]),
       ),
     );
     assert.equal(workspace.getPendingApproval(), null);

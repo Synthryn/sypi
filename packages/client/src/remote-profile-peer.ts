@@ -1,3 +1,17 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  validateGrantSelector,
+  type AuthoritySnapshot,
+  type GrantRecord,
+  type GrantScope,
+  type GrantSelector,
+} from "../../runtime/src/permissions/grants.ts";
+import type {
+  ApprovalOffers,
+  GrantDecision,
+  GrantDecisionReceipt,
+} from "../../runtime/src/service/grants.ts";
+
 import {
   parseRecordedAdmissionPage,
   type RecordedAdmissionPage,
@@ -113,6 +127,213 @@ import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profi
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
 import { pluginManagementMethods, type PluginManagementPeer } from "./plugins.ts";
+export interface DisplayedGrantChoice {
+  displayed: ApprovalOffers;
+  offerId: string;
+  highRiskConfirmed: boolean;
+}
+export interface ProfileGrants extends AuthoritySnapshot {
+  profileId: string;
+}
+
+function parseApprovalOffers(
+  value: unknown,
+  approvalId: string,
+  profileId: string,
+  family: "file" | "command",
+): ApprovalOffers {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 9 ||
+    value["approvalId"] !== approvalId ||
+    value["profileId"] !== profileId ||
+    !text(value["workspaceId"]) ||
+    !text(value["incarnation"]) ||
+    !Number.isSafeInteger(value["epoch"]) ||
+    (value["epoch"] as number) < 0 ||
+    !text(value["revision"]) ||
+    !text(value["defaultOfferId"]) ||
+    !Array.isArray(value["offers"]) ||
+    value["offers"].length === 0 ||
+    value["offers"].length > 520
+  )
+    throw new Error("invalid approval offers");
+  const ids = new Set<string>();
+  if (value["persistentUnavailableReason"] !== null && !text(value["persistentUnavailableReason"]))
+    throw new Error("invalid persistence disclosure");
+  for (const offer of value["offers"]) {
+    if (
+      !record(offer) ||
+      Object.keys(offer).length !== 5 ||
+      !text(offer["id"]) ||
+      ids.has(offer["id"]) ||
+      !text(offer["risk"]) ||
+      typeof offer["highRisk"] !== "boolean" ||
+      !record(offer["selector"]) ||
+      !record(offer["scope"])
+    )
+      throw new Error("invalid selector offer");
+    validateGrantSelector(
+      offer["selector"] as unknown as GrantSelector,
+      offer["scope"] as unknown as GrantScope,
+    );
+    if (
+      (offer["scope"]["kind"] === "workspace" &&
+        offer["scope"]["workspaceId"] !== value["workspaceId"]) ||
+      ((offer["scope"]["kind"] === "all-workspaces" ||
+        (offer["selector"]["family"] === "command" && offer["selector"]["mode"] !== "exact")) &&
+        !offer["highRisk"])
+    )
+      throw new Error("invalid offer scope or risk");
+    if (offer["selector"]["family"] !== family) throw new Error("invalid offer family");
+    ids.add(offer["id"]);
+  }
+  const defaultOffer = value["offers"].find(
+    (offer: unknown) => record(offer) && offer["id"] === value["defaultOfferId"],
+  );
+  if (
+    !record(defaultOffer) ||
+    !record(defaultOffer["scope"]) ||
+    defaultOffer["scope"]["kind"] !== "workspace"
+  )
+    throw new Error("invalid default offer");
+  return value as unknown as ApprovalOffers;
+}
+
+function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 5 ||
+    value["profileId"] !== profileId ||
+    !text(value["incarnation"]) ||
+    !Number.isSafeInteger(value["epoch"]) ||
+    (value["epoch"] as number) < 0 ||
+    !Array.isArray(value["grants"]) ||
+    !Array.isArray(value["legacySources"])
+  )
+    throw new Error("invalid profile grants");
+  const ids = new Set<string>();
+  for (const grant of value["grants"]) {
+    if (
+      !record(grant) ||
+      Object.keys(grant).length !== (grant["status"] === "revoked" ? 11 : 10) ||
+      grant["profileId"] !== profileId ||
+      !text(grant["id"]) ||
+      ids.has(grant["id"]) ||
+      grant["schemaVersion"] !== 1 ||
+      !Number.isSafeInteger(grant["revision"]) ||
+      (grant["revision"] as number) < 1 ||
+      !text(grant["createdByConsentId"]) ||
+      !text(grant["createdAt"]) ||
+      (grant["status"] !== "active" && grant["status"] !== "revoked") ||
+      (grant["status"] === "revoked" && !text(grant["revokedAt"])) ||
+      !record(grant["selector"]) ||
+      grant["family"] !== grant["selector"]["family"] ||
+      !record(grant["scope"])
+    )
+      throw new Error("invalid profile grant");
+    validateGrantSelector(
+      grant["selector"] as unknown as GrantSelector,
+      grant["scope"] as unknown as GrantScope,
+    );
+    ids.add(grant["id"]);
+  }
+  for (const source of value["legacySources"]) {
+    if (
+      !record(source) ||
+      Object.keys(source).length !== 5 ||
+      !text(source["sourceId"]) ||
+      !text(source["executable"]) ||
+      !text(source["directory"]) ||
+      typeof source["requireUserApproval"] !== "boolean" ||
+      !["configured", "revoked", "migrated"].includes(String(source["status"]))
+    )
+      throw new Error("invalid legacy authority");
+  }
+  return value as unknown as ProfileGrants;
+}
+
+function parseGrantDecision(
+  value: unknown,
+  decision: GrantDecision,
+  choice: DisplayedGrantChoice,
+): GrantDecisionReceipt {
+  const displayed = choice.displayed;
+  const offer = displayed.offers.find((item) => item.id === choice.offerId);
+  const expectedChoice = {
+    deny: "deny",
+    "allow-once": "once",
+    "always-workspace": "workspace",
+    "always-all": "all-workspaces",
+  }[decision];
+  if (
+    !offer ||
+    !record(value) ||
+    Object.keys(value).length !== 5 ||
+    value["approvalId"] !== displayed.approvalId ||
+    value["decision"] !== decision ||
+    value["offerId"] !== offer.id ||
+    value["revision"] !== displayed.revision ||
+    !record(value["receipt"])
+  )
+    throw new Error("invalid consent receipt");
+  const receipt = value["receipt"];
+  const persistent = decision === "always-workspace" || decision === "always-all";
+  if (
+    Object.keys(receipt).length !== (persistent ? 5 : 4) ||
+    receipt["choice"] !== expectedChoice ||
+    receipt["epoch"] !== displayed.epoch + (persistent ? 1 : 0) ||
+    !text(receipt["createdAt"]) ||
+    !record(receipt["offer"])
+  )
+    throw new Error("invalid consent epoch");
+  const accepted = receipt["offer"];
+  if (
+    Object.keys(accepted).length !== 15 ||
+    accepted["approvalId"] !== displayed.approvalId ||
+    accepted["profileId"] !== displayed.profileId ||
+    accepted["workspaceId"] !== displayed.workspaceId ||
+    accepted["incarnation"] !== displayed.incarnation ||
+    accepted["expectedEpoch"] !== displayed.epoch ||
+    accepted["riskRevision"] !== displayed.revision ||
+    accepted["highRiskConfirmed"] !== offer.highRisk ||
+    ![
+      "consentId",
+      "userOrigin",
+      "executionId",
+      "configRevision",
+      "operationDigest",
+      "grantId",
+    ].every((key) => text(accepted[key])) ||
+    !isDeepStrictEqual(accepted["selector"], offer.selector) ||
+    !isDeepStrictEqual(accepted["scope"], offer.scope)
+  )
+    throw new Error("consent offer identity changed");
+  if (persistent) {
+    const snapshot = parseProfileGrants(
+      {
+        profileId: displayed.profileId,
+        incarnation: displayed.incarnation,
+        epoch: receipt["epoch"],
+        grants: [receipt["grant"]],
+        legacySources: [],
+      },
+      displayed.profileId,
+    );
+    const grant = snapshot.grants[0];
+    if (
+      !grant ||
+      grant.id !== accepted["grantId"] ||
+      grant.createdByConsentId !== accepted["consentId"] ||
+      grant.revision !== 1 ||
+      grant.status !== "active" ||
+      !isDeepStrictEqual(grant.selector, offer.selector) ||
+      !isDeepStrictEqual(grant.scope, offer.scope)
+    )
+      throw new Error("consent grant identity changed");
+  }
+  return value as unknown as GrantDecisionReceipt;
+}
 
 export interface RemoteSkillSettings {
   readonly projectIdentity: string;
@@ -344,11 +565,20 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   createProfile(displayName: string): Promise<ProfileDraftCreateResult>;
   deleteProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   saveDraftAsCopy(sourceProfileId: string, displayName: string): Promise<ProfileDraftCopyResult>;
-  decideApproval(approval: PrivateRuntimeApproval, decision: "approve" | "deny"): Promise<void>;
+  getApprovalOffers(approval: PrivateRuntimeApproval): Promise<ApprovalOffers>;
+  getCommandApprovalOffers(target: PrivateRuntimeCommandApprovalTarget): Promise<ApprovalOffers>;
+  decideApproval(
+    approval: PrivateRuntimeApproval,
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
+  ): Promise<void>;
   decideCommandApproval(
     target: PrivateRuntimeCommandApprovalTarget,
-    decision: "approve" | "deny",
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
   ): Promise<void>;
+  listProfileGrants(profileId: string): Promise<ProfileGrants>;
+  revokeProfileGrant(displayed: ProfileGrants, grant: GrantRecord): Promise<ProfileGrants>;
   setCommandApprovalMode(mode: CommandApprovalMode): Promise<RuntimeCommandSettingsSummary>;
   revokeCommandGrant(grantId: string): Promise<RuntimeCommandSettingsSummary>;
   getCommandState(): Promise<PrivateRuntimeCommandState>;
@@ -3069,17 +3299,114 @@ export function createRemoteProfilePeer(
         return { status: "invalid", error: result["error"] };
       throw new Error("private runtime returned an invalid profile copy result");
     },
-    async decideApproval(
-      approval: PrivateRuntimeApproval,
-      decision: "approve" | "deny",
-    ): Promise<void> {
-      await call("client.approval.decide", { approval, decision });
+    async getApprovalOffers(approval) {
+      return parseApprovalOffers(
+        await call("client.approval.offers.get", { approval }),
+        approval.approvalId,
+        approval.execution.profileId,
+        "file",
+      );
     },
-    async decideCommandApproval(
-      target: PrivateRuntimeCommandApprovalTarget,
-      decision: "approve" | "deny",
-    ): Promise<void> {
-      await call("client.command.approval.decide", { target, decision });
+    async getCommandApprovalOffers(target) {
+      return parseApprovalOffers(
+        await call("client.command.approval.offers.get", { target }),
+        target.approvalId,
+        target.execution.profileId,
+        "command",
+      );
+    },
+    async decideApproval(approval, decision, choice): Promise<void> {
+      if (!choice) {
+        if (decision !== "deny" && decision !== "allow-once")
+          throw new Error("persistent consent requires displayed offers");
+        const displayed = parseApprovalOffers(
+          await call("client.approval.offers.get", { approval }),
+          approval.approvalId,
+          approval.execution.profileId,
+          "file",
+        );
+        choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+      }
+      if (
+        choice.displayed.approvalId !== approval.approvalId ||
+        choice.displayed.profileId !== approval.execution.profileId
+      )
+        throw new Error("displayed approval changed");
+      parseGrantDecision(
+        await call("client.approval.decide", {
+          approval,
+          decision,
+          offerId: choice.offerId,
+          revision: choice.displayed.revision,
+          expectedEpoch: choice.displayed.epoch,
+          highRiskConfirmed: choice.highRiskConfirmed,
+        }),
+        decision,
+        choice,
+      );
+    },
+    async decideCommandApproval(target, decision, choice): Promise<void> {
+      if (!choice) {
+        if (decision !== "deny" && decision !== "allow-once")
+          throw new Error("persistent consent requires displayed offers");
+        const displayed = parseApprovalOffers(
+          await call("client.command.approval.offers.get", { target }),
+          target.approvalId,
+          target.execution.profileId,
+          "command",
+        );
+        choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+      }
+      if (
+        choice.displayed.approvalId !== target.approvalId ||
+        choice.displayed.profileId !== target.execution.profileId
+      )
+        throw new Error("displayed approval changed");
+      parseGrantDecision(
+        await call("client.command.approval.decide", {
+          target,
+          decision,
+          offerId: choice.offerId,
+          revision: choice.displayed.revision,
+          expectedEpoch: choice.displayed.epoch,
+          highRiskConfirmed: choice.highRiskConfirmed,
+        }),
+        decision,
+        choice,
+      );
+    },
+    async listProfileGrants(profileId) {
+      return parseProfileGrants(await call("client.profile.grants.list", { profileId }), profileId);
+    },
+    async revokeProfileGrant(displayed, grant) {
+      if (
+        !displayed.grants.some((item) => isDeepStrictEqual(item, grant)) ||
+        grant.profileId !== displayed.profileId ||
+        grant.status !== "active"
+      )
+        throw new Error("displayed grant changed");
+      const result = parseProfileGrants(
+        await call("client.profile.grants.revoke", {
+          profileId: displayed.profileId,
+          incarnation: displayed.incarnation,
+          expectedEpoch: displayed.epoch,
+          grantId: grant.id,
+          expectedRevision: grant.revision,
+        }),
+        displayed.profileId,
+      );
+      const revoked = result.grants.find((item) => item.id === grant.id);
+      if (
+        result.incarnation !== displayed.incarnation ||
+        result.epoch !== displayed.epoch + 1 ||
+        !revoked ||
+        revoked.status !== "revoked" ||
+        revoked.revision !== grant.revision + 1 ||
+        !isDeepStrictEqual(revoked.selector, grant.selector) ||
+        !isDeepStrictEqual(revoked.scope, grant.scope)
+      )
+        throw new Error("revocation identity changed");
+      return result;
     },
     async setCommandApprovalMode(
       mode: CommandApprovalMode,

@@ -1,0 +1,468 @@
+import { createHash, randomUUID } from "node:crypto";
+import { relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import {
+  validateGrantSelector,
+  type AuthoritySnapshot,
+  type ConsentChoice,
+  type ConsentOffer,
+  type ConsentReceipt,
+  type GrantScope,
+  type GrantSelector,
+  type GrantStore,
+} from "../permissions/grants.ts";
+import { approvalDisplayAction, type CommandAction } from "../commands/command-review.ts";
+
+export type GrantDecision = "deny" | "allow-once" | "always-workspace" | "always-all";
+export interface SelectorOffer {
+  id: string;
+  selector: GrantSelector;
+  scope: GrantScope;
+  risk: string;
+  highRisk: boolean;
+}
+export interface ApprovalOffers {
+  approvalId: string;
+  profileId: string;
+  workspaceId: string;
+  incarnation: string;
+  epoch: number;
+  revision: string;
+  defaultOfferId: string;
+  offers: SelectorOffer[];
+  persistentUnavailableReason: string | null;
+}
+export interface GrantDecisionReply {
+  decision: GrantDecision;
+  offerId: string;
+  expectedEpoch: number;
+  revision: string;
+  highRiskConfirmed: boolean;
+}
+export interface GrantDecisionReceipt {
+  approvalId: string;
+  decision: GrantDecision;
+  offerId: string;
+  revision: string;
+  receipt: ConsentReceipt;
+}
+export interface ApprovalConsentTarget {
+  approvalId: string;
+  target: unknown;
+  execution: { profileId: string; runId: string; generation: string; configRevision: string };
+  selectors: GrantSelector[];
+  persistentUnavailableReason?: string;
+}
+
+const hash = (value: unknown): string =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const choices: Record<GrantDecision, ConsentChoice> = {
+  deny: "deny",
+  "allow-once": "once",
+  "always-workspace": "workspace",
+  "always-all": "all-workspaces",
+};
+export function fileConsentSelectors(
+  operation: "edit" | "create" | "replace",
+  path: string,
+): GrantSelector[] {
+  return [
+    {
+      family: "file",
+      operations: [operation === "edit" ? "edit" : "write"],
+      resource: { kind: "exact", path },
+    },
+  ];
+}
+export function commandConsentSelectors(
+  action: CommandAction,
+  workspaceRoot: string,
+): GrantSelector[] {
+  const display = approvalDisplayAction(action);
+  if (display["redacted"] || display["truncated"]) {
+    return [
+      {
+        family: "command",
+        executable: action.executable,
+        cwd: { kind: "exact", path: relative(workspaceRoot, action.cwd) || "." },
+        environmentDigest: hash(action.environment),
+        mode: "exact",
+        argv: Array.isArray(display["argv"]) ? display["argv"].map(String) : [],
+      },
+    ];
+  }
+  const cwd = relative(workspaceRoot, action.cwd).split("\\").join("/") || ".";
+  const base = {
+    family: "command" as const,
+    executable: action.executable,
+    cwd: { kind: "exact" as const, path: cwd },
+    environmentDigest: hash(
+      Object.entries(action.environment).toSorted(([a], [b]) => a.localeCompare(b)),
+    ),
+  };
+  const selectors: GrantSelector[] = [{ ...base, mode: "exact", argv: [...action.argv] }];
+  // Shell/interpreter payloads remain opaque; no per-position widening of code.
+  if (!action.argv.some((arg) => ["-c", "-e", "--eval", "--command"].includes(arg))) {
+    for (const [index, arg] of action.argv.entries()) {
+      if (
+        !arg.includes("/") ||
+        arg.startsWith("-") ||
+        arg.startsWith("/") ||
+        arg
+          .split("/")
+          .some((part) => !part || part === "." || part === ".." || /[*?\\:[\]{}]/u.test(part))
+      )
+        continue;
+      const pattern = `${arg.slice(0, arg.lastIndexOf("/"))}/*`;
+      selectors.push({
+        ...base,
+        mode: "positions",
+        argv: action.argv.map((value, position) =>
+          position === index
+            ? { kind: "workspace-path", pattern: { kind: "glob", path: pattern } }
+            : { kind: "literal", value },
+        ),
+      });
+    }
+  }
+  selectors.push({ ...base, mode: "program-in-folder" });
+  for (const selector of selectors)
+    validateGrantSelector(selector, { kind: "workspace", workspaceId: "validation" });
+  return selectors;
+}
+
+export interface GrantService {
+  offers(target: ApprovalConsentTarget): Promise<ApprovalOffers>;
+  decide(
+    approvalId: string,
+    target: unknown,
+    reply: GrantDecisionReply,
+    isPending: () => boolean,
+  ): Promise<GrantDecisionReceipt>;
+  read(profileId: string): Promise<AuthoritySnapshot>;
+  revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot>;
+}
+
+/** Trusted adapters supply original admitted identity; clients may only select issued ids. */
+export function createGrantService(options: {
+  store: GrantStore;
+  workspaceId: string;
+  notify(method: string, value: unknown): void;
+  fence?(profileId: string, grantId: string): void;
+}): GrantService {
+  const fenced = new Set<string>();
+  const pending = new Map<
+    string,
+    {
+      target: ApprovalConsentTarget;
+      displayed: ApprovalOffers;
+      receipts: Map<string, ConsentOffer>;
+    }
+  >();
+  const resolved = new Map<
+    string,
+    { reply: GrantDecisionReply; result: GrantDecisionReceipt; target: unknown }
+  >();
+  return {
+    async offers(target: ApprovalConsentTarget): Promise<ApprovalOffers> {
+      target = structuredClone(target);
+      if (fenced.has(target.execution.profileId))
+        throw new Error("authority reconciliation required");
+      const old = pending.get(target.approvalId);
+      if (old) {
+        if (!isDeepStrictEqual(old.target, target)) throw new Error("approval changed");
+        return structuredClone(old.displayed);
+      }
+      if (resolved.has(target.approvalId)) throw new Error("approval already resolved");
+      const authority = await options.store.read(target.execution.profileId);
+      const displayed: ApprovalOffers = {
+        approvalId: target.approvalId,
+        profileId: target.execution.profileId,
+        workspaceId: options.workspaceId,
+        incarnation: authority.incarnation,
+        epoch: authority.epoch,
+        revision: randomUUID(),
+        defaultOfferId: "",
+        offers: [],
+        persistentUnavailableReason: target.persistentUnavailableReason ?? null,
+      };
+      const receipts = new Map<string, ConsentOffer>();
+      for (const selector of target.selectors) {
+        for (const scope of [
+          { kind: "workspace", workspaceId: options.workspaceId },
+          { kind: "all-workspaces" },
+        ] as GrantScope[]) {
+          if (target.persistentUnavailableReason && scope.kind === "all-workspaces") continue;
+          try {
+            validateGrantSelector(selector, scope);
+          } catch {
+            continue;
+          }
+          const highRisk =
+            scope.kind === "all-workspaces" ||
+            (selector.family === "command" && selector.mode !== "exact");
+          const id = randomUUID();
+          const offer: SelectorOffer = {
+            id,
+            selector,
+            scope,
+            highRisk,
+            risk:
+              selector.family === "command"
+                ? selector.mode === "program-in-folder"
+                  ? "High risk: any arguments may execute arbitrary code with your OS access in this folder."
+                  : "Commands run code with your OS access and may spawn processes or use the network."
+                : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
+          };
+          displayed.offers.push(offer);
+          displayed.defaultOfferId ||= id;
+          receipts.set(id, {
+            approvalId: target.approvalId,
+            consentId: randomUUID(),
+            profileId: displayed.profileId,
+            workspaceId: options.workspaceId,
+            incarnation: authority.incarnation,
+            expectedEpoch: authority.epoch,
+            userOrigin: "private-local-user",
+            executionId: hash(target.execution),
+            configRevision: target.execution.configRevision,
+            operationDigest: hash(target.target),
+            riskRevision: displayed.revision,
+            scope,
+            selector,
+            grantId: randomUUID(),
+            highRiskConfirmed: highRisk,
+          });
+        }
+      }
+      if (!displayed.defaultOfferId) throw new Error("no eligible consent selector");
+      // The application's queue serializes competing offer requests and decisions.
+      const competing = pending.get(target.approvalId);
+      if (competing) {
+        if (!isDeepStrictEqual(competing.target, target)) throw new Error("approval changed");
+        return structuredClone(competing.displayed);
+      }
+      pending.set(target.approvalId, { target: structuredClone(target), displayed, receipts });
+      return structuredClone(displayed);
+    },
+    async decide(
+      approvalId: string,
+      target: unknown,
+      reply: GrantDecisionReply,
+      isPending: () => boolean,
+    ): Promise<GrantDecisionReceipt> {
+      target = structuredClone(target);
+      const old = resolved.get(approvalId);
+      if (old) {
+        if (!isDeepStrictEqual(old.reply, reply) || !isDeepStrictEqual(old.target, target))
+          throw new Error("consent conflict");
+        return structuredClone(old.result);
+      }
+      const entry = pending.get(approvalId);
+      const offer = entry?.receipts.get(reply.offerId);
+      if (offer && fenced.has(offer.profileId))
+        throw new Error("authority reconciliation required");
+      if (
+        !entry ||
+        !offer ||
+        !isPending() ||
+        !isDeepStrictEqual(entry.target.target, target) ||
+        reply.revision !== entry.displayed.revision ||
+        reply.expectedEpoch !== offer.expectedEpoch ||
+        !Object.hasOwn(choices, reply.decision) ||
+        typeof reply.highRiskConfirmed !== "boolean"
+      )
+        throw new Error("stale or forged consent offer");
+      const persistent = reply.decision === "always-workspace" || reply.decision === "always-all";
+      if (persistent && entry.displayed.persistentUnavailableReason)
+        throw new Error(entry.displayed.persistentUnavailableReason);
+      if (
+        (persistent && choices[reply.decision] !== offer.scope.kind) ||
+        (persistent && offer.highRiskConfirmed && !reply.highRiskConfirmed) ||
+        (!persistent && reply.offerId !== entry.displayed.defaultOfferId)
+      )
+        throw new Error("consent scope or risk changed");
+      await options.store.offer(offer);
+      const receipt = await options.store.resolve(
+        offer,
+        choices[reply.decision],
+        new Date().toISOString(),
+      );
+      const result = {
+        approvalId,
+        decision: reply.decision,
+        offerId: reply.offerId,
+        revision: reply.revision,
+        receipt,
+      };
+      resolved.set(approvalId, {
+        reply: structuredClone(reply),
+        target: structuredClone(target),
+        result,
+      });
+      options.notify("runtime.grants.changed", {
+        profileId: offer.profileId,
+        incarnation: offer.incarnation,
+        epoch: receipt.epoch,
+        grant: receipt.grant ?? null,
+      });
+      options.notify("runtime.consent.resolved", result);
+      return structuredClone(result);
+    },
+    read(profileId: string): Promise<AuthoritySnapshot> {
+      return options.store.read(profileId);
+    },
+    async revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot> {
+      const current = await options.store.read(input.profileId);
+      const grant = current.grants.find((item) => item.id === input.grantId);
+      if (
+        current.incarnation !== input.incarnation ||
+        current.epoch !== input.expectedEpoch ||
+        !grant ||
+        grant.status !== "active" ||
+        grant.revision !== input.expectedRevision
+      )
+        throw new Error("stale grant revocation");
+      fenced.add(input.profileId);
+      options.fence?.(input.profileId, input.grantId);
+      const authority = await options.store.revoke(input);
+      fenced.delete(input.profileId);
+      options.notify("runtime.grants.changed", { profileId: input.profileId, ...authority });
+      return authority;
+    },
+  };
+}
+
+export const GRANT_ROUTES: Record<string, true> = {
+  "client.approval.offers.get": true,
+  "client.command.approval.offers.get": true,
+  "client.approval.decide": true,
+  "client.command.approval.decide": true,
+  "client.profile.grants.list": true,
+  "client.profile.grants.revoke": true,
+};
+
+export function createGrantRoutes(options: {
+  service: GrantService;
+  file(target: unknown): ApprovalConsentTarget | undefined;
+  command(target: unknown): ApprovalConsentTarget | undefined;
+  isPending(approvalId: string): boolean;
+  profileAvailable(profileId: string): boolean;
+  commit(approvalId: string, target: unknown, decision: "approved" | "denied"): Promise<unknown>;
+}) {
+  const onceOffers = new Map<string, ApprovalOffers>();
+  const displayedTargets = new Map<string, ApprovalConsentTarget>();
+  return async (method: string, params: unknown): Promise<unknown> => {
+    if (!params || typeof params !== "object" || Array.isArray(params))
+      throw new Error("invalid consent parameters");
+    // Normalize the protocol decoder's null-prototype JSON records once at ingress.
+    const input = structuredClone(params) as Record<string, unknown>;
+    if (method === "client.profile.grants.list") {
+      if (
+        Object.keys(input).length !== 1 ||
+        typeof input["profileId"] !== "string" ||
+        !options.profileAvailable(input["profileId"])
+      )
+        throw new Error("invalid grant profile");
+      return { profileId: input["profileId"], ...(await options.service.read(input["profileId"])) };
+    }
+    if (method === "client.profile.grants.revoke") {
+      if (
+        Object.keys(input).length !== 5 ||
+        typeof input["profileId"] !== "string" ||
+        !options.profileAvailable(input["profileId"]) ||
+        typeof input["incarnation"] !== "string" ||
+        typeof input["grantId"] !== "string" ||
+        !Number.isSafeInteger(input["expectedEpoch"]) ||
+        !Number.isSafeInteger(input["expectedRevision"])
+      )
+        throw new Error("invalid grant revocation");
+      return {
+        profileId: input["profileId"],
+        ...(await options.service.revoke({
+          profileId: input["profileId"],
+          incarnation: input["incarnation"],
+          grantId: input["grantId"],
+          expectedEpoch: input["expectedEpoch"] as number,
+          expectedRevision: input["expectedRevision"] as number,
+          revokedAt: new Date().toISOString(),
+        })),
+      };
+    }
+    const command = method.startsWith("client.command.");
+    const targetKey = command ? "target" : "approval";
+    const target = input[targetKey];
+    if (method.endsWith(".offers.get")) {
+      if (Object.keys(input).length !== 1) throw new Error("invalid offer request");
+      const suppliedId =
+        target &&
+        typeof target === "object" &&
+        "approvalId" in target &&
+        typeof target.approvalId === "string"
+          ? target.approvalId
+          : undefined;
+      const admitted =
+        (command ? options.command(target) : options.file(target)) ??
+        (suppliedId ? displayedTargets.get(suppliedId) : undefined);
+      if (!admitted || !isDeepStrictEqual(admitted.target, target))
+        throw new Error("approval unavailable or changed");
+      const displayed = await options.service.offers(admitted);
+      displayedTargets.set(admitted.approvalId, structuredClone(admitted));
+      return displayed;
+    }
+    // Once/deny bind the displayed exact operation, not a future reusable selector.
+    if (
+      Object.keys(input).length === 2 &&
+      (input["decision"] === "allow-once" || input["decision"] === "deny") &&
+      target &&
+      typeof target === "object" &&
+      "approvalId" in target &&
+      typeof target.approvalId === "string"
+    ) {
+      let displayed = onceOffers.get(target.approvalId);
+      if (!displayed) {
+        const admitted = command ? options.command(target) : options.file(target);
+        if (!admitted) throw new Error("approval unavailable or changed");
+        displayed = await options.service.offers(admitted);
+        onceOffers.set(target.approvalId, displayed);
+      }
+      Object.assign(input, {
+        offerId: displayed.defaultOfferId,
+        revision: displayed.revision,
+        expectedEpoch: displayed.epoch,
+        highRiskConfirmed: false,
+      });
+    }
+    if (
+      Object.keys(input).length !== 6 ||
+      !Object.hasOwn(choices, String(input["decision"])) ||
+      typeof input["offerId"] !== "string" ||
+      typeof input["revision"] !== "string" ||
+      !Number.isSafeInteger(input["expectedEpoch"]) ||
+      typeof input["highRiskConfirmed"] !== "boolean" ||
+      !target ||
+      typeof target !== "object" ||
+      !("approvalId" in target) ||
+      typeof target.approvalId !== "string"
+    )
+      throw new Error("invalid consent decision");
+    const result = await options.service.decide(
+      target.approvalId,
+      target,
+      {
+        decision: input["decision"] as GrantDecision,
+        offerId: input["offerId"],
+        revision: input["revision"],
+        expectedEpoch: input["expectedEpoch"] as number,
+        highRiskConfirmed: input["highRiskConfirmed"],
+      },
+      () => options.isPending(target.approvalId as string),
+    );
+    await options.commit(
+      result.approvalId,
+      target,
+      result.decision === "deny" ? "denied" : "approved",
+    );
+    return result;
+  };
+}

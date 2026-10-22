@@ -847,7 +847,10 @@ export class RuntimeCommandExecutionOwner {
     readonly approval: RuntimeCommandApprovalOptions;
     readonly reviewBackends?: CommandReviewBackends;
     readonly usageReceipts?: UsageReceiptStore;
-    readonly requestUserApproval: (request: RuntimeCommandApprovalPrompt) => unknown;
+    readonly requestUserApproval: (
+      request: RuntimeCommandApprovalPrompt,
+      consentAction: CommandAction,
+    ) => unknown;
   }): CommandToolExecutor {
     const admitted = input.admitted;
     const execution = copyExecution(admitted.execution);
@@ -1295,11 +1298,14 @@ export class RuntimeCommandExecutionOwner {
             return context;
           },
           requestUserApproval: (approval) =>
-            input.requestUserApproval({
-              ...approval,
-              rationale,
-              grantId: initialAuthorization.authorization.grant.id,
-            }),
+            input.requestUserApproval(
+              {
+                ...approval,
+                rationale,
+                grantId: initialAuthorization.authorization.grant.id,
+              },
+              initialAuthorization.authorization.action,
+            ),
           ...(reviewBackends === undefined ? {} : { reviewBackends }),
           executeAuthorized: executeEffect,
         });

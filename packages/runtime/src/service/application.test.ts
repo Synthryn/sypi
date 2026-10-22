@@ -2743,15 +2743,15 @@ it("private runtime binds selected native provider and approved file continuatio
       expect(
         await rpc(approvalClient, "client.approval.decide", {
           approval: { ...approval, path: "allowed/other.txt" },
-          decision: "approve",
+          decision: "allow-once",
         }),
       ).toMatchObject({ kind: "response", error: { code: -32007 } });
       expect(
         object(result(await rpc(approvalClient, "client.runtime.open", {})))["pendingApproval"],
       ).toMatchObject({ path: filePath });
       expect(
-        await rpc(approvalClient, "client.approval.decide", { approval, decision: "approve" }),
-      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+        await rpc(approvalClient, "client.approval.decide", { approval, decision: "allow-once" }),
+      ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
 
       const terminal = object((await notifications.wait("runtime.session.terminal")).params);
       expect(terminal).toMatchObject({ status: "completed", text: finalText });
@@ -3174,18 +3174,18 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(
       await rpc(approvalClient, "client.approval.decide", {
         approval: pendingApproval,
-        decision: "approve",
+        decision: "allow-once",
       }),
-    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
 
     pendingApproval = object((await notifications.wait("runtime.approval.pending")).params);
     expect(pendingApproval).toMatchObject({ operation: "edit", grantId: "main", path: filePath });
     expect(
       await rpc(approvalClient, "client.approval.decide", {
         approval: pendingApproval,
-        decision: "approve",
+        decision: "allow-once",
       }),
-    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
     const firstTerminal = object((await firstTurn.terminal).params);
     expect(firstTerminal).toMatchObject({ status: "completed", text: finalText });
     expect(result(parseRpcEnvelope(await firstTurn.submission))).toMatchObject({
@@ -3244,7 +3244,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(
       await rpc(approvalClient, "client.approval.decide", {
         approval: pendingApproval,
-        decision: "approve",
+        decision: "allow-once",
       }),
     ).toMatchObject({ kind: "response", error: { code: -32007 } });
     const revokedSnapshot = object(result(await rpc(approvalClient, "client.runtime.open", {})));
@@ -3890,7 +3890,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         expect(
           await rpc(nonUser, "client.approval.decide", {
             approval: activeApproval,
-            decision: "approve",
+            decision: "allow-once",
           }),
         ).toMatchObject({
           kind: "response",
@@ -3901,9 +3901,9 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(
         await rpc(controlClient, "client.approval.decide", {
           approval: activeApproval,
-          decision: "approve",
+          decision: "allow-once",
         }),
-      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+      ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
 
       await stopStreamCreated;
       await stopStream?.ready;
@@ -4044,7 +4044,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(
         await rpc(client, "client.approval.decide", {
           approval: activeApproval,
-          decision: "approve",
+          decision: "allow-once",
         }),
       ).toMatchObject({ kind: "response", error: { code: -32007 } });
       expect(requests).toHaveLength(3);
@@ -6974,7 +6974,10 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
       replacement: "must not execute",
     };
     expect(
-      await rpc(client, "client.approval.decide", { approval: staleApproval, decision: "approve" }),
+      await rpc(client, "client.approval.decide", {
+        approval: staleApproval,
+        decision: "allow-once",
+      }),
     ).toMatchObject({ kind: "response", error: { code: -32007 } });
     expect(providerCalls).toBe(0);
     expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
@@ -7251,15 +7254,15 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(
       await rpc(controlClient, "client.approval.decide", {
         approval: { ...approval, replacementDigest: "sha256:wrong-target" },
-        decision: "approve",
+        decision: "allow-once",
       }),
     ).toMatchObject({ kind: "response", error: { code: -32007 } });
     expect(
       object(result(await rpc(controlClient, "client.runtime.open", {})))["pendingApproval"],
     ).toEqual(approval);
     expect(
-      await rpc(controlClient, "client.approval.decide", { approval, decision: "approve" }),
-    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+      await rpc(controlClient, "client.approval.decide", { approval, decision: "allow-once" }),
+    ).toMatchObject({ kind: "response", result: { decision: "allow-once" } });
 
     await stopStreamCreated;
     await stopStream?.ready;
