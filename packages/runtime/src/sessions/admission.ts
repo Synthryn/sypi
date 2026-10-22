@@ -142,7 +142,10 @@ function reconciliation(transition: JournalAdmission): RuntimeSubmissionAdmissio
 export class RuntimeSubmissionAdmission {
   readonly #profiles: ProfileDraftCatalog;
   readonly #journal: Journal;
-  readonly #generations: PluginGenerationRegistry | undefined;
+  readonly #generations:
+    | PluginGenerationRegistry
+    | (() => PluginGenerationRegistry | undefined)
+    | undefined;
   readonly #captureExecution:
     | ((
         profile: ProfileAdmissionSnapshot,
@@ -156,7 +159,7 @@ export class RuntimeSubmissionAdmission {
   constructor(input: {
     readonly profiles: ProfileDraftCatalog;
     readonly journal: Journal;
-    readonly generations?: PluginGenerationRegistry;
+    readonly generations?: PluginGenerationRegistry | (() => PluginGenerationRegistry | undefined);
     readonly captureExecution?: (
       profile: ProfileAdmissionSnapshot,
       settings?: SkillSettingsSnapshot,
@@ -278,9 +281,11 @@ export class RuntimeSubmissionAdmission {
       pending: undefined,
       result: undefined,
     };
-    if (this.#generations)
-      entry.generationLease = this.#generations.acquire(
-        this.#generations.current().graph.revision,
+    const generations =
+      typeof this.#generations === "function" ? this.#generations() : this.#generations;
+    if (generations)
+      entry.generationLease = generations.acquire(
+        generations.current().graph.revision,
         "queued-work",
         JSON.stringify(scope),
       );
@@ -307,8 +312,10 @@ export class RuntimeSubmissionAdmission {
       error = "frozen selection authority is unavailable";
     }
     if (error) return { status: "invalid", error };
-    const generationLease = this.#generations?.acquire(
-      this.#generations.current().graph.revision,
+    const generations =
+      typeof this.#generations === "function" ? this.#generations() : this.#generations;
+    const generationLease = generations?.acquire(
+      generations.current().graph.revision,
       "queued-work",
       JSON.stringify(scope),
     );
@@ -331,9 +338,11 @@ export class RuntimeSubmissionAdmission {
   }
 
   #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
-    if (this.#generations && !entry.generationLease && entry.profile)
-      entry.generationLease = this.#generations.acquire(
-        this.#generations.current().graph.revision,
+    const generations =
+      typeof this.#generations === "function" ? this.#generations() : this.#generations;
+    if (generations && !entry.generationLease && entry.profile)
+      entry.generationLease = generations.acquire(
+        generations.current().graph.revision,
         "queued-work",
         JSON.stringify(entry.scope),
       );

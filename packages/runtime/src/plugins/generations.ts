@@ -49,6 +49,73 @@ export class PluginGenerationRegistry {
   private migrating = 0;
   private readonly fences = new Set<string>();
   private readonly withdrawn = new Set<string>();
+  private readonly prepared = new Map<string, PluginGeneration>();
+  private readonly contracts = new Map<string, Map<string, ContributionDescriptor>>();
+  private readonly frozenInstances = new Set<string>();
+
+  isPrepared(generation: string): boolean {
+    return this.prepared.has(generation);
+  }
+  prepare(graph: GraphRevision, bindings: readonly GenerationBinding[]): void {
+    if (this.entries.has(graph.revision) || this.prepared.has(graph.revision))
+      throw new Error("generation already exists");
+    this.prepared.set(graph.revision, structuredClone({ graph, bindings }));
+  }
+  discard(generation: string): void {
+    for (const binding of this.prepared.get(generation)?.bindings ?? [])
+      this.frozenInstances.delete(binding.instance.instanceId);
+    this.prepared.delete(generation);
+    this.contracts.delete(generation);
+  }
+  freeze(instance: PluginHostInstance, descriptors: readonly ContributionDescriptor[]): void {
+    if (this.frozenInstances.has(instance.instanceId))
+      throw new Error("contribution contract is frozen");
+    const prepared = this.prepared.get(instance.generation);
+    if (!prepared) throw new Error("generation is not prepared");
+    const binding = prepared.bindings.find(
+      (item) => item.instance.instanceId === instance.instanceId,
+    );
+    if (!binding) throw new Error("unbound prepared instance");
+    const handlers = descriptors.flatMap((descriptor) =>
+      "handler" in descriptor
+        ? [descriptor.handler]
+        : "actionHandler" in descriptor && descriptor.actionHandler
+          ? [descriptor.actionHandler]
+          : [],
+    );
+    const candidate = { ...binding, handlers };
+    const previous = prepared.bindings;
+    this.prepared.set(instance.generation, {
+      ...prepared,
+      bindings: previous.map((item) => (item === binding ? candidate : item)),
+    });
+    try {
+      if (!descriptors.every((descriptor) => this.declares(instance, descriptor)))
+        throw new Error("contribution exceeds reviewed manifest");
+      const frozen = this.contracts.get(instance.generation) ?? new Map();
+      for (const descriptor of descriptors) {
+        const key = JSON.stringify([instance.instanceId, descriptor.contributionId]);
+        const prior = frozen.get(key);
+        if (prior && JSON.stringify(prior) !== JSON.stringify(descriptor))
+          throw new Error("contribution contract is frozen");
+      }
+      for (const descriptor of descriptors)
+        frozen.set(
+          JSON.stringify([instance.instanceId, descriptor.contributionId]),
+          structuredClone(descriptor),
+        );
+      this.contracts.set(instance.generation, frozen);
+      this.frozenInstances.add(instance.instanceId);
+    } catch (error) {
+      this.prepared.set(instance.generation, prepared);
+      throw error;
+    }
+  }
+  preparedBindings(generation: string): readonly GenerationBinding[] {
+    const prepared = this.prepared.get(generation);
+    if (!prepared) throw new Error("generation is not prepared");
+    return structuredClone(prepared.bindings);
+  }
 
   /** Commit must be synchronous: durable graph selection and live selection share one turn. */
   commit(
@@ -72,6 +139,7 @@ export class PluginGenerationRegistry {
         throw new Error("generation binding does not match reviewed graph");
     }
     publish();
+    this.prepared.delete(graph.revision);
     if (this.selected !== undefined) this.entry(this.selected).selected = false;
     this.entries.set(graph.revision, {
       snapshot,
@@ -92,7 +160,15 @@ export class PluginGenerationRegistry {
   }
   declares(instance: PluginHostInstance, descriptor: ContributionDescriptor): boolean {
     if (this.withdrawn.has(instance.instanceId)) return false;
-    const snapshot = this.entries.get(instance.generation)?.snapshot;
+    const contracts = this.contracts.get(instance.generation);
+    if (contracts && this.frozenInstances.has(instance.instanceId)) {
+      const frozen = contracts.get(
+        JSON.stringify([instance.instanceId, descriptor.contributionId]),
+      );
+      if (!frozen || JSON.stringify(frozen) !== JSON.stringify(descriptor)) return false;
+    }
+    const snapshot =
+      this.entries.get(instance.generation)?.snapshot ?? this.prepared.get(instance.generation);
     const binding = snapshot?.bindings.find(
       (item) =>
         item.instance.instanceId === instance.instanceId &&

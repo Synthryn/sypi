@@ -299,7 +299,10 @@ export class RuntimeFileExecutionOwner {
   readonly #checkResumeBindings:
     | ((profile: ProfileAdmissionSnapshot) => Promise<boolean>)
     | undefined;
-  readonly #generations: PluginGenerationRegistry | undefined;
+  readonly #generations:
+    | PluginGenerationRegistry
+    | (() => PluginGenerationRegistry | undefined)
+    | undefined;
   readonly #skillSelections = new WeakMap<
     AcceptedRuntimeSubmission,
     {
@@ -321,7 +324,7 @@ export class RuntimeFileExecutionOwner {
     readonly owner: ManagedFileOwnerPort;
     readonly profiles: ProfileDraftCatalog;
     readonly journal: Journal;
-    readonly generations?: PluginGenerationRegistry;
+    readonly generations?: PluginGenerationRegistry | (() => PluginGenerationRegistry | undefined);
     readonly selectedSkillIds?: readonly string[];
     readonly skillSettings?: SkillSettingsStore;
     readonly workspaceIdentity?: string;
@@ -506,16 +509,18 @@ export class RuntimeFileExecutionOwner {
       | FrozenFileSelection
       | undefined;
     const retained = admission.generationLease?.generation;
+    const generations =
+      typeof this.#generations === "function" ? this.#generations() : this.#generations;
     if (
       retained &&
       frozen &&
-      this.#generations &&
+      generations &&
       retained.graph.revision !== frozen.executionIdentity.generation
     ) {
       try {
         const packages =
           frozen.pluginPackages ??
-          this.#generations
+          generations
             .snapshot(frozen.executionIdentity.generation)
             .graph.packages.map(({ review }) => review.sha256)
             .toSorted();

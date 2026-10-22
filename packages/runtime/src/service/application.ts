@@ -1,4 +1,5 @@
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
+import { createPluginRuntime } from "../plugins/runtime.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { parseRecordedAdmissionPage } from "../sessions/recorded-admissions.ts";
 import {
@@ -208,7 +209,7 @@ import type {
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
 import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
-import type { PrivatePluginManagement } from "./plugin-management.ts";
+import { PrivatePluginManagement } from "./plugin-management.ts";
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
@@ -1904,13 +1905,84 @@ export async function startPrivateRuntimeApplication(
     }
   >();
   const pluginAttachments = new Map<string, Set<string>>();
-  const portable = options.pluginRoute?.contributions
+  let portable = options.pluginRoute?.contributions
     ? new AttachmentContributions(
         options.pluginRoute.dispatcher,
         options.pluginRoute.contributions.presentation,
         options.pluginRoute.contributions.mode,
       )
     : undefined;
+  const managedPlugins =
+    options.pluginManagement || options.pluginRoute
+      ? undefined
+      : createPluginRuntime({
+          stateDirectory,
+          workspaceDirectory,
+          runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
+          profiles: () =>
+            profileCatalog.listProfiles().flatMap(({ id }) => {
+              const captured = profileCatalog.admit("plugin-runtime", id);
+              if (captured.status !== "admitted") return [];
+              return [
+                {
+                  profileId: id,
+                  configRevision: `sha256:${digest(
+                    JSON.stringify([
+                      id,
+                      captured.snapshot.revisions,
+                      captured.snapshot.profile.sections,
+                      skillSettingsStore.read().revision,
+                      workspaceIdentity,
+                    ]),
+                  )}`,
+                  config: controlValue(captured.snapshot) as PluginHostJson,
+                  permissions: [],
+                },
+              ];
+            }),
+          activate: () => {
+            if (!managedPlugins) return;
+            options = {
+              ...options,
+              pluginRoute: {
+                dispatcher: managedPlugins.dispatcher,
+                events: managedPlugins.events,
+                contributions: managedPlugins.contributions,
+                authenticateAttachment: (connectionId, _attachmentId, identity) =>
+                  savedSubscribers.has(connectionId) &&
+                  [...sessions.values()].some(
+                    (current) => current.identity.sessionId === identity.sessionId,
+                  ),
+                permissions: (profile) => managedPlugins.permissions(profile.profileId),
+              },
+            };
+            portable ??= new AttachmentContributions(
+              managedPlugins.dispatcher,
+              managedPlugins.contributions.presentation,
+              managedPlugins.contributions.mode,
+            );
+            for (const current of sessions.values()) rememberSession(current.profile.id, current);
+          },
+        });
+  if (managedPlugins)
+    options = {
+      ...options,
+      pluginManagement: new PrivatePluginManagement({
+        stateDirectory,
+        workspaceDirectory,
+        host: managedPlugins.host,
+      }),
+    };
+  if (managedPlugins && options.pluginManagement)
+    await managedPlugins.initialize(
+      options.pluginManagement
+        .list()
+        .packages.filter((item) => !item.enabled)
+        .map(({ binding }) => ({
+          origin: binding.manifest.identity.origin,
+          id: binding.manifest.identity.id,
+        })),
+    );
   function sessionPluginEvent(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
@@ -2622,7 +2694,7 @@ export async function startPrivateRuntimeApplication(
     journal,
     skillSettings: skillSettingsStore,
     workspaceIdentity,
-    ...(options.pluginRoute ? { generations: options.pluginRoute.dispatcher.generations } : {}),
+    generations: () => options.pluginRoute?.dispatcher.generations,
     checkResumeBindings: async (snapshot) =>
       providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
@@ -2921,6 +2993,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.subscribe",
       "client.view.action",
       "client.plugins.list",
+      "client.plugins.remove",
       "client.plugins.review",
       "client.plugins.approve",
       "client.plugins.enabled.set",
@@ -3293,6 +3366,25 @@ export async function startPrivateRuntimeApplication(
             params["packageId"],
             params["scope"],
             params["enabled"],
+          );
+          portable?.changed();
+          return response(call, result);
+        }
+        case "client.plugins.remove": {
+          const params = objectParams(call.params, ["origin", "packageId", "mode"]);
+          if (
+            !params ||
+            !identifier(params["origin"]) ||
+            !identifier(params["packageId"]) ||
+            (params["mode"] !== "drain" && params["mode"] !== "cancel")
+          )
+            return rpcError(call, -32602, "invalid plugin removal");
+          if (!options.pluginManagement)
+            return rpcError(call, -32601, "plugin removal unavailable");
+          const result = await options.pluginManagement.remove(
+            params["origin"],
+            params["packageId"],
+            params["mode"],
           );
           portable?.changed();
           return response(call, result);
@@ -5728,6 +5820,7 @@ export async function startPrivateRuntimeApplication(
         sessionPluginEvent(sessionId, "session.closed");
       pluginSessions.clear();
       service = undefined;
+      await managedPlugins?.close();
       for (const entry of queue.values()) entry.lease?.release();
       await journal.close();
     },

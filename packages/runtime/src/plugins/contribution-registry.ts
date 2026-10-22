@@ -150,6 +150,14 @@ export class ContributionRegistry {
   #revoked = new Set<string>();
   #retained = new Map<string, ContributionRecord>();
   readonly #listeners = new Set<() => void>();
+  readonly #prepared = new Set<string>();
+  prepare(generation: string): void {
+    this.#prepared.add(generation);
+  }
+  publish(generation: string): void {
+    this.#prepared.delete(generation);
+    this.#changed();
+  }
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => {
@@ -181,7 +189,9 @@ export class ContributionRegistry {
 
   snapshot(): readonly ContributionRecord[] {
     return immutable(
-      [...this.#records.values()].toSorted((left, right) => compareKeys(left.key, right.key)),
+      [...this.#records.values()]
+        .filter((record) => !this.#prepared.has(record.key.generation))
+        .toSorted((left, right) => compareKeys(left.key, right.key)),
     );
   }
 

@@ -187,8 +187,8 @@ process.stdin.on("data", (bytes: Buffer) => {
 });
 process.stdin.on("end", () => process.exit(0));
 initialized = (async () => {
-  const pkg = JSON.parse(process.env["SYPI_NOTIFICATIONS_PACKAGE"] ?? "null");
-  const revision = process.env["SYPI_NOTIFICATIONS_REGISTRY_REVISION"];
+  const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
+  const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
   if (!pkg || !revision)
     throw new Error("Missing trusted notification bootstrap identity/registry revision");
   const handshake = await request("host.handshake", {

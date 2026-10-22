@@ -6,6 +6,7 @@ import {
   PluginHostFramer,
   encodePluginHostFrame,
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
+  isPluginHostJson,
   type PluginHostEnvelope,
   type PluginHostInstance,
   type PluginHostGrants,
@@ -59,7 +60,7 @@ export interface ProcessPluginHostInput {
   readonly events?: PluginEventPublisher;
   readonly contributions?: {
     readonly registry: ContributionRegistry;
-    readonly reviewed: readonly ContributionDescriptor[];
+    readonly reviewed?: readonly ContributionDescriptor[];
     eligible(record: ContributionRecord): boolean;
     associated(historyId: string, sessionId: string): boolean;
   };
@@ -98,6 +99,9 @@ export class ProcessPluginHost {
   private readonly session: OwnedSession;
   private readonly readyGate = deferred<void>();
   readonly ready = this.readyGate.promise;
+  private readonly registrationGate = deferred<void>();
+  readonly registered = this.registrationGate.promise;
+  private reviewed: readonly ContributionDescriptor[] = [];
   private readonly framer = new PluginHostFramer();
   private limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS;
   private readonly correlations = new Map<string, PluginHostMethod>();
@@ -149,6 +153,8 @@ export class ProcessPluginHost {
   private readonly input: ProcessPluginHostInput;
   private constructor(input: ProcessPluginHostInput, directory: string) {
     this.input = { ...input, instance: structuredClone(input.instance) };
+    this.reviewed = input.contributions?.reviewed ?? [];
+    void this.registered.catch(() => {});
     this.stateDirectory = directory;
     this.model = new PluginHostStateModel(
       input.ledger,
@@ -410,18 +416,41 @@ export class ProcessPluginHost {
         if (!fitsContributionEnvelope(request, this.contributionMode))
           throw new EffectRefusal("limit-exceeded");
         const { instanceId, generation, package: pkg } = this.input.instance;
+        if (!this.input.generations) throw new EffectRefusal("undeclared-contribution");
+        if (!this.input.contributions.reviewed && this.reviewed.length === 0) {
+          const descriptors = request.params.mutations.map((mutation) => {
+            if (mutation.kind !== "add") throw new EffectRefusal("undeclared-contribution");
+            return mutation.descriptor;
+          });
+          this.input.generations.freeze(this.input.instance, descriptors);
+          for (const descriptor of descriptors) {
+            const handler =
+              "handler" in descriptor
+                ? descriptor.handler
+                : "actionHandler" in descriptor
+                  ? descriptor.actionHandler
+                  : null;
+            if (handler)
+              this.model.registerHandlerModel(handler, {
+                input: isPluginHostJson,
+                output: isPluginHostJson,
+              });
+          }
+          this.reviewed = structuredClone(descriptors);
+        }
         if (
-          !this.input.generations ||
-          !this.input.contributions.reviewed.every((descriptor) =>
+          !this.reviewed.every((descriptor) =>
             this.input.generations?.declares(this.input.instance, descriptor),
           )
         )
           throw new EffectRefusal("undeclared-contribution");
         result = this.input.contributions.registry.describe(
           { instanceId, generation, package: pkg },
-          this.input.contributions.reviewed,
+          this.reviewed,
           request.params,
         );
+        if (result.status !== "described") throw new EffectRefusal("undeclared-contribution");
+        this.registrationGate.resolve();
       } else if (request.method === "host.events.subscribe") {
         const contributions = this.input.contributions;
         if (!contributions || !this.input.events || !this.contributionMode)
@@ -444,6 +473,7 @@ export class ProcessPluginHost {
             instance: this.input.instance,
             queueEvents: this.contributionMode.limits.queueEvents,
             eligible: (record) => contributions.eligible(record),
+            prepared: () => this.input.generations?.isPrepared(generation) ?? false,
             associated: (history, session) => contributions.associated(history, session),
             retain: () => {
               const lease = this.input.generations?.acquire(
@@ -649,7 +679,7 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
-    const controller = this.input.contributions?.reviewed.some(
+    const controller = this.reviewed.some(
       (descriptor) => descriptor.kind === "controller" && descriptor.handler.id === handler.id,
     );
     if (controller)
@@ -749,6 +779,7 @@ export class ProcessPluginHost {
     if (!this.shutdownSent || !(error instanceof Error) || error.message !== "plugin exited")
       this.failure = error instanceof Error ? error.message : String(error);
     this.readyGate.reject(error);
+    this.registrationGate.reject(error);
     this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
     for (const callback of this.callbacks.values()) callback.reject(error);
     this.callbacks.clear();

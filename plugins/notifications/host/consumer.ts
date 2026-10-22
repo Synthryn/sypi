@@ -138,6 +138,7 @@ export class NotificationConsumer {
       throw new Error("Preferences must belong to this profile and use terminal/native channels");
     return policy;
   }
+  private readonly viewRevisions = new Map<string, string>();
   private async publish(occurrenceId: string, scope: PluginHostScope) {
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -184,12 +185,21 @@ export class NotificationConsumer {
         },
       },
     };
-    await this.effect(occurrenceId, {
+    const key = JSON.stringify([scope.operationId, scope.runId]);
+    const result = await this.effect(occurrenceId, {
       kind: "presentation.publish",
       registrationId: this.view.registrationId,
-      expectedRevision: this.view.revision,
+      expectedRevision: this.viewRevisions.get(key) ?? this.view.revision,
       delivery,
     });
+    if (
+      !result ||
+      typeof result !== "object" ||
+      Array.isArray(result) ||
+      typeof result["revision"] !== "string"
+    )
+      throw new Error("Invalid presentation revision");
+    this.viewRevisions.set(key, result["revision"]);
   }
   async command(occurrenceId: string, scope: PluginHostScope, preferences?: unknown) {
     try {

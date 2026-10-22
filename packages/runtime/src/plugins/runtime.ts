@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { resolve, relative } from "node:path";
+import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import type {
+  PluginHostInstance,
+  PluginHostJson,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import { ContributionRegistry } from "./contribution-registry.ts";
+import { PluginGenerationRegistry } from "./generations.ts";
+import {
+  PluginCommandDispatcher,
+  PluginPresentationBackend,
+  createPluginEffectLedger,
+} from "./dispatch.ts";
+import { PluginEventPublisher } from "./hooks.ts";
+import { PluginHostReservationModel } from "./host-state.ts";
+import { ProcessPluginHost } from "./process-host.ts";
+import { PrivateNetworkDestinations } from "./backends/destinations.ts";
+import { EffectRefusal, type EffectCapability, type EffectOccurrenceInput } from "./effects.ts";
+import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
+import { PluginRemovalController } from "./removal.ts";
+import type { PluginManagementHost } from "../service/plugin-management.ts";
+import { activateLocalGraph } from "./activation.ts";
+
+export interface PluginRuntimeProfile {
+  readonly profileId: string;
+  readonly configRevision: string;
+  readonly config: PluginHostJson;
+  readonly permissions: readonly EffectCapability[];
+}
+const effectCapabilities: readonly EffectCapability[] = [
+  "state.read",
+  "state.write",
+  "presentation.publish",
+  "desktop.submit",
+  "network.request",
+];
+export const portableContributionMode: ContributionMode = {
+  protocol: { major: 1, minor: 1 },
+  features: [
+    "contribution.registry.v1",
+    "contribution.portable.v1",
+    "contribution.observers.v1",
+    "contribution.hooks.v1",
+  ],
+  interactions: ["text", "group", "choice", "input", "button"],
+  limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+};
+const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);
+
+/** Starts only user-approved staged entries; no optional package imports or ambient environment. */
+export function createPluginRuntime(input: {
+  stateDirectory: string;
+  workspaceDirectory: string;
+  runtimeId: string;
+  profiles(): readonly PluginRuntimeProfile[];
+  activate(): void;
+}) {
+  const store = new InstallReceiptStore(input);
+  const generations = new PluginGenerationRegistry();
+  const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
+  const dispatcher = new PluginCommandDispatcher(registry, generations);
+  const events = new PluginEventPublisher();
+  const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
+  const disabled = new Set<string>();
+  const enabled = (instance: PluginHostInstance) =>
+    !disabled.has(packageKey(instance.package.origin, instance.package.id));
+  const presentation = new PluginPresentationBackend(
+    registry,
+    portableContributionMode,
+    (record, occurrence) =>
+      enabled(occurrence.instance) && generations.declares(occurrence.instance, record.descriptor),
+  );
+  const destinations = new PrivateNetworkDestinations(
+    input.stateDirectory,
+    input.workspaceDirectory,
+  );
+  const effects = createPluginEffectLedger({
+    ...input,
+    mode: portableContributionMode,
+    presentation,
+    destinations,
+    credentials: async () => {
+      throw new EffectRefusal("unavailable");
+    },
+    authority: {
+      current: (occurrence) => ({
+        epoch: 0,
+        allowed:
+          enabled(occurrence.instance) &&
+          hosts.has(occurrence.instance.instanceId) &&
+          input.profiles().some((profile) => profile.profileId === occurrence.instance.profileId),
+      }),
+    },
+  });
+  const removal = new PluginRemovalController(store, generations);
+  const ledger = new PluginHostReservationModel();
+  const discard = async (graph: GraphRevision) => {
+    const targets = [...hosts.values()].filter(
+      ({ instance }) => instance.generation === graph.revision,
+    );
+    for (const { host } of targets) host.fence();
+    await Promise.all(
+      targets.map(async ({ host, instance }) => {
+        await host.shutdown("failed");
+        hosts.delete(instance.instanceId);
+      }),
+    );
+    generations.discard(graph.revision);
+  };
+  const ready = async (graph: GraphRevision) => {
+    const bindings = graph.packages
+      .filter(
+        ({ review }) =>
+          review.manifest.entry.kind === "process" &&
+          !disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)),
+      )
+      .flatMap(({ review }) =>
+        input.profiles().map((profile) => ({
+          instance: {
+            runtimeId: input.runtimeId,
+            instanceId: randomUUID(),
+            profileId: profile.profileId,
+            configRevision: profile.configRevision,
+            generation: graph.revision,
+            stateNamespace: review.manifest.identity.id,
+            package: {
+              origin: review.manifest.identity.origin,
+              id: review.manifest.identity.id,
+              digest: review.sha256,
+              version: (() => {
+                const parts = review.manifest.identity.version.split(".").map(Number);
+                const major = parts[0],
+                  minor = parts[1],
+                  patch = parts[2];
+                if (major === undefined || minor === undefined || patch === undefined)
+                  throw new Error("invalid package version");
+                return { major, minor, patch };
+              })(),
+            },
+          },
+          handlers: [],
+          config: profile.config,
+        })),
+      );
+    generations.prepare(graph, bindings);
+    registry.prepare(graph.revision);
+    try {
+      for (const binding of bindings) {
+        const selected = graph.packages.find(
+          ({ review }) => review.sha256 === binding.instance.package.digest,
+        );
+        if (!selected) throw new Error("prepared package missing");
+        const manifest = selected.review.manifest;
+        if (manifest.entry.kind !== "process") throw new Error("executable package entry required");
+        const directory = realpathSync(selected.directory);
+        const args = [...manifest.entry.args];
+        let executable: string;
+        if (manifest.entry.command === "node") {
+          executable = realpathSync(process.execPath);
+          if (!args[0] || args[0].startsWith("-")) throw new Error("staged entry required");
+          const entry = realpathSync(resolve(directory, args[0]));
+          if (relative(directory, entry).startsWith(".."))
+            throw new Error("entry escapes staged package");
+          args[0] = entry;
+        } else {
+          executable = realpathSync(resolve(directory, manifest.entry.command));
+          if (relative(directory, executable).startsWith(".."))
+            throw new Error("executable escapes staged package");
+        }
+        const permissions = {
+          permissionMode: manifest.permissionMode ?? ("declared" as const),
+          requestedCapabilities: manifest.requestedCapabilities,
+        };
+        const capture = (deadline: number): EffectOccurrenceInput => ({
+          instance: binding.instance,
+          operationId: null,
+          runId: null,
+          purpose: "observation",
+          deadline,
+          ...permissions,
+          admittedConfig: binding.config,
+          registryLease: binding.instance.instanceId,
+          permissionCeiling:
+            manifest.permissionMode === "inherit-profile"
+              ? (input
+                  .profiles()
+                  .find((profile) => profile.profileId === binding.instance.profileId)
+                  ?.permissions ?? [])
+              : effectCapabilities.filter((capability) =>
+                  manifest.requestedCapabilities.includes(capability),
+                ),
+        });
+        const host = await ProcessPluginHost.start({
+          executable,
+          argv: args,
+          cwd: directory,
+          env: {
+            SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
+            SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
+          },
+          stateRoot: input.stateDirectory,
+          instance: binding.instance,
+          ledger,
+          grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
+          readiness: {
+            packageCompatible: true,
+            currentAuthority: true,
+            registrationValidators: true,
+          },
+          handlers: [],
+          effects,
+          events,
+          generations,
+          contributionMode: portableContributionMode,
+          contributions: {
+            registry,
+            eligible: () => enabled(binding.instance),
+            associated: () => true,
+          },
+          captureOccurrence: (scope, deadline) =>
+            dispatcher.captureOccurrence(binding.instance, scope, deadline, permissions),
+          captureObservation: (params, deadline) => {
+            const result = capture(deadline);
+            if (params.event.context.kind !== "operation") return result;
+            const scope = params.event.context.scope;
+            return {
+              ...result,
+              identity: {
+                runtimeId: scope.runtimeId,
+                historyId: scope.historyId,
+                sessionId: scope.sessionId,
+              },
+              operationId: scope.operationId,
+              runId: scope.runId,
+            };
+          },
+        });
+        hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
+        removal.bind({ host, instance: binding.instance });
+        dispatcher.bind({
+          host,
+          instance: binding.instance,
+          eligible: () => enabled(binding.instance),
+        });
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            host.ready.then(() => host.registered),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error("package registration deadline")), 10000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch (error) {
+      await discard(graph);
+      throw error;
+    }
+  };
+  const host: PluginManagementHost = {
+    activation: {
+      qualification: {
+        hostProtocol: "1.1.0",
+        platform: `${process.platform}-${process.arch}`,
+        runtimes: { node: process.versions.node },
+      },
+      ready,
+      refused: discard,
+      generations: {
+        registry: generations,
+        bindings: (graph) => generations.preparedBindings(graph.revision),
+      },
+      committed: (graph) => {
+        registry.publish(graph.revision);
+        input.activate();
+      },
+      events,
+    },
+    disable(origin, id) {
+      disabled.add(packageKey(origin, id));
+      for (const target of hosts.values())
+        if (target.instance.package.origin === origin && target.instance.package.id === id)
+          target.host.fence();
+    },
+    async enable(origin, id) {
+      disabled.delete(packageKey(origin, id));
+      const graph = store.currentGraphRevisionForAdmission();
+      try {
+        const packages = graph.packages.map(({ review, directory }) => ({
+          review,
+          directory,
+          approvalReceipt: store.approve(review, "private-user"),
+        }));
+        const result = await activateLocalGraph(store, {
+          ...host.activation,
+          packages,
+          requested: packages.map(({ review }) => review.manifest.identity),
+        });
+        store.acknowledge(result.transactionId);
+      } catch (error) {
+        disabled.add(packageKey(origin, id));
+        throw error;
+      }
+    },
+    remove: async (origin, id, mode) => {
+      const selected = store
+        .currentGraphRevisionForAdmission()
+        .packages.find(
+          ({ review }) =>
+            review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+        );
+      if (!selected) throw new Error("package not installed");
+      return removal.remove({ review: selected.review, mode, uninstall: true });
+    },
+  };
+  return {
+    dispatcher,
+    events,
+    generations,
+    host,
+    destinations,
+    contributions: { presentation, mode: portableContributionMode },
+    permissions(profileId: string): readonly EffectCapability[] {
+      const graph = generations.current().graph;
+      return effectCapabilities.filter((capability) =>
+        graph.packages.some(
+          ({ review }) =>
+            !disabled.has(
+              packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+            ) &&
+            (review.manifest.permissionMode === "inherit-profile"
+              ? input
+                  .profiles()
+                  .find((profile) => profile.profileId === profileId)
+                  ?.permissions.includes(capability)
+              : review.manifest.requestedCapabilities.includes(capability)),
+        ),
+      );
+    },
+    async initialize(disabledPackages: readonly { origin: string; id: string }[]) {
+      for (const item of disabledPackages) disabled.add(packageKey(item.origin, item.id));
+      const graph = store.currentGraphRevisionForAdmission();
+      if (!graph.packages.length) return;
+      await ready(graph);
+      generations.commit(graph, generations.preparedBindings(graph.revision), () => graph);
+      registry.publish(graph.revision);
+      input.activate();
+    },
+    async close() {
+      await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
+    },
+  };
+}

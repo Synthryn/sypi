@@ -21,6 +21,7 @@ export interface ObserverConnection {
   readonly instance: PluginHostInstance;
   readonly queueEvents: number;
   eligible(record: ContributionRecord): boolean;
+  prepared?(): boolean;
   associated(historyId: string, sessionId: string): boolean;
   retain?(event: CommittedPluginEvent): () => void;
   observe(
@@ -157,6 +158,7 @@ export class PluginEventPublisher {
     this.commit(value);
     for (const subscription of this.subscriptions.values()) {
       const { connection, record } = subscription;
+      if (connection.prepared?.()) continue;
       if (!connection.eligible(record)) {
         this.close(subscription, "disabled");
         continue;

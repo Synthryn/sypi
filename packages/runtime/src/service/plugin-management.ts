@@ -23,11 +23,17 @@ import {
   withPrivateFileLock,
 } from "../storage/private-files.ts";
 
+import type { PluginRemovalResult } from "../plugins/removal.ts";
 export interface PluginManagementHost {
   readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
   /** Withdraw discovery, callbacks and observers synchronously before returning. */
   disable(origin: string, packageId: string): void;
   enable(origin: string, packageId: string): Promise<void>;
+  remove?(
+    origin: string,
+    packageId: string,
+    mode: "drain" | "cancel",
+  ): Promise<PluginRemovalResult>;
 }
 export interface PluginInstallReview {
   readonly reviewId: string;
@@ -123,6 +129,15 @@ export class PrivatePluginManagement {
         };
       }),
     };
+  }
+  async remove(origin: string, packageId: string, mode: "drain" | "cancel") {
+    if (this.pending || !this.host.remove) throw new Error("plugin removal unavailable");
+    this.pending = true;
+    try {
+      return await this.host.remove(origin, packageId, mode);
+    } finally {
+      this.pending = false;
+    }
   }
   async review(user: string, artifactPath: string, sha256: string): Promise<PluginInstallReview> {
     if (!artifactPath.endsWith(".tgz") || !/^sha256:[a-f0-9]{64}$/u.test(sha256))

@@ -523,7 +523,7 @@ export class PluginHostStateModel {
   }
   registerHandlerModel(handler: PluginHostHandler, validators: HandlerValidators): void {
     if (
-      !["starting", "negotiated"].includes(this.phase) ||
+      !["starting", "negotiated", "active"].includes(this.phase) ||
       !isPluginHostHandler(handler) ||
       this.handlers.has(handler.id) ||
       this.handlers.size >= 128 ||

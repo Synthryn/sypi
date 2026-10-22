@@ -336,14 +336,14 @@ it.each(["historyId", "sessionId"] as const)(
     if (
       !value ||
       typeof value !== "object" ||
-      Array.isArray(value) ||
-      typeof value["revision"] !== "string"
+      !("revision" in value) ||
+      typeof value.revision !== "string"
     )
       throw new Error("missing issued view revision");
-    const second = await publish(identity, value["revision"]);
+    const second = await publish(identity, value.revision);
     expect(second).toMatchObject({ status: "completed", effects: "known" });
     expect(second.value).not.toEqual(first.value);
-    expect(await publish(identity, value["revision"])).toMatchObject({
+    expect(await publish(identity, value.revision)).toMatchObject({
       status: "refused",
       reason: "revision-conflict",
       effects: "none",
