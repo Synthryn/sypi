@@ -221,11 +221,25 @@ export class NotificationConsumer {
       this.draft = params.value.text;
     else if (params.nodeId === "save" && params.value.kind === "press") {
       try {
-        return await this.command(
-          params.occurrenceId,
-          params.scope,
-          JSON.parse(this.draft ?? JSON.stringify(this.policy)),
-        );
+        const policy = this.validate(JSON.parse(this.draft ?? JSON.stringify(this.policy)));
+        const value = await this.effect(params.occurrenceId, {
+          kind: "state.compare-exchange",
+          key: "preferences",
+          expectedRevision: this.revision,
+          value: policy,
+        });
+        if (
+          value === null ||
+          typeof value !== "object" ||
+          Array.isArray(value) ||
+          !("revision" in value) ||
+          typeof value.revision !== "string"
+        )
+          throw new Error("Invalid state publication response");
+        this.revision = value.revision;
+        this.policy = policy;
+        this.draft = null;
+        this.status = "Preferences saved";
       } catch (error) {
         this.status = String(error);
       }
@@ -295,7 +309,8 @@ export class NotificationConsumer {
       this.status =
         projection.reason === "none" ? projection.title : `Suppressed: ${projection.reason}`;
       if (projection.channels.includes("native")) {
-        let model = this.models.get(params.subscriptionId);
+        const modelKey = JSON.stringify([params.subscriptionId, source.identity]);
+        let model = this.models.get(modelKey);
         if (!model) {
           model = new NotificationDeliveryModel([
             {
@@ -306,7 +321,7 @@ export class NotificationConsumer {
               packageGeneration: this.instance.generation,
             },
           ]);
-          this.models.set(params.subscriptionId, model);
+          this.models.set(modelKey, model);
         }
         const deliveryId = `${params.subscriptionId}:${params.sequence}`;
         const intent = {
@@ -366,7 +381,7 @@ export class NotificationConsumer {
     await this.publish(params.occurrenceId, scope);
   }
   close(subscriptionId: string) {
-    this.models.get(subscriptionId)?.endSubscription(subscriptionId, "disposed");
+    for (const model of this.models.values()) model.endSubscription(subscriptionId, "disposed");
     this.status = "Observation subscription closed";
   }
 }
