@@ -4,6 +4,7 @@ import { renderReactLayout } from "../presentation/react-compat.ts";
 import {
   createAppSource,
   createControllerSource,
+  createInputRef,
   type UIActionContext,
   type UIElement,
 } from "sytui";
@@ -83,7 +84,7 @@ export function createRecordedSessionFilters(
   let reader: ReturnType<typeof createRecordedMessagesViewer> | undefined;
   let unsubscribeReader: (() => void) | undefined;
   const query = new TextInputController({ maxLength: 256 });
-  const queryId = allocateNodeId();
+  const queryRef = createInputRef(query);
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -187,7 +188,7 @@ export function createRecordedSessionFilters(
           {label}
         </Button>
       );
-      const root = renderReactLayout(
+      const layout = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Filter saved sessions" style={rowStyle} />
           <Text
@@ -195,7 +196,6 @@ export function createRecordedSessionFilters(
             style={rowStyle}
           />
           <Input
-            id={queryId}
             controller={query}
             label="Saved profile ID (empty means All)"
             disabled={!available()}
@@ -288,6 +288,15 @@ export function createRecordedSessionFilters(
         </Stack>,
         renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
       );
+      // Input attachments belong to the retained source, not the stateless React root.
+      const root = {
+        ...layout,
+        children: layout.children.map((child) =>
+          child.kind === "input" && child.props["label"] === "Saved profile ID (empty means All)"
+            ? queryRef.attach(child)
+            : child,
+        ),
+      };
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {
         const bindings = element.props["bindings"];
