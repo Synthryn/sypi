@@ -704,6 +704,8 @@ export async function runPrivateNativeApplication(
     const commandPeer = createRemoteProfilePeer(trackedApprovalConnection);
     approvalPeer = commandPeer;
     const initial = await profilePeer.openWorkspace();
+    if (initial.runtime.selectionRevision !== undefined)
+      await profilePeer.loadDraft(initial.runtime.profile.id);
     const initialCommandState = await commandPeer.getCommandState();
     let resyncing = false;
     let commandResyncing = false;

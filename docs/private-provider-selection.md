@@ -59,6 +59,12 @@ The authenticated `clientInstanceId` remains stable across reconnects. Equal
 sequence IDs from different instances are independent submissions. Snapshot/follow
 resynchronization observes committed queue and approval decisions without sending
 the original submission again.
+The acknowledgment does not mean the provider has started or finished. Observe the
+matching submission's terminal notification before inspecting its final result;
+notifications may include work submitted by other connected clients. Refresh the
+selection token after profile changes before submitting new work.
+The native client loads its initial editable draft before enabling submission, so
+opening the editor cannot invalidate the first message's selection token.
 
 Revoking a file or command grant durably denies its pending approval before
 settling the waiting work. A later approval attempt cannot replace that decision.

@@ -6059,6 +6059,7 @@ it("next message destination matches configured admission without hidden request
     expect(requests).toHaveLength(0);
 
     const accepted = waitForAdmittedTarget(notifications, "configured-next-destination");
+    const configuredTerminal = notifications.wait("runtime.session.terminal");
     const submission = object(
       result(
         await rpc(client, "client.session.submit", {
@@ -6071,6 +6072,10 @@ it("next message destination matches configured admission without hidden request
     expect(submission["status"]).toBe("admitted");
     const acceptedTurn = await accepted;
     expect(object(acceptedTurn["execution"])["profileId"]).toBe(profileId);
+    expect(object((await configuredTerminal).params)).toMatchObject({
+      submissionId: "configured-next-destination",
+      status: "completed",
+    });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe("https://api.openai.com/v1/responses");
     expect(requests[0]?.body["model"]).toBe(model);
@@ -6082,6 +6087,7 @@ it("next message destination matches configured admission without hidden request
       profileId: unavailableProfileId,
       status: "unavailable",
     });
+    const unavailableTerminal = notifications.wait("runtime.session.terminal");
     const unavailableSubmit = object(
       result(
         await rpc(client, "client.session.submit", {
@@ -6092,6 +6098,10 @@ it("next message destination matches configured admission without hidden request
       ),
     );
     expect(unavailableSubmit["status"]).toBe("admitted");
+    expect(object((await unavailableTerminal).params)).toMatchObject({
+      submissionId: "unavailable-next-destination",
+      status: "failed",
+    });
     expect(requests).toHaveLength(1);
   } finally {
     notifications?.close();
@@ -6367,7 +6377,12 @@ it("private profile binding selection preserves admitted requests and saved choi
       message: string,
     ): Promise<void> => {
       const ready = object(result(await rpc(connection, "client.runtime.open", {})));
-      const terminal = reader.wait("runtime.session.terminal");
+      const terminal = (async () => {
+        for (;;) {
+          const notice = await reader.wait("runtime.session.terminal");
+          if (object(notice.params)["submissionId"] === submissionId) return notice;
+        }
+      })();
       const pending = connection.sendFrame(
         encodeRpcRequest("client.session.submit", submissionId, {
           sequenceId: submissionId,
@@ -6959,7 +6974,7 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
     };
     expect(
       await rpc(client, "client.approval.decide", { approval: staleApproval, decision: "approve" }),
-    ).toMatchObject({ kind: "response", error: { code: -32004 } });
+    ).toMatchObject({ kind: "response", error: { code: -32007 } });
     expect(providerCalls).toBe(0);
     expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
 
@@ -6993,15 +7008,8 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
         selectionRevision: selectedAgain["selectionRevision"],
       }),
     );
-    expect(
-      await Promise.race([
-        providerRequestStarted.then(() => true),
-        liveSubmission.then(
-          () => false,
-          () => false,
-        ),
-      ]),
-    ).toBe(true);
+    expect(result(parseRpcEnvelope(await liveSubmission))).toMatchObject({ status: "admitted" });
+    await providerRequestStarted;
     const liveSnapshot = object(result(await rpc(controlClient, "client.runtime.open", {})));
     expect(
       transcript(liveSnapshot)
@@ -7036,7 +7044,8 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
     }
     rmSync(temporary, { recursive: true, force: true });
   }
-  expect(finalJournalSequence).toBe((BigInt(seededLastSequence) + 3n).toString());
+  // Fresh work adds enqueue/start records alongside admission, result, and terminal records.
+  expect(finalJournalSequence).toBe((BigInt(seededLastSequence) + 5n).toString());
 }, 20_000);
 function eventHistoryIdentity(value: unknown): EventHistoryIdentity {
   const fields = object(value);
@@ -7106,7 +7115,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       ...journal,
       readSubmission: async (scope) => {
         const entry = await journal.readSubmission(scope);
-        if (scope.submissionId === submissionId && !journalReadHeld) {
+        if (scope.submissionId === submissionId && stopStream?.signalAborted && !journalReadHeld) {
           journalReadHeld = true;
           signalJournalRead();
           await journalReadGate;
@@ -7168,16 +7177,18 @@ it("profile switches preserve admitted work and approval targets", async () => {
       result(await rpc(controlClient, "client.profile.save", { profileId: profileBId })),
     ).toMatchObject({ result: { status: "saved" } });
 
+    const admissionSnapshot = object(result(await rpc(client, "client.runtime.open", {})));
     const terminalPromise = notifications.wait("runtime.session.terminal");
     const acceptedPromise = waitForAdmittedTarget(notifications, submissionId);
     const submit = client.sendFrame(
       encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
         sequenceId: submissionId,
         payload: { text: "Update the selected file." },
-        selectionRevision: opened["selectionRevision"],
+        selectionRevision: admissionSnapshot["selectionRevision"],
       }),
     );
     submissions.push(submit);
+    expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
     target = await acceptedPromise;
     const targetIdentity = eventHistoryIdentity(target["identity"]);
     const admittedExecutionA = object(target["execution"]);
@@ -7265,6 +7276,8 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(activeSnapshotB["activeStop"]).toEqual({ ...target, status: "active" });
     expect(activeSnapshotB).not.toHaveProperty("pendingApproval");
 
+    controlNotifications.close();
+    controlNotifications = notificationReader(controlClient);
     const stopState = controlNotifications.wait("runtime.session.stop.state");
     expect(result(await rpc(controlClient, "client.session.stop", target))).toEqual({
       status: "pending",
@@ -7281,7 +7294,9 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(object(selectedAWhilePersisting["profile"])["id"]).toBe(profileAId);
     expect(selectedAWhilePersisting).not.toHaveProperty("activeStop");
     const projectionAWhilePersisting = sessionProjection(selectedAWhilePersisting);
-    expect(projectionAWhilePersisting["cursor"]).toBe(cursorBeforeSwitchBack);
+    expect(projectionAWhilePersisting["cursor"]).toBe(
+      (BigInt(cursorBeforeSwitchBack) + 1n).toString(),
+    );
     expect(projectionAWhilePersisting["identity"]).toMatchObject(targetIdentity);
     const stateAWhilePersisting = object(projectionAWhilePersisting["state"]);
     const projectedSubmissions = stateAWhilePersisting["submissions"];
@@ -7337,6 +7352,9 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(persistedA?.status).toBe("stopped");
     expect(persistedA?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
 
+    result(await rpc(controlClient, "client.queue.continue", {}));
+    controlNotifications.close();
+    controlNotifications = notificationReader(controlClient);
     const bId = "profile-switch-admitted-B";
     const bTerminalPromise = controlNotifications.wait("runtime.session.terminal");
     const bAcceptedPromise = waitForAdmittedTarget(controlNotifications, bId);
@@ -7348,6 +7366,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       }),
     );
     submissions.push(bSubmit);
+    expect(result(parseRpcEnvelope(await bSubmit))).toMatchObject({ status: "admitted" });
     const bTarget = await bAcceptedPromise;
     expect(object(bTarget["execution"])["profileId"]).toBe(profileBId);
     const [bResponse, bTerminal] = await Promise.all([bSubmit, bTerminalPromise]);

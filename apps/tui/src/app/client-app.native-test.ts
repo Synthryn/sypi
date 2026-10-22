@@ -28,7 +28,10 @@ import type {
   ManagedFileApprovalRequest,
   ManagedFileOwnerPort,
 } from "../../../../packages/runtime/src/tools/managed-files.ts";
-import { createClientSubmitHandler } from "../../../../packages/runtime/src/sessions/client-submit.ts";
+import {
+  createClientSubmitHandler,
+  issueClientSelectionToken,
+} from "../../../../packages/runtime/src/sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sessions/file-execution.ts";
 import {
   createRuntimeClientPeer,
@@ -794,7 +797,15 @@ void test("client workspace preserves drafts across runtime and profile navigati
         },
       ],
     },
-    profilePeer: profilePeer(catalog),
+    profilePeer: {
+      ...profilePeer(catalog),
+      getSelectionRevision: (profileId) =>
+        issueClientSelectionToken({
+          identity: history,
+          clientId: "native-workspace",
+          execution: profileId === firstExecution.profileId ? firstExecution : secondExecution,
+        }),
+    },
     requestResync: (reason) => resyncs.push(reason),
     sendFrame: async (outgoing) => {
       sentFrames.push(outgoing.slice());
@@ -1027,16 +1038,15 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(request.method, "client.session.submit");
     if (request.kind !== "request") throw new Error("submission must be a request");
     const parameters = request.params as Record<string, unknown>;
-    const execution = parameters["execution"] as Record<string, unknown>;
+    const selectionRevision = parameters["selectionRevision"];
     const payload = parameters["payload"] as Record<string, unknown>;
-    assert.deepEqual(
-      {
-        profileId: execution["profileId"],
-        runId: execution["runId"],
-        generation: execution["generation"],
-        configRevision: execution["configRevision"],
-      },
-      secondExecution,
+    assert.equal(
+      selectionRevision,
+      issueClientSelectionToken({
+        identity: history,
+        clientId: "native-workspace",
+        execution: secondExecution,
+      }),
     );
     assert.equal(payload["text"], "keep this message after Search");
     await renderer.user.idle();
@@ -1355,12 +1365,34 @@ void test("native client sends publish admitted runtime turn results", async (co
       ],
     };
     const published: ClientTurnDisplayResult[] = [];
+    const promotions = new Map<string, Promise<void>>();
     const peerFactory = (
       onPublish: (result: ClientTurnDisplayResult) => boolean,
       submissionHandler: ReturnType<typeof createClientSubmitHandler> = submit,
     ) =>
       createRuntimeClientPeer({
-        submit: submissionHandler,
+        submit: async (request) => {
+          const result = await submissionHandler(request);
+          if (result.admitted) {
+            const scope = result.admitted.admission.scope;
+            const key = JSON.stringify(scope);
+            let promotion = promotions.get(key);
+            if (!promotion) {
+              promotion = (async () => {
+                const receipt = await openedJournal.readQueue(scope);
+                if (receipt?.state === "queued")
+                  await openedJournal.transitionQueue({
+                    scope,
+                    expectedVersion: receipt.version,
+                    state: "running",
+                  });
+              })();
+              promotions.set(key, promotion);
+            }
+            await promotion;
+          }
+          return result;
+        },
         selection: boundSelection,
         journal: openedJournal,
         maxModelRequests: 3,
@@ -1410,7 +1442,15 @@ void test("native client sends publish admitted runtime turn results", async (co
     workspace = createClientWorkspace({
       initialSnapshotFrame: frame,
       initialSnapshot,
-      profilePeer: createProfileEditorPeer(catalog, "native-workspace"),
+      profilePeer: {
+        ...createProfileEditorPeer(catalog, "native-workspace"),
+        getSelectionRevision: (profileId) =>
+          issueClientSelectionToken({
+            identity: history,
+            clientId: "native-workspace",
+            execution: profileId === firstExecution.profileId ? firstExecution : secondExecution,
+          }),
+      },
       requestResync: () => {
         throw new Error("native runtime client requested an unexpected resync");
       },
@@ -1452,8 +1492,8 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.equal(JSON.stringify(sentRequest.params).includes("synthetic-runtime-key"), false);
     const sentParameters = sentRequest.params as Record<string, unknown>;
     assert.deepEqual(Object.keys(sentParameters).toSorted(), [
-      "execution",
       "payload",
+      "selectionRevision",
       "sequenceId",
     ]);
     const firstSubmissionId = submissionIdFromFrame(sentFrame);
@@ -1462,20 +1502,23 @@ void test("native client sends publish admitted runtime turn results", async (co
       firstSubmissionId,
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     );
-    const sentExecution = sentParameters["execution"] as Record<string, unknown>;
-    assert.deepEqual(
-      {
-        profileId: sentExecution["profileId"],
-        runId: sentExecution["runId"],
-        generation: sentExecution["generation"],
-        configRevision: sentExecution["configRevision"],
-      },
-      firstExecution,
+    assert.equal(
+      sentParameters["selectionRevision"],
+      issueClientSelectionToken({
+        identity: history,
+        clientId: "native-workspace",
+        execution: firstExecution,
+      }),
     );
     assert.equal((sentParameters["payload"] as Record<string, unknown>)["text"], message);
 
     currentAction = "hold for the explicit edit approval and preserve the composer draft";
-    await approvalRequested;
+    await Promise.race([
+      approvalRequested,
+      primarySend?.then(() => {
+        throw new Error("runtime turn finished before requesting edit approval");
+      }),
+    ]);
     await renderer.user.idle();
     assert.ok(hasVisibleText("Read notes and apply the approved edit."));
     assert.equal(approvals.length, 1);
@@ -1550,7 +1593,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.ok(primarySend);
     await primarySend;
     assert.ok(lateDuplicateOutcome);
-    assert.equal(await lateDuplicateOutcome, undefined);
+    assert.match(String(await lateDuplicateOutcome), /runtime client peer is disposed/u);
     await renderer.user.idle();
     assert.equal(readFileSync(file, "utf8"), "after\n");
     assert.equal(approvals.length, 1);
@@ -1756,15 +1799,13 @@ void test("native client sends publish admitted runtime turn results", async (co
     const uncertainParameters = uncertainRequest.params as Record<string, unknown>;
     assert.equal(uncertainParameters["sequenceId"], uncertainSubmissionId);
     assert.equal(admissionAcknowledgment.sequenceId, uncertainSubmissionId);
-    const uncertainExecution = uncertainParameters["execution"] as Record<string, unknown>;
-    assert.deepEqual(
-      {
-        profileId: uncertainExecution["profileId"],
-        runId: uncertainExecution["runId"],
-        generation: uncertainExecution["generation"],
-        configRevision: uncertainExecution["configRevision"],
-      },
-      secondExecution,
+    assert.equal(
+      uncertainParameters["selectionRevision"],
+      issueClientSelectionToken({
+        identity: history,
+        clientId: "native-workspace",
+        execution: secondExecution,
+      }),
     );
     assert.equal((uncertainParameters["payload"] as Record<string, unknown>)["text"], refusedDraft);
     const recordedAdmission = await openedJournal.readSubmission({
