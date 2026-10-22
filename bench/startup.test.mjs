@@ -991,7 +991,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
         rpcCall("client.session.submit", {
           sequenceId: submissionId,
           payload: { text: `Recorded catalog seed v1 message ${index}.` },
-          selectionRevision: (await rpcCall("client.runtime.open", {})).result.selectionRevision,
+          selectionRevision: selected.runtime.selectionRevision,
         }),
       );
       pendingSettlement = Promise.all([submitted, terminal]);

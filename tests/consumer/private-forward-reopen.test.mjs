@@ -284,7 +284,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       baseline.rpc.encodeRpcRequest("client.session.submit", `forward-reopen-${submissionId}`, {
         sequenceId: submissionId,
         payload: { text: "Create one deterministic saved session view." },
-        selectionRevision: baselineWorkspace.runtime.selectionRevision,
+        execution: ready.execution,
       }),
     );
     const submissionResponse = baseline.rpc.parseRpcEnvelope(responseFrame);
@@ -486,7 +486,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const unsupportedBytes = readFileSync(unsupportedJournalPath);
     await assert.rejects(
       current.journal.openJournal(unsupportedJournalPath),
-      /unsupported or invalid SQLite journal format/u,
+      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 3; refusing downgrade/u,
     );
     assert.deepEqual(readFileSync(unsupportedJournalPath), unsupportedBytes);
 
