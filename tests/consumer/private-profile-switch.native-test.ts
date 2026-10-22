@@ -9,7 +9,6 @@ import { testRender } from "@sytui/testing";
 import type { EventHistoryIdentity } from "../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../packages/protocol/src/handshake-contract.ts";
 import { parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
-import { parseControlFrame } from "../../packages/protocol/src/session-contract.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { openSessionViewStore } from "../../packages/runtime/src/storage/session-views.ts";
@@ -287,7 +286,6 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
         if (!runtime) throw new Error("profile-switch consumer requires a private runtime");
         let previousIds = new Set<string>();
         let admittedExecutionA: ExecutionIdentity | undefined;
-        const admittedProjection = deferred();
         const firstAProgress = deferred();
         const readPresented = deferred();
         const approvalPresented = deferred();
@@ -295,13 +293,6 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
         const progressNotifications: Record<string, unknown>[] = [];
         const receiveNotification = workspace.receiveNotification.bind(workspace);
         workspace.receiveNotification = (frame) => {
-          let acceptedEvent:
-            | {
-                readonly submissionId: string;
-                readonly identity: EventHistoryIdentity | undefined;
-                readonly execution: ExecutionIdentity | undefined;
-              }
-            | undefined;
           let progressEvent:
             | {
                 readonly identity: EventHistoryIdentity | undefined;
@@ -331,28 +322,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
             const envelope = parseRpcEnvelope(frame);
             if (envelope.kind === "notification" && record(envelope.params)) {
               const params = envelope.params;
-              if (
-                envelope.method === "runtime.session.event" &&
-                typeof params["frame"] === "string"
-              ) {
-                const eventFrame = parseControlFrame(
-                  new TextEncoder().encode(params["frame"]),
-                ).value;
-                if (record(eventFrame)) {
-                  const event = eventFrame["event"];
-                  if (
-                    record(event) &&
-                    event["kind"] === "submission.accepted" &&
-                    typeof event["submissionId"] === "string"
-                  ) {
-                    acceptedEvent = {
-                      submissionId: event["submissionId"],
-                      identity: identityMetadata(eventFrame["identity"]),
-                      execution: executionMetadata(event["execution"]),
-                    };
-                  }
-                }
-              } else if (envelope.method === "runtime.session.progress") {
+              if (envelope.method === "runtime.session.progress") {
                 const notification = {
                   method: envelope.method,
                   identity: identityMetadata(params["identity"]),
@@ -387,25 +357,6 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
             // Forward malformed input to the real handler, which owns its error policy.
           }
           receiveNotification(frame);
-          if (acceptedEvent && !previousIds.has(acceptedEvent.submissionId)) {
-            const projection = workspace.session.snapshot?.projection;
-            const submission = projection?.submissions.find(
-              (item) => item.submissionId === acceptedEvent?.submissionId,
-            );
-            const eventIdentity = acceptedEvent.identity;
-            const eventExecution = acceptedEvent.execution;
-            if (
-              projection &&
-              submission?.execution &&
-              eventIdentity?.runtimeId === projection.identity.runtimeId &&
-              eventIdentity.historyId === projection.identity.historyId &&
-              eventIdentity.sessionId === projection.identity.sessionId &&
-              eventExecution !== undefined &&
-              sameExecutionIdentity(eventExecution, submission.execution)
-            ) {
-              admittedProjection.resolve();
-            }
-          }
           if (
             pendingApprovalEvent?.execution &&
             admittedExecutionA &&
@@ -500,7 +451,30 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
 
           await provider.firstRequestStarted;
           t.diagnostic("original provider request started");
-          await admittedProjection.promise;
+          // Event delivery can precede the shell's snapshot publication.
+          await new Promise<void>((resolve, reject) => {
+            let unsubscribe: (() => void) | undefined;
+            const cancel = () => {
+              unsubscribe?.();
+              reject(new Error("admission projection wait cancelled"));
+            };
+            const check = () => {
+              const active = workspace.session.snapshot?.projection.submissions.find(
+                (submission) =>
+                  !previousIds.has(submission.submissionId) &&
+                  submission.terminal === null &&
+                  submission.execution?.profileId === originalProfile.id,
+              );
+              if (active) {
+                unsubscribe?.();
+                t.signal.removeEventListener("abort", cancel);
+                resolve();
+              }
+            };
+            t.signal.addEventListener("abort", cancel, { once: true });
+            unsubscribe = workspace.source.subscribe(check);
+            check();
+          });
           const idle = await renderer.user.idle();
           assert.equal(idle.ok, true, "native renderer did not settle after A admission");
           const active = activeSubmission(workspace, previousIds);
@@ -572,7 +546,6 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           provider.releaseFirstResponse();
           releaseFirstResponseDelivery.resolve();
           releasedFirstResponse = true;
-          await firstAProgress.promise;
           await readPresented.promise;
           const readApproval = workspace.getPendingApproval();
           assert.ok(readApproval);
@@ -582,6 +555,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           assert.ok(sameExecutionIdentity(readApproval.execution, executionA));
           assert.equal(provider.requests(), 1, "read consent must precede provider continuation");
           await currentObserverPeer.decideApproval(readApproval, "allow-once");
+          await firstAProgress.promise;
           await secondRequestStarted.promise;
           await aProgressRendered;
           t.diagnostic("original progress rendered after profile switches");

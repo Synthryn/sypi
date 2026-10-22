@@ -72,6 +72,7 @@ export interface GrantRecord {
   revision: number;
   createdByConsentId: string;
   createdAt: string;
+  source?: "manual" | "starter" | "legacy-migrated";
   revokedAt?: string;
 }
 export interface ConsentOffer {
@@ -135,7 +136,8 @@ export type GrantStoreCommand =
       offer: ConsentOffer;
       choice: "workspace" | "all-workspaces";
       createdAt: string;
-    };
+    }
+  | { kind: "starter"; offers: ConsentOffer[]; createdAt: string };
 export interface GrantStore {
   read(profileId: string): Promise<AuthoritySnapshot>;
   offer(offer: ConsentOffer): Promise<void>;
@@ -151,6 +153,7 @@ export interface GrantStore {
   migrate(
     input: Omit<Extract<GrantStoreCommand, { kind: "migrate" }>, "kind">,
   ): Promise<ConsentReceipt>;
+  starter(offers: ConsentOffer[], createdAt: string): Promise<ConsentReceipt[]>;
 }
 function check(condition: unknown): asserts condition {
   if (!condition) throw new TypeError("invalid grant authority record");
@@ -415,6 +418,8 @@ function snapshot(database: DatabaseSync, profileId: string): AuthoritySnapshot 
   check(grants.length === 0 || (profile !== undefined && profile.epoch > 0));
   for (const grant of grants) {
     validateGrantSelector(grant.selector, grant.scope);
+    grant.source ??= "manual";
+    check(["manual", "starter", "legacy-migrated"].includes(grant.source));
     check(
       grant.profileId === profileId &&
         grant.schemaVersion === 1 &&
@@ -489,6 +494,27 @@ function validateOffer(offer: ConsentOffer) {
 }
 /** Called only inside the owning journal worker transaction; never dispatches effects. */
 export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCommand): unknown {
+  if (command.kind === "starter") {
+    return command.offers.map((offer, index) => {
+      const issued = { ...offer, expectedEpoch: offer.expectedEpoch + index };
+      applyGrantCommand(database, { kind: "offer", offer: issued });
+      const receipt = applyGrantCommand(database, {
+        kind: "resolve",
+        offer: issued,
+        choice: "workspace",
+        createdAt: command.createdAt,
+      }) as ConsentReceipt;
+      check(receipt.grant);
+      receipt.grant.source = "starter";
+      database
+        .prepare("UPDATE authority_grants_v4 SET record_json = ? WHERE id = ?")
+        .run(JSON.stringify(receipt.grant), receipt.grant.id);
+      database
+        .prepare("UPDATE authority_consents_v4 SET receipt_json = ? WHERE approval_id = ?")
+        .run(JSON.stringify(receipt), offer.approvalId);
+      return receipt;
+    });
+  }
   if (command.kind === "mode") {
     check(
       text(command.profileId) &&
@@ -518,6 +544,15 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
       conflict();
     applyGrantCommand(database, { kind: "offer", offer: command.offer });
     const receipt = applyGrantCommand(database, { ...command, kind: "resolve" });
+    const migrated = receipt as ConsentReceipt;
+    check(migrated.grant);
+    migrated.grant.source = "legacy-migrated";
+    database
+      .prepare("UPDATE authority_grants_v4 SET record_json = ? WHERE id = ?")
+      .run(JSON.stringify(migrated.grant), migrated.grant.id);
+    database
+      .prepare("UPDATE authority_consents_v4 SET receipt_json = ? WHERE approval_id = ?")
+      .run(JSON.stringify(migrated), command.offer.approvalId);
     applyGrantCommand(database, {
       kind: "legacy",
       profileId: command.legacyProfileId,
@@ -586,6 +621,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
         revision: 1,
         createdByConsentId: offer.consentId,
         createdAt: command.createdAt,
+        source: "manual",
       };
       database
         .prepare("INSERT INTO authority_grants_v4 VALUES (?, ?, ?)")

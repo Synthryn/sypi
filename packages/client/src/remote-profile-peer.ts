@@ -10,7 +10,11 @@ import type {
   ApprovalOffers,
   GrantDecision,
   GrantDecisionReceipt,
+  Starter,
+  StarterOffer,
 } from "../../runtime/src/service/grants.ts";
+
+import type { McpConsentTarget } from "../../runtime/src/mcp/tool-consent.ts";
 
 import {
   parseRecordedAdmissionPage,
@@ -127,6 +131,32 @@ import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profi
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
 import { pluginManagementMethods, type PluginManagementPeer } from "./plugins.ts";
+export type McpApproval = McpConsentTarget["target"];
+export function parseMcpApprovalPending(value: unknown): McpApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 6 ||
+    !text(value["approvalId"]) ||
+    !text(value["binding"]) ||
+    !text(value["tool"]) ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !["profileId", "runId", "generation", "configRevision"].every((key) =>
+      text((value["execution"] as Record<string, unknown>)[key]),
+    ) ||
+    !record(value["arguments"]) ||
+    !record(value["selector"])
+  )
+    throw new Error("invalid MCP approval");
+  parseControlValue(new TextEncoder().encode(JSON.stringify(value["arguments"])));
+  validateGrantSelector(value["selector"] as unknown as GrantSelector, {
+    kind: "workspace",
+    workspaceId: "validation",
+  });
+  if (value["selector"]["family"] !== "mcp" || value["selector"]["tool"] !== value["tool"])
+    throw new Error("invalid MCP approval selector");
+  return structuredClone(value) as unknown as McpApproval;
+}
 export interface DisplayedGrantChoice {
   displayed: ApprovalOffers;
   offerId: string;
@@ -140,7 +170,7 @@ function parseApprovalOffers(
   value: unknown,
   approvalId: string,
   profileId: string,
-  family: "file" | "command",
+  family: "file" | "command" | "mcp",
 ): ApprovalOffers {
   if (
     !record(value) ||
@@ -220,7 +250,7 @@ function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
   for (const grant of value["grants"]) {
     if (
       !record(grant) ||
-      Object.keys(grant).length !== (grant["status"] === "revoked" ? 11 : 10) ||
+      Object.keys(grant).length !== (grant["status"] === "revoked" ? 12 : 11) ||
       grant["profileId"] !== profileId ||
       !text(grant["id"]) ||
       ids.has(grant["id"]) ||
@@ -229,6 +259,7 @@ function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
       (grant["revision"] as number) < 1 ||
       !text(grant["createdByConsentId"]) ||
       !text(grant["createdAt"]) ||
+      !["manual", "starter", "legacy-migrated"].includes(String(grant["source"])) ||
       (grant["status"] !== "active" && grant["status"] !== "revoked") ||
       (grant["status"] === "revoked" && !text(grant["revokedAt"])) ||
       !record(grant["selector"]) ||
@@ -566,11 +597,19 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   revertAppearanceTheme(profileId: string): Promise<boolean>;
   discardDraft(profileId: string): Promise<boolean>;
   saveDraft(profileId: string): Promise<ProfileDraftSaveResult>;
-  createProfile(displayName: string): Promise<ProfileDraftCreateResult>;
+  createProfile(displayName: string, starter?: Starter): Promise<ProfileDraftCreateResult>;
+  getStarterOffer(profileId: string): Promise<StarterOffer>;
+  confirmStarter(offer: StarterOffer): Promise<ProfileGrants>;
   deleteProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   saveDraftAsCopy(sourceProfileId: string, displayName: string): Promise<ProfileDraftCopyResult>;
   getApprovalOffers(approval: PrivateRuntimeApproval): Promise<ApprovalOffers>;
   getCommandApprovalOffers(target: PrivateRuntimeCommandApprovalTarget): Promise<ApprovalOffers>;
+  getMcpApprovalOffers(approval: McpApproval): Promise<ApprovalOffers>;
+  decideMcpApproval(
+    approval: McpApproval,
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
+  ): Promise<void>;
   decideApproval(
     approval: PrivateRuntimeApproval,
     decision: GrantDecision,
@@ -3278,8 +3317,10 @@ export function createRemoteProfilePeer(
       updateProfiles(value["profiles"]);
       return { profile, warnings };
     },
-    async createProfile(displayName): Promise<ProfileDraftCreateResult> {
-      const value = resultObject(await call("client.profile.create", { displayName }));
+    async createProfile(displayName, starter): Promise<ProfileDraftCreateResult> {
+      const value = resultObject(
+        await call("client.profile.create", { displayName, ...(starter ? { starter } : {}) }),
+      );
       updateProfiles(value["profiles"]);
       const result = resultObject(value["result"]);
       if (result["status"] === "created")
@@ -3311,6 +3352,47 @@ export function createRemoteProfilePeer(
         return { status: "invalid", error: result["error"] };
       throw new Error("private runtime returned an invalid profile copy result");
     },
+    async getStarterOffer(profileId) {
+      const value = await call("client.profile.starter.offer", { profileId });
+      if (
+        !record(value) ||
+        Object.keys(value).length !== 8 ||
+        value["profileId"] !== profileId ||
+        !text(value["id"]) ||
+        !text(value["workspaceId"]) ||
+        !text(value["incarnation"]) ||
+        !Number.isSafeInteger(value["epoch"]) ||
+        (value["epoch"] as number) < 0 ||
+        !["General", "Review", "Planning"].includes(String(value["starter"])) ||
+        !text(value["risk"]) ||
+        !Array.isArray(value["selectors"])
+      )
+        throw new Error("invalid starter offer");
+      const expected =
+        value["starter"] === "Planning"
+          ? []
+          : [
+              { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+              ...(value["starter"] === "General"
+                ? [
+                    {
+                      family: "file",
+                      operations: ["write", "edit"],
+                      resource: { kind: "glob", path: "src/**" },
+                    },
+                  ]
+                : []),
+            ];
+      if (!isDeepStrictEqual(structuredClone(value["selectors"]), expected))
+        throw new Error("invalid starter selectors");
+      return value as unknown as StarterOffer;
+    },
+    async confirmStarter(offer) {
+      return parseProfileGrants(
+        await call("client.profile.starter.confirm", { offer, confirmed: true }),
+        offer.profileId,
+      );
+    },
     async getApprovalOffers(approval) {
       return parseApprovalOffers(
         await call("client.approval.offers.get", { approval }),
@@ -3325,6 +3407,48 @@ export function createRemoteProfilePeer(
         target.approvalId,
         target.execution.profileId,
         "command",
+      );
+    },
+    async getMcpApprovalOffers(approval) {
+      approval = parseMcpApprovalPending(approval);
+      return parseApprovalOffers(
+        await call("client.mcp.approval.offers.get", { approval }),
+        approval.approvalId,
+        approval.execution.profileId,
+        "mcp",
+      );
+    },
+    async decideMcpApproval(approval, decision, choice) {
+      approval = parseMcpApprovalPending(approval);
+      if (!["deny", "allow-once", "always-workspace", "always-all"].includes(decision))
+        throw new Error("invalid consent decision");
+      if (!choice) {
+        if (decision !== "deny" && decision !== "allow-once")
+          throw new Error("persistent consent requires displayed offers");
+        const displayed = parseApprovalOffers(
+          await call("client.mcp.approval.offers.get", { approval }),
+          approval.approvalId,
+          approval.execution.profileId,
+          "mcp",
+        );
+        choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+      }
+      if (
+        choice.displayed.approvalId !== approval.approvalId ||
+        choice.displayed.profileId !== approval.execution.profileId
+      )
+        throw new Error("displayed approval changed");
+      parseGrantDecision(
+        await call("client.mcp.approval.decide", {
+          approval,
+          decision,
+          offerId: choice.offerId,
+          revision: choice.displayed.revision,
+          expectedEpoch: choice.displayed.epoch,
+          highRiskConfirmed: choice.highRiskConfirmed,
+        }),
+        decision,
+        choice,
       );
     },
     async decideApproval(approval, decision, choice): Promise<void> {

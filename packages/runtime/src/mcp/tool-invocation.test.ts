@@ -1019,7 +1019,9 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
             target.approvalId,
             target.target,
             {
-              decision: "allow-once",
+              decision: ["permit", "identity", "schema"].includes(mode)
+                ? "always-workspace"
+                : "allow-once",
               offerId: offers.defaultOfferId,
               revision: offers.revision,
               expectedEpoch: offers.epoch,
@@ -1032,6 +1034,7 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
           await revoke?.();
           return true;
         },
+        await grants.enforcement.capture(admittedExecution.profileId),
       );
       if (!tool) throw new Error("missing consent tool");
       const invoke = () =>
@@ -1077,6 +1080,7 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
           freshIdentities.push(target.target.selector.serverIdentity);
           return false;
         },
+        await grants.enforcement.capture(admittedExecution.profileId),
       );
       if (!reconnected) throw new Error("missing reconnected consent tool");
       expect(
@@ -1085,10 +1089,19 @@ it("MCP once approval cannot survive changed arguments server identity or revoca
           arguments: { text: "reviewed" },
           authorizeInvocation: () => true,
         }),
-      ).toEqual({ status: "denied" });
-      expect(freshIdentities).toEqual([replacementEntry.provenance.serverIdentity]);
+      ).toEqual(
+        mode === "permit"
+          ? {
+              status: "completed",
+              value: { resultType: "complete", content: [{ type: "text", text: "safe" }] },
+            }
+          : { status: "denied" },
+      );
+      expect(freshIdentities).toEqual(
+        mode === "permit" ? [] : [replacementEntry.provenance.serverIdentity],
+      );
     }
-    expect(effects).toBe(1);
+    expect(effects).toBe(2);
   } finally {
     await journal.close();
     rmSync(directory, { recursive: true, force: true });

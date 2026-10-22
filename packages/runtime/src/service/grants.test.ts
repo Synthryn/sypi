@@ -283,3 +283,33 @@ it("two clients resolve one exact approval and cannot grant for another profile"
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("starter setup requires exact confirmation and creates only workspace starter grants", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-starter-grants-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  const service = createGrantService({
+    store: journal.grants,
+    workspaceId: "workspace",
+    notify() {},
+  });
+  try {
+    for (const starter of ["General", "Review", "Planning"] as const) {
+      const offer = await service.starterOffer(starter, starter);
+      expect((await service.read(starter)).grants).toEqual([]);
+      await expect(service.confirmStarter({ ...offer, workspaceId: "other" })).rejects.toThrow(
+        "stale or forged starter offer",
+      );
+      const result = await service.confirmStarter(offer);
+      expect(result.grants.map((grant) => grant.selector)).toEqual(offer.selectors);
+      expect(result.grants).toHaveLength(starter === "General" ? 2 : starter === "Review" ? 1 : 0);
+      for (const grant of result.grants) {
+        expect(grant.source).toBe("starter");
+        expect(grant.scope).toEqual({ kind: "workspace", workspaceId: "workspace" });
+      }
+      await expect(service.confirmStarter(offer)).rejects.toThrow("stale or forged starter offer");
+    }
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

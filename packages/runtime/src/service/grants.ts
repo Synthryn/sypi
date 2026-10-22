@@ -15,6 +15,17 @@ import {
 } from "../permissions/grants.ts";
 import { approvalDisplayAction, type CommandAction } from "../commands/command-review.ts";
 
+export type Starter = "General" | "Review" | "Planning";
+export interface StarterOffer {
+  id: string;
+  profileId: string;
+  starter: Starter;
+  workspaceId: string;
+  incarnation: string;
+  epoch: number;
+  selectors: GrantSelector[];
+  risk: string;
+}
 export type GrantDecision = "deny" | "allow-once" | "always-workspace" | "always-all";
 export interface SelectorOffer {
   id: string;
@@ -180,6 +191,8 @@ export interface GrantService {
   ): Promise<GrantDecisionReceipt>;
   read(profileId: string): Promise<AuthoritySnapshot>;
   revoke(input: Parameters<GrantStore["revoke"]>[0]): Promise<AuthoritySnapshot>;
+  starterOffer(profileId: string, starter: Starter): Promise<StarterOffer>;
+  confirmStarter(offer: StarterOffer): Promise<AuthoritySnapshot>;
   readonly enforcement: GrantEnforcement;
 }
 
@@ -208,7 +221,10 @@ export function createGrantService(options: {
     live.set(profileId, snapshot);
     return structuredClone(snapshot);
   };
-  const current = (profileId: string, snapshot: AuthoritySnapshot): boolean => {
+  const current = (
+    profileId: string,
+    snapshot: Pick<AuthoritySnapshot, "incarnation" | "epoch">,
+  ): boolean => {
     const now = live.get(profileId);
     return (
       !fenced.has(profileId) &&
@@ -216,6 +232,7 @@ export function createGrantService(options: {
       now.epoch === snapshot.epoch
     );
   };
+  const starters = new Map<string, StarterOffer>();
   const pending = new Map<
     string,
     {
@@ -229,6 +246,65 @@ export function createGrantService(options: {
     { reply: GrantDecisionReply; result: GrantDecisionReceipt; target: unknown }
   >();
   return {
+    async starterOffer(profileId, starter) {
+      const authority = await capture(profileId);
+      const selectors: GrantSelector[] =
+        starter === "Planning"
+          ? []
+          : [
+              { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+              ...(starter === "General"
+                ? [
+                    {
+                      family: "file" as const,
+                      operations: ["write", "edit"] as ("write" | "edit")[],
+                      resource: { kind: "glob" as const, path: "src/**" },
+                    },
+                  ]
+                : []),
+            ];
+      const offer: StarterOffer = {
+        id: randomUUID(),
+        profileId,
+        starter,
+        workspaceId: options.workspaceId,
+        incarnation: authority.incarnation,
+        epoch: authority.epoch,
+        selectors,
+        risk: "Reads disclose workspace data; General also creates, replaces and edits files in src/. No command, network, MCP or plugin grants.",
+      };
+      starters.set(offer.id, structuredClone(offer));
+      return offer;
+    },
+    async confirmStarter(offer) {
+      if (!isDeepStrictEqual(starters.get(offer.id), offer) || !current(offer.profileId, offer))
+        throw new Error("stale or forged starter offer");
+      const offers: ConsentOffer[] = offer.selectors.map((selector) => ({
+        approvalId: randomUUID(),
+        consentId: randomUUID(),
+        profileId: offer.profileId,
+        workspaceId: offer.workspaceId,
+        incarnation: offer.incarnation,
+        expectedEpoch: offer.epoch,
+        userOrigin: "private-local-user",
+        executionId: offer.id,
+        configRevision: offer.id,
+        operationDigest: hash(offer),
+        riskRevision: offer.id,
+        scope: { kind: "workspace", workspaceId: offer.workspaceId },
+        selector,
+        grantId: randomUUID(),
+        highRiskConfirmed: false,
+      }));
+      await options.store.starter(offers, new Date().toISOString());
+      starters.delete(offer.id);
+      const authority = await capture(offer.profileId);
+      options.notify("runtime.profile.grants.changed", {
+        profileId: offer.profileId,
+        ...authority,
+      });
+      return authority;
+    },
     enforcement: {
       capture,
       current,
@@ -333,7 +409,9 @@ export function createGrantService(options: {
                 ? selector.mode === "program-in-folder"
                   ? "High risk: any arguments may execute arbitrary code with your OS access in this folder."
                   : "Commands run code with your OS access and may spawn processes or use the network."
-                : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
+                : selector.family === "mcp"
+                  ? "MCP tools may have unknown remote effects; invocation arguments and data are sent to the configured server."
+                  : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
           };
           displayed.offers.push(offer);
           displayed.defaultOfferId ||= id;

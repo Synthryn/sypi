@@ -5,6 +5,7 @@ import {
   commandConsentSelectors,
   fileConsentSelectors,
   GRANT_ROUTES,
+  type StarterOffer,
 } from "./grants.ts";
 import type { CommandAction } from "../commands/command-review.ts";
 import {
@@ -2486,6 +2487,7 @@ export async function startPrivateRuntimeApplication(
       }
     },
   });
+  const starterProfiles = new Map<string, "General" | "Review" | "Planning">();
   const grantRoutes = createGrantRoutes({
     service: grantService,
     file: (target) => {
@@ -3086,6 +3088,7 @@ export async function startPrivateRuntimeApplication(
                   publishQueue();
                   return await promise;
                 },
+                admitted.grantAuthority,
               ),
           }),
       recordContributors: (observation: ContributorObservation) => {
@@ -5011,17 +5014,75 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid portable core profile");
           }
         }
+        case "client.profile.starter.offer": {
+          const params = objectParams(call.params, ["profileId"]);
+          const profileId = params?.["profileId"];
+          const starter =
+            typeof profileId === "string" ? starterProfiles.get(profileId) : undefined;
+          if (!starter || typeof profileId !== "string")
+            return rpcError(call, -32602, "profile was not created from a starter");
+          return response(call, await grantService.starterOffer(profileId, starter));
+        }
+        case "client.profile.starter.confirm": {
+          const params = objectParams(call.params, ["offer", "confirmed"]);
+          if (!params || params["confirmed"] !== true || !isRecord(params["offer"]))
+            return rpcError(call, -32602, "explicit starter confirmation required");
+          const offer = params["offer"] as unknown as StarterOffer;
+          if (starterProfiles.get(offer.profileId) !== offer.starter)
+            return rpcError(call, -32602, "starter profile unavailable");
+          return response(call, {
+            profileId: offer.profileId,
+            ...(await grantService.confirmStarter(offer)),
+          });
+        }
         case "client.profile.create": {
-          const params = objectParams(call.params, ["displayName"]);
-          if (!params || typeof params["displayName"] !== "string")
-            return rpcError(call, -32602, "invalid profile name");
+          const params = objectParams(
+            call.params,
+            isRecord(call.params) && Object.hasOwn(call.params, "starter")
+              ? ["displayName", "starter"]
+              : ["displayName"],
+          );
+          if (
+            !params ||
+            typeof params["displayName"] !== "string" ||
+            (params["starter"] !== undefined &&
+              (typeof params["starter"] !== "string" ||
+                !["General", "Review", "Planning"].includes(params["starter"])))
+          )
+            return rpcError(call, -32602, "invalid profile name or starter");
           const result: ProfileDraftCreateResult = profileCatalog.createProfile(
             randomUUID(),
             params["displayName"],
+            params["starter"] === undefined
+              ? undefined
+              : importedCoreProfileSections({
+                  format: "sypi-core-profile",
+                  version: 1,
+                  appearance:
+                    params["starter"] === "Review"
+                      ? { theme: "dark", contrast: "high", spacing: "compact" }
+                      : params["starter"] === "Planning"
+                        ? { theme: "light", spacing: "comfortable", textDisplay: "unicode" }
+                        : { theme: "light", spacing: "comfortable" },
+                  instructions: {
+                    text:
+                      params["starter"] === "Review"
+                        ? "Review changes for correctness, security, regressions, and missing tests. Lead with actionable findings, cite affected behavior or files, and distinguish verified issues from uncertainty."
+                        : params["starter"] === "Planning"
+                          ? "Turn the user's goal into a short ordered plan. Note dependencies and decisions that need input, then report completed and remaining work clearly."
+                          : "Work toward the user's stated goal with focused changes. State assumptions briefly, ask when important requirements are unclear, and summarize what changed.",
+                  },
+                  skills: { selectedSkillIds: [] },
+                }),
           );
           if (result.status === "created") {
             publishSavedChange();
             generatedConversationProfiles.add(result.profile.id);
+            if (params["starter"] !== undefined)
+              starterProfiles.set(
+                result.profile.id,
+                params["starter"] as "General" | "Review" | "Planning",
+              );
           }
           return response(call, {
             result,

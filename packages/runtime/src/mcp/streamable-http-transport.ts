@@ -8,6 +8,8 @@ import {
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 
+/** The producer proved that no request crossed the submission boundary. */
+export class McpSubmissionDeniedError extends Error {}
 const PROTOCOL_VERSION = "2025-11-25";
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 const VERSION_META = "io.modelcontextprotocol/protocolVersion";
@@ -720,7 +722,8 @@ export function createStatelessHttpTransport(
       assertCurrent();
       if (authorizeSubmission) {
         const authorized: unknown = authorizeSubmission();
-        if (authorized !== true) throw new Error("MCP submission authority is no longer current");
+        if (authorized !== true)
+          throw new McpSubmissionDeniedError("MCP submission authority is no longer current");
       }
       response = await raceStopped(
         fetch(endpoint, {

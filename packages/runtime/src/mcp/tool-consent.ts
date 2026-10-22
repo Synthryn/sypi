@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
-import type { GrantSelector } from "../permissions/grants.ts";
+import type { AuthoritySnapshot, GrantSelector } from "../permissions/grants.ts";
 import type { ApprovalConsentTarget, GrantClaim, GrantEnforcement } from "../service/grants.ts";
 
 type Context = Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0];
@@ -29,6 +29,7 @@ export function consentMcpTools(
   context: Pick<Context, "execution" | "scope">,
   grants: GrantEnforcement,
   request: (target: McpConsentTarget) => Promise<boolean>,
+  authority: AuthoritySnapshot | undefined,
 ): readonly SelectedMcpTool[] {
   return tools.map((tool) => {
     const claims = new WeakMap<ControlObject, { claim: GrantClaim; digest: string }>();
@@ -52,6 +53,7 @@ export function consentMcpTools(
           try {
             const execution = context.execution;
             if (
+              !authority ||
               digest(tool.execution) !== digest(execution) ||
               !tool.catalogue.entries?.includes(input.entry) ||
               input.entry !== tool.entry ||
@@ -80,9 +82,10 @@ export function consentMcpTools(
               schemaBinding: digest(input.entry.descriptor),
               argumentsDigest: digest(args),
             };
-            const snapshot = await grants.capture(execution.profileId);
+            let snapshot = authority;
             let claim = grants.match(execution.profileId, snapshot, selector);
             if (!claim) {
+              snapshot = await grants.capture(execution.profileId);
               const approvalId = randomUUID();
               const binding = digest({ execution, selector });
               const target: McpConsentTarget = {

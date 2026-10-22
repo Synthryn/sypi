@@ -1,3 +1,4 @@
+import { McpSubmissionDeniedError } from "./streamable-http-transport.ts";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
@@ -190,9 +191,10 @@ export class ModernToolCatalogue {
         return { status: "unknown" };
       }
       return { status: "completed", value: accepted };
-    } catch {
+    } catch (error) {
       // Known completion is runtime accounting; the consumer separately authorizes projection.
       if (accepted) return { status: "completed", value: accepted };
+      if (error instanceof McpSubmissionDeniedError) return { status: "denied" };
       if (sent) this.#invalidated = true;
       return { status: sent ? "unknown" : "denied" };
     } finally {

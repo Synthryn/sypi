@@ -600,7 +600,7 @@ it("modern MCP grant is rechecked immediately before transport submission", asyn
           authorizeInvocation: claim.current,
         })
       ).status,
-    ).not.toBe("completed");
+    ).toBe("denied");
     await revocation;
     expect(claim.current()).toBe(false);
     expect(f.posts.filter((post) => post.method === "tools/call")).toHaveLength(0);

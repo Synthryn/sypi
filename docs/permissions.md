@@ -123,6 +123,22 @@ creating another grant; a conflicting reply loses the journal CAS. Reconnect
 within the same runtime may retry the retained displayed decision. Restart does
 not resume an old operation or turn a receipt into a dispatch token.
 
+MCP uses `runtime.mcp.approval.pending`, parsed by `parseMcpApprovalPending`,
+and `getMcpApprovalOffers` / `decideMcpApproval` on the private peer. Its offers
+disclose unknown remote effects and data sent to the configured server.
+Admitted MCP work retains its original authority snapshot: later grants cannot
+silently authorize it. Only an exact invocation approval refreshes that claim.
+A producer-proven refusal before POST is denied, not an unknown external effect.
+
+Create a local starter with `createProfile(name, "General" | "Review" | "Planning")`.
+`getStarterOffer(profileId)` issues a workspace-only setup offer;
+`confirmStarter(displayedOffer)` explicitly confirms exactly its selectors in one
+consent-store transaction. General offers read `**` and write/edit `src/**`;
+Review offers read `**`; Planning offers none. Import and copy never grant access
+or establish starter eligibility. Offers and unconfirmed starter eligibility last
+only for the creating runtime; committed grants survive restart.
+Grant list records disclose `source`: manual, starter, or legacy-migrated.
+
 Consent/grant creation has one journal transaction. The existing operation
 approval receipt is subsequently committed through its existing owner before
 settling the effect; failure there remains fail-closed and a retry reconciles
