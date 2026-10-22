@@ -1138,6 +1138,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
       "composer/minimal-composer.js",
       "transcript/minimal-navigation.js",
       "shell/minimal-shell.js",
+      "profiles/editor-react.js",
     ].find((path) => url.endsWith("/apps/tui/src/" + path));
     if (presentation) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(presentation) + "\\n");
     if (name) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(name) + "\\n");
@@ -1282,6 +1283,36 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         if (mode === "full") assert.match(screen, /Synthryn/u);
         else assert.doesNotMatch(screen, /Synthryn/u);
         assert.doesNotMatch(screen, /\b(?:loading|error|failed|disconnected)\b/iu);
+        const loadedModules = () =>
+          existsSync(moduleLog)
+            ? [...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse))]
+            : [];
+        assert.equal(
+          loadedModules().includes("profiles/editor-react.js"),
+          false,
+          `${mode} startup must not allocate the profile editor`,
+        );
+        if (mode === "full") {
+          const editorReady = new Promise((resolveEditor, rejectEditor) => {
+            const checkEditor = () => {
+              const text = terminalText(output);
+              if (!text.includes("Profile: Default") || !text.includes("Save ALL profile changes"))
+                return;
+              clearTimeout(timer);
+              uiProcess.stdout.off("data", checkEditor);
+              resolveEditor();
+            };
+            const timer = setTimeout(() => {
+              uiProcess.stdout.off("data", checkEditor);
+              rejectEditor(new Error(`profile editor did not open: ${terminalText(output)}`));
+            }, 8_000);
+            uiProcess.stdout.on("data", checkEditor);
+          });
+          // The fixed 100x32 Full toolbar places Profiles on row 2, columns 20–27.
+          uiProcess.stdin.write("\x1b[<0;22;2M\x1b[<0;22;2m");
+          await editorReady;
+          assert.equal(loadedModules().includes("profiles/editor-react.js"), true);
+        }
 
         uiProcess.stdin.end("\x03");
         const result = await waitForExit(6_000, `${mode} client did not exit after Ctrl-C`);
@@ -1345,6 +1376,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
                 "transcript/minimal-navigation.js",
               ]
             : ["composer/composer.js", "transcript/navigation.js"]),
+          ...(mode === "full" ? ["profiles/editor-react.js"] : []),
           "react",
           "react-reconciler",
         ].toSorted((left, right) => left.localeCompare(right)),
