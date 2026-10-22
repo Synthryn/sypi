@@ -159,6 +159,14 @@ export class InstallReceiptStore {
         revision: randomUUID(),
         packages: state.active.packages.filter((item) => !isDeepStrictEqual(item.review, review)),
       };
+      const manifests = graph.packages.map((item) => item.review.manifest);
+      if (
+        validatePluginManifestGraph(
+          manifests,
+          manifests.map((item) => item.identity),
+        ).status !== "disclosed"
+      )
+        throw new Error("package is required by the installed graph; remove dependents first");
       state.transactions.push({
         id: randomUUID(),
         base: state.active.revision,

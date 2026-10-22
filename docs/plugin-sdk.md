@@ -318,6 +318,8 @@ The result is `removed` only after owned process cleanup, effect-resource releas
 and generation-lease release; otherwise `removal-incomplete` lists remaining owners.
 Uninstall deletes only sealed staged package bytes, and only after those references
 are gone. Call removal again after releasing retained work to finish uninstall.
+Required dependents must be removed first: otherwise removal reports incomplete,
+preserves the readable installed graph and keeps staged bytes.
 Withdrawal revokes captured artifact approvals and prepared activation authority;
 enabling again requires a fresh explicit user approval, not replay of a profile draft.
 A crashed host exposes its failure through `removalStatus()`, withdraws only its own

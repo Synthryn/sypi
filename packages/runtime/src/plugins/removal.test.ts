@@ -1,10 +1,12 @@
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { expect, it } from "vitest";
+import { c } from "tar";
 import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
 import type {
   ContributionDescriptor,
@@ -384,6 +386,53 @@ it("stale draft cannot reactivate removed package", async () => {
     expect(f.store.recover().graph.packages).toEqual([]);
     const permitted = await activateLocalGraph(f.store, f.activation());
     expect(permitted.graph.packages).toHaveLength(1);
+  } finally {
+    await f.cleanup();
+  }
+}, 10000);
+
+it("dependency withdrawal preserves a readable graph until dependents are removed", async () => {
+  const f = await fixture();
+  try {
+    const directory = join(f.root, "dependent");
+    mkdirSync(directory);
+    const manifest = {
+      ...f.review.manifest,
+      identity: { ...f.review.manifest.identity, id: "dependent" },
+      dependencies: [f.review.manifest.identity],
+    };
+    writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+    const artifactPath = join(directory, "package.tgz");
+    c({ cwd: directory, gzip: true, sync: true, file: artifactPath }, ["plugin-manifest.json"]);
+    const review = {
+      manifest,
+      sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+    };
+    const base = f.activation();
+    const selected = await activateLocalGraph(f.store, {
+      ...base,
+      packages: [
+        ...base.packages,
+        { artifactPath, review, approvalReceipt: f.store.approve(review, "user") },
+      ],
+      requested: [manifest.identity],
+    });
+    const refused = await f.controller.remove({
+      review: f.review,
+      mode: "cancel",
+      uninstall: true,
+    });
+    expect(refused.status).toBe("removal-incomplete");
+    expect(refused.remaining.join(" ")).toContain("remove dependents first");
+    expect(f.store.recover().graph).toEqual(selected.graph);
+    expect(existsSync(f.installedDirectory)).toBe(true);
+    expect((await f.controller.remove({ review, mode: "cancel", uninstall: true })).status).toBe(
+      "removed",
+    );
+    expect(
+      (await f.controller.remove({ review: f.review, mode: "cancel", uninstall: true })).status,
+    ).toBe("removed");
+    expect(f.store.recover().graph.packages).toEqual([]);
   } finally {
     await f.cleanup();
   }

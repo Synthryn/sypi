@@ -58,12 +58,17 @@ export class PluginRemovalController {
     );
     for (const { host } of targets) host.fence();
     this.generations.withdrawPackage(review.sha256);
-    this.store.withdraw(review);
+    const withdrawalProblems: string[] = [];
+    try {
+      this.store.withdraw(review);
+    } catch (error) {
+      withdrawalProblems.push(`installation withdrawal: ${String(error)}`);
+    }
     const stops = targets.map(({ host }) =>
       host.shutdown(input.mode === "drain" ? "drained" : "failed"),
     );
     return (async () => {
-      const remaining: string[] = [];
+      const remaining: string[] = [...withdrawalProblems];
       const results = await Promise.allSettled(stops);
       for (const [index, result] of results.entries()) {
         const target = targets[index];
