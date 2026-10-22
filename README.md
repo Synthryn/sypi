@@ -28,18 +28,15 @@ full security support.
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
 the SyTUI bundle pinned to source revision
-`1dfb7df5f6714263c79f1a909d2570b2fc2c9f17`, with manifest SHA-256
-`9584588cb74164aa0c1ad7d7254a01f621ba30aa982c422212652095d1450dfb`. Its
+`8d4b4b7f4785fbbbe6b9cc0c55cbe2f7308e47aa`, with manifest SHA-256
+`dbd0b90205f7b03e806ceed091d757be5003719427da20a458241a21b56c1e1e`. Its
 darwin-arm64 native artifact SHA-256 is
-`80b19b02b7cc2bb8852067c7d51f88e34d0cdf5e3cea21922099d35ba483b92d`, with
+`7dec047cad7d44677b5116573394cbeba05c4468785808628c0dbe328bcd697e`, with
 attestation SHA-256
-`98ed4fbac8e15bbfc2bac39977785d04190e5da559fdbd5b0b64c1f93885ae54`. This
-pin has scoped packed-consumer Composer action-style qualification for Submit
-and Cancel presentation, unchanged geometry and interaction policy, and native
-pointer activation on macOS arm64 with Node 22.23.2. It does not qualify root
-readiness, Linux or Windows, keyboard eligibility, native authority,
-performance, or publication. Install the locked dependencies, compile, and
-create the private package archive:
+`2575641f9efaf98ca978398c0842baa5db42aa56074612864b12a61bf0fc7d9d`.
+This React SDK pin does not inherit qualification from the previous artifact
+tuple. Install the locked dependencies, compile, and create the private package
+archive:
 
 ```sh
 npm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle
@@ -60,8 +57,8 @@ a public release package. Startup never builds, installs, or runs checks.
 
 The required CI and future release target is Linux x86_64 with glibc. Other
 platform implementations remain experimental/unverified; WSL2 is the intended
-Windows development route, not a tested support claim. Existing macOS scoped
-SDK evidence above is not Linux qualification.
+Windows development route, not a tested support claim. The artifact identities
+above are not Linux qualification.
 
 Forgejo owns CI in `.forgejo/workflows/ci.yml`; the GitHub mirror has no active
 workflow. Push checks run only on `sypi/reworkv2`; pull requests retain actual
@@ -90,7 +87,7 @@ that this workflow or its Linux inputs have passed qualification.
 Provide `SYTUI_BUNDLE_URL` as a repository variable:
 a private generic-package version URL such as
 `https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/<version>/`,
-serving `manifest.json` and the eleven tarball filenames without the local
+serving `manifest.json` and the twelve tarball filenames without the local
 `packages/` prefix. The downloader recreates that prefix locally. Provide
 `SYTUI_BUNDLE_TOKEN` as a read-only repository secret scoped to those inputs.
 The downloader refuses redirects and other hosts, authenticates requests, and
