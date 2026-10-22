@@ -55,6 +55,9 @@ pending epochs refuse. All-workspaces and broader command offers require explici
 high-risk confirmation. `deny` and `once` do not create grants. A once receipt is
 history only, **not a replayable dispatch token**; the effect owner must enforce its
 runtime incarnation, deadline and single-use claim.
+File reads also require this consent when no matching grant exists. Their pending
+decision is presented in the approval view, including while another profile is
+selected; the decision remains bound to the original execution.
 After restart, an identical once/deny reply may read the committed approval history
 without dispatching again. Explicit Resume reloads current profile authority before
 comparing the frozen incarnation and epoch; a changed authority still refuses.

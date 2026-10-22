@@ -557,6 +557,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           await currentObserverPeer.decideApproval(readApproval, "allow-once");
           await firstAProgress.promise;
           await secondRequestStarted.promise;
+          await click(renderer, "button", "Session");
           await aProgressRendered;
           t.diagnostic("original progress rendered after profile switches");
           const aTranscript = renderer.screen.captureText();
@@ -635,7 +636,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           assert.ok(renderer.screen.captureText().includes("Workspace path: allowed/notes.txt"));
 
           const approve = await renderer.user.clickTarget(
-            renderer.screen.getByRole("button", { name: "Approve this file edit" }),
+            renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }),
           );
           if (!approve.ok) throw new Error(`${approve.error.code}: A approval click failed`);
           assert.equal(approve.value.handled, true);

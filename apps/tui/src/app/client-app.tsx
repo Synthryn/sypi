@@ -612,7 +612,10 @@ function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined 
     ].every((key) => Object.hasOwn(value, key)) ||
     typeof value["approvalId"] !== "string" ||
     typeof value["approvalBinding"] !== "string" ||
-    (operation !== "edit" && operation !== "create" && operation !== "replace") ||
+    (operation !== "read" &&
+      operation !== "edit" &&
+      operation !== "create" &&
+      operation !== "replace") ||
     principal["kind"] !== "model" ||
     (principal["provider"] !== "responses" &&
       principal["provider"] !== "messages" &&
@@ -4374,6 +4377,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         } catch {
           options.requestResync("invalid-runtime-event-notification");
           return;
+        }
+        if (record(event) && record(event["event"])) {
+          const settled = event["event"];
+          const execution = executionIdentity(settled["execution"]);
+          if (
+            settled["kind"] === "approval.resolved" &&
+            (settled["decision"] === "approved" ||
+              settled["decision"] === "denied" ||
+              settled["decision"] === "cancelled") &&
+            approval &&
+            approvalTarget &&
+            settled["approvalId"] === approval.approvalId &&
+            settled["submissionId"] === approvalTarget.submissionId &&
+            matchesHistoryIdentity(event["identity"], approvalTarget.identity) &&
+            execution &&
+            sameExecution(execution, approval.execution)
+          )
+            setApproval(null, "File decision settled");
         }
         if (
           !record(event) ||

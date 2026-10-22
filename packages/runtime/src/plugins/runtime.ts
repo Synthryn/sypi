@@ -161,7 +161,9 @@ export function createPluginRuntime(input: {
             prepare: (...args: Parameters<NonNullable<EffectAuthority["prepare"]>>) => {
               const consent = input.consent;
               if (!consent) throw new EffectRefusal("not-authorized");
-              return pluginConsentPreparation(consent.enforcement, consent.request)(...args);
+              return pluginConsentPreparation(consent.enforcement, (request, signal) =>
+                consent.request(request, signal),
+              )(...args);
             },
           }
         : {}),
