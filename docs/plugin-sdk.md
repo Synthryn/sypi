@@ -130,14 +130,23 @@ and TLS identity. Certificate verification is always enabled, even when
 `NODE_TLS_REJECT_UNAUTHORIZED=0`. The optional resolver is only a DNS-boundary test seam.
 
 Package headers cannot override credentials, Host, Cookie, Forwarded,
-`X-Forwarded-*`, `Proxy-*` or transport framing (case-insensitive). Reflected host
-credential values, raw Bearer/Basic material, base64/base64url and URL-encoded forms
-are replaced with `[redacted]` in response bodies. Transport errors expose only
-fixed settlement messages, never remote error details. Requests (body plus
-serialized headers) and response bodies are capped at 16 KiB; oversized requests
-are refused, responses are truncated without following redirects. A 3xx response
-is returned as `{statusCode, body}`, not followed. Incomplete UTF-8 tails are
-omitted. The monotonic effect deadline bounds DNS, credential acquisition and
+`X-Forwarded-*`, `Proxy-*`, `Accept-Encoding` or transport framing
+(case-insensitive). The host sends `Accept-Encoding: identity`. A response with
+any non-identity `Content-Encoding` returns its status with an empty body and
+`bodyWithheld: "unsupported-content-encoding"`; compressed bytes are never exposed.
+Reflected host credential values, raw Bearer/Basic material and base64/base64url
+forms are replaced with `[redacted]` in response bodies. Matching permits each
+character to be literal or UTF-8 percent-encoded, with case-insensitive hexadecimal
+digits, so partial escaping and lowercase URL escapes are also masked.
+Transport errors expose only fixed settlement messages, never remote error
+details. Requests (body plus serialized headers) and response bodies are capped at
+16 KiB; oversized requests are refused. Responses without credentials are
+truncated without following redirects. Credential-bearing responses reaching the
+cap are conservatively withheld in full (`body: ""`,
+`bodyWithheld: "response-body-limit"`), since truncation could split an encoded
+secret. Withholding preserves the observed status and completed/known settlement.
+A 3xx response is returned as `{statusCode, body}`, not followed. Incomplete UTF-8
+tails are omitted. The monotonic effect deadline bounds DNS, credential acquisition and
 transport (120-second backend cap); cancellation destroys the owned connection.
 The backend makes one POST attempt, with no automatic retry or connection reuse.
 Observed bounded responses complete; transport failure after handing bytes to the

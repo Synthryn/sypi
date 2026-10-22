@@ -64,7 +64,7 @@ export type NetworkCredentialResolver = (
 function safeHeaders(headers: Readonly<Record<string, string>>): void {
   for (const [name, value] of Object.entries(headers)) {
     if (
-      /^(?:host|authorization|cookie|set-cookie|x-api-key|api-key|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
+      /^(?:accept-encoding|host|authorization|cookie|set-cookie|x-api-key|api-key|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
         name,
       )
     )
@@ -158,7 +158,7 @@ export class NetworkRequestBackend implements EffectBackend {
       const selected = records[0];
       if (!selected) throw new EffectRefusal("unavailable");
       address = selected;
-      headers = { ...request.headers };
+      headers = { ...request.headers, "Accept-Encoding": "identity" };
       if (destination.credentialReference !== null) {
         const secret = await bounded(
           this.credentials(destination.credentialReference, destination, context),
@@ -178,7 +178,7 @@ export class NetworkRequestBackend implements EffectBackend {
           validateHeaderName(name);
           validateHeaderValue(name, value);
           if (
-            /^(?:host|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
+            /^(?:accept-encoding|host|forwarded|x-forwarded-.*|proxy-.*|connection|content-length|transfer-encoding|upgrade|trailer|te|expect)$/iu.test(
               name,
             )
           )
@@ -209,7 +209,21 @@ export class NetworkRequestBackend implements EffectBackend {
       ),
     ]
       .filter(Boolean)
-      .toSorted((a, b) => b.length - a.length);
+      .toSorted((a, b) => b.length - a.length)
+      .map(
+        (secret) =>
+          new RegExp(
+            Array.from(secret, (character) => {
+              const literal = character.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+              const encoded = [...Buffer.from(character)]
+                .map((byte) => `%${byte.toString(16).padStart(2, "0")}`)
+                .join("")
+                .replace(/[a-f]/gu, (hex) => `[${hex}${hex.toUpperCase()}]`);
+              return `(?:${literal}|${encoded})`;
+            }).join(""),
+            "gu",
+          ),
+      );
     return {
       dispatch: (): Promise<PluginHostJson> => {
         if (used || controller.signal.aborted || performance.now() >= context.deadline)
@@ -261,12 +275,23 @@ export class NetworkRequestBackend implements EffectBackend {
                 }
                 const statusCode = response.statusCode;
                 received = true;
+                const encoding = response.headers["content-encoding"];
+                if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
+                  finish({ statusCode, body: "", bodyWithheld: "unsupported-content-encoding" });
+                  response.destroy();
+                  return;
+                }
                 const chunks: Buffer[] = [];
                 let size = 0;
                 const complete = () => {
+                  // A capped credential-bearing body may end anywhere inside an encoded secret.
+                  if (size === RESPONSE_BYTES && redactions.length > 0) {
+                    finish({ statusCode, body: "", bodyWithheld: "response-body-limit" });
+                    return;
+                  }
                   const decoder = new StringDecoder("utf8");
                   let body = decoder.write(Buffer.concat(chunks));
-                  for (const secret of redactions) body = body.split(secret).join("[redacted]");
+                  for (const secret of redactions) body = body.replace(secret, "[redacted]");
                   if (Buffer.byteLength(body) > RESPONSE_BYTES) {
                     const boundedDecoder = new StringDecoder("utf8");
                     body = boundedDecoder.write(Buffer.from(body).subarray(0, RESPONSE_BYTES));

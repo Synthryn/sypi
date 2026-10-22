@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createServer as createHttpsServer, type ServerOptions } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { expect, it } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../protocol/src/plugin-host-contract.ts";
 import { EffectFailure, EffectRefusal, type EffectBackendContext } from "../effects.ts";
@@ -152,6 +153,7 @@ it("private network and redirect targets are refused", async () => {
 it("credential headers cannot be supplied by the package", async () => {
   const s = await setup((req, res) => {
     expect(req.headers.authorization).toBe("Bearer host-secret");
+    expect(req.headers["accept-encoding"]).toBe("identity");
     res.end("ok");
   });
   try {
@@ -177,6 +179,7 @@ it("credential headers cannot be supplied by the package", async () => {
       "X-FoRwArDeD-For",
       "x-forwarded-HOST",
       "X-Forwarded-Proto",
+      "aCcEpT-EnCoDiNg",
     ]) {
       await expect(
         backend.prepare({ ...effect, headers: { [name]: "injected" } }, s.context),
@@ -359,6 +362,8 @@ it("reflected host credentials are redacted without changing response settlement
         token,
         encoded: Buffer.from(token).toString("base64"),
         urlEncoded: encodeURIComponent(token),
+        lowercaseEscapes: encodeURIComponent(token).toLowerCase(),
+        partialEscapes: token.replace("h", "%68").replace("+", "%2b"),
         decodedBasic: basic,
         public: "nonsecret response",
       }),
@@ -385,6 +390,8 @@ it("reflected host credentials are redacted without changing response settlement
           token: "[redacted]",
           encoded: "[redacted]",
           urlEncoded: "[redacted]",
+          lowercaseEscapes: "[redacted]",
+          partialEscapes: "[redacted]",
           decodedBasic: "[redacted]",
           public: "nonsecret response",
         }),
@@ -399,6 +406,68 @@ it("reflected host credentials are redacted without changing response settlement
       uncertain.release();
     }
     expect(deliveries).toBe(2);
+  } finally {
+    await s.close();
+  }
+});
+
+it("compressed credential echoes are withheld with truthful response settlement", async () => {
+  const token = "host-secret+private";
+  const s = await setup((req, res) => {
+    expect(req.headers["accept-encoding"]).toBe("identity");
+    res.writeHead(202, { "content-encoding": "gzip" });
+    res.end(gzipSync(token));
+  });
+  try {
+    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: `Bearer ${token}` }),
+      s.resolver,
+    );
+    const slot = await backend.prepare(
+      { ...s.effect, destinationRevision: destination.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toEqual({
+        statusCode: 202,
+        body: "",
+        bodyWithheld: "unsupported-content-encoding",
+      });
+    } finally {
+      slot.release();
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+it("credential echoes crossing the response cap cannot disclose a prefix", async () => {
+  const token = "host-secret+private";
+  const s = await setup((_req, res) => {
+    res.end(`${"x".repeat(16380)}${token}`);
+  });
+  try {
+    const destination = s.store.setFromUser({ ...s.input, credentialReference: "profile-token" });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: `Bearer ${token}` }),
+      s.resolver,
+    );
+    const slot = await backend.prepare(
+      { ...s.effect, destinationRevision: destination.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toEqual({
+        statusCode: 200,
+        body: "",
+        bodyWithheld: "response-body-limit",
+      });
+    } finally {
+      slot.release();
+    }
   } finally {
     await s.close();
   }
