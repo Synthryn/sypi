@@ -229,12 +229,15 @@ it("profile grants persist across restart and revoke fences the next exact dispa
       const opened = await createRemoteProfilePeer(client.submission).openWorkspace();
       const terminal = observer.next("runtime.session.terminal");
       void terminal.catch(() => undefined);
-      const admission = rpc(client.submission, "client.session.submit", {
+      const admission = await rpc(client.submission, "client.session.submit", {
         sequenceId: id,
         payload: { text: `Perform ${id}.` },
         selectionRevision: opened.runtime.selectionRevision,
       });
-      void admission.catch(() => undefined);
+      expect(admission).toMatchObject({
+        kind: "response",
+        result: { status: "admitted" },
+      });
       return {
         id,
         terminal,
@@ -248,10 +251,6 @@ it("profile grants persist across restart and revoke fences the next exact dispa
           );
           assert.equal(result["submissionId"], id);
           assert.equal(result["status"], status);
-          expect(await admission).toMatchObject({
-            kind: "response",
-            result: { status: "admitted" },
-          });
         },
       };
     };
@@ -410,7 +409,11 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     await choose("file", "allow-once");
     await readControl.finish();
     assert.ok(
-      observedResults.some((item) => JSON.stringify(item["output"]).includes("remembered")),
+      observedResults.some(
+        (item) =>
+          item["call_id"] === readControl.id &&
+          JSON.stringify(item["output"]).includes("remembered"),
+      ),
     );
     held = { reached: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
     const pending = await begin("command", command());
@@ -484,7 +487,11 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     assert.equal(count(workspaces[0]), 4);
     assert.equal(count(workspaces[1]), 1);
     await client.peer.selectProfile(imported.profile.id);
-    const resultsBeforeRefusal = observedResults.length;
+    // Revocation can leave an interrupted turn paused for explicit user continuation.
+    expect(await rpc(client.control, "client.queue.continue", {})).toMatchObject({
+      kind: "response",
+      result: { paused: false },
+    });
     held = { reached: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
     const unavailable = await begin("read", { path: "notes.txt" });
     await Promise.race([
@@ -501,8 +508,8 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     held = undefined;
     await unavailable.finish("failed");
     assert.equal(
-      observedResults.length,
-      resultsBeforeRefusal,
+      observedResults.filter((item) => item["call_id"] === unavailable.id).length,
+      0,
       "unavailable root cannot disclose a tool result",
     );
     renameSync(join(root, "offline"), workspaces[0]);

@@ -295,4 +295,7 @@ not automatic restoration or replay of the previous session.
 The unavailable-enforcement case removes the admitted filesystem root before
 dispatch. It does not qualify missing platform safe-open flags, an OS sandbox or
 malicious same-account confinement. Revocation stops pending work and preserves
-completed history, rather than undoing effects.
+completed history, rather than undoing effects. An interrupted turn can pause the
+queue pending explicit user continuation; the acceptance journey continues it
+before admitting its independent unavailable-root probe. Tool-result assertions
+identify the exact call, since later provider requests also contain retained history.
