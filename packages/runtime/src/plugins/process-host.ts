@@ -122,6 +122,8 @@ export class ProcessPluginHost {
   private lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
   private failed = false;
+  private fenced = false;
+  private failure: string | undefined;
   private readonly callbackGuard = new PluginCallbackGuard();
   private unlisten: (() => void) | undefined;
   readonly stateDirectory: string;
@@ -371,6 +373,7 @@ export class ProcessPluginHost {
     const admitted = this.model.admitPeerRequest(request.id, control);
     try {
       if (!admitted) throw new EffectRefusal("limit-exceeded");
+      if (this.fenced && !control) throw new EffectRefusal("stale-instance");
       if (
         !("instanceId" in request.params) ||
         request.params.instanceId !== this.input.instance.instanceId
@@ -536,6 +539,7 @@ export class ProcessPluginHost {
     return (await waiter.promise) as PluginHostMethodMap[M]["result"];
   }
   async observe(params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">) {
+    if (this.fenced) throw new EffectRefusal("stale-instance");
     if (!this.input.effects || !this.input.captureObservation)
       throw new EffectRefusal("unavailable");
     const lease = this.input.generations?.acquire(
@@ -606,6 +610,7 @@ export class ProcessPluginHost {
   async viewAction(
     params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">,
   ) {
+    if (this.fenced) throw new EffectRefusal("stale-instance");
     if (!this.input.effects || !this.input.captureOccurrence)
       throw new EffectRefusal("unavailable");
     const lease = this.input.generations?.acquire(
@@ -656,6 +661,7 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
+    if (this.fenced) throw new EffectRefusal("stale-instance");
     if (this.waiters.has(invocationId)) throw new EffectRefusal("occurrence-conflict");
     const registered = this.input.handlers.find((item) => item.handler.id === handler.id);
     if (!registered) throw new Error("unknown handler");
@@ -732,15 +738,17 @@ export class ProcessPluginHost {
     }
   }
   private fail(error: unknown): void {
+    this.fence();
     if (this.failed) return;
     this.unlisten?.();
     this.failed = true;
+    this.failure = error instanceof Error ? error.message : String(error);
     this.readyGate.reject(error);
     this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
     for (const callback of this.callbacks.values()) callback.reject(error);
     this.callbacks.clear();
     this.model.fail(Math.floor(performance.now()));
-    this.input.effects?.closeAll();
+    this.input.effects?.closeInstance(this.input.instance.instanceId);
     for (const key of this.occurrences.keys()) this.closeOccurrence(key);
     this.input.events?.lifecycle(this.input.instance, "deactivated");
     this.settle();
@@ -757,8 +765,25 @@ export class ProcessPluginHost {
       invocationsReconciled: true,
     });
   }
+  /** Logical withdrawal is synchronous; retirement is a separate, observable operation. */
+  fence(): void {
+    if (this.fenced) return;
+    this.fenced = true;
+    const { instanceId, generation, package: pkg } = this.input.instance;
+    this.input.generations?.withdraw(instanceId);
+    this.input.contributions?.registry.detachOwner({ instanceId, generation, package: pkg });
+    this.input.effects?.fenceInstance(instanceId);
+    this.input.events?.closeConnection(instanceId, "disabled");
+  }
+  removalStatus(): { failure: string | undefined; pendingEffects: number } {
+    return {
+      failure: this.failure,
+      pendingEffects: this.input.effects?.pendingInstance(this.input.instance.instanceId) ?? 0,
+    };
+  }
   /** Drain admitted calls by default; "failed" explicitly cancels, including an existing drain. */
   shutdown(reason: "drained" | "failed" = "drained"): Promise<OwnedCommandResult> {
+    this.fence();
     if (this.stopping) {
       if (reason === "failed" && !this.failed) this.fail(new Error("plugin shutdown cancelled"));
       return this.stopping;
@@ -774,7 +799,7 @@ export class ProcessPluginHost {
         this.model.fail(Math.floor(performance.now()));
         this.settle();
       }
-      this.input.effects?.closeAll();
+      this.input.effects?.closeInstance(this.input.instance.instanceId);
       for (const key of this.occurrences.keys()) this.closeOccurrence(key);
       const request = this.model.shutdown(reason, Math.floor(performance.now()));
       this.send(request);

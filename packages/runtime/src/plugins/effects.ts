@@ -125,6 +125,7 @@ export class PluginEffectLedger {
   private readonly contributionMode: ContributionMode | undefined;
   private readonly settlementSink: EffectSettlementSink | undefined;
   private actionCount = 0;
+  private readonly fencedInstances = new Set<string>();
   private actionBytes = 0;
   constructor(
     authority: EffectAuthority,
@@ -140,6 +141,8 @@ export class PluginEffectLedger {
     this.settlementSink = settlementSink;
   }
   issue(input: EffectOccurrenceInput): string {
+    if (this.fencedInstances.has(input.instance.instanceId))
+      throw new EffectRefusal("stale-instance");
     if (
       this.occurrences.size >= 128 ||
       input.deadline <= this.now() ||
@@ -170,6 +173,7 @@ export class PluginEffectLedger {
       check,
     );
     if (
+      this.fencedInstances.has(record.input.instance.instanceId) ||
       record.closed ||
       !record.input.permissionCeiling.includes(cap) ||
       (record.input.permissionMode === "declared" &&
@@ -434,6 +438,24 @@ export class PluginEffectLedger {
       this.actionBytes -= action.bytes;
     }
     this.occurrences.delete(occurrenceId);
+  }
+  /** Instance-local withdrawal must not revoke another plugin sharing this ledger. */
+  fenceInstance(instanceId: string): void {
+    this.fencedInstances.add(instanceId);
+  }
+  closeInstance(instanceId: string): void {
+    this.fenceInstance(instanceId);
+    for (const [id, record] of this.occurrences)
+      if (record.input.instance.instanceId === instanceId) this.close(id);
+  }
+  pendingInstance(instanceId: string): number {
+    return [...this.occurrences.values()]
+      .filter((record) => record.input.instance.instanceId === instanceId)
+      .reduce(
+        (count, record) =>
+          count + [...record.actions.values()].filter((action) => action.running).length,
+        0,
+      );
   }
   closeAll(): void {
     for (const id of this.occurrences.keys()) this.close(id);

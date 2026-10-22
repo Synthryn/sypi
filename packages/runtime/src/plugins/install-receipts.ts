@@ -147,6 +147,27 @@ export class InstallReceiptStore {
     if (!receipt || !isDeepStrictEqual(receipt.binding, approvalBinding(review)))
       throw new Error("approval does not match reviewed artifact and permissions");
   }
+  /** Withdrawal invalidates captured drafts and prepared activations, not user history. */
+  withdraw(review: ReviewedArtifact): void {
+    this.update((state) => {
+      state.approvals = Object.fromEntries(
+        Object.entries(state.approvals).filter(
+          ([, receipt]) => !isDeepStrictEqual(receipt.binding, approvalBinding(review)),
+        ),
+      );
+      const graph: GraphRevision = {
+        revision: randomUUID(),
+        packages: state.active.packages.filter((item) => !isDeepStrictEqual(item.review, review)),
+      };
+      state.transactions.push({
+        id: randomUUID(),
+        base: state.active.revision,
+        graph,
+        status: "committed",
+      });
+      state.active = graph;
+    });
+  }
   currentGraphRevisionForAdmission(): GraphRevision {
     return structuredClone(this.read().active);
   }
@@ -168,6 +189,13 @@ export class InstallReceiptStore {
         state.active.revision !== transaction.base
       )
         throw new Error("activation transaction is not committable");
+      for (const item of transaction.graph.packages)
+        if (
+          !Object.values(state.approvals).some((receipt) =>
+            isDeepStrictEqual(receipt.binding, approvalBinding(item.review)),
+          )
+        )
+          throw new Error("artifact approval withdrawn");
       transaction.status = "committed";
       state.active = transaction.graph;
       return structuredClone(state.active);

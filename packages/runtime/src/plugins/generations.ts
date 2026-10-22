@@ -48,6 +48,7 @@ export class PluginGenerationRegistry {
   private selected: string | undefined;
   private migrating = 0;
   private readonly fences = new Set<string>();
+  private readonly withdrawn = new Set<string>();
 
   /** Commit must be synchronous: durable graph selection and live selection share one turn. */
   commit(
@@ -90,6 +91,7 @@ export class PluginGenerationRegistry {
     return structuredClone(this.entry(this.selected).snapshot);
   }
   declares(instance: PluginHostInstance, descriptor: ContributionDescriptor): boolean {
+    if (this.withdrawn.has(instance.instanceId)) return false;
     const snapshot = this.entries.get(instance.generation)?.snapshot;
     const binding = snapshot?.bindings.find(
       (item) =>
@@ -275,6 +277,44 @@ export class PluginGenerationRegistry {
       if (notify) for (const [, entry] of entries) entry.writerWaiters.delete(notify);
       if (!blockAdmissionsUntilRelease) this.migrating--;
     }
+  }
+
+  withdraw(instanceId: string): void {
+    this.withdrawn.add(instanceId);
+  }
+  withdrawPackage(digest: string): void {
+    for (const entry of this.entries.values())
+      for (const { instance } of entry.snapshot.bindings)
+        if (instance.package.digest === digest) this.withdraw(instance.instanceId);
+  }
+
+  /** Graph-level leases retain every artifact in that graph, including idle live bindings. */
+  retirePackage(digest: string): readonly string[] {
+    const remaining: string[] = [];
+    for (const [generation, entry] of this.entries) {
+      if (
+        entry.retired ||
+        !entry.snapshot.graph.packages.some(({ review }) => review.sha256 === digest)
+      )
+        continue;
+      if (entry.leases.size) {
+        remaining.push(...[...entry.leases.keys()].map((id) => `generation lease ${id}`));
+        continue;
+      }
+      const live = entry.snapshot.bindings.filter(
+        ({ instance }) => !this.withdrawn.has(instance.instanceId),
+      );
+      if (live.length) {
+        remaining.push(
+          ...live.map(({ instance }) => `active generation ${generation}: ${instance.instanceId}`),
+        );
+        continue;
+      }
+      entry.selected = false;
+      entry.retired = true;
+      if (this.selected === generation) this.selected = undefined;
+    }
+    return remaining;
   }
 
   snapshot(generation: string): PluginGeneration {

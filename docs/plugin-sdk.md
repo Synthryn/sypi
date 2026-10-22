@@ -304,6 +304,26 @@ client and a real child peer. Declared commands retain the admitted configuratio
 and generation; undeclared registrations and foreign attachments refuse dispatch.
 A reused submission identity refuses a second invocation, including after completion.
 
+### Live withdrawal and uninstall
+
+The runtime-only `PluginRemovalController` binds each owned process host and accepts
+`remove({ review, mode: "drain" | "cancel", uninstall })`. Withdrawal synchronously
+detaches discovery, closes observer subscriptions and fences new invocations,
+portable actions and effect occurrences before returning its cleanup promise.
+Drain retains already-admitted invocation results; cancel explicitly stops them.
+Neither mode undoes external effects or deletes sessions, drafts, history or private
+plugin state. Runtime settlement retains completed and unknown effect outcomes.
+
+The result is `removed` only after owned process cleanup, effect-resource release
+and generation-lease release; otherwise `removal-incomplete` lists remaining owners.
+Uninstall deletes only sealed staged package bytes, and only after those references
+are gone. Call removal again after releasing retained work to finish uninstall.
+Withdrawal revokes captured artifact approvals and prepared activation authority;
+enabling again requires a fresh explicit user approval, not replay of a profile draft.
+A crashed host exposes its failure through `removalStatus()`, withdraws only its own
+registrations and occurrences, and never automatically restarts. Process-group
+cleanup is not an OS sandbox or proof against session-escaped descendants.
+
 ## Build and external consumer qualification
 
 Use prepared Node `>=22.23.2 <23`, the repository's installed TypeScript, and matching
