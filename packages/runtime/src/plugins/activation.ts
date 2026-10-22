@@ -6,13 +6,13 @@ import type { InstallReceiptStore, GraphRevision, ReviewedArtifact } from "./ins
 import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
 import { withStateMigrationPublication } from "./state-migration.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
+import { isDeepStrictEqual } from "node:util";
 
 export interface LocalActivationInput {
-  readonly packages: readonly {
-    readonly artifactPath: string;
+  readonly packages: readonly ({
     readonly review: ReviewedArtifact;
     readonly approvalReceipt: string;
-  }[];
+  } & ({ readonly artifactPath: string } | { readonly directory: string }))[];
   readonly requested: readonly PluginManifestIdentity[];
   readonly qualification: PluginManifestQualificationInput;
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
@@ -42,16 +42,30 @@ export async function activateLocalGraph(
   if (disclosure.manifests.length !== packages.length)
     throw new Error("unselected packages in graph");
   for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-  const base = store.currentGraphRevisionForAdmission().revision;
+  const current = store.currentGraphRevisionForAdmission();
+  const base = current.revision;
   const graph: GraphRevision = {
     revision: randomUUID(),
     packages: packages.map((item) => ({
       review: item.review,
-      directory: stageLocalArtifact({
-        artifactPath: item.artifactPath,
-        review: item.review,
-        stagingDirectory: store.stagingDirectory,
-      }),
+      directory:
+        "artifactPath" in item
+          ? stageLocalArtifact({
+              artifactPath: item.artifactPath,
+              review: item.review,
+              stagingDirectory: store.stagingDirectory,
+            })
+          : (() => {
+              if (
+                !current.packages.some(
+                  (installed) =>
+                    installed.directory === item.directory &&
+                    isDeepStrictEqual(installed.review, item.review),
+                )
+              )
+                throw new Error("staged package is not in the current graph");
+              return item.directory;
+            })(),
     })),
   };
   const transactionId = store.prepare(base, graph);

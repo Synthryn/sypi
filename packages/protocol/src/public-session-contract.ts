@@ -714,8 +714,19 @@ function refuse(kind: PublicErrorKind): never {
   throw new PublicContractError(kind);
 }
 function same(left: unknown, right: unknown): boolean {
-  // Schema readers produce a fixed key order, independent of input key order.
-  return JSON.stringify(left) === JSON.stringify(right);
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object")
+    return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        same((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
+    )
+  );
 }
 function methodName(value: ControlValue | undefined): PublicMethod {
   if (typeof value !== "string" || !Object.hasOwn(methods, value)) return invalid();

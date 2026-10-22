@@ -1,0 +1,284 @@
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { join, relative } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { t } from "tar";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { activateLocalGraph, type LocalActivationInput } from "../plugins/activation.ts";
+import {
+  approvalBinding,
+  InstallReceiptStore,
+  type ApprovalBinding,
+  type ReviewedArtifact,
+} from "../plugins/install-receipts.ts";
+import { ARCHIVE_LIMITS, stageLocalArtifact } from "../plugins/installer.ts";
+import {
+  inspectPluginInstallation,
+  type InstallationInspectionPreview,
+} from "../plugins/install-plan.ts";
+import {
+  openPrivateSubdirectory,
+  readPrivateJson,
+  writePrivateJsonAtomic,
+  withPrivateFileLock,
+} from "../storage/private-files.ts";
+
+export interface PluginManagementHost {
+  readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
+  /** Withdraw discovery, callbacks and observers synchronously before returning. */
+  disable(origin: string, packageId: string): void;
+  enable(origin: string, packageId: string): Promise<void>;
+}
+export interface PluginInstallReview {
+  readonly reviewId: string;
+  readonly binding: ApprovalBinding;
+  readonly impact: InstallationInspectionPreview;
+  readonly label: string;
+}
+export interface InstalledPlugins {
+  readonly generation: string;
+  readonly packages: readonly {
+    readonly binding: ApprovalBinding;
+    readonly label: string;
+    readonly enabled: boolean;
+    readonly source: "project" | "global" | "inherit";
+    readonly global: boolean | null;
+    readonly project: boolean | null;
+  }[];
+}
+interface Enablement {
+  global: Record<string, boolean>;
+  project: Record<string, boolean>;
+}
+const LABEL = "Full user access — unsigned; managed permissions do not sandbox this package";
+
+/** Only the authenticated private-user route receives this owner, never model/plugin dispatch. */
+export class PrivatePluginManagement {
+  private readonly store: InstallReceiptStore;
+  private readonly settingsPath: string;
+  private readonly host: PluginManagementHost;
+  private readonly reviews = new Map<
+    string,
+    { user: string; artifactPath: string; review: ReviewedArtifact; base: string }
+  >();
+  private pending = false;
+  private readonly projectIdentity: string;
+  constructor(options: {
+    stateDirectory: string;
+    workspaceDirectory: string;
+    host: PluginManagementHost;
+  }) {
+    this.store = new InstallReceiptStore(options);
+    this.projectIdentity = realpathSync(options.workspaceDirectory);
+    this.host = options.host;
+    this.settingsPath = join(
+      openPrivateSubdirectory(
+        options.stateDirectory,
+        options.workspaceDirectory,
+        "plugin-enablement",
+      ),
+      "state.json",
+    );
+  }
+  private settings(): Enablement {
+    const value = readPrivateJson(this.settingsPath, 65536);
+    if (value === undefined) return { global: {}, project: {} };
+    const settings = value as Enablement;
+    if (
+      !settings ||
+      !settings.global ||
+      !settings.project ||
+      Object.keys(settings).length !== 2 ||
+      [settings.global, settings.project].some(
+        (layer) =>
+          typeof layer !== "object" ||
+          Array.isArray(layer) ||
+          Object.values(layer).some((enabled) => typeof enabled !== "boolean"),
+      )
+    )
+      throw new Error("invalid plugin enablement");
+    return settings;
+  }
+  list(): InstalledPlugins {
+    const settings = this.settings();
+    const graph = this.store.currentGraphRevisionForAdmission();
+    return {
+      generation: graph.revision,
+      packages: graph.packages.map(({ review }) => {
+        const key = JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id]);
+        const project = settings.project[JSON.stringify([this.projectIdentity, key])];
+        const global = settings.global[key];
+        return {
+          binding: approvalBinding(review),
+          label: LABEL,
+          enabled: project ?? global ?? true,
+          source:
+            project !== undefined
+              ? ("project" as const)
+              : global !== undefined
+                ? ("global" as const)
+                : ("inherit" as const),
+          global: global ?? null,
+          project: project ?? null,
+        };
+      }),
+    };
+  }
+  async review(user: string, artifactPath: string, sha256: string): Promise<PluginInstallReview> {
+    if (!artifactPath.endsWith(".tgz") || !/^sha256:[a-f0-9]{64}$/u.test(sha256))
+      throw new Error("local .tgz and sha256 digest required");
+    if (this.reviews.size >= 32) throw new Error("too many pending plugin reviews");
+    const fd = openSync(
+      artifactPath,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let archive: Buffer;
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > ARCHIVE_LIMITS.archiveBytes)
+        throw new Error("archive size limit");
+      archive = Buffer.alloc(stat.size + 1);
+      let length = 0;
+      while (length < archive.length) {
+        const count = readSync(fd, archive, length, archive.length - length, null);
+        if (!count) break;
+        length += count;
+      }
+      if (length !== stat.size) throw new Error("archive changed during review");
+      archive = archive.subarray(0, length);
+    } finally {
+      closeSync(fd);
+    }
+    if (`sha256:${createHash("sha256").update(archive).digest("hex")}` !== sha256)
+      throw new Error("artifact digest mismatch");
+    let manifest: PluginManifest | undefined;
+    const bytes = gunzipSync(archive, {
+      maxOutputLength: ARCHIVE_LIMITS.totalBytes + ARCHIVE_LIMITS.entries * 1024 + 1024,
+    });
+    t({
+      sync: true,
+      strict: true,
+      onReadEntry(entry) {
+        if (entry.path !== "plugin-manifest.json") return;
+        if (manifest || entry.type !== "File" || entry.size > 65536)
+          throw new Error("invalid archive manifest");
+        const chunks: Buffer[] = [];
+        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
+        entry.on("end", () => {
+          manifest = JSON.parse(Buffer.concat(chunks).toString("utf8")) as PluginManifest;
+        });
+      },
+    }).end(bytes);
+    if (!manifest) throw new Error("archive manifest missing");
+    const review: ReviewedArtifact = { sha256, manifest };
+    const directory = stageLocalArtifact({
+      artifactPath,
+      review,
+      stagingDirectory: this.store.stagingDirectory,
+    });
+    const current = this.store.currentGraphRevisionForAdmission();
+    const selected = current.packages.filter(
+      ({ review: installed }) =>
+        installed.manifest.identity.origin !== review.manifest.identity.origin ||
+        installed.manifest.identity.id !== review.manifest.identity.id,
+    );
+    const impact = await inspectPluginInstallation(
+      {
+        rootDirectory: this.store.stagingDirectory,
+        manifestPaths: [
+          ...selected.map((installed) =>
+            relative(
+              this.store.stagingDirectory,
+              join(installed.directory, "plugin-manifest.json"),
+            ),
+          ),
+          relative(this.store.stagingDirectory, join(directory, "plugin-manifest.json")),
+        ],
+        requested: [
+          ...selected.map((installed) => installed.review.manifest.identity),
+          review.manifest.identity,
+        ],
+        qualification: this.host.activation.qualification,
+      },
+      [],
+    );
+    if (impact.status === "rejected") throw new Error(`invalid plugin: ${impact.reason}`);
+    const reviewId = randomUUID();
+    this.reviews.set(reviewId, {
+      user,
+      artifactPath,
+      review,
+      base: this.store.currentGraphRevisionForAdmission().revision,
+    });
+    return { reviewId, binding: approvalBinding(review), impact, label: LABEL };
+  }
+  async approve(user: string, reviewId: string) {
+    const selected = this.reviews.get(reviewId);
+    if (!selected || selected.user !== user || this.pending) throw new Error("review unavailable");
+    this.reviews.delete(reviewId);
+    const current = this.store.currentGraphRevisionForAdmission();
+    if (current.revision !== selected.base)
+      throw new Error("installed graph changed; review again");
+    this.pending = true;
+    try {
+      const packages: LocalActivationInput["packages"][number][] = current.packages
+        .filter(
+          ({ review }) =>
+            review.manifest.identity.origin !== selected.review.manifest.identity.origin ||
+            review.manifest.identity.id !== selected.review.manifest.identity.id,
+        )
+        .map(({ review, directory }) => ({
+          review,
+          directory,
+          approvalReceipt: this.store.approve(review, user),
+        }));
+      packages.push({
+        artifactPath: selected.artifactPath,
+        review: selected.review,
+        approvalReceipt: this.store.approve(selected.review, user),
+      });
+      const result = await activateLocalGraph(this.store, {
+        ...this.host.activation,
+        packages,
+        requested: packages.map(({ review }) => review.manifest.identity),
+      });
+      this.store.acknowledge(result.transactionId);
+      return this.list();
+    } finally {
+      this.pending = false;
+    }
+  }
+  async setEnabled(
+    origin: string,
+    packageId: string,
+    scope: "project" | "global",
+    enabled: boolean | null,
+  ) {
+    if (
+      !this.list().packages.some(
+        ({ binding }) =>
+          binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+      )
+    )
+      throw new Error("package not installed");
+    const packageKey = JSON.stringify([origin, packageId]);
+    const key =
+      scope === "project" ? JSON.stringify([this.projectIdentity, packageKey]) : packageKey;
+    withPrivateFileLock(this.settingsPath, () => {
+      const settings = this.settings();
+      if (enabled === null) Reflect.deleteProperty(settings[scope], key);
+      else settings[scope][key] = enabled;
+      writePrivateJsonAtomic(this.settingsPath, settings, 65536);
+    });
+    const effective = this.list().packages.find(
+      ({ binding }) =>
+        binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+    );
+    if (effective?.enabled) await this.host.enable(origin, packageId);
+    else this.host.disable(origin, packageId);
+    return this.list();
+  }
+  disconnect(user: string) {
+    for (const [id, review] of this.reviews) if (review.user === user) this.reviews.delete(id);
+  }
+}

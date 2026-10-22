@@ -112,6 +112,7 @@ import {
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
+import { pluginManagementMethods, type PluginManagementPeer } from "./plugins.ts";
 
 export interface RemoteSkillSettings {
   readonly projectIdentity: string;
@@ -190,7 +191,7 @@ interface CachedProfileView {
   readonly nextDestination: PrivateNextDestination | null;
 }
 
-export interface RemoteProfilePeer {
+export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   followQueue?(
     queue: NonNullable<RuntimeClientSnapshot["queue"]>,
   ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
@@ -2264,6 +2265,7 @@ export function createRemoteProfilePeer(
   }
 
   return {
+    ...pluginManagementMethods(call),
     async followQueue(queue) {
       const result = resultObject(
         await call("client.queue.follow", { epoch: queue.epoch, cursor: queue.cursor }),

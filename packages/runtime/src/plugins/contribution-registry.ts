@@ -149,6 +149,16 @@ export class ContributionRegistry {
   #owners = new Map<string, string>();
   #revoked = new Set<string>();
   #retained = new Map<string, ContributionRecord>();
+  readonly #listeners = new Set<() => void>();
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+  #changed(): void {
+    for (const listener of this.#listeners) queueMicrotask(listener);
+  }
 
   constructor(runtimeNamespace: string, mode: ContributionMode) {
     // The host must allocate a namespace never reused during this runtime's lifetime.
@@ -401,6 +411,7 @@ export class ContributionRegistry {
     this.#owners = owners;
     this.#revision = registryRevision;
     this.#serial = serial;
+    if (changed.size) this.#changed();
     return copy({ status: "described", ...reply });
   }
 
@@ -423,6 +434,7 @@ export class ContributionRegistry {
       }
     }
     if (changed) this.#revision = `${this.#namespace}:registry:${++this.#serial}`;
+    if (changed) this.#changed();
     return { registryRevision: this.#revision, drain: "unknown" };
   }
 

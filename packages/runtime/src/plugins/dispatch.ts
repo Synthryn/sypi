@@ -28,6 +28,7 @@ import {
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { NetworkRequestBackend, type NetworkCredentialResolver } from "./backends/network.ts";
 import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
+import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
 
 export interface CommandOwner {
   readonly identity: {
@@ -67,6 +68,28 @@ export class PluginCommandDispatcher {
   constructor(registry: ContributionRegistry, generations: PluginGenerationRegistry) {
     this.registry = registry;
     this.generations = generations;
+  }
+  discover(profileId: string) {
+    let generation: string;
+    try {
+      generation = this.generations.current().graph.revision;
+    } catch {
+      return [];
+    }
+    return this.registry
+      .discover()
+      .filter(
+        (record) =>
+          record.key.generation === generation &&
+          [...this.hosts.values()].some(
+            (binding) =>
+              binding.instance.profileId === profileId &&
+              binding.instance.package.digest === record.package.digest &&
+              this.generations.declares(binding.instance, record.descriptor) &&
+              binding.eligible(record),
+          ),
+      )
+      .map((record) => ({ ...record, state: "eligible" as const }));
   }
   bind(binding: BoundHost): void {
     if (this.hosts.has(binding.instance.instanceId)) throw new Error("plugin host already bound");
@@ -156,6 +179,68 @@ export class PluginCommandDispatcher {
     }
     return { status: "admitted", operationId, invocationId, completed };
   }
+  async viewAction(presentation: PresentationDelivery, action: PublicParams<"client.view.action">) {
+    const { occurrence } = presentation;
+    const record = this.registry
+      .discover()
+      .find((item) => item.registrationId === presentation.registrationId);
+    const binding = this.hosts.get(occurrence.instance.instanceId);
+    if (
+      !record ||
+      record.descriptor.kind !== "view" ||
+      !record.descriptor.actionHandler ||
+      !binding ||
+      !binding.eligible(record) ||
+      record.key.generation !== this.generations.current().graph.revision ||
+      !this.generations.declares(binding.instance, record.descriptor) ||
+      !occurrence.identity ||
+      !occurrence.operationId ||
+      !occurrence.runId
+    )
+      throw new EffectRefusal("not-authorized");
+    const scope: PluginHostScope = {
+      ...occurrence.identity,
+      profileId: occurrence.instance.profileId,
+      configRevision: occurrence.instance.configRevision,
+      generation: occurrence.instance.generation,
+      operationId: occurrence.operationId,
+      runId: occurrence.runId,
+    };
+    const lease = this.generations.acquire(scope.generation, "callback", action.actionId);
+    const previous = this.operations.get(scope.operationId);
+    if (!previous)
+      this.operations.set(scope.operationId, {
+        scope,
+        registryLease: lease.id,
+        owner: {
+          identity: occurrence.identity,
+          profileId: scope.profileId,
+          configRevision: scope.configRevision,
+          clientId: action.attachmentId,
+          submissionId: action.actionId,
+          admittedConfig: occurrence.admittedConfig,
+          permissionCeiling: occurrence.permissionCeiling,
+        },
+      });
+    try {
+      return await binding.host.viewAction({
+        instanceId: binding.instance.instanceId,
+        invocationId: randomUUID(),
+        scope,
+        registrationId: record.registrationId,
+        expectedRevision: record.revision,
+        handler: record.descriptor.actionHandler,
+        remainingMs: 30000,
+        viewId: action.scope.viewId,
+        viewRevision: action.scope.viewRevision,
+        nodeId: action.nodeId,
+        value: action.value,
+      });
+    } finally {
+      if (!previous) this.operations.delete(scope.operationId);
+      lease.release();
+    }
+  }
   captureOccurrence(
     instance: PluginHostInstance,
     scope: PluginHostScope,
@@ -196,6 +281,13 @@ export interface PresentationDelivery {
 export class PluginPresentationBackend implements EffectBackend {
   readonly capMs = 30000;
   private readonly records = new Map<string, PresentationDelivery>();
+  private readonly listeners = new Set<() => void>();
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
   private readonly registry: ContributionRegistry;
   private readonly mode: ContributionMode;
   private readonly eligible: (
@@ -296,6 +388,7 @@ export class PluginPresentationBackend implements EffectBackend {
           occurrence: structuredClone(occurrence),
           delivery: captured,
         });
+        for (const listener of this.listeners) queueMicrotask(listener);
         return { deliveryId, status: "accepted" };
       },
       release() {},

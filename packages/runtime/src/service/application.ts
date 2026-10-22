@@ -193,7 +193,7 @@ import {
   type ChatCompletionsSelection,
 } from "../providers/chat-completions-request.ts";
 
-import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import type { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
 import type { PluginEventPublisher, CommittedPluginEvent } from "../plugins/hooks.ts";
 import type { GenerationLease } from "../plugins/generations.ts";
 import type { EffectCapability } from "../plugins/effects.ts";
@@ -201,8 +201,14 @@ import type {
   PluginObserverPhase,
   PluginObserverInput,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
-import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
+import type {
+  ContributionReference,
+  ContributionMode,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
+import { AttachmentContributions } from "./plugin-contributions.ts";
+import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
+import type { PrivatePluginManagement } from "./plugin-management.ts";
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
@@ -299,9 +305,14 @@ export interface PrivateRuntimeApplicationOptions {
   readonly selectedSkillIds?: readonly string[];
   readonly commandPolicy?: RuntimeCommandPolicy;
   readonly selectMcpTools?: Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"];
+  readonly pluginManagement?: PrivatePluginManagement;
   readonly pluginRoute?: {
     readonly dispatcher: PluginCommandDispatcher;
     readonly events: PluginEventPublisher;
+    readonly contributions?: {
+      readonly presentation: PluginPresentationBackend;
+      readonly mode: ContributionMode;
+    };
     authenticateAttachment(
       connectionId: string,
       attachmentId: string,
@@ -1893,6 +1904,13 @@ export async function startPrivateRuntimeApplication(
     }
   >();
   const pluginAttachments = new Map<string, Set<string>>();
+  const portable = options.pluginRoute?.contributions
+    ? new AttachmentContributions(
+        options.pluginRoute.dispatcher,
+        options.pluginRoute.contributions.presentation,
+        options.pluginRoute.contributions.mode,
+      )
+    : undefined;
   function sessionPluginEvent(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
@@ -2555,6 +2573,8 @@ export async function startPrivateRuntimeApplication(
     for (const sessionId of pluginAttachments.get(connectionId) ?? [])
       sessionPluginEvent(sessionId, "session.detached");
     pluginAttachments.delete(connectionId);
+    portable?.disconnect(connectionId);
+    options.pluginManagement?.disconnect(connectionId);
     savedSubscribers.delete(connectionId);
     savedNoticeChannels.delete(connectionId);
     queueFollowers.delete(connectionId);
@@ -2897,6 +2917,13 @@ export async function startPrivateRuntimeApplication(
     const userOnly = new Set([
       "client.runtime.open",
       "client.command.invoke",
+      "client.contributions.snapshot",
+      "client.session.subscribe",
+      "client.view.action",
+      "client.plugins.list",
+      "client.plugins.review",
+      "client.plugins.approve",
+      "client.plugins.enabled.set",
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
@@ -3213,6 +3240,99 @@ export async function startPrivateRuntimeApplication(
           );
       }
       switch (call.method) {
+        case "client.plugins.list": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(
+            call,
+            options.pluginManagement?.list() ?? { generation: "initial", packages: [] },
+          );
+        }
+        case "client.plugins.review": {
+          const params = objectParams(call.params, ["artifactPath", "sha256"]);
+          if (
+            !params ||
+            typeof params["artifactPath"] !== "string" ||
+            typeof params["sha256"] !== "string"
+          )
+            return rpcError(call, -32602, "local artifact and digest required");
+          if (!options.pluginManagement)
+            return rpcError(call, -32601, "plugin activation unavailable");
+          return response(
+            call,
+            await options.pluginManagement.review(
+              connectionId,
+              params["artifactPath"],
+              params["sha256"],
+            ),
+          );
+        }
+        case "client.plugins.approve": {
+          const params = objectParams(call.params, ["reviewId"]);
+          if (!params || !identifier(params["reviewId"]))
+            return rpcError(call, -32602, "review required");
+          if (!options.pluginManagement)
+            return rpcError(call, -32601, "plugin activation unavailable");
+          const result = await options.pluginManagement.approve(connectionId, params["reviewId"]);
+          portable?.changed();
+          return response(call, result);
+        }
+        case "client.plugins.enabled.set": {
+          const params = objectParams(call.params, ["origin", "packageId", "scope", "enabled"]);
+          if (
+            !params ||
+            !identifier(params["origin"]) ||
+            !identifier(params["packageId"]) ||
+            (params["scope"] !== "global" && params["scope"] !== "project") ||
+            (params["enabled"] !== null && typeof params["enabled"] !== "boolean")
+          )
+            return rpcError(call, -32602, "invalid plugin enablement");
+          if (!options.pluginManagement)
+            return rpcError(call, -32601, "plugin activation unavailable");
+          const result = await options.pluginManagement.setEnabled(
+            params["origin"],
+            params["packageId"],
+            params["scope"],
+            params["enabled"],
+          );
+          portable?.changed();
+          return response(call, result);
+        }
+        case "client.contributions.snapshot":
+        case "client.session.subscribe":
+        case "client.view.action": {
+          const route = options.pluginRoute;
+          if (!route?.contributions || !portable)
+            return rpcError(call, -32601, "contributions unavailable");
+          const request = parsePublicRequest(frame, undefined, {
+            protocol: { major: 1, minor: 1 },
+            features: ["plugin.contributions.v1"],
+            contributionMode: route.contributions.mode,
+          });
+          if (
+            request.method !== "client.contributions.snapshot" &&
+            request.method !== "client.session.subscribe" &&
+            request.method !== "client.view.action"
+          )
+            return rpcError(call, -32602, "invalid portable request");
+          const attachmentId = request.params.attachmentId;
+          if (!route.authenticateAttachment(connectionId, attachmentId, session.identity))
+            return rpcError(call, -32001, "attachment is not authorized");
+          portable.attach(
+            connectionId,
+            attachmentId,
+            session.identity,
+            session.profile.id,
+            sendFrame,
+          );
+          if (request.method === "client.contributions.snapshot")
+            return response(call, portable.snapshot(connectionId, attachmentId));
+          if (request.method === "client.session.subscribe") {
+            if (!sameHistoryIdentity(session.identity, request.params.identity))
+              return rpcError(call, -32001, "session changed");
+            return response(call, portable.subscribe(connectionId, attachmentId));
+          }
+          return response(call, await portable.action(connectionId, request.params));
+        }
         case "client.command.invoke": {
           const params = objectParams(call.params, [
             "attachmentId",
