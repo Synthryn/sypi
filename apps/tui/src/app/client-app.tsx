@@ -761,6 +761,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let mcpApproval: McpApproval | null = null;
   let mcpApprovalTarget: RemoteActiveStopTarget | undefined;
   let pluginApproval: PluginApproval | null = null;
+  const pluginApprovalQueue: PluginApproval[] = [];
+  const mcpApprovalQueue: { approval: McpApproval; target: RemoteActiveStopTarget }[] = [];
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
     unknownDrafts: new Set(),
@@ -808,6 +810,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let commandApproval: PrivateRuntimeCommandApproval | null =
     options.initialCommandState?.pendingApproval ?? null;
+  const commandApprovalQueue: PrivateRuntimeCommandApproval[] = [];
   let commandApprovalSettings: RuntimeCommandSettingsSummary = options.initialCommandState
     ?.settings ?? { mode: "always-ask", grants: Object.freeze([]) };
   let commandActiveStop = options.initialCommandState?.activeStop;
@@ -1322,18 +1325,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const unsubscribeApproval = approvalView.source.subscribe(invalidate);
   const mcpApprovalView = options.mcpPeer
     ? createMcpApprovalView(options.mcpPeer, () => {
-        mcpApproval = null;
-        mcpApprovalTarget = undefined;
-        mcpApprovalView?.update(null);
+        advanceMcpApproval();
         returnToSessionIfSettled();
         invalidate();
       })
     : null;
   const unsubscribeMcpApproval = mcpApprovalView?.source.subscribe(invalidate);
   const pluginApprovalView = options.pluginPeer
-    ? createPluginApprovalView(options.pluginPeer, () => {
-        pluginApproval = null;
-        pluginApprovalView?.update(null);
+    ? createPluginApprovalView(options.pluginPeer, (target) => {
+        settlePluginApproval(target);
         returnToSessionIfSettled();
         invalidate();
       })
@@ -2953,8 +2953,33 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (sameHistoryIdentity(target.identity, runtimeSnapshot.projection.identity)) return undefined;
     return `Work continues under ${continuedProfileLabel(target.execution.profileId)}`;
   }
+  function settlePluginApproval(target: PluginApproval): void {
+    const queued = pluginApprovalQueue.findIndex(
+      (entry) => JSON.stringify(entry) === JSON.stringify(target),
+    );
+    if (queued !== -1) pluginApprovalQueue.splice(queued, 1);
+    if (JSON.stringify(pluginApproval) !== JSON.stringify(target)) return;
+    pluginApproval = pluginApprovalQueue.shift() ?? null;
+    pluginApprovalView?.update(pluginApproval);
+    returnToSessionIfSettled();
+  }
+
+  function advanceMcpApproval(): void {
+    const next = mcpApprovalQueue.shift();
+    mcpApproval = next?.approval ?? null;
+    mcpApprovalTarget = next?.target;
+    mcpApprovalView?.update(mcpApproval);
+    returnToSessionIfSettled();
+  }
 
   function setCommandApproval(next: PrivateRuntimeCommandApproval | null, status: string): void {
+    const target = next ? { ...next, binding: next.bindings.decision } : null;
+    if (next && target && commandApproval && !sameCommandTarget(commandApproval, target)) {
+      if (!commandApprovalQueue.some((entry) => sameCommandTarget(entry, target)))
+        commandApprovalQueue.push(next);
+      return;
+    }
+    if (!next) next = commandApprovalQueue.shift() ?? null;
     commandApproval = next;
     commandApprovalPending = false;
     commandApprovalStatus =
@@ -4422,6 +4447,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             (settled["decision"] === "approved" ||
               settled["decision"] === "denied" ||
               settled["decision"] === "cancelled") &&
+            execution
+          ) {
+            const index = mcpApprovalQueue.findIndex(
+              (entry) =>
+                entry.approval.approvalId === settled["approvalId"] &&
+                entry.target.submissionId === settled["submissionId"] &&
+                matchesHistoryIdentity(event["identity"], entry.target.identity) &&
+                sameExecution(execution, entry.approval.execution),
+            );
+            if (index !== -1) mcpApprovalQueue.splice(index, 1);
+          }
+          if (
+            settled["kind"] === "approval.resolved" &&
+            (settled["decision"] === "approved" ||
+              settled["decision"] === "denied" ||
+              settled["decision"] === "cancelled") &&
             mcpApproval &&
             mcpApprovalTarget &&
             settled["approvalId"] === mcpApproval.approvalId &&
@@ -4430,10 +4471,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             execution &&
             sameExecution(execution, mcpApproval.execution)
           ) {
-            mcpApproval = null;
-            mcpApprovalTarget = undefined;
-            mcpApprovalView?.update(null);
-            returnToSessionIfSettled();
+            advanceMcpApproval();
           }
           if (
             settled["kind"] === "approval.resolved" &&
@@ -4548,22 +4586,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : undefined;
         }
-        if (
-          pluginApproval &&
-          JSON.stringify(pluginApproval.execution) === JSON.stringify(settledTarget.execution)
-        ) {
-          pluginApproval = null;
-          pluginApprovalView?.update(null);
-          returnToSessionIfSettled();
-        }
         if (settlesApproval) setApproval(null, "File decision settled");
         else if (approval && !approvalTarget) requestApprovalOwnerResync();
-        if (settlesMcpApproval) {
-          mcpApproval = null;
-          mcpApprovalTarget = undefined;
-          mcpApprovalView?.update(null);
-          returnToSessionIfSettled();
+        for (let index = mcpApprovalQueue.length - 1; index >= 0; index--) {
+          const entry = mcpApprovalQueue[index];
+          if (entry && sameStopTarget(entry.target, settledTarget))
+            mcpApprovalQueue.splice(index, 1);
         }
+        if (settlesMcpApproval) advanceMcpApproval();
         if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
           if (settlesObservedWork)
             continuationNotice = `Finished under ${continuedProfileLabel(settledTarget.execution.profileId)}; its result remains in that session's history`;
@@ -4632,7 +4662,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         if (!activeStop || !sameExecution(next.execution, activeStop.execution)) return;
-        if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) return;
+        if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) {
+          if (
+            !mcpApprovalQueue.some(
+              (entry) => JSON.stringify(entry.approval) === JSON.stringify(next),
+            )
+          )
+            mcpApprovalQueue.push({ approval: next, target: activeStop });
+          return;
+        }
         mcpApproval = next;
         mcpApprovalTarget = activeStop;
         mcpApprovalView.update(next);
@@ -4646,20 +4684,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         } catch {
           return;
         }
-        if (pluginApproval && JSON.stringify(pluginApproval) !== JSON.stringify(next)) return;
+        if (pluginApproval && JSON.stringify(pluginApproval) !== JSON.stringify(next)) {
+          if (!pluginApprovalQueue.some((entry) => JSON.stringify(entry) === JSON.stringify(next)))
+            pluginApprovalQueue.push(next);
+          return;
+        }
         pluginApproval = next;
         pluginApprovalView.update(next);
         commandApprovalViewSelected = false;
         showApprovalForPending();
       } else if (envelope.method === "runtime.plugin.approval.resolved") {
-        if (
-          pluginApproval &&
-          (params["decision"] === "approved" || params["decision"] === "denied") &&
-          JSON.stringify(params["approval"]) === JSON.stringify(pluginApproval)
-        ) {
-          pluginApproval = null;
-          pluginApprovalView?.update(null);
-          returnToSessionIfSettled();
+        if (params["decision"] === "approved" || params["decision"] === "denied") {
+          try {
+            settlePluginApproval(parsePluginApproval(params["approval"]));
+          } catch {
+            return;
+          }
         }
       } else if (envelope.method === "runtime.command.stop.state") {
         const previous = commandActiveStop;
@@ -4714,8 +4754,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           commandApproval?.callId === next.callId &&
           sameExecution(commandApproval.execution, next.execution)
         ) {
-          commandApproval = null;
-          commandApprovalPending = false;
+          setCommandApproval(null, "Command result is bound to the current execution");
         }
         commandApprovalStatus = "Command result is bound to the current execution";
         commandApprovalViewSelected = true;

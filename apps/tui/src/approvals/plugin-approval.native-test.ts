@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
@@ -141,12 +143,12 @@ for (const presentationMode of ["full", "minimal"] as const) {
               },
             },
             operationId: "operation",
-            runId: null,
+            runId: "observer-run",
             permissionMode: "inherit-profile",
             requestedCapabilities: [],
             permissionCeiling: ["network.request"],
             deadline: performance.now() + 10000,
-            purpose: "invocation",
+            purpose: "observation",
             admittedConfig: {},
             registryLease: "lease",
           });
@@ -182,7 +184,28 @@ for (const presentationMode of ["full", "minimal"] as const) {
             notice = resolve;
           });
           const effect = ledger.execute(action());
-          await pending;
+          const firstApproval = await pending;
+          const overlappingNotice = new Promise<PluginApproval>((resolve) => {
+            notice = resolve;
+          });
+          const overlappingEffect = ledger.execute(action());
+          const overlappingApproval = await overlappingNotice;
+          workspace.receiveNotification(
+            encodeRpcNotification(
+              "runtime.plugin.approval.pending",
+              overlappingApproval as unknown as ControlObject,
+            ),
+          );
+          workspace.receiveNotification(
+            encodeRpcNotification("runtime.session.terminal", {
+              identity: { ...initial.runtime.projection.identity },
+              execution: { ...firstApproval.execution },
+              submissionId: "observer-submission",
+              status: "completed",
+              snapshot: {},
+              text: "Core run finished",
+            }),
+          );
           await ready();
           assert.equal(effects, 0);
           assert.match(renderer.screen.captureText(), /Host-owned plugin approval/u);
@@ -222,6 +245,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
           const result = await effect;
           assert.equal(result.status, decision === "deny" ? "refused" : "completed");
           assert.equal(effects, decision === "deny" ? 0 : 1);
+          await ready();
+          await click("Allow Once — this operation only");
+          assert.equal((await overlappingEffect).status, "completed");
+          assert.equal(effects, decision === "deny" ? 1 : 2);
           await renderer.user.idle();
           assert.doesNotMatch(renderer.screen.captureText(), /Host-owned plugin approval/u);
           const nextNotice = new Promise<PluginApproval>((resolve) => {
@@ -231,10 +258,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
           const nextApproval = await nextNotice;
           await ready();
           await workspace.actions["consent.activate"]?.(stale);
-          assert.equal(effects, decision === "deny" ? 0 : 1);
+          assert.equal(effects, decision === "deny" ? 1 : 2);
           await peer.decidePluginApproval(nextApproval, "deny");
           assert.equal((await nextEffect).status, "refused");
-          assert.equal(effects, decision === "deny" ? 0 : 1);
+          assert.equal(effects, decision === "deny" ? 1 : 2);
           await waitForNativeWorkspace(
             workspace,
             renderer,

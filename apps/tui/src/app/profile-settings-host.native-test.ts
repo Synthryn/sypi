@@ -558,6 +558,7 @@ void test("workspace command granularity uses distinct offers and once and deny 
   for (const decision of ["Deny", "Allow Once — this operation only"] as const) {
     await t.test(decision, async (child) => {
       const choices: DisplayedGrantChoice[] = [];
+      const targets: string[] = [];
       const approval = {
         approvalId: "command",
         callId: "call",
@@ -586,6 +587,7 @@ void test("workspace command granularity uses distinct offers and once and deny 
           getCommandApprovalOffers: async () => offers,
           decideCommandApproval: async (_target, _decision, choice) => {
             assert.ok(choice);
+            targets.push(_target.approvalId);
             choices.push(choice);
           },
           setCommandApprovalMode: async () => ({ mode: "always-ask", grants: [] }),
@@ -604,9 +606,17 @@ void test("workspace command granularity uses distinct offers and once and deny 
       assert.ok(f.renderer.screen.getByRole("button", { name: positionalName(first, true) }));
       await f.click(positionalName(second));
       assert.ok(f.renderer.screen.getByRole("button", { name: positionalName(second, true) }));
+      const next = { ...approval, approvalId: "second-command", callId: "second-call" };
+      f.workspace.receiveNotification(
+        encodeRpcNotification("runtime.command.approval.pending", next as unknown as ControlObject),
+      );
       await f.click(decision);
       assert.equal(choices.length, 1);
       assert.equal(choices[0]?.offerId, "exact");
+      await f.renderer.user.idle();
+      await f.click(decision);
+      assert.deepEqual(targets, ["command", "second-command"]);
+      assert.equal(choices.length, 2);
     });
   }
 });
@@ -876,6 +886,13 @@ void test("settled MCP approvals admit the next target and fence old controls", 
       await f.click("Allow Once — this operation only");
       const stale = f.captured.get("consent.activate");
       assert.ok(stale);
+      const overlapping = {
+        ...target,
+        approvalId: "overlapping-mcp",
+        arguments: { path: "overlapping" },
+        selector: { ...target.selector, argumentsDigest: "overlapping" },
+      };
+      if (resolution === "resolved-elsewhere") notice("runtime.mcp.approval.pending", overlapping);
       if (resolution === "stopped") {
         notice("runtime.session.terminal", {
           identity: f.target.identity,
@@ -912,6 +929,14 @@ void test("settled MCP approvals admit the next target and fence old controls", 
             })}\n`,
           });
       }
+      if (resolution === "resolved-elsewhere") {
+        await f.renderer.user.idle();
+        await f.workspace.actions["consent.activate"]?.(stale);
+        assert.deepEqual(decisions, []);
+        f.held.delete("consent.activate");
+        await f.click("Allow Once — this operation only");
+        assert.deepEqual(decisions, ["overlapping-mcp"]);
+      }
       const next = {
         ...target,
         execution:
@@ -923,10 +948,13 @@ void test("settled MCP approvals admit the next target and fence old controls", 
       notice("runtime.mcp.approval.pending", next);
       await f.renderer.user.idle();
       await f.workspace.actions["consent.activate"]?.(stale);
-      assert.deepEqual(decisions, []);
+      assert.deepEqual(decisions, resolution === "resolved-elsewhere" ? ["overlapping-mcp"] : []);
       assert.match(f.renderer.screen.captureText(), /next/u);
       await f.click("Allow Once — this operation only");
-      assert.deepEqual(decisions, ["next-mcp"]);
+      assert.deepEqual(
+        decisions,
+        resolution === "resolved-elsewhere" ? ["overlapping-mcp", "next-mcp"] : ["next-mcp"],
+      );
     });
   }
 });

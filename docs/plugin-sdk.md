@@ -297,6 +297,9 @@ Observation cancellation uses reserved control capacity even when normal output 
 saturated; overflowing one subscription must not retire its shared process host.
 Observer acknowledgements do not continue runs. Effect deadlines are captured
 before callbacks and cannot be renewed by their completion.
+Pending plugin approvals remain available after core termination until that exact
+effect settles. Overlapping plugin approvals are presented in arrival order;
+deciding one never discards another.
 Controllers are refused while an observer for that run is active. Committed terminal
 transitions fence later controllers independently of terminal observer delivery.
 Subscription closure fences every owned occurrence, including acknowledged callbacks,
