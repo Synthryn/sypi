@@ -287,3 +287,46 @@ void test("credential-bearing edits are protected in the stored original and nat
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+void test("native transcript distinguishes unknown tool outcomes from confirmed failure", async () => {
+  const initial = snapshot();
+  const shell = createRuntimeClientShell(
+    {
+      ...initial,
+      transcript: [
+        {
+          id: "unknown",
+          kind: "tool",
+          status: "unknown",
+          title: "unknown-tool",
+          content: "Tool result · outcome unknown",
+        },
+        {
+          id: "failed",
+          kind: "tool",
+          status: "failed",
+          title: "failed-tool",
+          content: "Tool result · failed",
+        },
+      ],
+    },
+    async () => {},
+    false,
+    undefined,
+    "minimal",
+  );
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 100, rows: 32 },
+    actions: shell.actions,
+  });
+  try {
+    await renderer.user.idle();
+    const screen = renderer.screen.captureText();
+    assert.match(screen, /unknown-tool · outcome unknown/u);
+    assert.match(screen, /failed-tool · failed/u);
+    assert.doesNotMatch(screen, /unknown-tool · failed/u);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    shell.source.dispose();
+  }
+});

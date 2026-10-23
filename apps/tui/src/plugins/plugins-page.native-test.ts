@@ -26,6 +26,7 @@ interface Fixture {
   generations: PluginGenerationRegistry;
   artifactPath: string;
   state: PrivateEffectState;
+  closeCount(): number;
 }
 async function fixture(
   check: (input: Fixture) => Promise<void>,
@@ -83,6 +84,7 @@ async function fixture(
     workspaceDirectory: workspace,
     host: runtime.host,
   });
+  let closeCount = 0;
   const page = createPluginsPage({
     peer: {
       listPlugins: async () => management.list(),
@@ -95,7 +97,9 @@ async function fixture(
         management.setEnabled(origin, packageId, scope, enabled),
     },
     connected: () => true,
-    onClose() {},
+    onClose() {
+      closeCount++;
+    },
     invokerId: "90000000",
     ...(provenance
       ? {
@@ -126,6 +130,7 @@ async function fixture(
     await renderer.user.idle();
     await check({
       page,
+      closeCount: () => closeCount,
       renderer,
       management,
       generations: runtime.generations,
@@ -243,6 +248,7 @@ void test("disable and remove report truthful states", async () => {
     await click(renderer, "Approve reviewed installation");
     await click(renderer, "Disable");
     assert.equal(management.list().packages[0]?.enabled, false, renderer.screen.captureText());
+    assert.equal(input.closeCount(), 0, "Disable must not hit the dialog Close target");
     assert.equal(management.list().packages[0]?.state, "disabled");
     assert.match(renderer.screen.captureText(), /source: project/u);
     await click(renderer, "Enable");
@@ -267,6 +273,8 @@ void test("disable and remove report truthful states", async () => {
     await click(renderer, "Confirm remove (keep data) (cancel)");
     assert.equal(management.list().packages.length, 0);
     assert.match(renderer.screen.captureText(), /Package removed/u);
+    await click(renderer, "Close");
+    assert.equal(input.closeCount(), 1, "Close retains its independent pointer target");
   });
 });
 

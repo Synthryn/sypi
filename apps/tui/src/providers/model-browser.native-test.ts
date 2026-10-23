@@ -329,7 +329,10 @@ void test("user browses reported model identifiers without changing admitted des
     await invokeAction("models.use");
     await browser.recoverDraft();
     assert.equal(calls.length, pendingSelectionCalls);
-    assert.equal(pendingSelectionCalls, pendingCalls + 1);
+    assert.deepEqual(calls.slice(pendingCalls), [
+      "client.profile.providerBindings.list",
+      "client.profile.open",
+    ]);
     releasePending();
     await mutating;
     assert.equal(browser.canPublishDraft(live.profileId), false);
@@ -426,6 +429,10 @@ void test("configured model destinations preserve complete long identities throu
       if (request.method === "client.profile.providerBindings.list")
         return encodeRpcResponse(request.id, {
           result: { bindings: [{ label, credentialReference, modelReference }] },
+        });
+      if (request.method === "client.profile.open")
+        return encodeRpcResponse(request.id, {
+          result: draftView("profile-long", modelReference, credentialReference),
         });
       if (request.method === "client.provider.models.list") {
         assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
@@ -527,7 +534,8 @@ void test("configured model destinations preserve complete long identities throu
     );
     assert.ok(reportedStart >= 0, "reported identifiers heading is not visible");
     const reportedEnd = reportedRows.findIndex(
-      (row, index) => index > reportedStart && row.includes("Reasoning, pricing, quota"),
+      (row, index) =>
+        index > reportedStart && row.includes("Pricing and account entitlement unknown"),
     );
     assert.ok(reportedEnd > reportedStart, "reported identifiers have no visible end notice");
     const reportedDisclosure = reportedRows
@@ -541,6 +549,7 @@ void test("configured model destinations preserve complete long identities throu
     assert.equal(renderer.screen.queryByText("other-reported-id"), null);
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
     ]);
     await clickButton("Use destination in draft");
@@ -548,6 +557,7 @@ void test("configured model destinations preserve complete long identities throu
     assert.ok(renderer.screen.queryByText(/Destination in temporary draft/));
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
       "client.profile.authReferences.select",
     ]);
@@ -584,6 +594,10 @@ void test("wide configured destinations remain selectable after inspecting repor
       calls.push(request.method);
       if (request.method === "client.profile.providerBindings.list")
         return encodeRpcResponse(request.id, { result: { bindings: [first, second] } });
+      if (request.method === "client.profile.open")
+        return encodeRpcResponse(request.id, {
+          result: draftView("profile-wide-search", first.modelReference, first.credentialReference),
+        });
       if (request.method === "client.provider.models.list") {
         assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
           credentialReference: first.credentialReference,
@@ -762,6 +776,7 @@ void test("wide configured destinations remain selectable after inspecting repor
     assert.equal(selections, 0);
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
     ]);
     await clickButton("Use destination in draft");
@@ -769,6 +784,7 @@ void test("wide configured destinations remain selectable after inspecting repor
     assert.equal(browser.canPublishDraft("profile-wide-search"), true);
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
       "client.profile.authReferences.select",
     ]);
@@ -797,6 +813,10 @@ void test("configured destinations remain reachable beyond the first visible win
         calls.push(request.method);
         if (request.method === "client.profile.providerBindings.list")
           return encodeRpcResponse(request.id, { result: { bindings } });
+        if (request.method === "client.profile.open")
+          return encodeRpcResponse(request.id, {
+            result: draftView("profile-window", "configured-0", "account-0"),
+          });
         assert.equal(request.method, "client.profile.authReferences.select");
         const target = bindings[5];
         assert.ok(target);
@@ -852,7 +872,7 @@ void test("configured destinations remain reachable beyond the first visible win
       if (route === "keyboard") await pressButton("Refresh configured destinations");
       else await clickButton("Refresh configured destinations");
       assert.equal(renderer.screen.queryByText(/Selected destination:/), null);
-      assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+      assert.deepEqual(calls, ["client.profile.providerBindings.list", "client.profile.open"]);
       assert.equal(
         renderer.screen.queryByRole("listitem", {
           name: "Account 5 · account-5 / configured-5",
@@ -894,13 +914,14 @@ void test("configured destinations remain reachable beyond the first visible win
       assert.ok(
         renderer.screen.queryByText("Selected destination: Account 5 · account-5 / configured-5"),
       );
-      assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+      assert.deepEqual(calls, ["client.profile.providerBindings.list", "client.profile.open"]);
       if (route === "keyboard") await pressButton("Use destination in draft");
       else await clickButton("Use destination in draft");
       assert.equal(browser.canPublishDraft("profile-window"), true);
       assert.ok(renderer.screen.queryByText(/Destination in temporary draft/));
       assert.deepEqual(calls, [
         "client.profile.providerBindings.list",
+        "client.profile.open",
         "client.profile.authReferences.select",
       ]);
     } finally {
@@ -1254,6 +1275,10 @@ void test("configured model preferences bound populated disclosure at 100x24", a
       if (request.kind !== "request") throw new Error("expected request");
       if (request.method === "client.profile.providerBindings.list")
         return encodeRpcResponse(request.id, { result: { bindings: [binding] } });
+      if (request.method === "client.profile.open")
+        return encodeRpcResponse(request.id, {
+          result: draftView("wide-short", binding.modelReference, binding.credentialReference),
+        });
       assert.equal(request.method, "client.provider.models.list");
       assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
         credentialReference: binding.credentialReference,
@@ -1406,6 +1431,10 @@ void test("configured destination search preserves explicit binding identity and
       calls.push(request.method);
       if (request.method === "client.profile.providerBindings.list")
         return encodeRpcResponse(request.id, { result: { bindings } });
+      if (request.method === "client.profile.open")
+        return encodeRpcResponse(request.id, {
+          result: draftView(live.profileId, "configured-0", "account-0"),
+        });
       if (request.method === "client.provider.models.list") {
         assert.deepEqual(Object.fromEntries(Object.entries(request.params ?? {})), {
           credentialReference: target.credentialReference,
@@ -1479,7 +1508,7 @@ void test("configured destination search preserves explicit binding identity and
   }
   try {
     await clickButton("Refresh configured destinations");
-    assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+    assert.deepEqual(calls, ["client.profile.providerBindings.list", "client.profile.open"]);
     for (const needle of [labelNeedle, credentialNeedle, modelNeedle]) {
       await fillSearch(needle.toLocaleLowerCase());
       const row = renderer.screen.getByRole("listitem");
@@ -1487,12 +1516,12 @@ void test("configured destination search preserves explicit binding identity and
       assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
       assert.ok(bounds.column >= 0 && bounds.row >= 0);
       assert.ok(bounds.column + bounds.width <= 80 && bounds.row + bounds.height <= 24);
-      assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+      assert.deepEqual(calls, ["client.profile.providerBindings.list", "client.profile.open"]);
     }
     await fillSearch("reported-only-id");
     assert.equal(renderer.screen.queryByRole("listitem"), null);
     assert.ok(renderer.screen.queryByText(/No matching configured destinations/u));
-    assert.deepEqual(calls, ["client.profile.providerBindings.list"]);
+    assert.deepEqual(calls, ["client.profile.providerBindings.list", "client.profile.open"]);
     await fillSearch("");
     assert.ok(
       renderer.screen.queryByRole("listitem", {
@@ -1554,6 +1583,7 @@ void test("configured destination search preserves explicit binding identity and
     assert.equal(selections, 0);
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
     ]);
     await pressButton("Use destination in draft");
@@ -1561,6 +1591,7 @@ void test("configured destination search preserves explicit binding identity and
     assert.equal(browser.canPublishDraft("profile-search"), true);
     assert.deepEqual(calls, [
       "client.profile.providerBindings.list",
+      "client.profile.open",
       "client.provider.models.list",
       "client.profile.authReferences.select",
     ]);
