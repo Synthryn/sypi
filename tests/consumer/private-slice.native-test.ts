@@ -382,7 +382,11 @@ async function createProfile(
   const focused = await renderer.user.clickTarget(input);
   if (!focused.ok) throw new Error(focused.error.code + ": profile input focus failed");
   assert.equal(focused.value.handled, true);
-  assert.equal(focused.value.targetId?.toString(), input.nodeId);
+  assert.equal(
+    focused.value.targetId?.toString(),
+    input.nodeId,
+    JSON.stringify(input.node?.bounds) + "\n" + renderer.screen.captureText(),
+  );
   renderer.screen.assertFocus(input.nodeId);
   const typed = await renderer.user.text(name);
   if (!typed.ok) throw new Error(typed.error.code + ": profile name input failed");

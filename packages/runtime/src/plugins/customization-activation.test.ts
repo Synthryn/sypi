@@ -20,10 +20,7 @@ import { PluginEffectLedger } from "./effects.ts";
 import { PluginEventPublisher } from "./hooks.ts";
 
 it("activation resolves reviewed local layout ids and discovers both provider handlers", async () => {
-  const portableContributionMode: ContributionMode = {
-    ...baseMode,
-    features: [...baseMode.features, "contribution.ui-composition.v1"],
-  };
+  const portableContributionMode: ContributionMode = baseMode;
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-custom-activation-")));
   const generations = new PluginGenerationRegistry();
   const instance = {

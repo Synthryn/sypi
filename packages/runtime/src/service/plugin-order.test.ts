@@ -43,7 +43,7 @@ it("profile-owned plugin order remains a draft until Save and survives runtime r
       "Unavailable plugin: fixture/first",
     ]);
     expect((await peer.saveDraft(id)).status).toBe("saved");
-    connection.close();
+    await connection.close();
     connection = undefined;
     await app.close();
     app = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
@@ -63,7 +63,7 @@ it("profile-owned plugin order remains a draft until Save and survives runtime r
       (await peer.loadDraft(id)).sections.pluginConfiguration.values["hostExecutionOrder"],
     ).toEqual(order);
   } finally {
-    connection?.close();
+    await connection?.close();
     await app?.close();
     rmSync(root, { recursive: true, force: true });
   }

@@ -118,14 +118,14 @@ no independently prepared, hash-bound historical baseline package or baseline
 artifact input. This case therefore remains local-only; using the candidate twice
 would not prove forward compatibility.
 
-The baseline for the v5 → v6 journal migration is dev revision
-`600694da17a7340c82122982092b6bf8ff06b662`. Older e348a116d-era archives
-produce v3 journals and do not exercise this fixture's v5 migration contract.
+The baseline for same-format v6 forward reopen is dev revision
+`09cdada3560616cfba65757387430641b2076729`. This qualification preserves
+existing v6 state across the customization cutover; it does not prove v5 migration.
 Prepare the baseline in a separate detached worktree, install its pinned offline
 dependency closure, and run its canonical build/pack:
 
 ```sh
-git worktree add --detach .cache/forward-baseline 600694da17a7340c82122982092b6bf8ff06b662
+git worktree add --detach .cache/forward-baseline 09cdada3560616cfba65757387430641b2076729
 # In that worktree, prepare .cache/sytui from the matching admitted SDK bundle.
 npm ci --offline --ignore-scripts --no-audit --no-fund
 npm run build

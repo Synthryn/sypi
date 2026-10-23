@@ -418,7 +418,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     try {
       assert.equal(
         beforeUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
-        "journal-candidate-v5-profile-settings",
+        "journal-candidate-v6-context",
       );
     } finally {
       beforeUpgrade.close();

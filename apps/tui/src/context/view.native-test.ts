@@ -10,6 +10,12 @@ import type { ContextReadback } from "../../../../packages/runtime/src/context/c
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+
+// Native emission excludes JavaScript fixtures; load the source fixture from the checkout.
+const { components } = (await import(
+  new URL(`file://${process.cwd()}/tests/fixtures/plugins/layout.mjs`).href
+)) as { components: ContributionDescriptor[] };
 
 await prepareFullPresentation();
 await prepareMinimalPresentation();
@@ -17,7 +23,7 @@ await prepareMinimalPresentation();
 function fixture(
   mode: "full" | "minimal",
   trigger: "warning" | "estimated-overflow" | "known-overflow" = "warning",
-  options: { hidden?: boolean; cold?: boolean; lostResponse?: boolean } = {},
+  options: { hidden?: boolean; cold?: boolean; lostResponse?: boolean; replacement?: boolean } = {},
 ) {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
   const frame = new TextEncoder().encode(
@@ -125,6 +131,62 @@ function fixture(
     },
     initialSnapshotFrame: frame,
     presentationMode: mode,
+    ...(options.replacement
+      ? {
+          pluginClient: {
+            subscribeContributions: async (_params, listener) => {
+              listener({
+                snapshot: {
+                  identity,
+                  cursor: { streamId: "layout-stream", sequence: "1" },
+                  registryRevision: "registry",
+                  configRevision: "revision",
+                  deliveries: [],
+                  records: components.map((descriptor) => ({
+                    key: {
+                      origin: "fixture",
+                      packageId: "layout",
+                      contributionId: descriptor.contributionId,
+                      generation: "generation",
+                    },
+                    package: {
+                      origin: "fixture",
+                      id: "layout",
+                      digest: "digest",
+                      version: { major: 1, minor: 0, patch: 0 },
+                    },
+                    registrationId: descriptor.contributionId,
+                    revision: "1",
+                    state: "eligible",
+                    descriptor,
+                  })),
+                  layout: [
+                    {
+                      slot: "main-replacement",
+                      contents: [
+                        {
+                          origin: "fixture",
+                          packageId: "layout",
+                          contributionId: "main-replacement",
+                        },
+                      ],
+                      collapsed: false,
+                    },
+                  ],
+                },
+                viewBindings: [],
+              });
+              return async () => {};
+            },
+            invokePluginCommand: async () => {
+              throw new Error("No command expected");
+            },
+            pluginViewAction: async () => {
+              throw new Error("No view action expected");
+            },
+          },
+        }
+      : {}),
     profilePeer: {
       ...peer,
       resolveDraft: (id) => {
@@ -232,6 +294,31 @@ function fixture(
 
 for (const mode of ["full", "minimal"] as const) {
   for (const choice of ["Once", "Decline", "Settings"] as const) {
+    void test(`Context ${mode} ${choice} survives whole-terminal replacement`, async () => {
+      const f = fixture(mode, "warning", { replacement: true });
+      try {
+        const pending = f.state();
+        f.update({ ...pending, state: "declined", offer: null });
+        await f.idle();
+        assert.match(f.renderer.screen.captureText(), /main-replacement fixture content/u);
+        assert.equal(f.renderer.screen.queryByRole("button", { name: "Profiles" }), null);
+        assert.ok(f.renderer.screen.getByRole("button", { name: "SyPi · Restore default layout" }));
+        f.update(pending);
+        await f.idle();
+        assert.ok(f.renderer.screen.getByRole("dialog", { name: "Context compaction" }));
+        await f.click(choice);
+        assert.deepEqual(f.choices, [choice.toLowerCase()]);
+        if (choice === "Settings") assert.match(f.renderer.screen.captureText(), /Context/u);
+        else
+          assert.equal(
+            f.renderer.screen.queryByRole("dialog", { name: "Context compaction" }),
+            null,
+          );
+      } finally {
+        f.renderer.dispose();
+        f.workspace.source.dispose();
+      }
+    });
     void test(`Context ${mode} ${choice} is reachable at 40x24`, async () => {
       const f = fixture(mode);
       try {
