@@ -279,6 +279,7 @@ export class PluginCommandDispatcher {
     };
   }
   private readonly loopOperations = new Set<string>();
+  private readonly toolOperations = new Set<string>();
   private readonly loopSettlements = new Map<
     string,
     { done: Promise<void>; settle(): void; cancel(): void }
@@ -707,6 +708,7 @@ export class PluginCommandDispatcher {
       if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };
       throw error;
     } finally {
+      this.toolOperations.delete(operationId);
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       this.operations.delete(operationId);

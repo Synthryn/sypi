@@ -247,6 +247,10 @@ quiescence; unknown retirement remains reconciliation-required.
 Selected role tools are intersected with the parent's original offers and rebound
 to the child's execution and submission before use; child tool effects and consent
 must not retain the parent's run identity.
+Discovery withdrawal prevents new tool calls, but an admitted tool may finish under
+its retained dispatcher lease and live consent. Its completed result is not
+rejected merely because the package was disabled while it ran; revocation still
+prevents completion through the dispatcher's final consent check.
 
 Full and Minimal list child roles and live states underneath the parent queue
 item, including completed parents with retained children. Handoff status distinguishes
