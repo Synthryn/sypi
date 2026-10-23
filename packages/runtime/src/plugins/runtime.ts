@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -347,6 +347,19 @@ export function createPluginRuntime(input: {
             env: {
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
+              SYPI_CODE_INTELLIGENCE_CONFIG: JSON.stringify({
+                ...(() => {
+                  try {
+                    return JSON.parse(
+                      readFileSync(join(input.stateDirectory, "code-intelligence.json"), "utf8"),
+                    ) as Record<string, unknown>;
+                  } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+                    throw error;
+                  }
+                })(),
+                workspace: workspaceId,
+              }),
             },
             stateRoot: input.stateDirectory,
             instance: binding.instance,
@@ -490,26 +503,16 @@ export function createPluginRuntime(input: {
     },
     async disable(origin, id) {
       disabled.add(packageKey(origin, id));
-      const stopping = [];
-      for (const target of hosts.values())
-        if (
-          target.instance.package.origin === origin &&
-          target.instance.package.id === id &&
-          !dispatcher.retainsLoop(target.instance.instanceId)
-        )
-          stopping.push(target.host.shutdown("drained"));
+      const selected = [...hosts.values()].filter(
+        ({ instance }) => instance.package.origin === origin && instance.package.id === id,
+      );
       activate();
       await Promise.all(
-        [...hosts.values()]
-          .filter(
-            ({ instance }) => instance.package.origin === origin && instance.package.id === id,
-          )
-          .map(async (target) => {
-            await dispatcher.settleLoops(target.instance.instanceId, false);
-            target.host.fence();
-          }),
+        selected.map(async (target) => {
+          await dispatcher.settleLoops(target.instance.instanceId, false);
+          await target.host.shutdown("drained");
+        }),
       );
-      await Promise.all(stopping);
     },
     async enable(origin, id) {
       disabled.delete(packageKey(origin, id));

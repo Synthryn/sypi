@@ -2851,7 +2851,11 @@ export async function startPrivateRuntimeApplication(
   >();
   const commandApprovalChannels = new Map<
     string,
-    { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
+    {
+      readonly sendFrame: (frame: Uint8Array) => boolean;
+      readonly signal: AbortSignal;
+      readonly scope: JournalScope;
+    }
   >();
   const commandExecution = new RuntimeCommandExecutionOwner({
     workspaceRoot: workspaceDirectory,
@@ -3009,17 +3013,13 @@ export async function startPrivateRuntimeApplication(
       const active = [...activeTurns.values()].find((turn) =>
         sameExecution(turn.execution, prompt.execution),
       );
-      const entry = [...queue.values()].find(
-        ({ receipt }) =>
-          receipt.state === "running" && receipt.scope.submissionId === active?.submissionId,
-      );
-      if (!active || !entry) {
+      if (!active) {
         pendingCommandApprovals.delete(request.approvalId);
         resolveDecision(denied);
         return;
       }
       approvalRecords.set(request.approvalId, {
-        scope: entry.receipt.scope,
+        scope: channel.scope,
         session: active.session,
         execution: active.execution,
         target: controlValue({
@@ -3053,12 +3053,12 @@ export async function startPrivateRuntimeApplication(
           kind: "approval.waiting",
           approvalId: request.approvalId,
           submissionId: active.submissionId,
-          clientId: entry.receipt.scope.clientId,
+          clientId: channel.scope.clientId,
           execution: active.execution,
         },
         fanout,
       );
-      const owner = pluginOwners.get(JSON.stringify(entry.receipt.scope));
+      const owner = pluginOwners.get(JSON.stringify(channel.scope));
       if (owner) {
         pluginEvent(owner, "approval.waiting", "pending", request.approvalId);
         pluginEvent(owner, "run.blocked", "pending", request.approvalId);
@@ -3336,6 +3336,7 @@ export async function startPrivateRuntimeApplication(
       session: SessionContext;
       selection: TrustedClientSubmitContext;
       captured: CapturedSubmissionConfiguration;
+      approvalSettings: RuntimeCommandApprovalOptions;
       signal: AbortSignal;
       task: string;
       caller: { origin: string; packageId: string; contributionId: string };
@@ -3471,6 +3472,7 @@ export async function startPrivateRuntimeApplication(
       signal: activeTurn.controller.signal,
     });
     commandApprovalChannels.set(actualExecution.runId, {
+      scope: admitted.admission.scope,
       sendFrame,
       signal: activeTurn.controller.signal,
     });
@@ -4451,6 +4453,7 @@ export async function startPrivateRuntimeApplication(
           if (captured.status !== "admitted" || session.profile.id !== params["profileId"])
             return rpcError(call, -32008, "profile changed");
           const commandSkillSettings = skillSettingsStore.read();
+          const commandApprovalSettings = commandApprovalOptionsFor(session.profile.id);
           const configRevision = `sha256:${digest(
             JSON.stringify([
               params["profileId"],
@@ -4595,6 +4598,7 @@ export async function startPrivateRuntimeApplication(
                 session: commandSession,
                 selection,
                 captured: { profile: captured.snapshot, skillSettings: commandSkillSettings },
+                approvalSettings: commandApprovalSettings,
                 signal,
                 task,
                 settle,
@@ -6971,7 +6975,8 @@ export async function startPrivateRuntimeApplication(
                   })
                 : undefined;
             const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
-            const approvalSettingsForRequest = commandApprovalOptionsFor(current.profile.id);
+            const approvalSettingsForRequest =
+              delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
             if (!prior) {
               if (queueMode === "single-controller" && queueController !== trusted.clientId)
                 return rpcError(call, -32006, "only the selected queue controller may enqueue");

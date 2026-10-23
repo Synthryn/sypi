@@ -8,17 +8,20 @@ TypeScript dependency. Installation does not select tools or grant invocation.
 ## Build and install
 
 Build core first (`npm run build` at the repository root). In this directory run
-`npm install --ignore-scripts --no-audit --no-fund --package-lock=false`, create
-`code-intelligence.json`, then `npm run build` and `npm run pack`. Review the
-resulting `sypi-code-intelligence-0.1.0.tgz` with the ordinary user plugin installer.
-Enable it and select the desired tools in the profile. To change configuration,
-disable, edit the configuration and re-enable; do not modify an active generation.
+`npm install --ignore-scripts --no-audit --no-fund --package-lock=false`, then
+`npm run build` and `npm run pack`. Review the resulting
+`sypi-code-intelligence-0.1.0.tgz` with the ordinary user plugin installer.
+Enable it and select the desired tools in the profile.
 
-Example user-owned configuration (absolute workspace required):
+External server commands are read only from `code-intelligence.json` in the
+trusted runtime state directory, outside installed package contents. The host
+supplies the workspace; archive-local configuration is ignored. To change
+servers, disable the package, edit this user-only file and re-enable it.
+
+Example user-owned configuration:
 
 ```json
 {
-  "workspace": "/absolute/project",
   "servers": {
     "rust": { "command": "/absolute/bin/rust-analyzer", "args": [] }
   }
@@ -32,9 +35,9 @@ languages require an explicit executable/argument array speaking LSP over stdio;
 missing configuration refuses the request, with no fallback installation or
 network access. External commands are trusted user configuration, not tool input.
 No server starts before first use. Disable/removal shuts down owned server
-children; cancelling or exceeding the 15-second request deadline kills the active
-server rather than leaving an uncancellable computation alive. Later explicit
-requests start a fresh server. No automatic retries or background indexing in core.
+children; cancelling or exceeding the 15-second request deadline awaits supervised
+process-group retirement and reconciliation before rejecting the request.
+Later explicit requests start a fresh server. No automatic retries or background indexing in core.
 
 ## Tool arguments and edit proposals
 
@@ -62,6 +65,8 @@ read workspace dependencies, compiler libraries and imported files; external
 servers can execute their own subprocesses and arbitrary trusted code. Install
 only trusted code/configuration. File entrypoints reject paths outside the real
 workspace, including symlinks. Project compiler resolution can read outside it.
+Process supervision covers the owned POSIX group, not descendants that explicitly
+escape into another session. Unavailable reconciliation is a cleanup error.
 
 Only saved files are supported; no editor-buffer synchronization or file watcher.
 Restart the package after changing project configuration/file membership.

@@ -52,15 +52,21 @@ export class PluginChildBackend implements EffectBackend {
     const admitting = this.admitting.get(instanceId);
     if (admitting) await Promise.all(admitting);
     const active = [...this.active].filter(([, entry]) => entry.instanceId === instanceId);
+    const retiring = active.map(([, entry]) => entry.done);
     if (cancel && this.owner) {
       const owner = this.owner;
-      await Promise.all(
-        active.map(([runId, entry]) => owner.retireChild(entry.parentRunId, runId, true)),
+      retiring.push(
+        ...active.map(([runId, entry]) => owner.retireChild(entry.parentRunId, runId, true)),
       );
     }
-    await Promise.all(active.map(([, entry]) => entry.done));
+    const retirement = await Promise.allSettled(retiring);
     const delegations = this.delegations.get(instanceId);
-    if (delegations) await Promise.all(delegations);
+    // Delegation failure is an execution outcome, not uncertain child retirement.
+    if (delegations) await Promise.allSettled(delegations);
+    const failures = retirement.flatMap((result) =>
+      result.status === "rejected" ? [result.reason as unknown] : [],
+    );
+    if (failures.length) throw new AggregateError(failures, "Child retirement is uncertain");
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     const { occurrence } = context;

@@ -896,9 +896,8 @@ export class RuntimeCommandExecutionOwner {
     const settings = Object.freeze({
       revision: execution.configRevision,
       ...captureApprovalOptions(input.approval),
-      ...(admitted.grantAuthority?.commandApprovalMode
-        ? { mode: admitted.grantAuthority.commandApprovalMode }
-        : {}),
+      // The caller retains admission settings; live authority checks remain separate.
+      mode: input.approval?.mode ?? admitted.grantAuthority?.commandApprovalMode ?? "always-ask",
     }) satisfies TrustedCommandApprovalSettings;
     const originalStore = createOriginalStore({
       directory: this.#originalsDirectory,

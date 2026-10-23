@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { expect, it, vi } from "vitest";
 import { c } from "tar";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
@@ -20,6 +21,7 @@ import { openJournal } from "../../../packages/runtime/src/storage/journal.ts";
 import { selectPluginTools } from "../../../packages/runtime/src/plugins/tools.ts";
 import { createManagedFileTools } from "../../../packages/runtime/src/tools/managed-files.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import {
@@ -45,6 +47,20 @@ it("installed language tools require separate consent, propose managed edits, an
   const source = join(root, "source");
   mkdirSync(workspace);
   mkdirSync(stateDirectory, { mode: 0o700 });
+  writeFileSync(
+    join(stateDirectory, "code-intelligence.json"),
+    JSON.stringify({
+      servers: {
+        rust: {
+          command: process.execPath,
+          args: [
+            fileURLToPath(new URL("./fixtures/server.mjs", import.meta.url)),
+            join(root, "pending"),
+          ],
+        },
+      },
+    }),
+  );
   mkdirSync(source);
   const text =
     "export const answer: number = 42;\nexport const result = answer + 1;\nconst broken: string = answer;\n";
@@ -170,7 +186,21 @@ it("installed language tools require separate consent, propose managed edits, an
     writeFileSync(join(source, "package.json"), JSON.stringify({ type: "module" }));
     for (const name of ["sypi-plugin.json", "plugin-manifest.json"])
       writeFileSync(join(source, name), JSON.stringify(manifest));
-    writeFileSync(join(source, "code-intelligence.json"), JSON.stringify({ workspace }));
+    writeFileSync(
+      join(source, "code-intelligence.json"),
+      JSON.stringify({
+        workspace,
+        servers: {
+          python: {
+            command: process.execPath,
+            args: [
+              fileURLToPath(new URL("./fixtures/server.mjs", import.meta.url)),
+              join(root, "untrusted"),
+            ],
+          },
+        },
+      }),
+    );
     const artifactPath = join(root, "code.tgz");
     c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
       "package.json",
@@ -226,6 +256,9 @@ it("installed language tools require separate consent, propose managed edits, an
       expect.arrayContaining([expect.objectContaining({ name: "answer" })]),
     );
     expect(await tool("diagnostics").invoke({ language: "python" })).toEqual({ status: "failed" });
+    expect(await invoke("symbols", { language: "rust", query: "control" })).toMatchObject([
+      { name: "control" },
+    ]);
     expect(
       await tool("definition").invoke({ file: "../source/package.json", position: 0 }),
     ).toEqual({ status: "failed" });
@@ -254,20 +287,37 @@ it("installed language tools require separate consent, propose managed edits, an
       end: text.indexOf("answer +") + "answer + 1".length,
     })) as { name: string; actions: { name: string; notApplicableReason?: string }[] }[];
     const refactor = refactors.find((item) =>
-      item.actions.some((action) => !action.notApplicableReason),
+      item.actions.some((candidate) => candidate.name.startsWith("constant_scope")),
     );
     if (!refactor) throw new Error("Expected applicable refactor");
-    const action = refactor.actions.find((item) => !item.notApplicableReason);
-    if (!action) throw new Error("Expected refactor action");
-    expect(
-      await invoke("ast-edit", {
-        file: "main.ts",
-        position: text.indexOf("answer +"),
-        end: text.indexOf("answer +") + "answer + 1".length,
-        refactor: refactor.name,
-        action: action.name,
-      }),
-    ).not.toEqual([]);
+    const action = refactor.actions.find((item) => item.name.startsWith("constant_scope"));
+    if (!action) throw new Error(`Expected constant extraction: ${JSON.stringify(refactor)}`);
+    const proposals = (await invoke("ast-edit", {
+      file: "main.ts",
+      position: text.indexOf("answer +"),
+      end: text.indexOf("answer +") + "answer + 1".length,
+      refactor: refactor.name,
+      action: action.name,
+    })) as { file: string; start: number; length: number; oldText: string; newText: string }[];
+    expect(Array.isArray(proposals)).toBe(true);
+    expect(proposals.length).toBeGreaterThan(0);
+    let transformed = text;
+    for (const edit of proposals.toSorted((a, b) => b.start - a.start)) {
+      expect(edit.file).toBe(join(workspace, "main.ts"));
+      expect(Number.isInteger(edit.start) && edit.start >= 0).toBe(true);
+      expect(Number.isInteger(edit.length) && edit.length >= 0).toBe(true);
+      expect(edit.start + edit.length).toBeLessThanOrEqual(text.length);
+      expect(edit.oldText).toBe(text.slice(edit.start, edit.start + edit.length));
+      expect(typeof edit.newText).toBe("string");
+      transformed =
+        transformed.slice(0, edit.start) +
+        edit.newText +
+        transformed.slice(edit.start + edit.length);
+    }
+    expect(transformed).not.toBe(text);
+    expect(transformed.replace(/\s/gu, "")).toBe(
+      "exportconstanswer:number=42;constnewLocal=answer+1;exportconstresult=newLocal;constbroken:string=answer;",
+    );
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
     let allowEdit = false;
     const editApprovals: string[] = [];
@@ -342,13 +392,49 @@ it("installed language tools require separate consent, propose managed edits, an
       ]),
     );
     const pids = serverPids(workspace);
-    expect(pids).toHaveLength(1);
-    await rpc("client.plugins.enabled.set", {
-      origin: manifest.identity.origin,
-      packageId: manifest.identity.id,
-      scope: "project",
-      enabled: false,
+    expect(pids).toHaveLength(2);
+    let enter!: () => void;
+    let release!: () => void;
+    // ES2022 does not expose Promise.withResolvers.
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
     });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // oxlint-disable-next-line typescript/unbound-method -- Retain the real host receiver.
+    const original = ProcessPluginHost.prototype.invoke;
+    const spy = vi.spyOn(ProcessPluginHost.prototype, "invoke").mockImplementation(async function (
+      this: ProcessPluginHost,
+      ...args
+    ) {
+      enter();
+      await released;
+      return original.apply(this, args);
+    });
+    const query = tool("diagnostics").invoke({ file: "main.ts" });
+    try {
+      await entered;
+      let disabled = false;
+      const disabling = rpc("client.plugins.enabled.set", {
+        origin: manifest.identity.origin,
+        packageId: manifest.identity.id,
+        scope: "project",
+        enabled: false,
+      }).then(() => {
+        disabled = true;
+        return undefined;
+      });
+      await vi.waitFor(() => expect(select()).toEqual([]));
+      expect(disabled).toBe(false);
+      expect(serverPids(workspace)).toHaveLength(2);
+      release();
+      expect(await query).toMatchObject({ status: "completed" });
+      await disabling;
+    } finally {
+      release();
+      spy.mockRestore();
+    }
     expect(select()).toEqual([]);
     expect(serverPids(workspace)).toEqual([]);
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);

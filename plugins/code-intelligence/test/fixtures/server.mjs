@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 
 // A real stdio peer: initialize succeeds; references intentionally remain pending.
 let buffer = Buffer.alloc(0);
@@ -14,7 +15,12 @@ process.stdin.on("data", (bytes) => {
     const request = JSON.parse(buffer.subarray(boundary + 4, boundary + 4 + length).toString());
     buffer = buffer.subarray(boundary + 4 + length);
     if (request.method === "textDocument/references") {
-      writeFileSync(process.argv[2], String(process.pid));
+      const helper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+        stdio: "ignore",
+      });
+      helper.once("spawn", () =>
+        writeFileSync(process.argv[2], JSON.stringify([process.pid, helper.pid])),
+      );
     } else if (request.id !== undefined) {
       const result =
         request.method === "initialize"

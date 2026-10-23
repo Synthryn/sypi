@@ -1,8 +1,10 @@
-import { fork, spawn, type ChildProcess, type Serializable } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { once } from "node:events";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  startOwnedSession,
+  type OwnedSession,
+} from "../../../packages/runtime/src/commands/process-runner.ts";
 import assert from "node:assert/strict";
 
 export interface Configuration {
@@ -26,53 +28,81 @@ class Server {
     number,
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
-  readonly child: ChildProcess;
-  private readonly ipc: boolean;
-  constructor(child: ChildProcess, ipc: boolean) {
-    this.child = child;
-    this.ipc = ipc;
-    child.on("error", (error) => this.fail(error));
-    child.on("exit", () => this.fail(new Error("Language server exited")));
-    if (ipc)
-      child.on("message", (message: { id: number; value?: unknown; error?: string }) =>
-        this.response(message.id, message.value, message.error),
+  private readonly session: OwnedSession;
+  private stopped = false;
+  get ended() {
+    return this.stopped;
+  }
+  constructor(
+    config: { command: string; args: string[]; workspace: string },
+    private readonly builtin: boolean,
+  ) {
+    this.session = startOwnedSession({
+      executable: realpathSync(config.command),
+      argv: config.args,
+      cwd: config.workspace,
+      env: {},
+      deadlineMs: 2_147_483_647,
+      cleanupBudgetMs: 1000,
+      maxStdoutBytes: 0,
+      maxStderrBytes: 0,
+      maxPendingStdinBytes: 4 * 1024 * 1024,
+      onStdout: (bytes) => this.receive(bytes),
+    });
+    void this.session.completed.then((result) => {
+      this.stopped = true;
+      this.fail(
+        new Error(
+          result.cleanup.status === "complete"
+            ? "Language server exited"
+            : "Language server cleanup uncertain",
+        ),
       );
-    else {
-      assert(child.stdout);
-      child.stdout.on("data", (bytes: Buffer) => {
-        try {
-          this.buffer = Buffer.concat([this.buffer, bytes]);
-          if (this.buffer.length > 4 * 1024 * 1024)
-            throw new Error("Language server frame overflow");
-          for (;;) {
-            const boundary = this.buffer.indexOf("\r\n\r\n");
-            if (boundary < 0) break;
-            const length = Number(
-              /Content-Length: (\d+)/iu.exec(this.buffer.subarray(0, boundary).toString())?.[1],
-            );
-            if (!Number.isSafeInteger(length) || length < 0 || length > 4 * 1024 * 1024)
-              throw new Error("Invalid language server frame");
-            if (this.buffer.length < boundary + 4 + length) break;
-            const message = JSON.parse(
-              this.buffer.subarray(boundary + 4, boundary + 4 + length).toString(),
-            ) as { id?: number; result?: unknown; error?: { message: string }; method?: string };
-            this.buffer = this.buffer.subarray(boundary + 4 + length);
-            if (message.method && message.id !== undefined)
-              this.send({
-                jsonrpc: "2.0",
-                id: message.id,
-                error: { code: -32601, message: "Client effects unsupported" },
-              });
-            else if (message.id !== undefined)
-              this.response(message.id, message.result, message.error?.message);
-          }
-        } catch (error) {
-          this.fail(new Error(String(error)));
-          this.child.kill("SIGKILL");
+      return undefined;
+    });
+  }
+  private receive(bytes: Buffer) {
+    try {
+      this.buffer = Buffer.concat([this.buffer, bytes]);
+      if (this.buffer.length > 4 * 1024 * 1024) throw new Error("Language server frame overflow");
+      for (;;) {
+        if (this.builtin) {
+          const end = this.buffer.indexOf(10);
+          if (end < 0) break;
+          const message = JSON.parse(this.buffer.subarray(0, end).toString()) as {
+            id: number;
+            value?: unknown;
+            error?: string;
+          };
+          this.buffer = this.buffer.subarray(end + 1);
+          this.response(message.id, message.value, message.error);
+          continue;
         }
-      });
+        const boundary = this.buffer.indexOf("\r\n\r\n");
+        if (boundary < 0) break;
+        const length = Number(
+          /Content-Length: (\d+)/iu.exec(this.buffer.subarray(0, boundary).toString())?.[1],
+        );
+        if (!Number.isSafeInteger(length) || length < 0 || length > 4 * 1024 * 1024)
+          throw new Error("Invalid language server frame");
+        if (this.buffer.length < boundary + 4 + length) break;
+        const message = JSON.parse(
+          this.buffer.subarray(boundary + 4, boundary + 4 + length).toString(),
+        ) as { id?: number; result?: unknown; error?: { message: string }; method?: string };
+        this.buffer = this.buffer.subarray(boundary + 4 + length);
+        if (message.method && message.id !== undefined)
+          this.send({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32601, message: "Client effects unsupported" },
+          });
+        else if (message.id !== undefined)
+          this.response(message.id, message.result, message.error?.message);
+      }
+    } catch (error) {
+      this.fail(new Error(String(error)));
+      void this.dispose().catch((failure: unknown) => this.fail(new Error(String(failure))));
     }
-    child.stderr?.resume();
   }
   private response(id: number, value: unknown, error?: string) {
     const pending = this.pending.get(id);
@@ -86,14 +116,14 @@ class Server {
     this.pending.clear();
   }
   send(message: unknown) {
-    if (this.ipc) {
-      assert(this.child.send);
-      this.child.send(message as Serializable);
-    } else {
-      const body = JSON.stringify(message);
-      assert(this.child.stdin);
-      this.child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-    }
+    const body = JSON.stringify(message);
+    void this.session
+      .write(
+        Buffer.from(
+          this.builtin ? `${body}\n` : `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+        ),
+      )
+      .catch((error: unknown) => this.fail(new Error(String(error))));
   }
   request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     if (signal.aborted) return Promise.reject(new Error("Cancelled"));
@@ -103,8 +133,10 @@ class Server {
       const cancel = () => {
         finish();
         this.pending.delete(id);
-        this.child.kill("SIGKILL");
-        reject(new Error("Cancelled; server terminated"));
+        void this.dispose().then(
+          () => reject(new Error("Cancelled; server terminated")),
+          (error: unknown) => reject(error),
+        );
       };
       const timer = setTimeout(cancel, 15000);
       const finish = () => {
@@ -123,15 +155,16 @@ class Server {
       });
       signal.addEventListener("abort", cancel, { once: true });
       this.send(
-        this.ipc ? { id, method, ...(params as object) } : { jsonrpc: "2.0", id, method, params },
+        this.builtin
+          ? { id, method, ...(params as object) }
+          : { jsonrpc: "2.0", id, method, params },
       );
     });
   }
   async dispose() {
-    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
-    const exited = once(this.child, "exit");
-    this.child.kill("SIGKILL");
-    await exited;
+    this.stopped = true;
+    const result = await this.session.stop();
+    if (result.cleanup.status !== "complete") throw new Error("Language server cleanup uncertain");
   }
 }
 export class Backend {
@@ -159,26 +192,24 @@ export class Backend {
     if (!["diagnostics", "symbols"].includes(method) && !file) throw new Error("File required");
     const key = builtin ? "typescript" : language;
     let server = this.servers.get(key);
-    if (server && (server.child.exitCode !== null || server.child.signalCode !== null)) {
+    if (server?.ended) {
       this.servers.delete(key);
       server = undefined;
     }
     if (!server) {
       if (builtin)
         server = new Server(
-          fork(new URL("./server.js", import.meta.url), [this.workspace], {
-            stdio: ["ignore", "ignore", "pipe", "ipc"],
-            execArgv: [],
-          }),
+          {
+            command: process.execPath,
+            args: [fileURLToPath(new URL("./server.js", import.meta.url)), this.workspace],
+            workspace: this.workspace,
+          },
           true,
         );
       else {
         assert(configured);
         server = new Server(
-          spawn(configured.command, configured.args, {
-            cwd: this.workspace,
-            stdio: ["pipe", "pipe", "pipe"],
-          }),
+          { command: configured.command, args: configured.args, workspace: this.workspace },
           false,
         );
       }
@@ -233,7 +264,7 @@ export class Backend {
         signal,
       );
     } finally {
-      if (uri && server.child.exitCode === null && server.child.signalCode === null)
+      if (uri && !server.ended)
         server.send({
           jsonrpc: "2.0",
           method: "textDocument/didClose",

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -64,7 +64,12 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-async function fixture(block = false, delayed = false, cancelOnAdmission = false) {
+async function fixture(
+  block = false,
+  delayed = false,
+  cancelOnAdmission = false,
+  executeCommand = false,
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
@@ -99,7 +104,7 @@ async function fixture(block = false, delayed = false, cancelOnAdmission = false
                   modelReference: "child-model",
                   effort: null,
                   instructions: "Review only the explicit task",
-                  tools: [],
+                  tools: executeCommand ? [{ kind: "core", id: "command" }] : [],
                   fileGrantIds: [],
                 })),
                 limits: { providerRequests: 2, active: 2, queued: 8, total: 16 },
@@ -196,6 +201,15 @@ async function fixture(block = false, delayed = false, cancelOnAdmission = false
     stateDirectory,
     workspaceDirectory,
     provider,
+    ...(executeCommand
+      ? {
+          commandPolicy: {
+            grants: [
+              { id: "child-node", executable: realpathSync(process.execPath), directory: "." },
+            ],
+          },
+        }
+      : {}),
     additionalProviders: [
       {
         ...provider,
@@ -206,6 +220,19 @@ async function fixture(block = false, delayed = false, cancelOnAdmission = false
           if (typeof init?.body !== "string") throw new Error("Expected serialized provider body");
           childMessages.push(init.body);
           started.resolve();
+          if (executeCommand && !init.body.includes("tool_result")) {
+            return reply({
+              type: "tool_use",
+              id: "child-command",
+              name: "command",
+              input: {
+                executable: realpathSync(process.execPath),
+                argv: ["-e", "require('node:fs').writeFileSync('child-command.txt', 'executed')"],
+                cwd: ".",
+                why: "Prove captured command approval is retained by the child.",
+              },
+            });
+          }
           if (block) {
             let abort!: () => void;
             const cancelled = new Promise<never>((_resolve, reject) => {
@@ -335,6 +362,11 @@ async function fixture(block = false, delayed = false, cancelOnAdmission = false
     rpc,
     command,
     submit,
+    commandOutput: () =>
+      existsSync(join(workspaceDirectory, "child-command.txt"))
+        ? readFileSync(join(workspaceDirectory, "child-command.txt"), "utf8")
+        : undefined,
+    commandApproval: () => notification(client, "runtime.command.approval.pending"),
     commandEntered,
     commandRelease,
     editRole() {
@@ -504,14 +536,41 @@ it("delegate Stop cascades and restart retains stopped children without resume",
 }, 20000);
 
 it("delayed delegate retains the exact role binding captured before an edit", async () => {
-  const f = await fixture(false, true);
+  const f = await fixture(false, true, false, true);
   try {
     const command = await f.command("review Frozen command task");
     await f.commandEntered.promise;
     f.editRole();
+    await f.rpc("client.command.approval.mode.set", { mode: "approve-all" });
+    const pending = f.commandApproval();
     f.commandRelease.resolve();
+    const approval = (
+      await Promise.race([
+        pending,
+        command.completed.then((result) => {
+          throw new Error(JSON.stringify({ result, messages: f.childMessages }));
+        }),
+      ])
+    ).params as ControlObject;
+    expect(f.commandOutput()).toBeUndefined();
+    const target = {
+      approvalId: approval["approvalId"],
+      callId: approval["callId"],
+      execution: approval["execution"],
+      binding: (approval["bindings"] as ControlObject)["decision"],
+    };
+    const offers = await f.rpc("client.command.approval.offers.get", { target });
+    await f.rpc("client.command.approval.decide", {
+      target,
+      decision: "allow-once",
+      offerId: offers["defaultOfferId"],
+      expectedEpoch: offers["epoch"],
+      revision: offers["revision"],
+      highRiskConfirmed: false,
+    });
     expect(await command.completed).toMatchObject({ status: "completed" });
-    expect(f.childMessages).toHaveLength(1);
+    expect(f.childMessages).toHaveLength(2);
+    expect(f.commandOutput()).toBe("executed");
     expect(f.childMessages[0]).toContain("Review only the explicit task");
     expect(f.childMessages[0]).not.toContain("Edited role must not reach");
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
@@ -538,6 +597,29 @@ it("cancelling delegate during root promotion joins the exact stopped execution"
       ).toBe(true);
     });
     expect(f.aborted).toBe(f.childMessages.length);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("cancel-removal retires an active delegation without treating cancellation as cleanup failure", async () => {
+  const f = await fixture(true);
+  try {
+    const command = await f.command("review Cancel for removal");
+    await f.started.promise;
+    expect(
+      await f.rpc("client.plugins.remove", {
+        origin: "local:sypi-subagents",
+        packageId: "subagents",
+        mode: "cancel",
+      }),
+    ).toMatchObject({ status: "removed" });
+    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(f.aborted).toBe(1);
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
+      expect.objectContaining({ retirement: "quiescent", outcome: "interrupted" }),
+    ]);
+    expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
   } finally {
     await f.close();
   }

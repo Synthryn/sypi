@@ -30,12 +30,12 @@ it("configured external stdio server responds, and cancellation kills a pending 
       .invoke("references", { language: "rust", file: "main.rs", position: 3 }, controller.signal)
       .catch((error: unknown) => error);
     await changed;
-    const pid = Number(readFileSync(marker, "utf8"));
-    expect(pid).toBeGreaterThan(0);
+    const pids = JSON.parse(readFileSync(marker, "utf8")) as number[];
+    expect(pids).toHaveLength(2);
+    expect(pids.every((pid) => pid > 0)).toBe(true);
     controller.abort();
     expect(await pending).toMatchObject({ message: "Cancelled; server terminated" });
-    await backend.dispose();
-    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
+    for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
     await expect(
       backend.invoke("symbols", { language: "rust", query: "control" }, controller.signal),
     ).rejects.toThrow("Cancelled");

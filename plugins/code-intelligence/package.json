@@ -6,13 +6,12 @@
     "dist",
     "sypi-plugin.json",
     "plugin-manifest.json",
-    "code-intelligence.json",
     "README.md"
   ],
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node build.mjs",
-    "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json code-intelligence.json README.md dist"
+    "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json README.md dist"
   },
   "dependencies": {
     "typescript": "5.9.3"
