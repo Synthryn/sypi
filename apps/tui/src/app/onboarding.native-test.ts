@@ -248,7 +248,10 @@ void test(
                 () => renderer.screen.captureText().includes("Import failed"),
                 "invalid import error",
               );
-              assert.match(renderer.screen.captureText(), /sypi-core-profile ve\s*rsion 1/u);
+              assert.match(
+                renderer.screen.captureText().replace(/\s+/gu, ""),
+                /sypi-core-profileversion1/u,
+              );
               const input = renderer.screen.getByRole("textbox", { name: "Import file path" });
               assert.ok((await renderer.user.clickTarget(input)).ok);
               assert.ok((await renderer.user.fill(file)).ok);
@@ -262,7 +265,33 @@ void test(
               await waitForNativeWorkspace(
                 workspace,
                 renderer,
-                () => renderer.screen.captureText().includes("Choose a configured provider"),
+                () => renderer.screen.captureText().includes("Nothing committed"),
+                "import preview",
+              );
+              assert.match(renderer.screen.captureText(), /Imported independent instructions/u);
+              assert.equal(readFileSync(file, "utf8"), document);
+              const previewConnection = await connectPrivateLocalService({
+                socketPath: runtime.socketPath,
+                credentialPath: runtime.credentialPaths.user,
+              });
+              try {
+                const before = createRemoteProfilePeer(previewConnection);
+                await before.openWorkspace();
+                assert.equal(before.listProfiles().length, 1);
+              } finally {
+                await previewConnection.close();
+              }
+              assert.ok(
+                (
+                  await renderer.user.clickTarget(
+                    renderer.screen.getByRole("button", { name: "Confirm import" }),
+                  )
+                ).ok,
+              );
+              await waitForNativeWorkspace(
+                workspace,
+                renderer,
+                () => renderer.screen.captureText().includes("Choose model"),
                 "import success",
               );
               for (let index = 0; index < 4; index++) {

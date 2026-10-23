@@ -54,7 +54,20 @@ function available(
   revision = "1",
   displayName = id,
 ): ProfileEntry {
-  return { status: "available", definition: { id, displayName, revision, sections } };
+  return {
+    status: "available",
+    definition: {
+      id,
+      displayName,
+      revision,
+      sections: {
+        authReferences: {
+          local: { credentialReference: "default-credential", modelReference: "default-model" },
+        },
+        ...sections,
+      },
+    },
+  };
 }
 
 it("section follow and snapshots preserve provenance across deletion", () => {
@@ -272,8 +285,24 @@ it("section follow and snapshots preserve provenance across deletion", () => {
       .appearance,
   ).toEqual(sectionCopy);
   expect(admitted.sections.appearance).toEqual(sectionCopy);
+  const deletedChild = { ...input, profiles: deleteProfileDefinition(reusedName, "child") };
+  expect(() => resolveProfile(deletedChild)).toThrow(
+    "required field missing at /credentialReference",
+  );
   expect(
-    resolveProfile({ ...input, profiles: deleteProfileDefinition(reusedName, "child") }).warnings,
+    resolveProfile({
+      ...deletedChild,
+      schemas: {
+        ...schemas,
+        authReferences: {
+          kind: "object",
+          fields: {
+            credentialReference: { kind: "string", binding: "credential" },
+            modelReference: { kind: "string", binding: "model" },
+          },
+        },
+      },
+    }).warnings,
   ).toEqual([
     { profileId: "child", section: "authReferences", reason: "deleted-source" },
     { profileId: "child", section: "appearance", reason: "deleted-source" },
@@ -281,6 +310,7 @@ it("section follow and snapshots preserve provenance across deletion", () => {
     { profileId: "child", section: "pluginConfiguration", reason: "deleted-source" },
     { profileId: "child", section: "instructions", reason: "deleted-source" },
     { profileId: "child", section: "skills", reason: "deleted-source" },
+    { profileId: "child", section: "context", reason: "deleted-source" },
   ]);
 
   const deletedPermissions = deleteProfileDefinition(profiles, "permission-source");

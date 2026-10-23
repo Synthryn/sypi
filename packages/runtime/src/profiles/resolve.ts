@@ -467,7 +467,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
                 ? EMPTY_SKILLS
                 : section === "context"
                   ? DEFAULT_CONTEXT_SETTINGS
-                  : input.builtin.sections[section],
+                  : section === "authReferences" || section === "pluginConfiguration"
+                    ? {}
+                    : input.builtin.sections[section],
             "",
             provenance,
             {
@@ -501,7 +503,14 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             orphaned,
           ) as ControlObject;
       };
-      if (!snapshot && section !== "instructions" && section !== "skills" && section !== "context")
+      if (
+        !snapshot &&
+        section !== "instructions" &&
+        section !== "skills" &&
+        section !== "context" &&
+        section !== "authReferences" &&
+        section !== "pluginConfiguration"
+      )
         apply(
           input.configured?.sections[section],
           "configured",

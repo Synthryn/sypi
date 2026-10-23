@@ -48,67 +48,92 @@ const MAX_TEXT = 64 * 1024;
 const PRIVATE_PATH = /(?:^|[\s"'(=])(?:\/[^\s]|~\/|[a-z]:[\\/]|\\\\)|file:\/\//iu;
 const INVALID = "invalid portable core profile";
 
-function object(value: unknown): Record<string, unknown> {
+function object(value: unknown, field = "profile"): Record<string, unknown> {
   if (
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))
   )
-    throw new TypeError(INVALID);
+    throw new TypeError(`${INVALID}: ${field}: use a JSON object.`);
   return value as Record<string, unknown>;
 }
 function keys(
   value: Record<string, unknown>,
   required: readonly string[],
   optional: readonly string[] = [],
+  field = "profile",
 ): void {
-  if (
-    required.some((key) => !Object.hasOwn(value, key)) ||
-    Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
-  )
-    throw new TypeError(INVALID);
+  for (const key of required)
+    if (!Object.hasOwn(value, key))
+      throw new TypeError(`${INVALID}: ${field}.${key}: add this required field.`);
+  for (const key of Object.keys(value))
+    if (!required.includes(key) && !optional.includes(key))
+      throw new TypeError(
+        `${INVALID}: ${field}.${key}: remove this unsupported field from a separate copy.`,
+      );
 }
 function hasSecret(value: string, secrets: readonly string[]): boolean {
   return secrets.some((secret) => secret.length > 0 && value.includes(secret));
 }
-function assertStringsSafe(value: unknown, secrets: readonly string[]): void {
+function assertStringsSafe(value: unknown, secrets: readonly string[], field = "profile"): void {
   if (typeof value === "string") {
-    if (hasSecret(value, secrets)) throw new TypeError(INVALID);
+    if (hasSecret(value, secrets))
+      throw new TypeError(
+        `${INVALID}: ${field}: remove the credential value from a separate copy.`,
+      );
   } else if (value !== null && typeof value === "object") {
     for (const [key, child] of Object.entries(value)) {
-      if (hasSecret(key, secrets)) throw new TypeError(INVALID);
-      assertStringsSafe(child, secrets);
+      if (hasSecret(key, secrets))
+        throw new TypeError(
+          `${INVALID}: ${field}: remove credential-bearing field names from a separate copy.`,
+        );
+      assertStringsSafe(child, secrets, `${field}.${key}`);
     }
   }
 }
 
 /** Internal versioned transfer DTO; deliberately separate from private persistence. */
 export function parsePortableCoreProfile(
-  value: unknown,
+  inputValue: unknown,
   knownSecrets: readonly string[] = [],
 ): PortableCoreProfile {
-  const input = object(value);
+  const input = object(inputValue);
   keys(input, ["format", "version", "appearance", "instructions", "skills"], ["context"]);
-  if (input["format"] !== "sypi-core-profile" || input["version"] !== 1)
-    throw new TypeError(INVALID);
-  const appearance = object(input["appearance"]);
-  keys(appearance, ["theme"], ["colors", "contrast", "spacing", "textDisplay"]);
+  if (input["format"] !== "sypi-core-profile")
+    throw new TypeError(`${INVALID}: format: use sypi-core-profile.`);
+  if (input["version"] !== 1) throw new TypeError(`${INVALID}: version: export version 1.`);
+  const appearance = object(input["appearance"], "appearance");
+  keys(appearance, ["theme"], ["colors", "contrast", "spacing", "textDisplay"], "appearance");
   const theme = appearance["theme"];
-  if (theme !== "light" && theme !== "dark") throw new TypeError(INVALID);
+  if (theme !== "light" && theme !== "dark")
+    throw new TypeError(`${INVALID}: appearance.theme: choose light or dark.`);
   const settings = Object.fromEntries(
     Object.entries(appearance).filter(([key]) => key !== "theme"),
   );
   const emptyColors =
-    Object.hasOwn(settings, "colors") && Object.keys(object(settings["colors"])).length === 0;
+    Object.hasOwn(settings, "colors") &&
+    Object.keys(object(settings["colors"], "appearance.colors")).length === 0;
   if (emptyColors) Reflect.deleteProperty(settings, "colors");
+  const appearanceFixes: Record<string, string> = {
+    colors: "use supported color roles and hexadecimal color strings",
+    contrast: "choose normal or high",
+    spacing: "choose compact or comfortable",
+    textDisplay: "choose unicode or ascii",
+  };
+  for (const [field, value] of Object.entries(settings))
+    if (!parseAppearanceSettingsPatch({ profileId: "transfer", updates: { [field]: value } }))
+      throw new TypeError(`${INVALID}: appearance.${field}: ${appearanceFixes[field]}.`);
   const patch =
     Object.keys(settings).length === 0
       ? undefined
       : parseAppearanceSettingsPatch({ profileId: "transfer", updates: settings });
-  if (Object.keys(settings).length > 0 && !patch?.updates) throw new TypeError(INVALID);
-  const instructions = object(input["instructions"]);
-  keys(instructions, ["text"]);
+  if (Object.keys(settings).length > 0 && !patch?.updates)
+    throw new TypeError(
+      `${INVALID}: appearance.colors/contrast/spacing/textDisplay: use valid color strings, normal/high contrast, compact/comfortable spacing and unicode/ascii text.`,
+    );
+  const instructions = object(input["instructions"], "instructions");
+  keys(instructions, ["text"], [], "instructions");
   const text = instructions["text"];
   if (
     typeof text !== "string" ||
@@ -116,19 +141,47 @@ export function parsePortableCoreProfile(
     text.includes("\0") ||
     PRIVATE_PATH.test(text)
   )
-    throw new TypeError(INVALID);
-  const skills = object(input["skills"]);
-  keys(skills, [], ["selectedSkillIds"]);
+    throw new TypeError(
+      `${INVALID}: instructions.text: use text of at most 64 KiB without NUL, secrets or private paths; edit a separate copy.`,
+    );
+  const skills = object(input["skills"], "skills");
+  keys(skills, [], ["selectedSkillIds"], "skills");
   let ids: string[] | undefined;
   if (Object.hasOwn(skills, "selectedSkillIds")) {
     const raw = skills["selectedSkillIds"];
-    if (!Array.isArray(raw) || raw.length > MAX_SKILL_SELECTIONS) throw new TypeError(INVALID);
+    if (!Array.isArray(raw) || raw.length > MAX_SKILL_SELECTIONS)
+      throw new TypeError(
+        `${INVALID}: skills.selectedSkillIds: use an array of at most ${MAX_SKILL_SELECTIONS} unique skill names.`,
+      );
     ids = [];
     for (const id of raw) {
       if (typeof id !== "string" || id.length > 256 || !isSkillName(id) || ids.includes(id))
-        throw new TypeError(INVALID);
+        throw new TypeError(
+          `${INVALID}: skills.selectedSkillIds: remove duplicates and use valid hyphen-separated skill names.`,
+        );
       ids.push(id);
     }
+  }
+  let context: ContextSettings | undefined;
+  if (input["context"] !== undefined) {
+    const raw = object(input["context"], "context");
+    const fixes: Record<string, string> = {
+      compaction: "choose ask or auto",
+      warningThreshold: "use a number greater than 0 and at most 100",
+      boundary: "choose next-request or next-run",
+      method: "choose summary or truncate",
+      summaryPrompt: "use nonempty text of at most 16 KiB",
+    };
+    for (const [field, value] of Object.entries(raw)) {
+      try {
+        contextSettings({ [field]: value } as ControlObject);
+      } catch {
+        throw new TypeError(
+          `${INVALID}: context.${field}: ${fixes[field] ?? "remove this unsupported field"}.`,
+        );
+      }
+    }
+    context = contextSettings(raw as ControlObject);
   }
   const document: PortableCoreProfile = {
     format: "sypi-core-profile",
@@ -136,9 +189,7 @@ export function parsePortableCoreProfile(
     appearance: { theme, ...patch?.updates, ...(emptyColors ? { colors: {} } : {}) },
     instructions: { text },
     skills: ids === undefined ? {} : { selectedSkillIds: ids },
-    ...(input["context"] === undefined
-      ? {}
-      : { context: contextSettings(object(input["context"]) as ControlObject) }),
+    ...(context === undefined ? {} : { context }),
   };
   assertStringsSafe(document, knownSecrets);
   return document;

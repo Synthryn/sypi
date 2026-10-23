@@ -6,7 +6,7 @@ import {
   type AppSource,
   type UIActionContext,
 } from "sytui";
-import { Button, Input, RichText, Stack } from "@sytui/react";
+import { Button, Input, RichText, ScrollArea, Stack } from "@sytui/react";
 import { TextInputController } from "sytui/ui";
 import type {
   RemoteProfilePeerWithTransfer,
@@ -15,6 +15,10 @@ import type {
   RemoteProfilePeer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import {
+  previewExternalImport,
+  type ExternalImportPreview,
+} from "../../../../packages/runtime/src/profiles/external-import.ts";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import { renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -35,6 +39,7 @@ export function createOnboarding(options: {
   let disposed = false;
   let generation = 0;
   let status = "";
+  let importPreview: ExternalImportPreview | undefined;
   let browser:
     | {
         source: AppSource<number>;
@@ -108,23 +113,51 @@ export function createOnboarding(options: {
     advance("done");
     options.onFinish(snapshot);
   }
-  async function importFile() {
-    let document;
-    let file;
-    try {
-      file = await open(path.snapshot.value, "r");
-      const info = await file.stat();
-      if (!info.isFile() || info.size > 1_048_576) throw new Error("size");
-      document = parsePortableCoreProfile(JSON.parse(await file.readFile("utf8")));
-    } catch {
-      throw new Error(
-        "Import failed. Choose a readable UTF-8 JSON file (at most 1 MiB), exported as sypi-core-profile version 1 with appearance.theme, instructions.text and skills. Private paths or unsafe instructions must be removed from a separate export copy. Source unchanged.",
-      );
-    } finally {
-      await file?.close();
+  async function importFile(external = false) {
+    importPreview = undefined;
+    if (external) {
+      importPreview = await previewExternalImport(path.snapshot.value);
+    } else {
+      let file;
+      let value: unknown;
+      try {
+        file = await open(path.snapshot.value, "r");
+        const info = await file.stat();
+        if (!info.isFile() || info.size > 1_048_576) throw new Error("size");
+        value = JSON.parse(await file.readFile("utf8"));
+      } catch {
+        throw new Error(
+          "Import failed. Import file path: choose a readable UTF-8 JSON file at most 1 MiB, in sypi-core-profile version 1 format. Fix JSON syntax in a separate copy. Source unchanged.",
+        );
+      } finally {
+        await file?.close();
+      }
+      const preview = await peer.previewProfileImport(parsePortableCoreProfile(value));
+      importPreview = {
+        document: preview.document,
+        servers: [],
+        mapped: ["appearance → appearance", "instructions.text → instructions.text"],
+        unsupported: ["skills require rebinding", ...preview.warnings],
+        secretReferences: ["Credentials and permissions are never imported"],
+      };
     }
-    const imported = await peer.importProfile(document, "Imported");
+    status = "Import preview · Source unchanged · Nothing committed";
+  }
+  async function confirmImport() {
+    const preview = importPreview;
+    if (!preview) return;
+    const imported = await peer.importProfile(preview.document, "Imported");
     profileId = imported.profile.id;
+    // Servers remain disabled until separately reviewed in MCP settings.
+    for (const server of preview.servers) {
+      const settings = await peer.getMcpSettings(profileId);
+      const result = await peer.setMcpSettings(profileId, "profile", settings.revision, server);
+      if (result.status === "conflict")
+        throw new Error(
+          "MCP settings changed; review the imported profile in Settings before enabling servers.",
+        );
+    }
+    importPreview = undefined;
     await peer.selectProfile(profileId);
     await peer.loadDraft(profileId);
     advance("model");
@@ -184,7 +217,7 @@ export function createOnboarding(options: {
       return renderReactLayout(
         <Stack direction="column" gap={0} className="col w-full h-full">
           {paragraph("Welcome to SyPi · Short setup · Every step is optional")}
-          {step === "profile" ? (
+          {step === "profile" && !importPreview ? (
             <>
               {paragraph(
                 options.initial.onboarding === "profile-deleted"
@@ -211,7 +244,37 @@ export function createOnboarding(options: {
               {button("Blank", () => choose())}
               {paragraph("Import file path")}
               <Input label="Import file path" controller={path} disabled={pending} />
-              {button("Import file", importFile)}
+              {button("Import file", () => importFile())}
+              {button("Preview external configuration", () => importFile(true))}
+              {paragraph(
+                "External formats: instruction text file, MCP JSON (mcpServers), or skills directory. Skill text is copied into instructions; scripts and assets are unsupported. Secrets are referenced, never copied.",
+              )}
+            </>
+          ) : null}
+          {step === "profile" && importPreview ? (
+            <>
+              {paragraph("Import preview · Nothing committed · Source unchanged")}
+              <ScrollArea
+                label="Import mapped and unsupported fields"
+                className="col grow min-h-0 w-full"
+              >
+                {paragraph(`Mapped: ${importPreview.mapped.join("; ") || "none"}`)}
+                {paragraph(`Appearance: ${JSON.stringify(importPreview.document.appearance)}`)}
+                {paragraph(`Instructions: ${importPreview.document.instructions.text}`)}
+                {importPreview.servers.map((server) => paragraph(`MCP: ${JSON.stringify(server)}`))}
+                {importPreview.document.context
+                  ? paragraph(`Context: ${JSON.stringify(importPreview.document.context)}`)
+                  : null}
+                {paragraph(`Unsupported: ${importPreview.unsupported.join("; ") || "none"}`)}
+                {paragraph(
+                  `Secrets not copied: ${importPreview.secretReferences.join("; ") || "none detected; review source before confirming"}`,
+                )}
+              </ScrollArea>
+              {button("Confirm import", confirmImport)}
+              {button("Cancel import", () => {
+                importPreview = undefined;
+                status = "Import cancelled. Source unchanged.";
+              })}
             </>
           ) : null}
           {step === "model" ? (

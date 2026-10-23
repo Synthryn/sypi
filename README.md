@@ -154,8 +154,29 @@ that path. Existing data is not migrated.
 Full and Minimal show the same short guided setup when a workspace has no saved
 profiles. Choose **General**, **Review**, **Planning**, **Import file**, or
 **Blank**. Imports read a UTF-8 portable `sypi-core-profile` version 1 JSON file
-(at most 1 MiB) into an independent copy; the source is never modified. Invalid
-imports explain the required file format and let you retry or skip.
+(at most 1 MiB). **Import file** shows a preview first; **Confirm import** creates
+the independent copy. **Cancel import** writes nothing. The source is never
+modified. Invalid imports identify the field and a correction to make in a
+separate copy.
+
+**Preview external configuration** accepts an instruction text file, JSON with
+the common `mcpServers` object, or a skills directory containing
+`<skill>/SKILL.md`. The preview lists mapped fields, unsupported fields and
+credential references (never their values). Instruction and skill text become
+independent profile instructions; skill scripts, assets and tool permissions
+are not imported. Absolute-command and HTTP(S) MCP definitions are copied into
+profile-scoped settings **disabled**; review and enable them separately in MCP
+Settings. Environment variables, headers, credentials and credential-bearing
+URLs are not imported. Recognizable secret-like instruction/transport content
+is omitted, but arbitrary prose cannot be certified secret-free: review before
+confirming. Other settings, hooks and permissions are reported unsupported,
+never executed. No external account or network is needed.
+
+Blank and starter profiles start without account/model bindings or plugin
+configuration, even when the runtime has configured defaults. Choose bindings
+explicitly, or explicitly follow/freeze another profile's section in Settings.
+Appearance and restrictive permission defaults still apply; profile creation
+does not grant permissions.
 
 Next choose **Choose model → Provider login** to add **Claude subscription**,
 **ChatGPT**, an **API key**, or **Other providers**. The same model browser is
