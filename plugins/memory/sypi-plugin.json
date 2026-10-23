@@ -1,0 +1,148 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-memory",
+    "id": "memory",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [
+    {
+      "id": "memory-list",
+      "name": "memory-list",
+      "description": "List profile memories and provenance"
+    },
+    {
+      "id": "memory-delete",
+      "name": "memory-delete",
+      "description": "Delete a profile memory by id"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "memory.write",
+      "description": "Store or replace profile memory with source provenance",
+      "handler": {
+        "id": "memory.write",
+        "inputContract": "memory.write.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.write.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "text": { "type": "string", "maxLength": 8192 },
+          "source": { "type": "string", "maxLength": 1024 }
+        },
+        "required": ["id", "text", "source"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "result": { "type": "string" } },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.read",
+      "description": "Read one memory in this profile",
+      "handler": {
+        "id": "memory.read",
+        "inputContract": "memory.read.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.read.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "result": { "type": "string" } },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.search",
+      "description": "Retrieve memories containing the exact query in text or source label",
+      "handler": {
+        "id": "memory.search",
+        "inputContract": "memory.search.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.search.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 32 }
+        },
+        "required": ["query", "limit"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "result": { "type": "string" } },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.delete",
+      "description": "Delete one memory in this profile",
+      "handler": {
+        "id": "memory.delete",
+        "inputContract": "memory.delete.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.delete.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "result": { "type": "string" } },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
+  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
+    "contextBytes": { "status": "estimated", "value": 0 },
+    "tokens": { "status": "estimated", "value": 0 }
+  }
+}
