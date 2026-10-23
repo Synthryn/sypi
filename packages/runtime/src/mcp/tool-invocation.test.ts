@@ -390,8 +390,11 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
                     ...args: Parameters<typeof journal.conversation.captureRequestCut>
                   ) => {
                     const cut = await journal.conversation.captureRequestCut(...args);
-                    contextBarrierRounds.push(requests);
-                    if (requests === 1) discoveryAuthority = false;
+                    // Revoke at the planning cut, before this round selects tool declarations.
+                    if (args[0].requestId.startsWith("context-plan:")) {
+                      contextBarrierRounds.push(requests);
+                      if (requests === 1) discoveryAuthority = false;
+                    }
                     return cut;
                   },
                 },

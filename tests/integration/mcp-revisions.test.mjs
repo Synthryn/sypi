@@ -109,9 +109,14 @@ for (const version of versions) {
           authorizeInvocation: () => true,
         });
         assert.equal(result.status, "completed");
-        assert.deepEqual(result.value.content, [{ type: "text", text: version }]);
+        assert.deepEqual(result.value.content, [
+          Object.assign(Object.create(null), { type: "text", text: version }),
+        ]);
         if (["2025-06-18", "2025-11-25"].includes(version))
-          assert.deepEqual(result.value.structuredContent, { revision: version });
+          assert.deepEqual(
+            result.value.structuredContent,
+            Object.assign(Object.create(null), { revision: version }),
+          );
         controller.abort();
         assert.equal(catalogue.entries, undefined);
         assert.deepEqual(

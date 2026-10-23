@@ -45,6 +45,16 @@ literal selection or broaden a failed/unavailable selection into a suite run.
 Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
 unselected neighbouring files are not discovered.
 
+The MCP revision transport matrix uses Node's built-in test runner with real
+local stdio and HTTP fixtures, rather than the Vitest lane. CI runs it directly:
+
+```sh
+node --experimental-strip-types --test --test-concurrency=1 \
+  tests/integration/mcp-revisions.test.mjs
+```
+
+Use an outer 120-second deadline for this direct runner too.
+
 Linux qualification prepares an ordinary JS/JSON closure for the selected tests,
 including only the notifications SDK's required generated modules, not the installed
 application's bundled dependencies or native addons. Keep this closure within the
