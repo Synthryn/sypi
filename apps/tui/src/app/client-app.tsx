@@ -4104,15 +4104,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               selection.contents.length &&
               !selection.collapsed,
           );
+        let layoutControls = toolbarStopControls.get("plugin-layout-host");
+        if (!layoutControls) {
+          layoutControls = { button: allocateNodeId(), keys: allocateNodeId() };
+          toolbarStopControls.set("plugin-layout-host", layoutControls);
+        }
+        if (layoutSelected) {
+          renderedToolbarStopControls.add(layoutControls.keys);
+          for (const id of collectSceneNodeIds(
+            Button({ id: layoutControls.button, label: "SyPi · Stop" }),
+          ))
+            renderedToolbarStopControls.add(id);
+        }
         const renderedWorkspace = layoutSelected ? (
           <Stack direction="column" className="col w-full h-full">
-            <Stack id={stopControls.contentKeys} direction="row" bindings={[stopBinding]}>
+            <Stack id={layoutControls.keys} direction="row" bindings={[stopBinding]}>
               <Text text="SyPi · Host controls" />
               <Button label="SyPi · Restore default layout" commandId="workspace.layout.restore" />
-              <Button label="SyPi · Search" commandId="workspace.global-search" />
+              <Button
+                id={`${layoutControls.keys}-search`}
+                label="SyPi · Search"
+                commandId="workspace.global-search"
+              />
               <Button label="SyPi · Approvals" commandId="workspace.approvals" />
               <Button
-                id={stopControls.task}
+                id={layoutControls.button}
                 label="SyPi · Stop"
                 commandId="workspace.stop"
                 disabled={stopDisabled}
@@ -4125,6 +4141,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         );
         const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
         globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
+        if (layoutSelected)
+          globalSearchInvokerNodes = new Set([
+            ...globalSearchInvokerNodes,
+            ...collectSceneNodeIds(
+              Button({ id: `${layoutControls.keys}-search`, label: "SyPi · Search" }),
+            ),
+          ]);
         globalSearch?.updateContext();
         const renderedSearch = globalSearch?.source.render(
           globalSearch.source.getSnapshot(),

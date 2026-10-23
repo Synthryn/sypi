@@ -388,6 +388,10 @@ void test("portable command and view detach while draft session and narrow actio
         if (slot === "main-replacement") {
           assert.equal(renderer.screen.queryByRole("button", { name: "Profiles" }), null);
           assert.equal(renderer.screen.queryByRole("textbox", { name: "Message input" }), null);
+          await activate("SyPi · Search");
+          assert.ok(renderer.screen.getByRole("textbox", { name: "Scoped search" }));
+          assert.ok((await renderer.user.keyboard("Escape")).ok);
+          await renderer.user.idle();
           await activate("SyPi · Approvals");
           await activate("Session");
           assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
