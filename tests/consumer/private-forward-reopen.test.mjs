@@ -486,7 +486,12 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     try {
       assert.equal(
         afterUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
-        "journal-candidate-v6-context",
+        "journal-candidate-v7-child-work",
+      );
+      assert.equal(
+        afterUpgrade.prepare("SELECT count(*) AS count FROM journal_children_v7").get().count,
+        0,
+        "upgrading a session without delegated work must not invent child admissions",
       );
     } finally {
       afterUpgrade.close();
@@ -520,7 +525,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const unsupportedBytes = readFileSync(unsupportedJournalPath);
     await assert.rejects(
       current.journal.openJournal(unsupportedJournalPath),
-      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 6; refusing downgrade/u,
+      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 7; refusing downgrade/u,
     );
     assert.deepEqual(readFileSync(unsupportedJournalPath), unsupportedBytes);
 
