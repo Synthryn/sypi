@@ -3688,7 +3688,7 @@ export async function startPrivateRuntimeApplication(
           kind: "assistant-message",
           content: { text },
           provider: {
-            providerId: childProvider.kind,
+            providerId: childProvider.kind ?? "responses",
             accountBindingId: childProvider.selection.accountId,
           },
         });

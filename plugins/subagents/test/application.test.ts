@@ -323,14 +323,7 @@ it("managed delegate runs only the chosen child and records its handoff for the 
     });
     expect(f.childMessages).toEqual([]);
     expect(f.messages).toEqual([]);
-    expect(
-      await (
-        await f.command("review Command task sentinel")
-      ).completed,
-      JSON.stringify(
-        (await f.peer.contributionSnapshot("subagents-panel")).snapshot.deliveries.at(-1),
-      ),
-    ).toMatchObject({
+    expect(await (await f.command("review Command task sentinel")).completed).toMatchObject({
       status: "completed",
       output: { text: expect.stringContaining("Chosen role handoff sentinel") },
     });
@@ -339,8 +332,21 @@ it("managed delegate runs only the chosen child and records its handoff for the 
     expect(f.childMessages[0]).toContain("Command task sentinel");
     expect(f.childMessages[0]).toContain("Review only the explicit task");
     const snapshot = await f.peer.contributionSnapshot("subagents-panel");
-    expect(JSON.stringify(snapshot.snapshot)).toContain('"providerRequests":2');
-    expect(JSON.stringify(snapshot.snapshot)).toContain("no automatic resume");
+    const deliveries = snapshot.snapshot.deliveries;
+    expect(deliveries.at(-1)).toMatchObject({
+      delivery: {
+        kind: "panel",
+        view: {
+          root: {
+            kind: "text",
+            text: expect.stringContaining(
+              'Effective limits: {"providerRequests":2,"active":2,"queued":8,"total":16}',
+            ),
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(deliveries.at(-1))).toContain("no automatic resume");
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
     expect(children).toHaveLength(1);
     expect(children[0]).toMatchObject({
@@ -386,12 +392,7 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
     expect(await (await f.submit("Use child model tool")).terminal).toMatchObject({
       params: { status: "completed" },
     });
-    expect(
-      refused,
-      JSON.stringify(
-        (await f.peer.contributionSnapshot("subagents-panel")).snapshot.deliveries.at(-1),
-      ),
-    ).toBe(1);
+    expect(refused).toBe(1);
     expect(f.approvals).toHaveLength(1);
     expect(f.childMessages).toHaveLength(1);
     expect(f.childMessages[0]).toContain("Model delegated sentinel");

@@ -831,6 +831,10 @@ export class PluginCommandDispatcher {
               )
           ? ["child.delegate"]
           : [];
+    const permissionCeiling = [
+      ...operation.owner.permissionCeiling.filter((capability) => !capability.startsWith("child.")),
+      ...childCapabilities,
+    ];
     return {
       instance,
       configRevision: scope.configRevision,
@@ -840,7 +844,7 @@ export class PluginCommandDispatcher {
       deadline,
       purpose: "invocation",
       admittedConfig: operation.owner.admittedConfig,
-      permissionCeiling: [...operation.owner.permissionCeiling, ...childCapabilities],
+      permissionCeiling,
       registryLease: operation.registryLease,
       ...(operation.contributionId ? { contributionId: operation.contributionId } : {}),
       ...(this.loopOperations.has(scope.operationId)
@@ -848,8 +852,7 @@ export class PluginCommandDispatcher {
             permissionMode: "inherit-profile" as const,
             requestedCapabilities: [],
             permissionCeiling: [
-              ...operation.owner.permissionCeiling,
-              ...childCapabilities,
+              ...permissionCeiling,
               "model.request" as const,
               "tool.call" as const,
             ],
