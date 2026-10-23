@@ -313,8 +313,41 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
         const approvalPresented = deferred();
         const terminalPresented = deferred();
         const progressNotifications: Record<string, unknown>[] = [];
-        const receiveNotification = workspace.receiveNotification.bind(workspace);
-        workspace.receiveNotification = (frame) => {
+        const controlConnection = await connectPrivateLocalService({
+          socketPath: runtime.socketPath,
+          credentialPath: runtime.credentialPaths.user,
+        });
+        observerConnection = controlConnection;
+        let pendingApprovalEvent:
+          | {
+              readonly approvalId: string | undefined;
+              readonly execution: ExecutionIdentity | undefined;
+              readonly path: string | undefined;
+              readonly resourcePath: string | undefined;
+            }
+          | undefined;
+        const checkPendingApproval = (): void => {
+          if (
+            pendingApprovalEvent?.execution &&
+            admittedExecutionA &&
+            sameExecutionIdentity(pendingApprovalEvent.execution, admittedExecutionA)
+          ) {
+            const pending = workspace.getPendingApproval();
+            if (
+              pending &&
+              pending.approvalId === pendingApprovalEvent.approvalId &&
+              sameExecutionIdentity(pending.execution, admittedExecutionA) &&
+              pending.path === pendingApprovalEvent.path &&
+              pending.resourcePath === pendingApprovalEvent.resourcePath
+            ) {
+              if (pending.operation === "read") readPresented.resolve();
+              else approvalPresented.resolve();
+            }
+          }
+        };
+        // Observe the transport and the presented source, not a copied onboarding workspace method.
+        const offPresentation = workspace.source.subscribe(checkPendingApproval);
+        const offNotifications = controlConnection.onFrame((frame) => {
           let progressEvent:
             | {
                 readonly identity: EventHistoryIdentity | undefined;
@@ -322,14 +355,6 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
                 readonly submissionId: unknown;
                 readonly execution: ExecutionIdentity | undefined;
                 readonly isReadProgress: boolean;
-              }
-            | undefined;
-          let pendingApprovalEvent:
-            | {
-                readonly approvalId: string | undefined;
-                readonly execution: ExecutionIdentity | undefined;
-                readonly path: string | undefined;
-                readonly resourcePath: string | undefined;
               }
             | undefined;
           let terminalEvent:
@@ -376,26 +401,9 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
               }
             }
           } catch {
-            // Forward malformed input to the real handler, which owns its error policy.
+            // Invalid transport frames cannot satisfy the observation.
           }
-          receiveNotification(frame);
-          if (
-            pendingApprovalEvent?.execution &&
-            admittedExecutionA &&
-            sameExecutionIdentity(pendingApprovalEvent.execution, admittedExecutionA)
-          ) {
-            const pending = workspace.getPendingApproval();
-            if (
-              pending &&
-              pending.approvalId === pendingApprovalEvent.approvalId &&
-              sameExecutionIdentity(pending.execution, admittedExecutionA) &&
-              pending.path === pendingApprovalEvent.path &&
-              pending.resourcePath === pendingApprovalEvent.resourcePath
-            ) {
-              if (pending.operation === "read") readPresented.resolve();
-              else approvalPresented.resolve();
-            }
-          }
+          checkPendingApproval();
           if (
             progressEvent?.["isReadProgress"] === true &&
             progressEvent["submissionId"] === submissionA &&
@@ -420,12 +428,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           ) {
             terminalPresented.resolve();
           }
-        };
-        const controlConnection = await connectPrivateLocalService({
-          socketPath: runtime.socketPath,
-          credentialPath: runtime.credentialPaths.user,
         });
-        observerConnection = controlConnection;
         const currentObserverPeer = createRemoteProfilePeer(controlConnection);
         observerPeer = currentObserverPeer;
         const actions = trackActions(workspace.actions);
@@ -573,6 +576,13 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           releaseFirstResponseDelivery.resolve();
           releasedFirstResponse = true;
           await readPresented.promise;
+          await waitForSourceRenderedText(
+            workspace,
+            renderer,
+            "Operation: file read",
+            t.signal,
+            renderWaitCleanup.signal,
+          );
           const readApproval = workspace.getPendingApproval();
           assert.ok(readApproval);
           assert.equal(readApproval.operation, "read");
@@ -743,6 +753,8 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
               ),
           );
         } finally {
+          offNotifications();
+          offPresentation();
           renderWaitCleanup.abort(new Error("native render wait cleanup"));
           releaseSecondRequest.resolve();
           if (!releasedFirstResponse) provider.releaseFirstResponse();
