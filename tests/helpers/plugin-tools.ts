@@ -213,6 +213,7 @@ export async function pluginToolFixture(
         mode,
       ),
     events,
+    childWork: true,
     contributionMode: mode,
     generations,
     contributions: {

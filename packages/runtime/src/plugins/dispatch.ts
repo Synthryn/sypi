@@ -631,13 +631,15 @@ export class PluginCommandDispatcher {
     timer.unref();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) controller.abort();
+    // Discovery withdrawal fences new calls; admitted work drains under its lease and live consent.
     const current = () => {
       if (
         controller.signal.aborted ||
-        !this.discover(owner.profileId).some(
-          (item) =>
-            item.registrationId === record.registrationId && item.revision === record.revision,
-        )
+        (!dispatched &&
+          !this.discover(owner.profileId).some(
+            (item) =>
+              item.registrationId === record.registrationId && item.revision === record.revision,
+          ))
       )
         throw new EffectRefusal("not-authorized");
     };

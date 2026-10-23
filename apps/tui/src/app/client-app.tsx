@@ -4974,11 +4974,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               (entry) => JSON.stringify(entry.approval) === JSON.stringify(next),
             )
           )
-            mcpApprovalQueue.push({ approval: next, target: activeStop });
+            mcpApprovalQueue.push({ approval: next, target: parentStop });
           return;
         }
         mcpApproval = next;
-        mcpApprovalTarget = activeStop;
+        mcpApprovalTarget = parentStop;
         mcpApprovalView.update(next);
         commandApprovalViewSelected = false;
         showApprovalForPending();

@@ -464,7 +464,7 @@ export function createRuntimeClientShell(
                 (total, row) =>
                   total +
                   1 +
-                  (row.state !== "running" ? 1 : 0) +
+                  (row.state === "queued" || row.state === "suspended" ? 1 : 0) +
                   (row.state === "suspended" ? 1 : 0) +
                   (current.queue?.children?.filter(
                     (child) =>
@@ -546,7 +546,7 @@ export function createRuntimeClientShell(
                               text={`  Child ${child.roleLabel} · ${child.lifecycle === "terminal" ? (child.outcome === "interrupted" ? "stopped" : child.outcome) : child.lifecycle}${child.retirement === "unknown" ? " · retirement unknown" : ""} · handoff ${child.handoff ?? "none"}`}
                             />
                           ))}
-                        {row.state !== "running" ? (
+                        {row.state === "queued" || row.state === "suspended" ? (
                           <Button
                             style={queueLine}
                             label={`Remove ${index + 1}`}

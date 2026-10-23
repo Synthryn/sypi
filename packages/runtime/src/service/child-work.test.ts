@@ -16,7 +16,11 @@ import { openPrivateProfileStore } from "../profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 function gate() {
-  return Promise.withResolvers<void>();
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 function reply(block: ControlObject) {
   const events = [
@@ -154,15 +158,17 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
       active++;
       maximum = Math.max(maximum, active);
       if (childRequests >= 2) childrenStarted.resolve();
-      const cancellation = Promise.withResolvers<never>();
-      const abort = () => {
-        aborted++;
-        cancellation.reject(new DOMException("stopped", "AbortError"));
-      };
+      let abort!: () => void;
+      const cancelled = new Promise<never>((_resolve, reject) => {
+        abort = () => {
+          aborted++;
+          reject(new DOMException("stopped", "AbortError"));
+        };
+      });
       init?.signal?.addEventListener("abort", abort, { once: true });
       try {
         if (init?.signal?.aborted) abort();
-        await Promise.race([release.promise, cancellation.promise]);
+        await Promise.race([release.promise, cancelled]);
         const tools = body["tools"] as ControlObject[];
         const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
         if (mode === "depth" && !JSON.stringify(body["messages"]).includes("tool_result")) {
@@ -193,8 +199,8 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
       permissions: () => [],
     },
   };
-  const app = await startPrivateRuntimeApplication(options);
-  const client = await connectPrivateLocalService({
+  let app = await startPrivateRuntimeApplication(options);
+  let client = await connectPrivateLocalService({
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
   });
@@ -247,6 +253,22 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
     get aborted() {
       return aborted;
     },
+    async restart() {
+      detach();
+      await client.close();
+      await app.close();
+      app = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        additionalProviders: [childProvider],
+      });
+      client = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      await rpc("client.runtime.open");
+    },
     async close() {
       release.resolve();
       detach();
@@ -264,7 +286,14 @@ it.each(["parallel", "limits", "depth"] as const)(
     const f = await fixture(mode);
     try {
       const { terminal } = await f.submit();
-      await f.childrenStarted.promise;
+      await Promise.race([
+        f.childrenStarted.promise,
+        terminal.then((value) => {
+          throw new Error(
+            `Parent ended before children: ${JSON.stringify({ value, errors: f.errors, requests: f.requests })}`,
+          );
+        }),
+      ]);
       expect(f.maximum).toBe(2);
       const live = await f.rpc("client.queue.snapshot");
       expect(live["children"]).toEqual(
@@ -330,6 +359,43 @@ it("application parent Stop cascades to both children without replay", async () 
         (child) => child["outcome"] === "interrupted" && child["retirement"] === "quiescent",
       ),
     ).toBe(true);
+    const before = f.childRequests;
+    await f.restart();
+    const recovered = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(recovered).toEqual(children);
+    expect(f.childRequests).toBe(before);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("application child drain finishes admitted children then withdraws new root offers", async () => {
+  const f = await fixture();
+  try {
+    const { terminal } = await f.submit();
+    await Promise.race([
+      f.childrenStarted.promise,
+      terminal.then(() => {
+        throw new Error("parent ended before children");
+      }),
+    ]);
+    f.plugin.setEnabled(false);
+    let settled = false;
+    const drain = f.plugin.dispatcher.settleLoops("tool-instance", false).then(() => {
+      settled = true;
+      return undefined;
+    });
+    await f.rpc("client.queue.snapshot");
+    expect(settled).toBe(false);
+    f.release.resolve();
+    await drain;
+    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    expect(f.aborted).toBe(0);
+    const before = f.childRequests;
+    const next = await f.submit();
+    expect(await next.terminal).toMatchObject({ params: { status: "completed" } });
+    expect(f.childRequests).toBe(before);
+    expect(f.plugin.dispatcher.discover("profile")).toEqual([]);
   } finally {
     await f.close();
   }
