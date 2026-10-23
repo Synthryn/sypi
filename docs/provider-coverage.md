@@ -92,3 +92,12 @@ Jarod's optional live checks, using only separately authorized existing accounts
    Account permissions protect neither against the same OS user nor root.
 6. Record unavailable accounts or unsupported vendor contracts as NOT RUN or
    BLOCKED, never require buying plans or relabel offline fixtures as live proof.
+
+Anthropic first-party identity-header compatibility is not enabled pending an
+explicit owner exception to the repository identity constraint. The current
+bearer/beta/x-app transport is offline-tested, not a claim that live subscription
+inference meets the vendor's complete identity contract.
+Logout also cancels pending logins for that provider, because a pending ChatGPT
+account claim is not known before token exchange. Secret-free binding identities
+are retained after logout so saved profiles remain readable but unavailable;
+logging in again does not revive a revoked credential ID.

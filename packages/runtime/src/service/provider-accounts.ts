@@ -5,6 +5,7 @@ import { ProviderAuth } from "../providers/provider-auth.ts";
 import {
   CredentialStore,
   type CredentialBinding,
+  type CredentialIdentity,
   type CredentialRecord,
 } from "../providers/credentials.ts";
 
@@ -90,11 +91,16 @@ export class ProviderAccounts {
   providers(): PrivateRuntimeProvider[] {
     return this.auth.store.records().map((record) => this.provider(record));
   }
+  references(): { credentialReference: string; modelReference: string }[] {
+    return this.auth.store.identities().map((identity) => ({
+      credentialReference: identity.id,
+      modelReference: accountModelReference(identity),
+    }));
+  }
   provider(record: CredentialRecord): PrivateRuntimeProvider {
     const { binding, id } = record;
     // A nonsecret transport marker lets existing adapters retain their request validation.
     const marker = `sypi-transport-${id}`;
-    const modelReference = `${id}:${createHash("sha256").update(JSON.stringify(binding)).digest("hex").slice(0, 24)}`;
     const args = [
       "--provider-kind",
       binding.kind,
@@ -105,7 +111,7 @@ export class ProviderAccounts {
       "--provider-credential-reference",
       id,
       "--provider-model-reference",
-      modelReference,
+      accountModelReference(record),
       "--provider-label",
       `${binding.provider} · ${record.secret.type === "oauth" ? "subscription" : "API billing"}`,
       "--provider-key-env",
@@ -133,7 +139,7 @@ export class ProviderAccounts {
             headers.set("anthropic-beta", "oauth-2025-04-20,interleaved-thinking-2025-05-14");
             headers.set("x-app", "cli");
           } else {
-            const requested = new URL(String(input));
+            const requested = new URL(input instanceof Request ? input.url : input);
             if (requested.href !== "https://api.openai.com/v1/responses")
               throw new Error(
                 "Subscription model listing is unavailable; select an entitled model explicitly",
@@ -210,4 +216,8 @@ function protectResponse(response: Response, secrets: string[]): Response {
     status: response.status,
     headers,
   });
+}
+
+function accountModelReference(identity: CredentialIdentity): string {
+  return `${identity.id}:${createHash("sha256").update(JSON.stringify(identity.binding)).digest("hex").slice(0, 24)}`;
 }

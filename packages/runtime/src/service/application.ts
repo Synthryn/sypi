@@ -1763,6 +1763,13 @@ export async function startPrivateRuntimeApplication(
     workspaceDirectory,
   });
   const refs = defaultBindings(providers);
+  const retainCredentialReferences = () => {
+    for (const reference of accounts.references()) {
+      refs.credential.add(reference.credentialReference);
+      refs.model.add(reference.modelReference);
+    }
+  };
+  retainCredentialReferences();
   const profileCatalog = openPrivateProfileCatalog({
     profiles: new Map(),
     schemas,
@@ -1773,7 +1780,8 @@ export async function startPrivateRuntimeApplication(
   });
   const updateAccountBindings = () => {
     providers.splice(0, providers.length, ...bootstrapProviders, ...accounts.providers());
-    profileCatalog.setAvailableBindings(defaultBindings(providers));
+    retainCredentialReferences();
+    profileCatalog.setAvailableBindings(refs);
   };
   const generatedConversationProfiles = new Set<string>();
   const savedEpoch = randomUUID();

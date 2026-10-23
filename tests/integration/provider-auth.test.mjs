@@ -329,3 +329,64 @@ test("credential file rejects public permissions and transport refuses split sec
     rmSync(files.root, { recursive: true, force: true });
   }
 });
+
+test("Codex callback validates state and owner cancellation fences token publication", async () => {
+  const files = storage();
+  const reservation = await fixture((_request, response) => response.end());
+  const redirect = `${reservation.origin}/auth/callback`;
+  await reservation.close();
+  let entered;
+  let release;
+  const arrived = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const server = await fixture(async (_request, response) => {
+    entered();
+    await gate;
+    response.end(
+      JSON.stringify({
+        access_token: SENTINEL,
+        refresh_token: "fixture-refresh-private-123",
+        expires_in: 3600,
+        id_token: jwt,
+      }),
+    );
+  });
+  const strategy = {
+    authorize: server.origin,
+    token: server.origin,
+    clientId: "fixture-client",
+    redirect,
+    scopes: "fixture",
+  };
+  const auth = new ProviderAuth(files.store, fetch, Date.now, {
+    anthropic: strategy,
+    "openai-codex": strategy,
+  });
+  try {
+    const login = await auth.begin("owner", "openai-codex", binding("openai-codex"));
+    assert.equal(login.callbackListening, true);
+    const state = new URL(login.url).searchParams.get("state");
+    assert.equal((await fetch(`${redirect}?code=fixture-code&state=wrong`)).status, 400);
+    assert.equal((await fetch(`${redirect}?code=fixture-code&state=${state}`)).status, 200);
+    const finish = auth.finish("owner", login.loginId, "");
+    await arrived;
+    auth.cancelOwner("owner");
+    release();
+    await assert.rejects(finish, /cancelled or expired/);
+    assert.deepEqual(auth.accounts(), []);
+    const next = await auth.begin("owner", "openai-codex", binding("openai-codex"));
+    const nextState = new URL(next.url).searchParams.get("state");
+    assert.equal((await fetch(`${redirect}?code=fixture-code&state=${nextState}`)).status, 200);
+    const saved = await auth.finish("owner", next.loginId, "");
+    assert.equal(saved.binding.accountId, "chatgpt-fixture-account");
+  } finally {
+    release();
+    auth.close();
+    await server.close();
+    rmSync(files.root, { recursive: true, force: true });
+  }
+});

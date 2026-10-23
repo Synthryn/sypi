@@ -134,7 +134,13 @@ export class ProviderAuth {
         server.once("error", () => resolve(false));
         server.listen(Number(redirect.port), "127.0.0.1", () => resolve(true));
       });
-      if (callbackListening) login.server = server;
+      if (callbackListening) {
+        login.server = server;
+        if (login.expiresAt <= this.clock()) {
+          server.close();
+          throw new Error("Login cancelled or expired");
+        }
+      }
     }
     const url = new URL(strategy.authorize);
     url.searchParams.set("client_id", strategy.clientId);
@@ -150,7 +156,6 @@ export class ProviderAuth {
     if (provider === "anthropic") url.searchParams.set("code", "true");
     else {
       url.searchParams.set("id_token_add_organizations", "true");
-      url.searchParams.set("codex_cli_simplified_flow", "true");
       url.searchParams.set("originator", "sypi");
     }
     return { loginId, url: url.href, callbackListening };
@@ -217,6 +222,12 @@ export class ProviderAuth {
     for (const [id, login] of this.logins) this.cancel(login.owner, id);
   }
   logout(id: string): void {
+    const record = this.store.records().find((entry) => entry.id === id);
+    if (record) {
+      // The account claim is unknown until exchange, so fence pending logins for this provider.
+      for (const [loginId, login] of this.logins)
+        if (login.provider === record.binding.provider) this.cancel(login.owner, loginId);
+    }
     this.store.logout(id);
   }
   async credential(id: string, rejectedToken?: string): Promise<CredentialRecord> {

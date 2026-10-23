@@ -217,7 +217,7 @@ export function createOnboarding(options: {
           {step === "model" ? (
             <>
               {paragraph(
-                "Choose a configured provider and model using the model browser. Only explicitly configured account/model bindings are selectable; reported model IDs do not grant access.",
+                "Choose model to open the model browser, then Provider login to add a subscription or API-key account. Explicitly select its account/model binding after login; reported model IDs do not grant access.",
               )}
               {button("Choose model", () => {
                 const invoker = ids.get(`${generation}:Choose model`);
@@ -247,7 +247,7 @@ export function createOnboarding(options: {
           {step === "credentials" ? (
             <>
               {paragraph(
-                "Credentials stay in the runtime, never in a profile export or this UI. The model browser selects credential/key references, not secret values. CLI keys come from the named --provider-key-env environment variable and remain in runtime memory; SyPi does not save the key to disk. Your shell or secret manager controls its storage. Configure an account before launching, then choose its reference in the model browser. No login or account is silently selected.",
+                "Credentials stay in the runtime, never in a profile export. Provider login in the model browser accepts masked API keys or subscription login codes and saves token sets in a private 0600 JSON file in the runtime home (file permissions only, not encryption or a keychain). Profiles hold random credential IDs. CLI --provider-key-env bindings remain memory-only. No account or billing route is silently selected.",
               )}
               {button("Review key reference", () => advance("model"))}
               {button("Continue to common settings", () => advance("settings"))}

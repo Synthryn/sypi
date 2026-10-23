@@ -18,11 +18,18 @@ export interface CredentialBinding {
 export type CredentialSecret =
   | { type: "api-key"; apiKey: string }
   | { type: "oauth"; accessToken: string; refreshToken: string; expiresAt: number };
-export interface CredentialRecord {
+export interface CredentialIdentity {
   id: string;
-  revision: string;
   binding: CredentialBinding;
+}
+export interface CredentialRecord extends CredentialIdentity {
+  revision: string;
   secret: CredentialSecret;
+}
+interface CredentialFile {
+  version: 1;
+  credentials: CredentialRecord[];
+  identities: CredentialIdentity[];
 }
 const MAX_BYTES = 1_048_576;
 function text(value: unknown, max = 16_384): value is string {
@@ -33,10 +40,9 @@ function text(value: unknown, max = 16_384): value is string {
     /^[\x20-\x7e]+$/u.test(value)
   );
 }
-function validate(record: CredentialRecord): void {
+function validateIdentity(record: CredentialIdentity): void {
   if (
     !/^credential-[a-f0-9-]{36}$/u.test(record.id) ||
-    !text(record.revision, 64) ||
     ![
       record.binding.provider,
       record.binding.accountId,
@@ -46,11 +52,15 @@ function validate(record: CredentialRecord): void {
     (record.binding.optionsJson !== undefined && !text(record.binding.optionsJson))
   )
     throw new Error("Invalid credential metadata");
+}
+function validate(record: CredentialRecord): void {
+  validateIdentity(record);
+  if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
   const secret = record.secret;
   const values =
     secret.type === "api-key" ? [secret.apiKey] : [secret.accessToken, secret.refreshToken];
   if (
-    !values.every((value) => text(value)) ||
+    !values.every((value) => text(value) && !value.includes(" ")) ||
     (secret.type !== "api-key" &&
       (secret.type !== "oauth" || !Number.isSafeInteger(secret.expiresAt) || secret.expiresAt <= 0))
   )
@@ -70,15 +80,21 @@ export class CredentialStore {
     this.records();
   }
   records(): CredentialRecord[] {
+    return this.read().credentials;
+  }
+  identities(): CredentialIdentity[] {
+    return this.read().identities;
+  }
+  private read(): CredentialFile {
     try {
-      const value = readPrivateJson(this.path, MAX_BYTES) as
-        | { version: unknown; credentials: CredentialRecord[] }
-        | undefined;
-      if (value === undefined) return [];
+      const value = readPrivateJson(this.path, MAX_BYTES) as CredentialFile | undefined;
+      if (value === undefined) return { version: 1, credentials: [], identities: [] };
       if (
         value.version !== 1 ||
         !Array.isArray(value.credentials) ||
-        value.credentials.length > 256
+        value.credentials.length > 256 ||
+        !Array.isArray(value.identities) ||
+        value.identities.length > 4096
       )
         throw new Error("schema");
       const ids = new Set<string>();
@@ -90,7 +106,8 @@ export class CredentialStore {
         ids.add(record.id);
         accounts.add(account);
       }
-      return value.credentials;
+      for (const identity of value.identities) validateIdentity(identity);
+      return value;
     } catch {
       throw new Error(
         "Cannot read private credential file; check ownership, permissions and format",
@@ -102,9 +119,30 @@ export class CredentialStore {
     if (!record) throw new Error("Credential is logged out or unavailable");
     return record;
   }
+  private publish(credentials: CredentialRecord[], identities: CredentialIdentity[]): void {
+    if (credentials.length > 256 || identities.length > 4096)
+      throw new Error("Credential file capacity exceeded");
+    const metadata = JSON.stringify(identities);
+    for (const record of credentials) {
+      validate(record);
+      const values =
+        record.secret.type === "api-key"
+          ? [record.secret.apiKey]
+          : [record.secret.accessToken, record.secret.refreshToken];
+      if (
+        values.some(
+          (value) =>
+            metadata.includes(value) || metadata.includes(JSON.stringify(value).slice(1, -1)),
+        )
+      )
+        throw new Error("Credential metadata must not contain secret bytes");
+    }
+    writePrivateJsonAtomic(this.path, { version: 1, credentials, identities }, MAX_BYTES);
+  }
   save(binding: CredentialBinding, secret: CredentialSecret): CredentialRecord {
     return withPrivateFileLock(this.path, () => {
-      const records = this.records();
+      const file = this.read();
+      const records = file.credentials;
       const previous = records.find(
         (record) =>
           record.binding.provider === binding.provider &&
@@ -119,29 +157,35 @@ export class CredentialStore {
       validate(record);
       const next = records.filter((entry) => entry.id !== record.id);
       next.push(record);
-      writePrivateJsonAtomic(this.path, { version: 1, credentials: next }, MAX_BYTES);
+      const identity = { id: record.id, binding: record.binding };
+      if (!file.identities.some((entry) => JSON.stringify(entry) === JSON.stringify(identity)))
+        file.identities.push(identity);
+      this.publish(next, file.identities);
       return record;
     });
   }
   rotate(id: string, revision: string, secret: CredentialSecret): CredentialRecord {
     return withPrivateFileLock(this.path, () => {
-      const records = this.records();
+      const file = this.read();
+      const records = file.credentials;
       const previous = records.find((record) => record.id === id && record.revision === revision);
       if (!previous) throw new Error("Credential changed during refresh; login again");
       const record = { ...previous, revision: randomUUID(), secret };
       validate(record);
-      writePrivateJsonAtomic(
-        this.path,
-        { version: 1, credentials: records.map((entry) => (entry.id === id ? record : entry)) },
-        MAX_BYTES,
+      this.publish(
+        records.map((entry) => (entry.id === id ? record : entry)),
+        file.identities,
       );
       return record;
     });
   }
   logout(id: string): void {
     withPrivateFileLock(this.path, () => {
-      const records = this.records().filter((record) => record.id !== id);
-      writePrivateJsonAtomic(this.path, { version: 1, credentials: records }, MAX_BYTES);
+      const file = this.read();
+      this.publish(
+        file.credentials.filter((record) => record.id !== id),
+        file.identities,
+      );
     });
   }
 }

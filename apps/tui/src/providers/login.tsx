@@ -1,12 +1,12 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Input, RichText, Stack } from "@sytui/react";
-import { SecretInput, TextInputController } from "sytui/ui";
+import { Button, Input, RichText, SecretInput, Stack } from "@sytui/react";
+import { TextInputController } from "sytui/ui";
 import type { UIActionContext, UIElement } from "sytui";
 import type {
   ProviderAuthRequest,
   ProviderAuthResult,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
-import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import { renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface ProviderLoginView {
@@ -198,17 +198,15 @@ export function createProviderLogin(options: {
                     disabled={busy}
                     style={row}
                   />
-                  {mode === "api-key"
-                    ? legacyReactSlot(
-                        SecretInput({
-                          label: "API key",
-                          controller: secret,
-                          disabled: busy,
-                          columns,
-                          style: row,
-                        }),
-                      )
-                    : null}
+                  {mode === "api-key" ? (
+                    <SecretInput
+                      label="API key"
+                      controller={secret}
+                      disabled={busy}
+                      columns={columns}
+                      style={row}
+                    />
+                  ) : null}
                   {button(mode === "api-key" ? "Save API key" : "Begin browser login", async () => {
                     if (mode === "api-key") {
                       try {
@@ -239,15 +237,13 @@ export function createProviderLogin(options: {
                     "Select the URL above and use your terminal's Copy command. No browser is opened automatically.",
                   )}
                   <Input label="Login URL (selectable)" controller={url} style={row} />
-                  {legacyReactSlot(
-                    SecretInput({
-                      label: "Paste code#state or callback URL (optional after callback)",
-                      controller: secret,
-                      disabled: busy,
-                      columns,
-                      style: row,
-                    }),
-                  )}
+                  <SecretInput
+                    label="Paste code#state or callback URL (optional after callback)"
+                    controller={secret}
+                    disabled={busy}
+                    columns={columns}
+                    style={row}
+                  />
                   {button("Finish login", async () => {
                     const id = challenge?.loginId;
                     if (!id) return;
