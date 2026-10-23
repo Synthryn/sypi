@@ -3987,8 +3987,16 @@ it("deleting an active profile preserves fallback stopped text after late settle
     );
     expect(deleted["deleted"]).toBe(true);
     const fallbackSnapshot = object(deleted["snapshot"]);
-    expect(object(fallbackSnapshot["profile"])["id"]).toBe(profileB);
-    expect(transcript(fallbackSnapshot)).toContainEqual(
+    expect(fallbackSnapshot["onboarding"]).toBe("profile-deleted");
+    expect(object(fallbackSnapshot["profile"])["id"]).not.toBe(profileA);
+    expect(object(fallbackSnapshot["profile"])["id"]).not.toBe(profileB);
+    expect(fallbackSnapshot["nextDestination"]).toMatchObject({ status: "unavailable" });
+    expect(transcript(fallbackSnapshot)).toEqual([]);
+    const selectedFallback = object(
+      result(await rpc(controlClient, "client.profile.select", { profileId: profileB })),
+    );
+    expect(object(selectedFallback["profile"])["id"]).toBe(profileB);
+    expect(transcript(selectedFallback)).toContainEqual(
       expect.objectContaining({ content: fallbackText }),
     );
     aStream.finish(responsesDone("deleted-response", [textItem("deleted-message", deletedText)]));
@@ -6589,11 +6597,23 @@ it("private profile binding selection preserves admitted requests and saved choi
         label: "Synthetic responses",
         credentialReference: "credential-responses",
         modelReference: "model-responses",
+        contextLimits: {
+          contextWindow: null,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "model limits unavailable",
+        },
       },
       {
         label: "Synthetic messages",
         credentialReference: "credential-messages",
         modelReference: "model-messages",
+        contextLimits: {
+          contextWindow: null,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "model limits unavailable",
+        },
       },
     ]);
     const savedProfile = await peer.loadDraft(profileId);
