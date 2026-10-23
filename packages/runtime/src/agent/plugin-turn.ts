@@ -468,11 +468,28 @@ export async function runPluginTurn(
                           item !== null && typeof item === "object" && !Array.isArray(item)
                             ? item["role"]
                             : undefined;
+                        const toolResult =
+                          item !== null &&
+                          typeof item === "object" &&
+                          !Array.isArray(item) &&
+                          (item["type"] === "function_call_output" ||
+                            [item["content"], item["parts"]].some(
+                              (blocks) =>
+                                Array.isArray(blocks) &&
+                                blocks.some(
+                                  (block) =>
+                                    block !== null &&
+                                    typeof block === "object" &&
+                                    (block["type"] === "tool_result" ||
+                                      "functionResponse" in block ||
+                                      "toolResult" in block),
+                                ),
+                            ));
                         return requestContributor(
-                          role === "user"
-                            ? "user-message"
-                            : role === "tool"
-                              ? "tool-result"
+                          toolResult || role === "tool"
+                            ? "tool-result"
+                            : role === "user"
+                              ? "user-message"
                               : role === "system"
                                 ? "profile-instructions"
                                 : "assistant-message",

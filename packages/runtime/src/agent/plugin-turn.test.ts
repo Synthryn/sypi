@@ -28,6 +28,7 @@ const selector = (contributionId: string) => ({
 it.each([
   { adapter: false, family: "messages", needsInput: false, boundary: "next-request", stop: false },
   { adapter: true, family: "messages", needsInput: false, boundary: "next-request", stop: false },
+  { adapter: true, family: "responses", needsInput: false, boundary: "next-request", stop: false },
   {
     adapter: true,
     family: "chat-completions",
@@ -42,6 +43,7 @@ it.each([
   "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput, boundary=$boundary, stop=$stop)",
   async ({ adapter, family, needsInput, boundary, stop }) => {
     const compact = adapter && family === "messages";
+    const toolHistory = adapter && (family === "responses" || boundary === "next-run");
     const fixture = adapter
       ? await pluginToolFixture("profile", undefined, "runtime", true, family)
       : await managedPluginToolFixture("profile", family);
@@ -167,6 +169,27 @@ it.each([
       .spyOn(fixture.dispatcher, "invokeCustomization")
       .mockImplementation(async (...args) => {
         const result = await invokeCustomization(...args);
+        if (toolHistory && args[4] === "prepare" && result.status === "completed") {
+          const request = args[1] as ControlObject;
+          const tools = request["tools"] as ControlObject[];
+          const target = tools[0]?.["target"];
+          if (!target || !Array.isArray(request["messages"])) throw new Error("missing tool offer");
+          return {
+            ...result,
+            output: {
+              ...(result.output as ControlObject),
+              messages: [
+                ...request["messages"],
+                { kind: "tool-call", callId: "history-call", tool: target, arguments: {} },
+                {
+                  kind: "tool-result",
+                  callId: "history-call",
+                  result: { status: "completed", text: "Stored tool output", artifacts: [] },
+                },
+              ],
+            },
+          };
+        }
         if (family === "chat-completions" && args[4] === "prepare" && result.status === "completed")
           return {
             ...result,
@@ -187,6 +210,40 @@ it.each([
       ).toBe(family === "messages" ? credential : `Bearer ${credential}`);
       if (typeof init?.body !== "string") throw new Error("expected serialized provider body");
       bodies.push(JSON.parse(init.body) as ControlObject);
+      if (family === "responses") {
+        const item = {
+          id: "message",
+          type: "message",
+          status: "completed",
+          role: "assistant",
+          content: [{ type: "output_text", text: "host reply", annotations: [] }],
+        };
+        const events = [
+          {
+            type: "response.output_item.added",
+            response_id: "reply",
+            output_index: 0,
+            item: { ...item, status: "in_progress", content: [] },
+          },
+          { type: "response.output_item.done", response_id: "reply", output_index: 0, item },
+          {
+            type: "response.completed",
+            response_id: "reply",
+            response: {
+              id: "reply",
+              status: "completed",
+              output: [item],
+              usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+            },
+          },
+        ];
+        return new Response(
+          events
+            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       if (family === "chat-completions") {
         return new Response(
           `data: ${JSON.stringify({ object: "chat.completion.chunk", id: "reply", choices: [{ index: 0, delta: { content: "host reply" }, finish_reason: null }] })}\n\n` +
@@ -372,6 +429,12 @@ it.each([
       expect(staleChecks?.staleModelRefused).toBe(needsInput ? undefined : true);
       expect(contextStates[0]).toMatchObject({ state: "ready", model: "synthetic-model" });
       expect(contributors[0]?.contributors.length).toBeGreaterThan(0);
+      expect(JSON.stringify(bodies[0]).includes("Stored tool output")).toBe(toolHistory);
+      expect(
+        contributors[0]?.contributors
+          .filter((entry) => entry.redacted.kind === "tool-result")
+          .map((entry) => ({ sourceId: entry.sourceId, kind: entry.redacted.kind })),
+      ).toEqual(toolHistory ? [{ sourceId: "unknown", kind: "tool-result" }] : []);
       let adapterEvidence: unknown;
       if (family === "chat-completions") {
         const contextContributors = contributors[0]?.contributors.filter(
@@ -390,7 +453,7 @@ it.each([
       };
       expect(adapterEvidence).toEqual(family === "chat-completions" ? expectedAdapter : undefined);
       expect(usage[0]).toMatchObject(
-        family === "messages"
+        family !== "chat-completions"
           ? { provider: family, inputTokens: 1, outputTokens: 2 }
           : { provider: family, promptTokens: 1, completionTokens: 2 },
       );

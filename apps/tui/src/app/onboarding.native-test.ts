@@ -10,6 +10,7 @@ import { connectPrivateLocalService } from "../../../../packages/client/src/loca
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { createOnboarding } from "./onboarding.tsx";
 
 for (const presentation of ["full", "minimal"] as const) {
   void test(
@@ -304,6 +305,162 @@ void test(
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
+    }
+  },
+);
+
+void test(
+  "deleted-profile recovery distinguishes duplicate names and later steps recover uncertain model drafts",
+  { timeout: 40_000 },
+  async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-recovery-"));
+    const stateDirectory = join(root, "state"),
+      workspaceDirectory = join(root, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    try {
+      await runPrivateNativeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider: {
+          kind: "responses",
+          label: "Recovery account",
+          credentialReference: "recovery-account",
+          modelReference: "recovery-model",
+          selection: {
+            accountId: "recovery-account",
+            apiKey: "synthetic-secret",
+            model: "recovery-model",
+          },
+          fetcher: async () => {
+            throw new Error("No model execution during setup");
+          },
+        },
+        runUi: async (_workspace, runtime) => {
+          assert.ok(runtime);
+          const connection = await connectPrivateLocalService({
+            socketPath: runtime.socketPath,
+            credentialPath: runtime.credentialPaths.user,
+          });
+          try {
+            const peer = createRemoteProfilePeer(connection);
+            const initial = await peer.openWorkspace();
+            const first = await peer.createProfile("Duplicate");
+            const second = await peer.createProfile("Duplicate");
+            assert.equal(first.status, "created");
+            assert.equal(second.status, "created");
+            if (first.status !== "created" || second.status !== "created")
+              throw new Error("profiles");
+            let finished = false;
+            let loseResponse = true;
+            for (const profile of [first.profile, second.profile]) {
+              const onboarding = createOnboarding({
+                initial: { ...initial, onboarding: "profile-deleted" },
+                peer: {
+                  ...peer,
+                  selectProviderBinding: async (...args) => {
+                    const result = await peer.selectProviderBinding(...args);
+                    if (loseResponse) throw new Error("Destination response lost");
+                    return result;
+                  },
+                },
+                commandPeer: peer,
+                onFinish: () => {
+                  finished = true;
+                },
+              });
+              const renderer = testRender(
+                { ...onboarding.source, dispose() {} },
+                { viewport: { columns: 120, rows: 40 }, actions: onboarding.actions },
+              );
+              const text = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+              const wait = (ready: () => boolean, label: string) =>
+                waitForNativeWorkspace(onboarding, renderer, ready, label);
+              const click = async (name: string) => {
+                await wait(() => {
+                  const node = renderer.screen.getByRole("button", { name }).node;
+                  return !!node && !node.state.disabled;
+                }, name);
+                assert.ok(
+                  (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name })))
+                    .ok,
+                );
+                await renderer.user.idle();
+              };
+              try {
+                await renderer.user.idle();
+                assert.ok(
+                  renderer.screen.getByRole("button", {
+                    name: `Use Duplicate (${first.profile.id})`,
+                  }).node,
+                );
+                assert.ok(
+                  renderer.screen.getByRole("button", {
+                    name: `Use Duplicate (${second.profile.id})`,
+                  }).node,
+                );
+                assert.notEqual(
+                  renderer.screen.getByRole("button", {
+                    name: `Use Duplicate (${first.profile.id})`,
+                  }).node?.id,
+                  renderer.screen.getByRole("button", {
+                    name: `Use Duplicate (${second.profile.id})`,
+                  }).node?.id,
+                );
+                await click(`Use Duplicate (${profile.id})`);
+                await wait(
+                  () => text().includes("Choose a configured provider"),
+                  "selected profile",
+                );
+                assert.equal((await peer.openWorkspace()).runtime.profile.id, profile.id);
+                if (profile.id === first.profile.id) continue;
+                await click("Choose model");
+                await wait(() => text().includes("Recovery account"), "model bindings");
+                await click("Next destination");
+                await click("Use destination in draft");
+                await wait(() => text().includes("outcome unknown"), "lost response");
+                await click("Close");
+                await click("Continue to credentials");
+                await click("Continue to common settings");
+                assert.ok(
+                  renderer.screen.getByRole("button", { name: "Review model selection" }).node,
+                );
+                await click("Continue to starter grants");
+                await click("Finish setup");
+                await wait(() => text().includes("still pending or unconfirmed"), "finish guard");
+                assert.equal(finished, false);
+                await click("Jump right in");
+                assert.equal(finished, false);
+                await click("Review model selection");
+                await click("Choose model");
+                await wait(
+                  () => !!renderer.screen.getByRole("button", { name: "Read back draft" }).node,
+                  "recovery reachable",
+                );
+                loseResponse = false;
+                await click("Read back draft");
+                await wait(() => text().includes("read back"), "draft recovered");
+                await click("Close");
+                await click("Jump right in");
+                await wait(() => finished, "confirmed completion");
+                assert.equal(
+                  (await peer.loadDraft(profile.id)).sections.authReferences.values[
+                    "credentialReference"
+                  ],
+                  "recovery-account",
+                );
+              } finally {
+                assert.ok(renderer.dispose().ok);
+                onboarding.dispose();
+              }
+            }
+          } finally {
+            await connection.close();
+          }
+        },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   },
 );

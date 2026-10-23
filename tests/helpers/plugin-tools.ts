@@ -49,7 +49,7 @@ export async function pluginToolFixture(
   effects?: PluginEffectLedger,
   runtimeId = "runtime",
   customization = false,
-  family: "messages" | "chat-completions" = "messages",
+  family: "messages" | "chat-completions" | "responses" = "messages",
   permissionMode: "declared" | "inherit-profile" = "inherit-profile",
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));

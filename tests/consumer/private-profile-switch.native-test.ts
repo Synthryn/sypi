@@ -1,4 +1,3 @@
-import { enterNativeWorkspace } from "../helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +17,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
+import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 type ActionMap = Record<string, () => void | Promise<void>>;
 

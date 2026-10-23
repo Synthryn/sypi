@@ -146,8 +146,8 @@ export function createOnboarding(options: {
       const paragraph = (text: string) => (
         <RichText columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
       );
-      const button = (label: string, action: () => void | Promise<void>) => {
-        const key = `${generation}:${label}`;
+      const button = (label: string, action: () => void | Promise<void>, identity = label) => {
+        const key = `${generation}:${identity}`;
         let id = ids.get(key);
         if (!id) {
           id = allocateNodeId();
@@ -180,6 +180,7 @@ export function createOnboarding(options: {
           </Button>
         );
       };
+      const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
       return renderReactLayout(
         <Stack direction="column" gap={0} className="col w-full h-full">
           {paragraph("Welcome to SyPi · Short setup · Every step is optional")}
@@ -191,17 +192,18 @@ export function createOnboarding(options: {
                   : "Choose your first profile. Starters do not grant permissions without your confirmation.",
               )}
               {options.initial.onboarding === "profile-deleted"
-                ? peer
-                    .listProfiles()
-                    .filter((profile) => profile.id !== profileId)
-                    .map((profile) =>
-                      button(`Use ${profile.label}`, async () => {
+                ? profiles.map((profile) =>
+                    button(
+                      `Use ${profile.label}${profiles.some((other) => other.id !== profile.id && other.label === profile.label) ? ` (${profile.id})` : ""}`,
+                      async () => {
                         profileId = profile.id;
                         await peer.selectProfile(profileId);
                         await peer.loadDraft(profileId);
                         advance("model");
-                      }),
-                    )
+                      },
+                      `profile:${profile.id}`,
+                    ),
+                  )
                 : null}
               {(["General", "Review", "Planning"] as const).map((starter) =>
                 button(starter, () => choose(starter)),
@@ -307,6 +309,9 @@ export function createOnboarding(options: {
               {button("Finish setup", finish)}
             </>
           ) : null}
+          {step !== "profile" && step !== "model"
+            ? button("Review model selection", () => advance("model"))
+            : null}
           {button("Skip this step", async () => {
             if (step === "profile") advance("model");
             else if (step === "model") advance("credentials");

@@ -169,6 +169,9 @@ the last selected valid profile separately for each workspace. If it was deleted
 setup visibly offers profile selection with an unbound fallback instead of
 borrowing another profile's credentials. A corrupt/unreadable last profile is an
 error to repair, not an intentional deletion.
+Duplicate profile names include their durable IDs in recovery choices. If a model
+update is unconfirmed, **Review model selection** remains available on later
+steps; open **Choose model** and **Read back draft** before finishing.
 
 On startup, the private runtime checks at most the 64 newest journal
 submissions for each existing profile and surfaces entries without a saved
