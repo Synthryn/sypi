@@ -1296,7 +1296,10 @@ The dialog names the method/model, retained records and referenced originals;
 references do not pin original bytes or prevent their normal expiry. Context
 settings edit the current draft; use Save ALL profile changes to publish. Follow,
 Freeze, Detach and Inherit retain the ordinary profile inheritance semantics.
-Appearance's Context usage control hides or shows the usage indicator.
+Appearance's Context usage control hides or shows the usage indicator, including
+on cold startup. Short terminals scroll the Context fields with the mouse wheel
+or focused Up/Down keys; Save remains explicit. After saving, choose Open profile
+editor before making further edits.
 A next-run checkpoint is prepared at most once in its creating run, including
 tool follow-ups; that run keeps its original projection until the next run.
 Compaction refusals and failed preparation close submissions only when all effects

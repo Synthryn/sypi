@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
 import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { assessContextCapacity } from "../../../../packages/runtime/src/context/capacity.ts";
@@ -16,6 +17,7 @@ await prepareMinimalPresentation();
 function fixture(
   mode: "full" | "minimal",
   trigger: "warning" | "estimated-overflow" | "known-overflow" = "warning",
+  options: { hidden?: boolean; cold?: boolean; lostResponse?: boolean } = {},
 ) {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
   const frame = new TextEncoder().encode(
@@ -80,7 +82,12 @@ function fixture(
         "work",
         {
           status: "available",
-          definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+          definition: {
+            id: "work",
+            displayName: "Work",
+            revision: "1",
+            sections: { appearance: { local: { contextUsage: options.hidden ? "hide" : "show" } } },
+          },
         },
       ],
     ]),
@@ -106,6 +113,9 @@ function fixture(
   });
   const choices: string[] = [];
   const peer = createProfileEditorPeer(catalog, "context-ui");
+  let loaded = !options.cold;
+  const delayed: UIActionContext[] = [];
+  let holdOnce = false;
   const workspace = createClientWorkspace({
     initialSnapshot: {
       connection: "connected",
@@ -117,10 +127,19 @@ function fixture(
     presentationMode: mode,
     profilePeer: {
       ...peer,
+      resolveDraft: (id) => {
+        if (!loaded) throw new Error("profile not read");
+        return peer.resolveDraft(id);
+      },
+      openDraft: (id) => {
+        peer.openDraft(id);
+        loaded = true;
+      },
       getContextState: async () => state,
       decideContextConsent: async (_target, choice) => {
         choices.push(choice);
         state = { ...state, state: "declined", offer: null };
+        if (options.lostResponse) throw new Error("response lost after admission");
       },
     },
     requestResync: (reason) => {
@@ -128,9 +147,18 @@ function fixture(
     },
     sendFrame: async () => undefined,
   });
+  const actions = new Proxy(workspace.actions, {
+    get(target, key) {
+      if (key !== "context.once") return Reflect.get(target, key);
+      return async (input?: UIActionContext) => {
+        if (holdOnce && input) delayed.push(input);
+        else await target["context.once"]?.(input);
+      };
+    },
+  });
   const renderer = testRender(workspace.source, {
     viewport: { columns: 40, rows: 24 },
-    actions: workspace.actions,
+    actions,
   });
   async function idle() {
     await eventHandoff();
@@ -138,11 +166,68 @@ function fixture(
     assert.equal(receipt.ok, true, JSON.stringify(receipt));
   }
   async function click(name: string) {
+    let target = renderer.screen.getByRole("button", { name });
+    if (name === "Context inherit") {
+      const region = renderer.screen.getByRole("region", { name: "Context settings viewport" });
+      assert.ok(region.node?.bounds);
+      const bounds = region.node.bounds;
+      const visible = () =>
+        target.node?.bounds &&
+        target.node.bounds.row >= bounds.row &&
+        target.node.bounds.row + target.node.bounds.height <= bounds.row + bounds.height;
+      for (let step = 0; step < 24 && !visible(); step++) {
+        assert.ok(
+          (
+            await renderer.user.pointer({
+              column: region.node.bounds.column,
+              row: region.node.bounds.row,
+              action: "wheel",
+              delta: 1,
+            })
+          ).ok,
+        );
+        await idle();
+        target = renderer.screen.getByRole("button", { name });
+      }
+      assert.ok(visible(), renderer.screen.captureText());
+    }
     const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
     assert.equal(receipt.ok, true, receipt.ok ? "" : JSON.stringify(receipt));
+    if (name === "Context inherit" && receipt.ok)
+      assert.equal(
+        receipt.value.command?.commandId,
+        "profile.settings.context.inherit",
+        `${JSON.stringify(target.node?.bounds)}\n${renderer.screen.captureText()}`,
+      );
     await idle();
   }
-  return { workspace, renderer, choices, idle, click };
+  function update(next: ContextReadback) {
+    state = next;
+    workspace.receiveNotification(
+      new TextEncoder().encode(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "runtime.context.changed",
+          params: {},
+        }) + "\n",
+      ),
+    );
+  }
+  return {
+    workspace,
+    renderer,
+    choices,
+    idle,
+    click,
+    catalog,
+    peer,
+    delayed,
+    holdOnce: () => {
+      holdOnce = true;
+    },
+    update,
+    state: () => state,
+  };
 }
 
 for (const mode of ["full", "minimal"] as const) {
@@ -182,6 +267,108 @@ for (const mode of ["full", "minimal"] as const) {
       assert.equal(f.renderer.screen.queryByRole("button", { name: "Send unchanged" }), null);
       assert.match(f.renderer.screen.captureText(), /known|Blocked/u);
       await f.click("Decline");
+    } finally {
+      f.renderer.dispose();
+      f.workspace.source.dispose();
+    }
+  });
+  void test(`Context ${mode} usage follows growing context and cold hidden preference`, async () => {
+    const f = fixture(mode, "warning", { cold: true });
+    try {
+      await f.idle();
+      await f.click("Decline");
+      assert.match(f.renderer.screen.captureText(), /90\/100/u);
+      const before = f.state();
+      const capacity = { ...before.capacity, input: { ...before.capacity.input, tokens: 95 } };
+      f.update({ ...before, capacity });
+      await f.idle();
+      assert.match(f.renderer.screen.captureText(), /95\/100/u);
+    } finally {
+      f.renderer.dispose();
+      f.workspace.source.dispose();
+    }
+    const hidden = fixture(mode, "warning", { cold: true, hidden: true });
+    try {
+      await hidden.idle();
+      await hidden.click("Decline");
+      assert.doesNotMatch(hidden.renderer.screen.captureText(), /90\/100|Context unknown/u);
+    } finally {
+      hidden.renderer.dispose();
+      hidden.workspace.source.dispose();
+    }
+  });
+  void test(`Context ${mode} stale consent control cannot decide a replacement plan`, async () => {
+    const f = fixture(mode);
+    try {
+      await f.idle();
+      f.holdOnce();
+      await f.click("Once");
+      assert.equal(f.delayed.length, 1);
+      const state = f.state();
+      assert.ok(state.offer);
+      f.update({
+        ...state,
+        offer: { ...state.offer, plan: { ...state.offer.plan, id: "replacement" } },
+      });
+      await f.idle();
+      await f.workspace.actions["context.once"]?.(f.delayed[0]);
+      assert.deepEqual(f.choices, []);
+      await f.click("Decline");
+      assert.deepEqual(f.choices, ["decline"]);
+    } finally {
+      f.renderer.dispose();
+      f.workspace.source.dispose();
+    }
+  });
+  void test(`Context ${mode} lost response reconciles without replaying consent`, async () => {
+    const f = fixture(mode, "warning", { lostResponse: true });
+    try {
+      await f.idle();
+      await f.click("Once");
+      assert.deepEqual(f.choices, ["once"]);
+      assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Context compaction" }), null);
+      assert.match(f.renderer.screen.captureText(), /declined/u);
+      await f.workspace.actions["context.once"]?.(f.delayed[0]);
+      assert.deepEqual(f.choices, ["once"]);
+    } finally {
+      f.renderer.dispose();
+      f.workspace.source.dispose();
+    }
+  });
+  void test(`Context ${mode} profile edits save and inherit at 40x24`, async () => {
+    const f = fixture(mode);
+    try {
+      await f.idle();
+      await f.click("Settings");
+      const input = f.renderer.screen.getByRole("textbox", {
+        name: "Context warning threshold percent",
+      });
+      assert.ok((await f.renderer.user.clickTarget(input)).ok);
+      assert.ok((await f.renderer.user.fill("75")).ok);
+      await f.idle();
+      await f.click("Apply warning threshold");
+      assert.equal(f.peer.resolveDraft("work").sections.context.values["warningThreshold"], 75);
+      assert.notEqual(
+        f.catalog.resolve("saved-observer", "work").sections.context.values["warningThreshold"],
+        75,
+      );
+      await f.click("Save ALL profile changes");
+      assert.equal(
+        f.catalog.resolve("saved-observer", "work").sections.context.values["warningThreshold"],
+        75,
+      );
+      await f.click("Open profile editor");
+      await f.click("Context inherit");
+      assert.equal(
+        f.peer.resolveDraft("work").sections.context.values["warningThreshold"],
+        90,
+        `${f.renderer.screen.captureText()}\n${JSON.stringify(f.catalog.getDraft("context-ui", "work"))}`,
+      );
+      await f.click("Save ALL profile changes");
+      assert.equal(
+        f.catalog.resolve("saved-observer", "work").sections.context.values["warningThreshold"],
+        90,
+      );
     } finally {
       f.renderer.dispose();
       f.workspace.source.dispose();

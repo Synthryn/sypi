@@ -600,6 +600,14 @@ export function createProfileEditor(
     keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }],
     pointerRoutes: [{ gesture: "scroll", button: null }],
   });
+  const contextScrollBinding = createActionBinding({
+    commandId: "profile.settings.context.scroll",
+    title: "Scroll Context settings",
+    keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }],
+    pointerRoutes: [{ gesture: "scroll", button: null }],
+  });
+  let contextScrollRow = 0;
+  let contextScrollDelta = 0;
   let instructionPreviewOpen = false;
   let instructionPreviewGeneration = 0;
   let instructionPreviewText: string | undefined;
@@ -1004,6 +1012,21 @@ export function createProfileEditor(
           ),
         );
       }
+      const contextPlacement = context
+        ?.measuredScrollFor?.(profileActionId("profile.settings.context.scroll"))
+        ?.commit.geometry?.placements.find(
+          (candidate) => candidate.node === profileActionId("profile.settings.context.scroll"),
+        );
+      if (contextPlacement) {
+        contextScrollRow = Math.max(
+          0,
+          Math.min(
+            Math.max(0, contextPlacement.scrollExtent.height - contextPlacement.contentRect.height),
+            contextScrollRow + contextScrollDelta,
+          ),
+        );
+      }
+      contextScrollDelta = 0;
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
@@ -1421,9 +1444,11 @@ export function createProfileEditor(
               ? "Auth"
               : compactSection === "pluginConfiguration"
                 ? "Plugins"
-                : compactSection === "skills"
-                  ? "Skills"
-                  : "Instructions";
+                : compactSection === "context"
+                  ? "Context"
+                  : compactSection === "skills"
+                    ? "Skills"
+                    : "Instructions";
       const compactSectionButtonText = !compact
         ? "Settings"
         : compactSection === "appearance"
@@ -2241,65 +2266,74 @@ export function createProfileEditor(
               {...compactButtonProps("Context")}
             />
             {compactSection === "context" ? (
-              <Stack direction="column" gap={0}>
-                <Text text="Context · changes are drafts until Save ALL profile changes" />
-                <Text
-                  text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
-                />
-                <Input
-                  label="Context warning threshold percent"
-                  controller={contextThreshold}
-                  {...compactInputProps}
-                />
-                <Button
-                  label="Apply warning threshold"
-                  commandId="profile.settings.context.threshold"
-                  id={profileActionId("profile.settings.context.threshold")}
-                  disabled={!canEdit || saving}
-                  {...compactButtonProps("Apply threshold")}
-                />
-                {(["compaction", "boundary", "method"] as const).map((field) => (
-                  <Button
-                    key={field}
-                    label={`Context ${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
-                    commandId={`profile.settings.context.${field}`}
-                    id={profileActionId(`profile.settings.context.${field}`)}
-                    disabled={!canEdit || saving}
-                    {...compactButtonProps(
-                      `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
-                    )}
+              <ScrollArea
+                id={profileActionId("profile.settings.context.scroll")}
+                label="Context settings viewport"
+                offsetRow={contextScrollRow}
+                scrollCommandId="profile.settings.context.scroll"
+                bindings={[contextScrollBinding]}
+                style={{ layout: { height: { kind: "cells", value: Math.max(5, rows - 16) } } }}
+              >
+                <Stack direction="column" gap={0}>
+                  <Text text="Context · changes are drafts until Save ALL profile changes" />
+                  <Text
+                    text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
                   />
-                ))}
-                <Input
-                  label="Custom summary prompt"
-                  controller={contextPrompt}
-                  {...compactInputProps}
-                />
-                <Button
-                  label="Apply summary prompt"
-                  commandId="profile.settings.context.prompt"
-                  id={profileActionId("profile.settings.context.prompt")}
-                  disabled={!canEdit || saving}
-                  {...compactButtonProps("Apply prompt")}
-                />
-                <Input
-                  label="Context follow source ID"
-                  controller={contextSource}
-                  {...compactInputProps}
-                />
-                <Stack direction="row" gap={1}>
-                  {(["follow", "freeze", "detach", "inherit"] as const).map((action) => (
+                  <Input
+                    label="Context warning threshold percent"
+                    controller={contextThreshold}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    label="Apply warning threshold"
+                    commandId="profile.settings.context.threshold"
+                    id={profileActionId("profile.settings.context.threshold")}
+                    disabled={!canEdit || saving}
+                    {...compactButtonProps("Apply threshold")}
+                  />
+                  {(["compaction", "boundary", "method"] as const).map((field) => (
                     <Button
-                      key={action}
-                      label={`Context ${action}`}
-                      commandId={`profile.settings.context.${action}`}
-                      id={profileActionId(`profile.settings.context.${action}`)}
+                      key={field}
+                      label={`Context ${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
+                      commandId={`profile.settings.context.${field}`}
+                      id={profileActionId(`profile.settings.context.${field}`)}
                       disabled={!canEdit || saving}
-                      {...compactButtonProps(action)}
+                      {...compactButtonProps(
+                        `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
+                      )}
                     />
                   ))}
+                  <Input
+                    label="Custom summary prompt"
+                    controller={contextPrompt}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    label="Apply summary prompt"
+                    commandId="profile.settings.context.prompt"
+                    id={profileActionId("profile.settings.context.prompt")}
+                    disabled={!canEdit || saving}
+                    {...compactButtonProps("Apply prompt")}
+                  />
+                  <Input
+                    label="Context follow source ID"
+                    controller={contextSource}
+                    {...compactInputProps}
+                  />
+                  <Stack direction="row" gap={1}>
+                    {(["follow", "freeze", "detach", "inherit"] as const).map((action) => (
+                      <Button
+                        key={action}
+                        label={`Context ${action}`}
+                        commandId={`profile.settings.context.${action}`}
+                        id={profileActionId(`profile.settings.context.${action}`)}
+                        disabled={!canEdit || saving}
+                        {...compactButtonProps(action)}
+                      />
+                    ))}
+                  </Stack>
                 </Stack>
-              </Stack>
+              </ScrollArea>
             ) : null}
             {compact && compactSection === "appearance" && hasAppearanceSettings ? (
               <Button
@@ -4789,6 +4823,24 @@ export function createProfileEditor(
     "profile.instructions.preview.close": () => previewActions.closeInstructionPreview(),
     "profile.instructions.preview.scroll": (input) =>
       previewActions.scrollInstructionPreview(input),
+    "profile.settings.context.scroll": (input) => {
+      if (
+        !input ||
+        compactSection !== "context" ||
+        input.nodeId !== profileActionId("profile.settings.context.scroll") ||
+        !["keyboard", "pointer"].includes(input.inputRoute)
+      )
+        return;
+      contextScrollDelta =
+        input.inputRoute === "keyboard"
+          ? input.key === "up"
+            ? -1
+            : input.key === "down"
+              ? 1
+              : 0
+          : (input.pointer?.wheel?.deltaRow ?? input.pointer?.dy ?? 0);
+      refresh();
+    },
     "profile.settings.context.open": () => {
       if (editorMutationBlocked()) return;
       compactSection = "context";

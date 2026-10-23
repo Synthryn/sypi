@@ -10,7 +10,7 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 
 export function contextUsage(state: ContextReadback): string {
   const c = state.capacity;
-  return `Context ${c.input.status}: ${c.input.tokens ?? "unknown"}/${c.inputAllowance ?? "unknown"} tokens · ${c.ratio === null ? "unknown" : `${Math.round(c.ratio * 100)}%`} · ${state.state}`;
+  return `Context ${state.state} · ${c.input.status}: ${c.input.tokens ?? "unknown"}/${c.inputAllowance ?? "unknown"} tokens · ${c.ratio === null ? "unknown" : `${Math.round(c.ratio * 100)}%`}`;
 }
 
 export function createContextView(options: {
@@ -81,6 +81,7 @@ export function createContextView(options: {
           style={compact}
         />
       );
+      // SYTUI-3131: retain native Dialog until framework Dialog preserves invokerId.
       return (
         <Dialog label="Context compaction" title="Context compaction" columns={columns}>
           <Stack

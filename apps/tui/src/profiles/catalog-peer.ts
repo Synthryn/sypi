@@ -8,6 +8,7 @@ import {
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { exportCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import type { ProfileEditorPeer } from "./editor.tsx";
 
 /** Binds editor operations to one client while leaving draft policy in the catalog. */
@@ -152,6 +153,29 @@ export function createProfileEditorPeer(
           local: { ...draft.sections.appearance?.local, theme },
         },
       });
+    },
+    async setContextSettings(profileId, patch) {
+      const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
+      const local = { ...draft.sections.context?.local, ...patch.updates };
+      for (const field of patch.clear ?? []) Reflect.deleteProperty(local, field);
+      contextSettings(local);
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        context: { ...draft.sections.context, local },
+      });
+      return catalog.resolve(clientId, profileId);
+    },
+    async setContextSource(profileId, action, sourceProfileId) {
+      catalog.openDraft(clientId, profileId);
+      const result =
+        action === "follow"
+          ? catalog.setContextFollowSource(clientId, profileId, sourceProfileId ?? "")
+          : action === "freeze"
+            ? catalog.freezeFollowedContext(clientId, profileId)
+            : catalog.detachContextSource(clientId, profileId);
+      if (!["updated", "frozen", "detached"].includes(result.status))
+        throw new Error(`Context source ${result.status}`);
+      return catalog.resolve(clientId, profileId);
     },
     getAuthReferencesSourceKind: (profileId) =>
       catalog.getAuthReferencesSourceKind(clientId, profileId),

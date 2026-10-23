@@ -985,6 +985,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   let editorClosed = true;
   let unsubscribeEditor: (() => void) | undefined;
+  let contextAppearanceRead = "";
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
   const contextView = createContextView({
     peer: options.profilePeer,
@@ -999,9 +1000,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           }
         : undefined,
     settings: async () => {
-      const owner = profileOwnerScope();
+      const owner = workspaceMainActionScope();
       await showProfiles();
-      if (!disposed && owner === profileOwnerScope() && editorLive) editor.showContext();
+      if (!disposed && owner === workspaceMainActionScope() && view === "profiles" && editorLive)
+        editor.showContext();
     },
   });
   const unsubscribeContext = contextView.source.subscribe(invalidate);
@@ -3574,7 +3576,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             "contextUsage"
           ] !== "hide";
       } catch {
-        // Profiles not yet read use the default visible usage indicator.
+        const profileId = runtimeSnapshot.profile.id;
+        showContextUsage = false;
+        if (contextAppearanceRead !== profileId) {
+          contextAppearanceRead = profileId;
+          void Promise.resolve()
+            .then(() => options.profilePeer.openDraft(profileId))
+            .then(() => {
+              if (!disposed && runtimeSnapshot.profile.id === profileId) invalidate();
+              return undefined;
+            })
+            .catch(() => {
+              // Keep an unread preference hidden rather than contradicting a saved choice.
+            });
+        }
       }
       // Controls flow left to right and wrap by their label widths.
       const toolbarLayout = (
