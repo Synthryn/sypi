@@ -325,6 +325,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
       const replacementIdentities: boolean[] = [];
       const intentBarrierReceipts: boolean[] = [];
       const contextBarrierRounds: number[] = [];
+      const finalizedContextBarrierRounds: number[] = [];
       sentParameters = [];
       const binding: SelectedMcpTool = {
         alias:
@@ -394,7 +395,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
                     if (args[0].requestId.startsWith("context-plan:")) {
                       contextBarrierRounds.push(requests);
                       if (requests === 1) discoveryAuthority = false;
-                    }
+                    } else finalizedContextBarrierRounds.push(requests);
                     return cut;
                   },
                 },
@@ -521,6 +522,9 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
       expect(intentBarrierReceipts).toEqual(mode === "disabled-during-intent" ? [true] : []);
       expect(intentBarrierOutcomes).toEqual(mode === "disabled-during-intent" ? ["cancelled"] : []);
       expect(contextBarrierRounds).toEqual(mode === "disabled-between-rounds" ? [0, 1] : []);
+      expect(finalizedContextBarrierRounds).toEqual(
+        mode === "disabled-between-rounds" ? [0, 1] : [],
+      );
       expect(declarations).toEqual(
         Array.from(
           { length: expectedRequests },
