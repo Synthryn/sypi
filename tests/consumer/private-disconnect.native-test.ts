@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "@sytui/core";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -323,6 +324,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
     let unsubscribeFrames: (() => void) | undefined;
     let workspace: PrivateNativeWorkspace | undefined;
     let renderer: ReturnType<typeof testRender> | undefined;
+    const consentContexts: UIActionContext[] = [];
     let armRequest: Promise<Uint8Array> | undefined;
     let dropRequest: Promise<Uint8Array> | undefined;
     let workspaceSubmit: Promise<void> | undefined;
@@ -383,6 +385,36 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
             )
               throw new Error("pending approval notification was not delivered");
             return encodeRpcResponse(call.id, { result: { status: "admitted" } });
+          }
+          if (call.method === "client.approval.offers.get") {
+            if (connectionId !== workspaceConnectionId)
+              throw new Error("consent offers did not use the workspace-owned connection");
+            workspaceMethods.push(call.method);
+            return encodeRpcResponse(call.id, {
+              result: {
+                approvalId: controlApproval.approvalId,
+                profileId: controlExecution.profileId,
+                workspaceId: controlWorkspaceDirectory,
+                incarnation: "disconnect-controls",
+                epoch: 0,
+                revision: "offers-1",
+                defaultOfferId: "edit",
+                persistentUnavailableReason: null,
+                offers: [
+                  {
+                    id: "edit",
+                    selector: {
+                      family: "file",
+                      operations: ["edit"],
+                      resource: { kind: "exact", path: controlApproval.path },
+                    },
+                    scope: { kind: "workspace", workspaceId: controlWorkspaceDirectory },
+                    highRisk: false,
+                    risk: "Edits replace workspace file contents.",
+                  },
+                ],
+              },
+            });
           }
           if (call.method === "test.arm-workspace-drop") {
             if (connectionId !== workspaceConnectionId)
@@ -505,7 +537,12 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       });
       renderer = testRender(workspace.source, {
         viewport: { columns: 100, rows: 42 },
-        actions: workspace.actions,
+        actions: {
+          ...workspace.actions,
+          "consent.activate": (context: UIActionContext) => {
+            consentContexts.push(context);
+          },
+        },
       });
       assert.equal(renderer.native.acknowledgement.accepted, true);
       assert.equal(workspace.session.snapshot?.connection, "connected");
@@ -540,13 +577,19 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
           (entry) => entry.content === completedText && entry.status === "completed",
         ),
       );
+      await waitForWorkspace(
+        workspace,
+        renderer,
+        () => renderer?.screen.captureText().includes("Allow Once") ?? false,
+        "runtime consent offers",
+      );
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
-          .disabled,
+        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
+          ?.state.disabled,
         false,
       );
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
+        renderer.screen.getByRole("button", { name: "Deny" }).node?.state.disabled,
         false,
       );
       assert.equal(
@@ -567,14 +610,21 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       const approvalTab = renderer.screen.getByRole("button", { name: "Approvals" });
       assert.equal((await renderer.user.clickTarget(approvalTab)).ok, true);
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
-          .disabled,
+        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
+          ?.state.disabled,
         false,
       );
       assert.equal(
         renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
         false,
       );
+      for (const name of ["Allow Once — this operation only", "Deny"]) {
+        assert.equal(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+          true,
+        );
+      }
+      assert.equal(consentContexts.length, 2);
 
       armRequest = observedConnection.sendFrame(
         encodeRpcRequest("test.arm-workspace-drop", "arm-workspace", {}),
@@ -604,12 +654,12 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       assert.doesNotMatch(renderer.screen.captureText(), /Runtime accepted this approval/u);
       assert.doesNotMatch(renderer.screen.captureText(), /Stop pending/u);
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
-          .disabled,
+        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
+          ?.state.disabled,
         true,
       );
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
+        renderer.screen.getByRole("button", { name: "Deny" }).node?.state.disabled,
         true,
       );
       assert.equal(
@@ -618,6 +668,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
       );
 
       const methodsBeforeStaleActions = [...workspaceMethods];
+      for (const context of consentContexts) await workspace.actions["consent.activate"]?.(context);
       await Promise.resolve(workspace.actions["approval.approve"]?.());
       await Promise.resolve(workspace.actions["approval.deny"]?.());
       await Promise.resolve(workspace.actions["workspace.stop"]?.());
