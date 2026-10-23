@@ -37,7 +37,7 @@ it("offline format fixtures preview independent instructions skills and disabled
     expect(preview.secretReferences).toEqual([
       "mcpServers.local.env.API_KEY: referenced only, never imported",
       "mcpServers.remote.headers.Authorization: referenced only, never imported",
-      "mcpServers.unsafe.url: credential-bearing URL omitted",
+      "mcpServers.unsafe: secret-like transport omitted; configure it separately",
     ]);
     expect(JSON.stringify(preview)).not.toContain("synthetic-private");
     expect(await readFile(file, "utf8")).toBe(fixture);
@@ -63,6 +63,57 @@ it("offline format fixtures preview independent instructions skills and disabled
     expect(secret.document.instructions.text).toBe("");
     expect(secret.secretReferences).toHaveLength(1);
     expect(JSON.stringify(secret)).not.toContain("synthetic-private-value");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("omits credential assignments and provider keys from instruction and skill previews", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-private-import-"));
+  try {
+    const text = join(root, "instructions.md");
+    const skills = join(root, "skills");
+    await mkdir(join(skills, "review"), { recursive: true });
+    for (const secret of [
+      "refresh_token=opaque123",
+      'token: "opaque123"',
+      "CLIENT_SECRET='opaque123'",
+      "password = opaque123",
+      "ghp_abcdefghijklmnopqrstuv",
+      "sk-abcdefghijklmnopqrstuv",
+      "AIzaabcdefghijklmnopqrstuv",
+    ]) {
+      await writeFile(text, secret);
+      await writeFile(
+        join(skills, "review", "SKILL.md"),
+        `---\nname: review\ndescription: Review changes\n---\n${secret}`,
+      );
+      for (const source of [text, skills]) {
+        const preview = await previewExternalImport(source);
+        expect(preview.document.instructions.text).toBe("");
+        expect(JSON.stringify(preview)).not.toContain(secret);
+        expect(preview.secretReferences.length).toBeGreaterThan(0);
+      }
+    }
+    await writeFile(text, "Explain token limits and refresh the documentation.");
+    expect((await previewExternalImport(text)).document.instructions.text).toBe(
+      "Explain token limits and refresh the documentation.",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("distinguishes oversized and unreadable sources from malformed JSON", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-import-errors-"));
+  try {
+    const file = join(root, "servers.json");
+    await writeFile(file, " ".repeat(1_048_577));
+    await expect(previewExternalImport(file)).rejects.toThrow("at most 1 MiB");
+    await rm(file);
+    await expect(previewExternalImport(file)).rejects.toThrow("readable");
+    await writeFile(file, "{");
+    await expect(previewExternalImport(file)).rejects.toThrow("fix JSON syntax");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

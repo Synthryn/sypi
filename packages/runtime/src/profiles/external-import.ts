@@ -3,6 +3,7 @@ import { extname, join } from "node:path";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
+import { redactSensitiveText } from "../commands/command-review.ts";
 
 export interface ExternalImportPreview {
   readonly document: PortableCoreProfile;
@@ -12,8 +13,7 @@ export interface ExternalImportPreview {
   readonly secretReferences: readonly string[];
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
-const secretText =
-  /(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[:=]\s*\S+|\b(?:sk-|ghp_|Bearer\s+)\S+/iu;
+const secretText = { test: (text: string) => redactSensitiveText(text).changed };
 function record(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`${field}: use a JSON object.`);
@@ -91,9 +91,10 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
       );
     }
   } else if (extname(path).toLowerCase() === ".json") {
+    const source = await readSource(path);
     let decoded: unknown;
     try {
-      decoded = JSON.parse(await readSource(path));
+      decoded = JSON.parse(source);
     } catch {
       throw new TypeError("source JSON: fix JSON syntax in a separate copy, then preview again.");
     }

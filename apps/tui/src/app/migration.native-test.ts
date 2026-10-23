@@ -32,6 +32,8 @@ for (const presentation of ["full", "minimal"] as const) {
         hooks: {},
       });
       writeFileSync(file, document);
+      const instructions = join(root, "instructions.md");
+      writeFileSync(instructions, "refresh_token=opaque123");
       try {
         await runPrivateNativeApplication({
           stateDirectory,
@@ -65,6 +67,20 @@ for (const presentation of ["full", "minimal"] as const) {
             };
             try {
               await renderer.user.idle();
+              assert.ok(
+                (
+                  await renderer.user.clickTarget(
+                    renderer.screen.getByRole("textbox", { name: "Import file path" }),
+                  )
+                ).ok,
+              );
+              assert.ok((await renderer.user.fill(instructions)).ok);
+              await click("Preview external configuration");
+              await wait(() => text().includes("Nothing committed"), "credential-free preview");
+              assert.doesNotMatch(text(), /opaque123/u);
+              assert.match(text(), /secret-like content omitted/u);
+              await click("Cancel import");
+              await wait(() => text().includes("Import cancelled"), "cancel credential preview");
               assert.ok(
                 (
                   await renderer.user.clickTarget(

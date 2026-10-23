@@ -5,13 +5,16 @@ import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/she
 function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
   if (entry.kind === "user")
     return { id: entry.id, content: entry.content, kind: "plain", label: "You", role: "user" };
-  const outcomeUnknown = entry.title === "outcome unknown" || entry.title === "interrupted work";
+  const outcomeUnknown =
+    entry.status === "unknown" ||
+    entry.title === "outcome unknown" ||
+    entry.title === "interrupted work";
   const state =
     entry.status === "running"
       ? " · running"
       : entry.status === "cancelled"
         ? " · stopped"
-        : entry.status === "failed"
+        : entry.status === "failed" || entry.status === "unknown"
           ? outcomeUnknown
             ? " · outcome unknown"
             : " · failed"

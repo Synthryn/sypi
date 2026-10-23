@@ -40,6 +40,14 @@ export type RuntimeTranscriptEntry = (
   | NonNullable<AgentStreamProps["entries"]>[number]
   | {
       readonly id: string;
+      readonly kind: "assistant" | "tool";
+      readonly status: "unknown";
+      readonly title?: string;
+      readonly content: string;
+      readonly error?: string;
+    }
+  | {
+      readonly id: string;
       readonly kind: "user";
       readonly status: "completed";
       readonly title?: string;

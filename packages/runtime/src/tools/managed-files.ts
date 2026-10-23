@@ -6,6 +6,7 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantClaim, GrantEnforcement } from "../service/grants.ts";
 import { isExpiredOriginal, type OriginalStore } from "../artifacts/originals.ts";
+import { redactSensitiveText } from "../commands/command-review.ts";
 import {
   JournalConflictError,
   matchesJournalOperation,
@@ -2301,7 +2302,7 @@ export async function createManagedFileTools(input: {
                     status: "completed",
                     operation: "edit",
                     revision: replaced.revision,
-                    diff,
+                    diff: redactSensitiveText(diff).value,
                     files: [resource.relativePath],
                     added,
                     removed,

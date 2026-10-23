@@ -427,227 +427,240 @@ export function createPluginsPage(options: {
           }}
           partStyles={{
             close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
+            title: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
           }}
         >
-          <Text text={status} style={{ layout: { height: { kind: "cells", value: 1 } } }} />
-          {!destinationsOpen
-            ? button("plugins.browse", browsing ? "Installed" : "Browse", () => {
-                browsing = !browsing;
-                catalogSelection = undefined;
-                review = undefined;
-                offset = 0;
-                status = browsing
-                  ? `Bundled catalog revision ${catalog.revision} · No account · No network fetch`
-                  : "Installed packages";
-                app.invalidate();
-              })
-            : null}
-          {destinationsOpen ? (
-            <Stack direction="column" gap={0}>
-              <Text>
-                Save replaces a destination and revokes its old revision. Packages need the new
-                id/revision and separate consent.
-              </Text>
-              <Text>Use credential references only, never secret values or URL tokens.</Text>
-              {destinationIdRef.attach(
-                <Input label="Destination id" controller={destinationId} disabled={busy} />,
-              )}
-              {destinationUrlRef.attach(
-                <Input label="Destination URL" controller={destinationUrl} disabled={busy} />,
-              )}
-              {credentialReferenceRef.attach(
-                <Input
-                  label="Credential reference (optional)"
-                  controller={credentialReference}
-                  disabled={busy}
-                />,
-              )}
-              {button(
-                "destinations.method",
-                `Method: ${destinationMethod}`,
-                () => {
-                  destinationMethod = destinationMethod === "POST" ? "GET" : "POST";
+          <Stack
+            direction="column"
+            gap={0}
+            style={{
+              layout: {
+                height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 4) },
+                minHeight: 0,
+                overflow: "clip",
+              },
+            }}
+          >
+            <Text text={status} style={{ layout: { height: { kind: "cells", value: 1 } } }} />
+            {!destinationsOpen
+              ? button("plugins.browse", browsing ? "Installed" : "Browse", () => {
+                  browsing = !browsing;
+                  catalogSelection = undefined;
+                  review = undefined;
+                  offset = 0;
+                  status = browsing
+                    ? `Bundled catalog revision ${catalog.revision} · No account · No network fetch`
+                    : "Installed packages";
                   app.invalidate();
-                },
-                busy,
-              )}
-              {button(
-                "destinations.private",
-                `Private addresses: ${allowPrivateAddresses ? "allowed" : "blocked"}`,
-                () => {
-                  allowPrivateAddresses = !allowPrivateAddresses;
-                  if (!allowPrivateAddresses) loopbackDevelopment = false;
-                  app.invalidate();
-                },
-              )}
-              {button(
-                "destinations.loopback",
-                `HTTP loopback development: ${loopbackDevelopment ? "on" : "off"}`,
-                () => {
-                  loopbackDevelopment = !loopbackDevelopment;
-                  if (loopbackDevelopment) allowPrivateAddresses = true;
-                  app.invalidate();
-                },
-              )}
-              {button(
-                "destinations.save",
-                "Save destination",
-                () =>
-                  run(async () => {
-                    if (!setDestination) return;
-                    const result = await setDestination({
-                      ...destinations.find((d) => d.id === destinationId.snapshot.value),
-                      id: destinationId.snapshot.value,
-                      url: destinationUrl.snapshot.value,
-                      credentialReference: credentialReference.snapshot.value || null,
-                      method: destinationMethod,
-                      allowPrivateAddresses,
-                      loopbackDevelopment,
-                    });
-                    if (!available()) return;
-                    destinations = result;
-                    status = "Destination saved; copy its id/revision into package preferences";
-                  }, true),
-                busy || !options.peer.setNetworkDestination,
-              )}
-              {button(
-                "destinations.remove",
-                "Delete destination",
-                () =>
-                  run(async () => {
-                    if (!removeDestination) return;
-                    const result = await removeDestination(destinationId.snapshot.value);
-                    if (!available()) return;
-                    destinations = result;
-                    destinationId.setValue("");
-                    destinationUrl.setValue("");
-                    credentialReference.setValue("");
-                    status = "Destination deleted; delivery authority revoked";
-                  }, true),
-                busy ||
-                  !options.peer.removeNetworkDestination ||
-                  !destinations.some((d) => d.id === destinationId.snapshot.value),
-              )}
-              {button("destinations.back", "Back to plugins", () => {
-                destinationsOpen = false;
-                app.invalidate();
-              })}
-              <ScrollArea
-                id={scrollId}
-                label="Private destinations"
-                offsetRow={offset}
-                scrollCommandId="plugins.scroll"
-                style={{
-                  layout: {
-                    height: {
-                      kind: "cells",
-                      value: Math.max(1, (context?.viewport.rows ?? 24) - 19),
-                    },
+                })
+              : null}
+            {destinationsOpen ? (
+              <Stack direction="column" gap={0}>
+                <Text>
+                  Save replaces a destination and revokes its old revision. Packages need the new
+                  id/revision and separate consent.
+                </Text>
+                <Text>Use credential references only, never secret values or URL tokens.</Text>
+                {destinationIdRef.attach(
+                  <Input label="Destination id" controller={destinationId} disabled={busy} />,
+                )}
+                {destinationUrlRef.attach(
+                  <Input label="Destination URL" controller={destinationUrl} disabled={busy} />,
+                )}
+                {credentialReferenceRef.attach(
+                  <Input
+                    label="Credential reference (optional)"
+                    controller={credentialReference}
+                    disabled={busy}
+                  />,
+                )}
+                {button(
+                  "destinations.method",
+                  `Method: ${destinationMethod}`,
+                  () => {
+                    destinationMethod = destinationMethod === "POST" ? "GET" : "POST";
+                    app.invalidate();
                   },
-                }}
-              >
-                {destinations.map((destination, index) => (
-                  <Stack direction="column" gap={0}>
-                    {button(`destinations.edit.${index}`, `Edit ${destination.id}`, () => {
-                      destinationId.setValue(destination.id);
-                      destinationUrl.setValue(destination.url);
-                      credentialReference.setValue(destination.credentialReference ?? "");
-                      destinationMethod = destination.method;
-                      allowPrivateAddresses = destination.allowPrivateAddresses;
-                      loopbackDevelopment = destination.loopbackDevelopment;
-                      app.invalidate();
-                    })}
-                    <Text>{`id: ${destination.id}; revision: ${destination.revision}`}</Text>
-                  </Stack>
-                ))}
-                {destinations.length === 0 ? <Text>No destinations</Text> : null}
-              </ScrollArea>
-            </Stack>
-          ) : (
-            <>
-              {binding ? (
-                <RichText
-                  columns={Math.max(1, columns - 6)}
-                  wrap
-                  gap={0}
-                  blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
-                />
-              ) : null}
-              <ScrollArea
-                id={scrollId}
-                label="Plugin details and installation review"
-                offsetRow={offset}
-                scrollCommandId="plugins.scroll"
-                bindings={[
-                  createActionBinding({
-                    commandId: "plugins.scroll",
-                    title: "Scroll plugin details",
-                    keyboardRoutes: [],
-                    pointerRoutes: [{ gesture: "scroll", button: null }],
-                  }),
-                  ...["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].map((key) =>
+                  busy,
+                )}
+                {button(
+                  "destinations.private",
+                  `Private addresses: ${allowPrivateAddresses ? "allowed" : "blocked"}`,
+                  () => {
+                    allowPrivateAddresses = !allowPrivateAddresses;
+                    if (!allowPrivateAddresses) loopbackDevelopment = false;
+                    app.invalidate();
+                  },
+                )}
+                {button(
+                  "destinations.loopback",
+                  `HTTP loopback development: ${loopbackDevelopment ? "on" : "off"}`,
+                  () => {
+                    loopbackDevelopment = !loopbackDevelopment;
+                    if (loopbackDevelopment) allowPrivateAddresses = true;
+                    app.invalidate();
+                  },
+                )}
+                {button(
+                  "destinations.save",
+                  "Save destination",
+                  () =>
+                    run(async () => {
+                      if (!setDestination) return;
+                      const result = await setDestination({
+                        ...destinations.find((d) => d.id === destinationId.snapshot.value),
+                        id: destinationId.snapshot.value,
+                        url: destinationUrl.snapshot.value,
+                        credentialReference: credentialReference.snapshot.value || null,
+                        method: destinationMethod,
+                        allowPrivateAddresses,
+                        loopbackDevelopment,
+                      });
+                      if (!available()) return;
+                      destinations = result;
+                      status = "Destination saved; copy its id/revision into package preferences";
+                    }, true),
+                  busy || !options.peer.setNetworkDestination,
+                )}
+                {button(
+                  "destinations.remove",
+                  "Delete destination",
+                  () =>
+                    run(async () => {
+                      if (!removeDestination) return;
+                      const result = await removeDestination(destinationId.snapshot.value);
+                      if (!available()) return;
+                      destinations = result;
+                      destinationId.setValue("");
+                      destinationUrl.setValue("");
+                      credentialReference.setValue("");
+                      status = "Destination deleted; delivery authority revoked";
+                    }, true),
+                  busy ||
+                    !options.peer.removeNetworkDestination ||
+                    !destinations.some((d) => d.id === destinationId.snapshot.value),
+                )}
+                {button("destinations.back", "Back to plugins", () => {
+                  destinationsOpen = false;
+                  app.invalidate();
+                })}
+                <ScrollArea
+                  id={scrollId}
+                  label="Private destinations"
+                  offsetRow={offset}
+                  scrollCommandId="plugins.scroll"
+                  style={{
+                    layout: {
+                      height: {
+                        kind: "cells",
+                        value: Math.max(1, (context?.viewport.rows ?? 24) - 19),
+                      },
+                    },
+                  }}
+                >
+                  {destinations.map((destination, index) => (
+                    <Stack direction="column" gap={0}>
+                      {button(`destinations.edit.${index}`, `Edit ${destination.id}`, () => {
+                        destinationId.setValue(destination.id);
+                        destinationUrl.setValue(destination.url);
+                        credentialReference.setValue(destination.credentialReference ?? "");
+                        destinationMethod = destination.method;
+                        allowPrivateAddresses = destination.allowPrivateAddresses;
+                        loopbackDevelopment = destination.loopbackDevelopment;
+                        app.invalidate();
+                      })}
+                      <Text>{`id: ${destination.id}; revision: ${destination.revision}`}</Text>
+                    </Stack>
+                  ))}
+                  {destinations.length === 0 ? <Text>No destinations</Text> : null}
+                </ScrollArea>
+              </Stack>
+            ) : (
+              <>
+                {binding ? (
+                  <RichText
+                    columns={Math.max(1, columns - 6)}
+                    wrap
+                    gap={0}
+                    blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
+                  />
+                ) : null}
+                <ScrollArea
+                  id={scrollId}
+                  label="Plugin details and installation review"
+                  offsetRow={offset}
+                  scrollCommandId="plugins.scroll"
+                  bindings={[
                     createActionBinding({
-                      commandId: `plugins.scroll.${key}`,
+                      commandId: "plugins.scroll",
                       title: "Scroll plugin details",
-                      keyboardRoutes: [{ keys: [key] }],
+                      keyboardRoutes: [],
+                      pointerRoutes: [{ gesture: "scroll", button: null }],
                     }),
-                  ),
-                ]}
-                className="col min-h-0 w-full"
-                style={{
-                  layout: {
-                    height: {
-                      kind: "cells",
-                      value: detailRows,
+                    ...["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].map((key) =>
+                      createActionBinding({
+                        commandId: `plugins.scroll.${key}`,
+                        title: "Scroll plugin details",
+                        keyboardRoutes: [{ keys: [key] }],
+                      }),
+                    ),
+                  ]}
+                  className="col min-h-0 w-full"
+                  style={{
+                    layout: {
+                      height: {
+                        kind: "cells",
+                        value: detailRows,
+                      },
                     },
-                  },
-                }}
-              >
-                {browsing && !review
-                  ? catalog.packages.map((entry) =>
-                      button(
-                        `plugins.catalog.${entry.id}`,
-                        `${entry.id}@${entry.version} · ${catalogProvenanceLabel(entry)}`,
-                        () => {
-                          catalogSelection = entry;
-                          review = undefined;
-                          offset = 0;
-                          status = `Selected ${entry.id}; choose a local .tgz and review`;
-                          app.invalidate();
-                        },
-                      ),
-                    )
-                  : null}
-                {!review && !browsing
-                  ? (installed?.packages ?? []).map((entry, index) =>
-                      button(
-                        `plugins.select.${index}`,
-                        `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
-                        () => {
-                          selected = index;
-                          removalConfirmation = undefined;
-                          offset = 0;
-                          app.invalidate();
-                        },
-                      ),
-                    )
-                  : null}
-                {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
-                <RichText
-                  columns={Math.max(1, columns - 6)}
-                  wrap
-                  gap={0}
-                  blocks={[...details, ...(review ? disclosure(review.impact) : [])].map(
-                    (text) => ({
-                      kind: "paragraph" as const,
-                      text,
-                    }),
-                  )}
-                />
-              </ScrollArea>
-              {controls}
-            </>
-          )}
+                  }}
+                >
+                  {browsing && !review
+                    ? catalog.packages.map((entry) =>
+                        button(
+                          `plugins.catalog.${entry.id}`,
+                          `${entry.id}@${entry.version} · ${catalogProvenanceLabel(entry)}`,
+                          () => {
+                            catalogSelection = entry;
+                            review = undefined;
+                            offset = 0;
+                            status = `Selected ${entry.id}; choose a local .tgz and review`;
+                            app.invalidate();
+                          },
+                        ),
+                      )
+                    : null}
+                  {!review && !browsing
+                    ? (installed?.packages ?? []).map((entry, index) =>
+                        button(
+                          `plugins.select.${index}`,
+                          `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
+                          () => {
+                            selected = index;
+                            removalConfirmation = undefined;
+                            offset = 0;
+                            app.invalidate();
+                          },
+                        ),
+                      )
+                    : null}
+                  {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
+                  <RichText
+                    columns={Math.max(1, columns - 6)}
+                    wrap
+                    gap={0}
+                    blocks={[...details, ...(review ? disclosure(review.impact) : [])].map(
+                      (text) => ({
+                        kind: "paragraph" as const,
+                        text,
+                      }),
+                    )}
+                  />
+                </ScrollArea>
+                {controls}
+              </>
+            )}
+          </Stack>
         </Dialog>
       );
       bind("plugins.close", () => options.onClose());

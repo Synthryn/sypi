@@ -155,7 +155,13 @@ export function createOnboarding(options: {
     importPreview = undefined;
     importScrollRow = 0;
     if (external) {
-      importPreview = await previewExternalImport(path.snapshot.value);
+      const externalPreview = await previewExternalImport(path.snapshot.value);
+      const checked = await peer.previewProfileImport(externalPreview.document);
+      importPreview = {
+        ...externalPreview,
+        document: checked.document,
+        unsupported: [...externalPreview.unsupported, ...checked.warnings],
+      };
     } else {
       let file;
       let value: unknown;

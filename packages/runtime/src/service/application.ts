@@ -440,7 +440,7 @@ export interface PrivateRuntimeSnapshot {
   readonly transcript: readonly {
     readonly id: string;
     readonly kind: "assistant" | "user" | "tool";
-    readonly status: "completed" | "failed" | "cancelled";
+    readonly status: "completed" | "failed" | "cancelled" | "unknown";
     readonly title: string;
     readonly content: string;
     readonly original?: { readonly submissionId: string; readonly effectId: string };
@@ -1952,7 +1952,9 @@ export async function startPrivateRuntimeApplication(
               ? "completed"
               : effect.outcome === "cancelled"
                 ? "cancelled"
-                : "failed",
+                : effect.outcome === null
+                  ? "unknown"
+                  : "failed",
           title: effect.effectId,
           content,
           original: { submissionId: scope.submissionId, effectId: effect.effectId },

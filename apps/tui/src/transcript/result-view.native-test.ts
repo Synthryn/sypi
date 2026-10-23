@@ -8,6 +8,13 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { createResultView } from "./result-view.tsx";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
+import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";
 
 await prepareFullPresentation();
 await prepareMinimalPresentation();
@@ -206,5 +213,77 @@ void test("truncated original previews stay explicit and range retrieval reconst
     view.dispose();
     assert.equal(preview.dispose().ok, true);
     partial.dispose();
+  }
+});
+
+void test("credential-bearing edits are protected in the stored original and native diff viewer", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-diff-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  const before = "ordinary control\nrefresh_token=opaque123";
+  writeFileSync(join(workspace, "notes.txt"), before);
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  const scope = {
+    identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
+    clientId: "c",
+    submissionId: "edit",
+  };
+  const store = createOriginalStore({ directory: join(root, "originals"), scope, journal });
+  const view = createResultView(
+    {
+      async getSessionOriginal() {
+        const effect = (await journal.readSubmission(scope))?.effects[0];
+        assert.ok(effect);
+        const text = JSON.stringify(await store.read(effect));
+        assert.doesNotMatch(text, /opaque123|opaque456/u);
+        return { status: "available", text, truncated: false };
+      },
+    },
+    () => "work",
+    "composer",
+  );
+  const renderer = testRender(view.source, {
+    viewport: { columns: 100, rows: 32 },
+    actions: view.actions,
+  });
+  try {
+    await journal.admit({ scope, payload: { text: "remove credential" } });
+    const tools = await createManagedFileTools({
+      root: workspace,
+      scope,
+      journal,
+      originalStore: store,
+      execution: { profileId: "work", runId: "run", generation: "g", configRevision: "1" },
+      policy: { grants: [{ id: "edit", directory: ".", operations: ["edit"] }] },
+      owner: {
+        requestEdit: async () => ({ approvalId: "approved" }),
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+    });
+    assert.equal(
+      (
+        await tools.edit({
+          callId: "edit-notes",
+          path: "notes.txt",
+          expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+          replacement: "ordinary replacement\npassword=opaque456",
+        })
+      ).status,
+      "completed",
+    );
+    const entry = snapshot().transcript[0];
+    assert.ok(entry);
+    await view.show(entry);
+    await renderer.user.idle();
+    const screen = renderer.screen.captureText();
+    assert.doesNotMatch(screen, /opaque123|opaque456/u);
+    assert.match(screen, /redacted/u);
+    assert.match(screen, /ordinary replacement/u);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    view.dispose();
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

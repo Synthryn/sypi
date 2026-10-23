@@ -417,7 +417,10 @@ function escapeControls(value: string): string {
   return escaped;
 }
 
-function redactSensitiveText(value: string): { readonly value: string; readonly changed: boolean } {
+export function redactSensitiveText(value: string): {
+  readonly value: string;
+  readonly changed: boolean;
+} {
   let changed = false;
   const replace = (pattern: RegExp, replacement: string): void => {
     value = value.replace(pattern, () => {
@@ -433,7 +436,7 @@ function redactSensitiveText(value: string): { readonly value: string; readonly 
     },
   );
   value = value.replace(
-    /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|client[_-]?secret)\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
     (_match, key: string, separator: string) => {
       changed = true;
       return `${key}${separator}${SECRET_VALUE}`;

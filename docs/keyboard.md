@@ -128,6 +128,10 @@ Full and Minimal show file edits collapsed in the transcript with the file name
 and added/removed line counts. **Expand result _tool-call ID_** reads the retained
 original; it never reruns a tool or reads today's file. Tab to the button and
 press Enter/Space, or click it. File edits use the public SyTUI unified Diff view.
+Credential-like assignments and recognized provider keys in added and removed
+lines are redacted before the diff original is stored; ordinary lines and line
+counts remain available. Unconfirmed tool outcomes are labeled **outcome unknown**,
+not failed.
 
 The viewer materializes at most **80 logical lines** per page, or fewer to fit
 the terminal (`rows - 10`, minimum one). Larger diffs paginate with **Previous
