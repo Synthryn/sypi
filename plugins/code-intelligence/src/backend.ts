@@ -26,10 +26,11 @@ class Server {
     number,
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
-  constructor(
-    readonly child: ChildProcess,
-    private readonly ipc: boolean,
-  ) {
+  readonly child: ChildProcess;
+  private readonly ipc: boolean;
+  constructor(child: ChildProcess, ipc: boolean) {
+    this.child = child;
+    this.ipc = ipc;
     child.on("error", (error) => this.fail(error));
     child.on("exit", () => this.fail(new Error("Language server exited")));
     if (ipc)
@@ -136,7 +137,9 @@ class Server {
 export class Backend {
   private readonly servers = new Map<string, Server>();
   readonly workspace: string;
-  constructor(private readonly config: Configuration) {
+  private readonly config: Configuration;
+  constructor(config: Configuration) {
+    this.config = config;
     this.workspace = realpathSync(config.workspace);
   }
   async invoke(method: string, input: Input, signal: AbortSignal): Promise<unknown> {

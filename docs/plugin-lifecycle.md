@@ -74,6 +74,10 @@ children within the frozen budget, while cancellation fences new child admission
 Child approval resolution matches the child's owner independently of the parent's
 Stop target, including decisions made by another client.
 
+Disabling withdraws new calls immediately and waits for non-retained process
+hosts to drain and shut down, including their owned children. A host retained
+by an admitted loop is not interrupted by this preference change.
+
 ## Profile execution order
 
 `pluginConfiguration.hostExecutionOrder` is a SyPi-owned list of

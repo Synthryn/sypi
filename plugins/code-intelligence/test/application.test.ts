@@ -22,6 +22,15 @@ import { createManagedFileTools } from "../../../packages/runtime/src/tools/mana
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+} from "../../../packages/runtime/src/service/application.ts";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../packages/client/src/local-connection.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 
 const serverPids = (workspace: string) =>
   execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", timeout: 5000 })
@@ -91,7 +100,38 @@ it("installed language tools require separate consent, propose managed edits, an
     workspaceDirectory: workspace,
     host: runtime.host,
   });
+  let app: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let serial = 0;
+  const rpc = async (method: string, params: ControlObject) => {
+    if (!client) throw new Error("Client unavailable");
+    const response = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `code-${++serial}`, params)),
+    );
+    if (response.kind !== "response" || "error" in response)
+      throw new Error(JSON.stringify(response));
+    return response.result as ControlObject;
+  };
   try {
+    app = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory: workspace,
+      pluginManagement: management,
+      pluginRoute: {
+        dispatcher: runtime.dispatcher,
+        events: runtime.events,
+        authenticateAttachment: () => false,
+        permissions: () => [],
+      },
+    });
+    client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    await rpc("client.runtime.open", {});
+    runtime.dispatcher.bindToolConsent(consent.enforcement, (target, context) =>
+      request.request(target, context),
+    );
     const manifest = JSON.parse(
       readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
     ) as PluginManifest;
@@ -121,17 +161,12 @@ it("installed language tools require separate consent, propose managed edits, an
           submissionId: "submission",
           clientId: "user",
           admittedConfig: {},
-          permissionCeiling: runtime.permissions("profile"),
+          permissionCeiling: scope.generation === "before" ? [] : runtime.permissions("profile"),
         },
       });
     expect(select()).toEqual([]);
     expect(serverPids(workspace)).toEqual([]);
     cpSync(new URL("../dist", import.meta.url), join(source, "dist"), { recursive: true });
-    cpSync(
-      new URL("../node_modules/typescript", import.meta.url),
-      join(source, "node_modules/typescript"),
-      { recursive: true },
-    );
     writeFileSync(join(source, "package.json"), JSON.stringify({ type: "module" }));
     for (const name of ["sypi-plugin.json", "plugin-manifest.json"])
       writeFileSync(join(source, name), JSON.stringify(manifest));
@@ -143,7 +178,6 @@ it("installed language tools require separate consent, propose managed edits, an
       "plugin-manifest.json",
       "code-intelligence.json",
       "dist",
-      "node_modules/typescript",
     ]);
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
     const reviewed = await management.review("user", artifactPath, digest);
@@ -237,6 +271,14 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
     let allowEdit = false;
     const editApprovals: string[] = [];
+    await journal.admit({
+      scope: {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        clientId: "user",
+        submissionId: "submission",
+      },
+      payload: { message: "Apply the consented rename proposal" },
+    });
     const files = await createManagedFileTools({
       root: workspace,
       execution: {
@@ -301,12 +343,19 @@ it("installed language tools require separate consent, propose managed edits, an
     );
     const pids = serverPids(workspace);
     expect(pids).toHaveLength(1);
-    await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
+    await rpc("client.plugins.enabled.set", {
+      origin: manifest.identity.origin,
+      packageId: manifest.identity.id,
+      scope: "project",
+      enabled: false,
+    });
     expect(select()).toEqual([]);
     expect(serverPids(workspace)).toEqual([]);
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
     expect(await tool("diagnostics").invoke({})).toMatchObject({ status: "cancelled" });
   } finally {
+    await client?.close();
+    await app?.close();
     await runtime.close();
     await journal.close();
     makePluginFixtureWritable(root);

@@ -7,13 +7,12 @@
     "sypi-plugin.json",
     "plugin-manifest.json",
     "code-intelligence.json",
-    "README.md",
-    "node_modules/typescript"
+    "README.md"
   ],
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/main.ts src/server.ts --bundle --external:typescript --platform=node --format=esm --target=node22 --outdir=dist && node --input-type=module -e \"import {copyFileSync} from 'node:fs'; copyFileSync('sypi-plugin.json', 'plugin-manifest.json');\"",
-    "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json code-intelligence.json README.md dist node_modules/typescript"
+    "build": "tsc -p tsconfig.build.json && node build.mjs",
+    "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json code-intelligence.json README.md dist"
   },
   "dependencies": {
     "typescript": "5.9.3"

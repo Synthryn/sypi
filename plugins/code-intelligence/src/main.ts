@@ -29,6 +29,7 @@ const pending = new Map<
   }
 >();
 const running = new Map<string, AbortController>();
+let work = Promise.resolve();
 const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 function request<M extends PluginHostMethod>(
   method: M,
@@ -53,10 +54,11 @@ async function stop() {
   await backend.dispose();
   process.exit(0);
 }
-async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+async function invoke(
+  frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>,
+  controller: AbortController,
+) {
   const p = frame.params;
-  const controller = new AbortController();
-  running.set(p.invocationId, controller);
   try {
     await initialized;
     if (stopping || !p.occurrenceId || controller.signal.aborted)
@@ -113,10 +115,10 @@ process.stdin.on("data", (bytes: Buffer) => {
       const waiter = probe.id ? pending.get(probe.id) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",
-        responseMethod: waiter?.method,
+        ...(waiter ? { responseMethod: waiter.method } : {}),
         protocol: { major: 1, minor: 1 },
         features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
-        contributionMode: mode,
+        ...(mode ? { contributionMode: mode } : {}),
       });
       if (!("method" in frame)) {
         if (!waiter || !probe.id) throw new Error("Unsolicited response");
@@ -136,7 +138,11 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         void stop();
-      } else if (frame.method === "plugin.invoke") void invoke(frame);
+      } else if (frame.method === "plugin.invoke") {
+        const controller = new AbortController();
+        running.set(frame.params.invocationId, controller);
+        work = work.then(() => invoke(frame, controller)).catch(fail);
+      }
     }
     if (buffer.length > 65536) throw new Error("Host frame overflow");
   } catch (error) {

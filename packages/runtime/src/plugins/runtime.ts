@@ -490,13 +490,14 @@ export function createPluginRuntime(input: {
     },
     async disable(origin, id) {
       disabled.add(packageKey(origin, id));
+      const stopping = [];
       for (const target of hosts.values())
         if (
           target.instance.package.origin === origin &&
           target.instance.package.id === id &&
           !dispatcher.retainsLoop(target.instance.instanceId)
         )
-          target.host.fence();
+          stopping.push(target.host.shutdown("drained"));
       activate();
       await Promise.all(
         [...hosts.values()]
@@ -508,6 +509,7 @@ export function createPluginRuntime(input: {
             target.host.fence();
           }),
       );
+      await Promise.all(stopping);
     },
     async enable(origin, id) {
       disabled.delete(packageKey(origin, id));

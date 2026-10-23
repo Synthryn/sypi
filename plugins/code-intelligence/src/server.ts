@@ -98,16 +98,20 @@ process.on(
           const info = service.getRenameInfo(file, position, { allowRenameOfImportPath: false });
           if (!info.canRename) throw new Error(info.localizedErrorMessage);
           value = (service.findRenameLocations(file, position, false, false, true) ?? []).map(
-            (location) => ({
-              file: within(location.fileName),
-              start: location.textSpan.start,
-              length: location.textSpan.length,
-              oldText: (ts.sys.readFile(location.fileName) ?? "").slice(
-                location.textSpan.start,
-                location.textSpan.start + location.textSpan.length,
-              ),
-              newText: `${location.prefixText ?? ""}${input.name}${location.suffixText ?? ""}`,
-            }),
+            (location) => {
+              const source = ts.sys.readFile(location.fileName);
+              assert(source !== undefined, "Rename source unavailable");
+              return {
+                file: within(location.fileName),
+                start: location.textSpan.start,
+                length: location.textSpan.length,
+                oldText: source.slice(
+                  location.textSpan.start,
+                  location.textSpan.start + location.textSpan.length,
+                ),
+                newText: `${location.prefixText ?? ""}${input.name}${location.suffixText ?? ""}`,
+              };
+            },
           );
           break;
         }
@@ -127,16 +131,17 @@ process.on(
             );
             if (!result) throw new Error("Refactor unavailable");
             value = result.edits.flatMap((edit) =>
-              edit.textChanges.map((change) => ({
-                file: within(edit.fileName),
-                start: change.span.start,
-                length: change.span.length,
-                oldText: (ts.sys.readFile(edit.fileName) ?? "").slice(
-                  change.span.start,
-                  change.span.start + change.span.length,
-                ),
-                newText: change.newText,
-              })),
+              edit.textChanges.map((change) => {
+                const source = ts.sys.readFile(edit.fileName);
+                assert(source !== undefined, "Refactor source unavailable");
+                return {
+                  file: within(edit.fileName),
+                  start: change.span.start,
+                  length: change.span.length,
+                  oldText: source.slice(change.span.start, change.span.start + change.span.length),
+                  newText: change.newText,
+                };
+              }),
             );
           }
           break;

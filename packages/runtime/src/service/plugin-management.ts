@@ -31,7 +31,7 @@ export interface PluginManagementHost {
     user: string,
     profileId: string,
   ): Promise<void>;
-  /** Withdraw discovery, callbacks and observers synchronously before returning. */
+  /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
   status?(
