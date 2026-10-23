@@ -59,7 +59,8 @@ export class PluginChildBackend implements EffectBackend {
       );
     }
     await Promise.all(active.map(([, entry]) => entry.done));
-    await Promise.all(this.delegations.get(instanceId) ?? []);
+    const delegations = this.delegations.get(instanceId);
+    if (delegations) await Promise.all(delegations);
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     const { occurrence } = context;

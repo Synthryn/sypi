@@ -52,7 +52,8 @@ file-edit consent**. Re-read before applying a stale proposal; invocation consen
 is not edit consent. External rename returns the server's LSP WorkspaceEdit;
 resource operations are not executed. AST edit without `refactor`/`action` lists
 available language-service refactors for `position`/`end`; pass a listed pair to
-obtain edits. This is not arbitrary AST pattern replacement.
+obtain edits. Refactors that create new files are refused; only edits to existing
+workspace files can be proposed. This is not arbitrary AST pattern replacement.
 
 ## Limits and trust
 

@@ -504,10 +504,18 @@ export class PluginCommandDispatcher {
           { commandId: descriptor.contributionId, arguments: input },
           submit || delegate ? 120000 : 10000,
         )
-        .finally(async () => {
-          await Promise.allSettled(delegated);
-          release();
-        });
+        .then(
+          async (result) => {
+            await Promise.allSettled(delegated);
+            release();
+            return result;
+          },
+          async (error: unknown) => {
+            await Promise.allSettled(delegated);
+            release();
+            throw error;
+          },
+        );
     } catch (error) {
       release();
       throw error;
