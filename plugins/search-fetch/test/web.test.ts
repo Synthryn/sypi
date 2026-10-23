@@ -35,7 +35,13 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({
-          results: [{ url: "https://example.org/a", title: "Found", content: "An excerpt" }],
+          results: [
+            {
+              url: "https://example.org/a",
+              title: "Found",
+              content: req.url.includes("q=large") ? "x".repeat(10000) : "An excerpt",
+            },
+          ],
         }),
       );
     } else if (req.url === "/redirect") {
@@ -241,13 +247,20 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       status: "failed",
     });
     expect(await fetch.invoke({ url, browser: true })).toEqual({ status: "failed" });
-    expect(seen).toEqual(["/", searched.pathname + searched.search, "/redirect", "/large"]);
+    expect(await search.invoke({ query: "large" })).toEqual({ status: "failed" });
+    expect(seen).toEqual([
+      "/",
+      searched.pathname + searched.search,
+      "/redirect",
+      "/large",
+      "/search?q=large&format=json",
+    ]);
     await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
     expect(select()).toEqual([]);
     expect(bytes(select())).toBe(0);
     expect(enabled.every((tool) => tool.catalogue.entries.length === 0)).toBe(true);
     expect(await fetch.invoke({ url })).toMatchObject({ status: "cancelled" });
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(5);
   } finally {
     await runtime.close();
     await journal.close();

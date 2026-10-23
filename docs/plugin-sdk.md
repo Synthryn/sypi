@@ -32,6 +32,10 @@ bodies remain withheld by default and credentialed content-type headers are hidd
 See the [optional web package](../plugins/search-fetch/README.md) for installation,
 provider configuration and the reserved `browser-backend.v1` contract; browser
 requests currently fail explicitly as unsupported.
+All network effects require separate destination/revision/method consent, including
+declared-capability packages. Installation's generic `network.request` permission
+does not authorize a destination; a host without a consent service refuses network
+effects.
 
 ## Reviewed contributions
 
