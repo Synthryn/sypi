@@ -54,7 +54,9 @@ const key = (value: SavedUsageContext) =>
 export function createSavedUsageView(
   initial: SavedUsageContext,
   peer: Pick<RemoteProfilePeer, "getSessionUsage"> &
-    Partial<Pick<RemoteProfilePeer, "getSessionContributors">>,
+    Partial<Pick<RemoteProfilePeer, "getSessionContributors">> & {
+      getSubscriptionUsage?: () => Promise<string | undefined>;
+    },
   onClose: () => void,
   renderTaskControls?: (columns: number) => UIElement,
   dialogId = allocateNodeId(),
@@ -66,6 +68,7 @@ export function createSavedUsageView(
   let pending = false;
   let receipt: UsageReadback | null = null;
   let contributors: ContributorReadback | null = null;
+  let subscriptionUsage: string | undefined;
   let requestPage = 0;
   let contributorPage = 0;
   let page = 0;
@@ -80,6 +83,7 @@ export function createSavedUsageView(
     pending = false;
     receipt = null;
     contributors = null;
+    subscriptionUsage = undefined;
     requestPage = 0;
     contributorPage = 0;
     inspectedAt = null;
@@ -144,6 +148,7 @@ export function createSavedUsageView(
               }),
           ]
         : ["No saved call loaded."];
+      if (subscriptionUsage !== undefined) paragraphs.push(subscriptionUsage);
       return (
         <Dialog
           id={dialogId}
@@ -324,6 +329,9 @@ export function createSavedUsageView(
     refresh();
     try {
       const result = await peer.getSessionUsage(selected.profileId, selected.submissionId);
+      const subscription = await peer
+        .getSubscriptionUsage?.()
+        .catch(() => "Subscription usage unavailable");
       if (disposed || generation !== requestGeneration) return;
       if (
         result.profileId !== selected.profileId ||
@@ -335,6 +343,7 @@ export function createSavedUsageView(
         status = "Saved receipt identity mismatch; evidence unavailable.";
       } else {
         receipt = result;
+        subscriptionUsage = subscription;
         inspectedAt = new Date().toISOString();
         status = `Saved receipts: ${result.status}. Counts are independent provider-reported fields, not additive billing totals.`;
       }

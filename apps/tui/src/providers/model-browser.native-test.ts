@@ -1658,3 +1658,131 @@ void test("configured destination search preserves explicit binding identity and
     }
   }
 });
+
+for (const presentation of ["Full", "Minimal"] as const) {
+  void test(`${presentation} model controls follow supported destination values and retain explicit draft effort`, async () => {
+    const live: ModelBrowserContext = {
+      profileId: "profile-a",
+      sessionId: "session-a",
+      generation: 1,
+      connected: true,
+      open: true,
+    };
+    const mutations: unknown[] = [];
+    const peer = createRemoteProfilePeer({
+      async sendFrame(frame) {
+        const request = parseRpcEnvelope(frame);
+        assert.equal(request.kind, "request");
+        if (request.kind !== "request") throw new Error("expected request");
+        if (request.method === "client.profile.providerBindings.list")
+          return encodeRpcResponse(request.id, {
+            result: {
+              bindings: [
+                {
+                  label: "Reasoning fixture",
+                  credentialReference: "account-a",
+                  modelReference: "configured-a",
+                  family: "responses",
+                  model: "gpt-5",
+                },
+                {
+                  label: "Plain fixture",
+                  credentialReference: "account-b",
+                  modelReference: "configured-b",
+                  family: "messages",
+                  model: "unknown-model",
+                },
+              ],
+            },
+          });
+        if (request.method === "client.profile.authReferences.select") {
+          mutations.push(JSON.parse(JSON.stringify(request.params)));
+          const params = Object.fromEntries(Object.entries(request.params ?? {}));
+          const modelReference = params["modelReference"];
+          const credentialReference = params["credentialReference"];
+          assert.ok(typeof modelReference === "string" && typeof credentialReference === "string");
+          return encodeRpcResponse(request.id, {
+            result: draftView("profile-a", modelReference, credentialReference),
+          });
+        }
+        assert.equal(request.method, "client.profile.open");
+        return encodeRpcResponse(request.id, { result: draftView("profile-a", "configured-a") });
+      },
+      onFrame: () => () => {},
+      close: async () => {},
+    });
+    const browser = createModelBrowser(
+      peer,
+      () => live,
+      () => {},
+      invokerId,
+    );
+    const renderer = testRender(withOpener(browser.source), {
+      viewport: {
+        columns: presentation === "Full" ? 110 : 80,
+        rows: presentation === "Full" ? 40 : 24,
+      },
+      actions: browser.actions,
+    });
+    async function click(name: string) {
+      assert.equal(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        true,
+      );
+      await renderer.user.idle();
+    }
+    try {
+      await browser.refreshBindings();
+      await renderer.user.idle();
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("listitem", {
+              name: "Reasoning fixture · account-a / configured-a",
+            }),
+          )
+        ).ok,
+        true,
+      );
+      await renderer.user.idle();
+      if (presentation === "Minimal") await click("Destination details");
+      assert.ok(renderer.screen.getByRole("button", { name: "Effort minimal" }));
+      assert.ok(renderer.screen.getByRole("button", { name: "Effort high" }));
+      assert.equal(renderer.screen.queryByRole("button", { name: "Effort xhigh" }), null);
+      assert.equal(renderer.screen.queryByRole("button", { name: "Thinking on" }), null);
+      await click("Effort high");
+      await click("Use destination in draft");
+      assert.deepEqual(mutations.at(-1), {
+        profileId: "profile-a",
+        credentialReference: "account-a",
+        modelReference: "configured-a",
+        controls: { effort: "high" },
+      });
+      if (presentation === "Minimal") await click("Destinations");
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("listitem", {
+              name: "Plain fixture · account-b / configured-b",
+            }),
+          )
+        ).ok,
+        true,
+      );
+      await renderer.user.idle();
+      if (presentation === "Minimal") await click("Destination details");
+      assert.equal(renderer.screen.queryByRole("button", { name: "Effort high" }), null);
+      assert.ok(renderer.screen.queryByText(/Effort\/thinking controls unavailable/));
+      assert.ok(renderer.screen.queryByText(/Subscription usage unavailable/));
+      await click("Use destination in draft");
+      assert.deepEqual(mutations.at(-1), {
+        profileId: "profile-a",
+        credentialReference: "account-b",
+        modelReference: "configured-b",
+      });
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      browser.dispose();
+    }
+  });
+}

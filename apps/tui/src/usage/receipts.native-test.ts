@@ -880,3 +880,48 @@ void test(
     assert.ok(firstRenderer.screen.captureText().includes("first-call"));
   },
 );
+
+for (const presentation of ["Full", "Minimal"] as const) {
+  void test(`${presentation} subscription usage distinguishes reported reset unavailable and hidden`, async () => {
+    let subscription: string | undefined =
+      "Subscription usage · UNVERIFIED-OFFLINE · 42% used; reset 2026-10-23T18:00:00.000Z";
+    const view = createSavedUsageView(
+      initial,
+      {
+        getSessionUsage: async () => ({
+          identity: initial.identity,
+          profileId: initial.profileId,
+          submissionId: initial.submissionId,
+          status: "unknown",
+          calls: [],
+        }),
+        getSubscriptionUsage: async () => subscription,
+      },
+      () => {},
+    );
+    const renderer = testRender(view.source, {
+      viewport: {
+        columns: presentation === "Full" ? 110 : 80,
+        rows: presentation === "Full" ? 40 : 24,
+      },
+      actions: view.actions,
+    });
+    try {
+      await renderer.user.idle();
+      await activateButton(renderer, "Refresh", "keyboard");
+      assert.match(
+        renderer.screen.captureText().replace(/\s/gu, ""),
+        /42%used;reset2026-10-23T18:00:00.000Z/,
+      );
+      subscription = "Subscription usage unavailable · no timestamped quota reported";
+      await activateButton(renderer, "Refresh", "pointer");
+      assert.match(renderer.screen.captureText(), /Subscription usage unavailable/);
+      subscription = undefined;
+      await activateButton(renderer, "Refresh", "keyboard");
+      assert.doesNotMatch(renderer.screen.captureText(), /Subscription usage/);
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      view.dispose();
+    }
+  });
+}

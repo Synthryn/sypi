@@ -70,6 +70,31 @@ Copilot device login and Gemini CLI OAuth are follow-ups: their additional
 client-registration, policy and inference contracts have not been established
 offline. Their absence does not substitute another provider or billing route.
 
+## Model controls and subscription usage
+
+The model browser (including the profile editor's Models dialog) offers only
+the effort levels, thinking switches and budget range in the centralized
+per-provider [model definitions](../packages/protocol/src/model-controls.ts).
+Select a configured destination, open **Destination details** on short screens,
+stage controls, then **Use destination in draft** and Save the profile.
+Changing destination resets staged controls to provider defaults. Unknown models
+and families without a documented control have no editable effort/thinking values.
+Forced unsupported controls are rejected before transport, not silently dropped.
+An Anthropic thinking budget must also be below the configured output limit.
+These conservative definitions are UNVERIFIED-OFFLINE, not entitlement claims.
+
+Enable **Subscription usage** under profile Appearance and Save to include the
+current selected account's last timestamped quota observation when refreshing
+Usage. This is explicitly separate from the historical request's saved token
+receipts. The model browser's destination details also show this observation.
+OAuth inference responses capture Anthropic five-hour/seven-day and Codex
+primary/secondary reset/utilization headers defined beside each provider's
+subscription endpoints. No additional account/usage network calls are made.
+Missing/malformed reset headers, API-key routes and a fresh runtime report
+**unavailable**. Observations are runtime-local, timestamped and may become stale;
+they are not an entitlement, prediction, durable billing ledger or inferred
+quota based on token counts. Header contracts remain UNVERIFIED-OFFLINE.
+
 ## UNVERIFIED-OFFLINE endpoints and live checklist
 
 All following vendor registration/protocol values are from offline knowledge,

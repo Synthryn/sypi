@@ -13,6 +13,13 @@ import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProviderLogin } from "./login.tsx";
+import {
+  modelCapabilities,
+  validateModelControls,
+  type ModelControls,
+} from "../../../../packages/protocol/src/model-controls.ts";
+import { subscriptionUsageText } from "../../../../packages/protocol/src/subscription-usage.ts";
+import type { ResolvedProfile } from "../../../../packages/runtime/src/profiles/resolve.ts";
 
 export interface ModelBrowserContext {
   readonly profileId: string;
@@ -99,6 +106,19 @@ export function createModelBrowser(
   let bindings: readonly Binding[] = [];
   let selected: Binding | undefined;
   let modelIds: readonly string[] = [];
+  let controlsBinding: Binding | undefined;
+  let modelControls: ModelControls = {};
+  let loadedDraft: ResolvedProfile | undefined;
+  const controlNodes = new Map<string, string>();
+  const controlNode = (command: string) => {
+    let id = controlNodes.get(command);
+    if (!id) {
+      id = allocateNodeId();
+      controlNodes.set(command, id);
+    }
+    return id;
+  };
+  const thinkingBudget = new TextInputController({ maxLength: 8 });
   let status = "Refresh configured destinations to begin";
   let section: "destinations" | "details" | "reported" = "destinations";
   let destinationSurfaceVisible = false;
@@ -247,9 +267,13 @@ export function createModelBrowser(
   async function refreshBindings(): Promise<void> {
     await perform(async () => {
       const current = capture();
-      const result = await peer.listProviderBindings();
+      const [result, draft] = await Promise.all([
+        peer.listProviderBindings(),
+        peer.loadDraft(identity.profileId),
+      ]);
       if (!current()) return;
       bindings = result;
+      loadedDraft = draft;
       updateRows();
       selected = undefined;
       modelIds = [];
@@ -309,6 +333,11 @@ export function createModelBrowser(
     await perform(async () => {
       const current = capture();
       if (!current() || !bindings.includes(binding) || !canPublishDraft(context.profileId)) return;
+      const controls = validateModelControls(
+        binding.family ?? "",
+        binding.model ?? "",
+        modelControls,
+      );
       unknownDrafts.add(context.profileId);
       pendingDrafts.add(context.profileId);
       try {
@@ -316,6 +345,7 @@ export function createModelBrowser(
           context.profileId,
           binding.credentialReference,
           binding.modelReference,
+          Object.keys(controls).length ? controls : undefined,
         );
         const references = updated.sections.authReferences.values;
         if (
@@ -507,10 +537,86 @@ export function createModelBrowser(
       const captured = { ...identity };
       const token = revision;
       const visibleBindings = matchingBindings();
+      if (controlsBinding !== selected) {
+        controlsBinding = selected;
+        modelControls = {};
+        const refs = loadedDraft?.sections.authReferences.values;
+        if (
+          selected &&
+          refs?.["credentialReference"] === selected.credentialReference &&
+          refs["modelReference"] === selected.modelReference &&
+          typeof refs["modelControls"] === "string"
+        ) {
+          try {
+            modelControls = validateModelControls(
+              selected.family ?? "",
+              selected.model ?? "",
+              JSON.parse(refs["modelControls"]),
+            );
+          } catch {
+            status =
+              "Saved model controls unsupported · explicitly choose supported controls before Use";
+          }
+        }
+        thinkingBudget.setValue(
+          modelControls.budget === undefined ? "" : String(modelControls.budget),
+        );
+      }
+      const capabilities = modelCapabilities(selected?.family ?? "", selected?.model ?? "");
+      const editControl = (name: string, update: () => void) => {
+        const commandId = `models.control.${name}`;
+        actions[commandId] = () => {
+          if (
+            !available() ||
+            token !== revision ||
+            selected !== selectedForUse ||
+            !sameModelBrowserContext(captured, identity)
+          )
+            return;
+          update();
+          refresh();
+        };
+        return commandId;
+      };
       const rowToken = rowRevision;
       const compact = (context?.viewport.rows ?? 24) <= 24;
       destinationSurfaceVisible = !compact || section === "destinations";
       const selectedForUse = selected;
+      const effortCommands =
+        capabilities.efforts?.map((effort) => ({
+          effort,
+          commandId: editControl(`effort.${effort}`, () => {
+            modelControls = {
+              ...modelControls,
+              effort,
+              ...(capabilities.thinking ? { thinking: "on" as const } : {}),
+            };
+          }),
+        })) ?? [];
+      const thinkingCommands =
+        capabilities.thinking?.map((thinking) => ({
+          thinking,
+          commandId: editControl(`thinking.${thinking}`, () => {
+            const { budget: _budget, effort: _effort, ...rest } = modelControls;
+            modelControls =
+              thinking === "off" ? { ...rest, thinking } : { ...modelControls, thinking };
+          }),
+        })) ?? [];
+      const budgetCommand = editControl("budget", () => {
+        try {
+          modelControls = validateModelControls(selected?.family ?? "", selected?.model ?? "", {
+            ...modelControls,
+            budget: Number(thinkingBudget.snapshot.value),
+          });
+          status = "Thinking budget staged · Use destination, then Save";
+        } catch (error) {
+          status = error instanceof Error ? error.message : "Unsupported thinking budget";
+        }
+      });
+      const defaultCommand = editControl("default", () => {
+        modelControls = {};
+        thinkingBudget.setValue("");
+      });
       actions["models.use"] = () => {
         if (
           !selectedForUse ||
@@ -805,6 +911,65 @@ export function createModelBrowser(
                 blocks={[{ kind: "paragraph", text: compactText }]}
               />
             ) : null}
+            {selected && (!compact || section === "details") ? (
+              <Stack direction="column" gap={0}>
+                <Text
+                  text={`Model controls (UNVERIFIED-OFFLINE): ${JSON.stringify(modelControls)} · Use destination, then Save`}
+                />
+                <Stack direction="row" gap={1}>
+                  {effortCommands.map(({ effort, commandId }) => (
+                    <Button
+                      key={commandId}
+                      id={controlNode(commandId)}
+                      style={controlStyle}
+                      label={`Effort ${effort}`}
+                      commandId={commandId}
+                      disabled={!enabled}
+                    />
+                  ))}
+                </Stack>
+                <Stack direction="row" gap={1}>
+                  {thinkingCommands.map(({ thinking, commandId }) => (
+                    <Button
+                      key={commandId}
+                      id={controlNode(commandId)}
+                      style={controlStyle}
+                      label={`Thinking ${thinking}`}
+                      commandId={commandId}
+                      disabled={!enabled}
+                    />
+                  ))}
+                </Stack>
+                {capabilities.budget ? (
+                  <>
+                    <Input
+                      label={`Thinking budget (${capabilities.budget.min}-${capabilities.budget.max})`}
+                      controller={thinkingBudget}
+                      disabled={!enabled}
+                      style={controlStyle}
+                    />
+                    <Button
+                      id={controlNode(budgetCommand)}
+                      style={controlStyle}
+                      label="Apply thinking budget"
+                      commandId={budgetCommand}
+                      disabled={!enabled}
+                    />
+                  </>
+                ) : null}
+                <Button
+                  id={controlNode(defaultCommand)}
+                  style={controlStyle}
+                  label="Model control defaults"
+                  commandId={defaultCommand}
+                  disabled={!enabled}
+                />
+                {!capabilities.efforts && !capabilities.thinking && !capabilities.budget ? (
+                  <Text text="Effort/thinking controls unavailable for this model" />
+                ) : null}
+                <Text text={subscriptionUsageText(selected.subscriptionUsage)} />
+              </Stack>
+            ) : null}
             {compact && section !== "destinations" ? (
               <Text text={`Detail page ${page + 1} of ${pageCount}`} />
             ) : null}
@@ -815,7 +980,7 @@ export function createModelBrowser(
               blocks={[
                 {
                   kind: "paragraph",
-                  text: "Reasoning, pricing, quota and account entitlement unknown. Reported identifiers do not authorize model selection.",
+                  text: "Pricing and account entitlement unknown. Reported identifiers do not authorize model selection.",
                 },
               ]}
             />
@@ -831,7 +996,7 @@ export function createModelBrowser(
     if (!disposed) appSource.updateState((value) => value + 1);
   }
   const source = createControllerSource({
-    controllers: { search, configuredSearch, selection, ...login?.controllers },
+    controllers: { search, configuredSearch, thinkingBudget, selection, ...login?.controllers },
     source: appSource,
   });
   return {

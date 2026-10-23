@@ -263,6 +263,10 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
           header,
           `${provider === "generate-content" ? "" : "Bearer "}${sends === 1 ? SENTINEL : "renewed-private-access-abcdef"}`,
         );
+        response.setHeader("anthropic-ratelimit-unified-5h-utilization", "0.25");
+        response.setHeader("anthropic-ratelimit-unified-5h-reset", "2026-10-23T18:00:00Z");
+        response.setHeader("x-codex-primary-used-percent", "42");
+        response.setHeader("x-codex-primary-reset-at", "2026-10-23T18:00:00Z");
         response
           .writeHead(sends === 1 && ["anthropic", "openai-codex"].includes(provider) ? 401 : 200)
           .end("fixture response");
@@ -291,6 +295,7 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
       );
       const bound = accounts.provider(record);
       assert.ok(!JSON.stringify(bound).includes(SENTINEL));
+      assert.equal(bound.subscriptionUsage(), undefined);
       const headers =
         provider === "generate-content"
           ? { "x-goog-api-key": bound.selection.apiKey }
@@ -311,6 +316,13 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
       );
       assert.equal(await result.text(), "fixture response");
       assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
+      if (provider === "anthropic" || provider === "openai-codex") {
+        const usage = bound.subscriptionUsage();
+        assert.equal(usage.windows.length, 1);
+        assert.equal(usage.windows[0].usedPercent, provider === "anthropic" ? 25 : 42);
+        assert.equal(usage.windows[0].resetsAt, "2026-10-23T18:00:00.000Z");
+        assert.ok(Number.isFinite(Date.parse(usage.observedAt)));
+      } else assert.equal(bound.subscriptionUsage(), undefined);
       const racingLogout = bound.fetcher("https://api.openai.com/v1/responses", { headers });
       accounts.auth.logout(record.id);
       await assert.rejects(racingLogout);
@@ -485,6 +497,7 @@ test("provider definitions retain updateable protocol shape and own vendor liter
     "inference",
     "oauth",
     "preamble",
+    "usageHeaders",
   ]);
   assert.deepEqual(Object.keys(openaiSubscription).toSorted(), [
     "accountClaim",
@@ -495,6 +508,7 @@ test("provider definitions retain updateable protocol shape and own vendor liter
     "headers",
     "inference",
     "oauth",
+    "usageHeaders",
   ]);
   const sources = [
     "../../packages/runtime/src/providers/provider-auth.ts",

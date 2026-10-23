@@ -1,3 +1,6 @@
+import { withModelControls, providerFamily } from "../providers/model-controls.ts";
+import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
+import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type {
   ChildRoleBinding,
   ChildWorkSnapshot,
@@ -284,6 +287,7 @@ interface PrivateRuntimeProviderBase {
   readonly fetcher: typeof fetch;
   readonly toolDescriptions?: FileToolDescriptions;
   readonly contextLimits?: ModelContextLimits;
+  readonly subscriptionUsage?: () => SubscriptionUsage | undefined;
 }
 
 export type PrivateRuntimeProvider =
@@ -328,6 +332,9 @@ export interface PrivateRuntimeProviderBindingSummary {
   readonly credentialReference: string;
   readonly modelReference: string;
   readonly contextLimits?: ModelContextLimits;
+  readonly family?: string;
+  readonly model?: string;
+  readonly subscriptionUsage?: SubscriptionUsage;
 }
 
 type RuntimePeerSelection =
@@ -601,6 +608,7 @@ function captureProvider(
     modelReference: provider.modelReference,
     selection,
     fetcher: provider.fetcher,
+    ...(provider.subscriptionUsage ? { subscriptionUsage: provider.subscriptionUsage } : {}),
     contextLimits: modelContextLimits(provider.contextLimits),
     toolDescriptions: captureFileToolDescriptions(
       provider.toolDescriptions,
@@ -976,6 +984,7 @@ const schemas: SectionSchemas = {
       credentialReference: { kind: "string", binding: "credential" },
       modelReference: { kind: "string", binding: "model" },
       providerChoice: { kind: "customization", selection: "provider" },
+      modelControls: { kind: "string" },
     },
   },
   appearance: {
@@ -1088,7 +1097,9 @@ function providerBindingFor(
     )
       return undefined;
   }
-  return selected;
+  if (!selected || references["modelControls"] === undefined) return selected;
+  if (typeof references["modelControls"] !== "string") throw new Error("Invalid model controls");
+  return withModelControls(selected, JSON.parse(references["modelControls"]));
 }
 
 function providerBindingForReferences(
@@ -1130,14 +1141,19 @@ function providerBindingSummaries(
   providers: readonly PrivateRuntimeProvider[],
 ): readonly PrivateRuntimeProviderBindingSummary[] {
   return Object.freeze(
-    providers.map(({ label, credentialReference, modelReference, contextLimits }) =>
-      Object.freeze({
+    providers.map((provider) => {
+      const { label, credentialReference, modelReference, contextLimits } = provider;
+      const subscriptionUsage = provider.subscriptionUsage?.();
+      return Object.freeze({
         label,
         credentialReference,
         modelReference,
         contextLimits: modelContextLimits(contextLimits),
-      }),
-    ),
+        family: providerFamily(provider),
+        model: provider.selection.model,
+        ...(subscriptionUsage ? { subscriptionUsage } : {}),
+      });
+    }),
   );
 }
 
@@ -5367,11 +5383,11 @@ export async function startPrivateRuntimeApplication(
           );
         }
         case "client.profile.authReferences.select": {
-          const params = objectParams(call.params, [
-            "profileId",
-            "credentialReference",
-            "modelReference",
-          ]);
+          const params = objectParamsWithOptional(
+            call.params,
+            ["profileId", "credentialReference", "modelReference"],
+            ["controls"],
+          );
           if (
             !params ||
             !identifier(params["profileId"]) ||
@@ -5385,6 +5401,21 @@ export async function startPrivateRuntimeApplication(
             providers,
           );
           if (!binding) return rpcError(call, -32004, "provider binding is unavailable");
+          let controls: ModelControls;
+          try {
+            controls = validateModelControls(
+              providerFamily(binding),
+              binding.selection.model,
+              params["controls"] ?? {},
+            );
+            withModelControls(binding, controls);
+          } catch {
+            return rpcError(
+              call,
+              -32602,
+              "Unsupported effort/thinking controls for selected model",
+            );
+          }
           const profileId = params["profileId"];
           if (profileCatalog.loadProfile(profileId)?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
@@ -5401,6 +5432,7 @@ export async function startPrivateRuntimeApplication(
                 credentialReference: params["credentialReference"],
                 modelReference: params["modelReference"],
                 providerChoice: { kind: "core", bindingId: providerBindingIdentity(binding) },
+                modelControls: Object.keys(controls).length ? JSON.stringify(controls) : REMOVE,
               },
             },
           });
@@ -5568,7 +5600,13 @@ export async function startPrivateRuntimeApplication(
             if (Object.keys(colors).length === 0) Reflect.deleteProperty(local, "colors");
             else local["colors"] = colors;
           }
-          for (const name of ["contrast", "spacing", "textDisplay"] as const) {
+          for (const name of [
+            "contrast",
+            "spacing",
+            "textDisplay",
+            "contextUsage",
+            "subscriptionUsage",
+          ] as const) {
             const value = updates?.[name];
             if (value !== undefined) local[name] = value;
             if (patch.clear?.includes(name)) Reflect.deleteProperty(local, name);

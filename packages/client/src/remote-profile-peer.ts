@@ -1,3 +1,5 @@
+import type { ModelControls } from "../../protocol/src/model-controls.ts";
+import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
 import { isChildWorkStatus } from "../../protocol/src/child-work-contract.ts";
 import {
   parseProviderAuthResult,
@@ -801,6 +803,7 @@ export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer
     profileId: string,
     credentialReference: string,
     modelReference: string,
+    controls?: ModelControls,
   ): Promise<ResolvedProfile>;
 }
 
@@ -930,18 +933,37 @@ function providerBindingSummaries(value: unknown): readonly PrivateRuntimeProvid
     value.map((candidate) => {
       if (
         !record(candidate) ||
-        Object.keys(candidate).length !== (Object.hasOwn(candidate, "contextLimits") ? 4 : 3) ||
+        Object.keys(candidate).some(
+          (key) =>
+            ![
+              "label",
+              "credentialReference",
+              "modelReference",
+              "contextLimits",
+              "family",
+              "model",
+              "subscriptionUsage",
+            ].includes(key),
+        ) ||
+        (candidate["family"] !== undefined && !text(candidate["family"])) ||
+        (candidate["model"] !== undefined && !text(candidate["model"])) ||
+        (candidate["subscriptionUsage"] !== undefined &&
+          !parseSubscriptionUsage(candidate["subscriptionUsage"])) ||
         !text(candidate["label"]) ||
         !text(candidate["credentialReference"]) ||
         !text(candidate["modelReference"])
       ) {
         throw new Error("private runtime returned an invalid provider binding");
       }
+      const subscriptionUsage = parseSubscriptionUsage(candidate["subscriptionUsage"]);
       return Object.freeze({
         label: candidate["label"],
         credentialReference: candidate["credentialReference"],
         modelReference: candidate["modelReference"],
         contextLimits: modelContextLimits(candidate["contextLimits"]),
+        ...(typeof candidate["family"] === "string" ? { family: candidate["family"] } : {}),
+        ...(typeof candidate["model"] === "string" ? { model: candidate["model"] } : {}),
+        ...(subscriptionUsage ? { subscriptionUsage } : {}),
       });
     }),
   );
@@ -3120,12 +3142,14 @@ export function createRemoteProfilePeer(
       profileId,
       credentialReference,
       modelReference,
+      controls,
     ): Promise<ResolvedProfile> {
       return cacheView(
         await call("client.profile.authReferences.select", {
           profileId,
           credentialReference,
           modelReference,
+          ...(controls === undefined ? {} : { controls }),
         }),
       ).resolved;
     },

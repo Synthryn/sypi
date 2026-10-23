@@ -1,3 +1,5 @@
+import { readSubscriptionUsage } from "../providers/subscription-usage.ts";
+import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { registerTransportSecrets } from "../providers/safe-progress.ts";
 import {
@@ -137,6 +139,7 @@ export class ProviderAccounts {
       "SYPI_ACCOUNT_KEY",
     ];
     if (binding.optionsJson !== undefined) args.push("--provider-options", binding.optionsJson);
+    let subscriptionUsage: SubscriptionUsage | undefined;
     const transport: typeof fetch = async (input, init) => {
       const captured = await this.auth.credential(id);
       const token =
@@ -192,10 +195,13 @@ export class ProviderAccounts {
             headers,
             redirect: "error",
           });
-          return protectResponse(response, [
+          const protectedResponse = protectResponse(response, [
             secret,
             ...(credential.secret.type === "oauth" ? [credential.secret.refreshToken] : []),
           ]);
+          if (credential.secret.type === "oauth")
+            subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);
+          return protectedResponse;
         } catch {
           throw new Error("Provider transport failed (details withheld)");
         }
@@ -214,7 +220,7 @@ export class ProviderAccounts {
     if (!provider) throw new Error("Provider binding unavailable");
     if (provider.kind === "chat-completions" && (provider.service ?? "openai") !== binding.provider)
       throw new Error("Provider service conflicts with account provider");
-    return provider;
+    return { ...provider, subscriptionUsage: () => subscriptionUsage };
   }
 }
 

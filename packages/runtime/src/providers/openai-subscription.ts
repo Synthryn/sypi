@@ -10,6 +10,22 @@ export const openaiSubscription = {
   authorizeParams: { id_token_add_organizations: "true", originator: "sypi" },
   adapterEndpoint: "https://api.openai.com/v1/responses",
   inference: "https://chatgpt.com/backend-api/codex/responses",
+  usageHeaders: [
+    {
+      name: "primary",
+      utilization: "x-codex-primary-used-percent",
+      reset: "x-codex-primary-reset-at",
+      resetAfter: "x-codex-primary-reset-after-seconds",
+      minutesHeader: "x-codex-primary-window-minutes",
+    },
+    {
+      name: "secondary",
+      utilization: "x-codex-secondary-used-percent",
+      reset: "x-codex-secondary-reset-at",
+      resetAfter: "x-codex-secondary-reset-after-seconds",
+      minutesHeader: "x-codex-secondary-window-minutes",
+    },
+  ],
   headers: { "OpenAI-Beta": "responses=experimental", originator: "sypi" },
   accountHeader: "ChatGPT-Account-Id",
   accountNamespace: "https://api.openai.com/auth",

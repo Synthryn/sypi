@@ -2437,6 +2437,13 @@ export function createProfileEditor(
                   disabled={!canEdit || saving}
                   {...compactButtonProps("Context usage")}
                 />
+                <Button
+                  label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
+                  commandId="profile.settings.subscription.display"
+                  id={profileActionId("profile.settings.subscription.display")}
+                  disabled={!canEdit || saving}
+                  {...compactButtonProps("Subscription usage")}
+                />
                 {!compactAppearanceEditor ? (
                   <>
                     <Text
@@ -4964,6 +4971,18 @@ export function createProfileEditor(
           },
         },
         "Context display draft updated",
+      ),
+    "profile.settings.subscription.display": () =>
+      updateOptionalAppearance(
+        {
+          updates: {
+            subscriptionUsage:
+              resolved?.sections.appearance.values["subscriptionUsage"] === "show"
+                ? "hide"
+                : "show",
+          },
+        },
+        "Subscription usage display draft updated",
       ),
     ...Object.fromEntries(
       [

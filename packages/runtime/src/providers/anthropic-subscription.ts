@@ -10,6 +10,20 @@ export const anthropicSubscription = {
   authorizeParams: { code: "true" },
   adapterEndpoint: "https://api.anthropic.com/v1/messages",
   inference: "https://api.anthropic.com/v1/messages",
+  usageHeaders: [
+    {
+      name: "five-hour",
+      utilization: "anthropic-ratelimit-unified-5h-utilization",
+      reset: "anthropic-ratelimit-unified-5h-reset",
+      minutes: 300,
+    },
+    {
+      name: "seven-day",
+      utilization: "anthropic-ratelimit-unified-7d-utilization",
+      reset: "anthropic-ratelimit-unified-7d-reset",
+      minutes: 10080,
+    },
+  ],
   headers: {
     "user-agent": "claude-cli/2.0.0",
     "x-app": "cli",

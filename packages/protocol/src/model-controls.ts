@@ -1,0 +1,146 @@
+export interface ModelControls {
+  readonly effort?: string;
+  readonly thinking?: "on" | "off";
+  readonly budget?: number;
+}
+export interface ModelCapabilities {
+  readonly efforts?: readonly string[];
+  readonly thinking?: readonly ("on" | "off")[];
+  readonly budget?: { readonly min: number; readonly max: number };
+  readonly adaptive?: boolean;
+}
+type Definition = { readonly model: RegExp; readonly controls: ModelCapabilities };
+// UNVERIFIED-OFFLINE: conservative vendor model contracts, not account entitlement.
+const PROVIDERS: Readonly<Record<string, readonly Definition[]>> = {
+  responses: [
+    {
+      model: /^gpt-5(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$/,
+      controls: { efforts: ["minimal", "low", "medium", "high"] },
+    },
+    { model: /^gpt-5(?:\.1)?-codex(?:-max)?$/, controls: { efforts: ["low", "medium", "high"] } },
+    {
+      model: /^gpt-5\.1(?:-\d{4}-\d{2}-\d{2})?$/,
+      controls: { efforts: ["none", "low", "medium", "high"] },
+    },
+    {
+      model: /^gpt-5\.2(?:-codex)?(?:-\d{4}-\d{2}-\d{2})?$/,
+      controls: { efforts: ["none", "low", "medium", "high", "xhigh"] },
+    },
+    { model: /^gpt-5\.3-codex$/, controls: { efforts: ["low", "medium", "high", "xhigh"] } },
+    {
+      model: /^o[134](?:-mini)?(?:-\d{4}-\d{2}-\d{2})?$/,
+      controls: { efforts: ["low", "medium", "high"] },
+    },
+  ],
+  messages: [
+    {
+      model: /^claude-opus-4-6(?:-\d{8})?$/,
+      controls: {
+        adaptive: true,
+        thinking: ["on", "off"],
+        efforts: ["low", "medium", "high", "max"],
+      },
+    },
+    {
+      model: /^claude-sonnet-4-6(?:-\d{8})?$/,
+      controls: { adaptive: true, thinking: ["on", "off"], efforts: ["low", "medium", "high"] },
+    },
+    {
+      model: /^claude-(?:sonnet|opus)-4(?:-[15])?(?:-\d{8})?$/,
+      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
+    },
+    {
+      model: /^claude-3-7-sonnet(?:-\d{8}|-latest)?$/,
+      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
+    },
+  ],
+  "generate-content": [
+    {
+      model: /^(?:models\/)?gemini-2\.5-pro(?:-preview-\d{2}-\d{2})?$/,
+      controls: { budget: { min: 128, max: 32768 } },
+    },
+    {
+      model: /^(?:models\/)?gemini-2\.5-flash(?:-lite)?$/,
+      controls: { thinking: ["on", "off"], budget: { min: 512, max: 24576 } },
+    },
+  ],
+  deepseek: [
+    {
+      model: /^deepseek-(?:chat|reasoner)$/,
+      controls: { thinking: ["on", "off"], efforts: ["low", "high", "max"] },
+    },
+  ],
+  cerebras: [
+    {
+      model: /^(?:qwen-3\.8-27b|gemma-4-31b)$/,
+      controls: { efforts: ["none", "low", "medium", "high"] },
+    },
+    { model: /^gpt-oss-120b$/, controls: { efforts: ["low", "medium", "high"] } },
+  ],
+  groq: [
+    {
+      model: /^qwen\/qwen3\.8-27b$/,
+      controls: { efforts: ["none", "default", "low", "medium", "high"] },
+    },
+    { model: /^openai\/gpt-oss-(?:20|120)b$/, controls: { efforts: ["low", "medium", "high"] } },
+  ],
+  fireworks: [
+    {
+      model: /^accounts\/fireworks\/models\/gpt-oss-(?:20|120)b$/,
+      controls: { efforts: ["low", "medium", "high"] },
+    },
+  ],
+  "bedrock-converse": [
+    {
+      model:
+        /^(?:(?:us|eu|apac)\.)?anthropic\.claude-(?:3-7-sonnet|sonnet-4|opus-4)(?:-[0-9]{8})-v\d+:\d+$/,
+      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
+    },
+  ],
+  moonshot: [
+    { model: /^kimi-k3$/, controls: { efforts: ["low", "high", "max"] } },
+    { model: /^kimi-k2\.6$/, controls: { thinking: ["on", "off"] } },
+    { model: /^kimi-k2\.7-code(?:-highspeed)?$/, controls: { thinking: ["on"] } },
+  ],
+  "meta-responses": [
+    { model: /^Muse-Spark$/, controls: { efforts: ["minimal", "low", "medium", "high", "xhigh"] } },
+  ],
+};
+const UNKNOWN: ModelCapabilities = Object.freeze({});
+export function modelCapabilities(family: string, model: string): ModelCapabilities {
+  const canonical =
+    family === "anthropic"
+      ? "messages"
+      : family === "openai-codex" || family === "openai"
+        ? "responses"
+        : family;
+  return PROVIDERS[canonical]?.find((entry) => entry.model.test(model))?.controls ?? UNKNOWN;
+}
+export function validateModelControls(
+  family: string,
+  model: string,
+  value: unknown,
+): ModelControls {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid model controls");
+  const controls = value as Record<string, unknown>;
+  const supported = modelCapabilities(family, model);
+  if (
+    Object.keys(controls).some((key) => !["effort", "thinking", "budget"].includes(key)) ||
+    (controls["effort"] !== undefined &&
+      (typeof controls["effort"] !== "string" ||
+        !supported.efforts?.includes(controls["effort"]))) ||
+    (controls["thinking"] !== undefined &&
+      !supported.thinking?.includes(controls["thinking"] as "on" | "off")) ||
+    (controls["budget"] !== undefined &&
+      (!supported.budget ||
+        !Number.isSafeInteger(controls["budget"]) ||
+        (controls["budget"] as number) < supported.budget.min ||
+        (controls["budget"] as number) > supported.budget.max)) ||
+    (controls["thinking"] === "off" &&
+      (controls["budget"] !== undefined || controls["effort"] !== undefined))
+  ) {
+    throw new Error(`Unsupported effort/thinking controls for ${family} model ${model}`);
+  }
+  return Object.freeze({ ...controls }) as ModelControls;
+}

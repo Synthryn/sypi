@@ -20,6 +20,7 @@ export type AppearanceColorRole = (typeof APPEARANCE_COLOR_ROLES)[number];
 export type AppearanceSettingName =
   | "sidebar"
   | "contextUsage"
+  | "subscriptionUsage"
   | "contrast"
   | "spacing"
   | "textDisplay"
@@ -29,6 +30,7 @@ export interface OptionalAppearanceSettings {
   readonly hostLayout?: readonly PluginSlotSelection[];
   readonly sidebar?: SidebarLayoutV1;
   readonly contextUsage?: "show" | "hide";
+  readonly subscriptionUsage?: "show" | "hide";
   readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
   readonly contrast?: "normal" | "high";
   readonly spacing?: "compact" | "comfortable";
@@ -96,6 +98,7 @@ export interface AppearanceSettingsPatch {
 
 export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
   contextUsage: { kind: "string" },
+  subscriptionUsage: { kind: "string" },
   sidebar: {
     kind: "object",
     fields: {
@@ -139,6 +142,7 @@ const COLOR_ROLE_SET = new Set<string>(APPEARANCE_COLOR_ROLES);
 const CLEARABLE_SETTING_SET = new Set<string>([
   "sidebar",
   "contextUsage",
+  "subscriptionUsage",
   "contrast",
   "spacing",
   "textDisplay",
@@ -202,6 +206,7 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
             "textDisplay",
             "sidebar",
             "contextUsage",
+            "subscriptionUsage",
             "hostLayout",
           ].includes(key),
       )
@@ -212,6 +217,7 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
       hostLayout?: readonly PluginSlotSelection[];
       sidebar?: SidebarLayoutV1;
       contextUsage?: "show" | "hide";
+      subscriptionUsage?: "show" | "hide";
       colors?: Partial<Record<AppearanceColorRole, string>>;
       contrast?: "normal" | "high";
       spacing?: "compact" | "comfortable";
@@ -234,6 +240,11 @@ export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettings
       if (!enumValue(raw["contextUsage"], ["show", "hide"])) return undefined;
       parsed.contextUsage = raw["contextUsage"];
       updatedNames.add("contextUsage");
+    }
+    if (Object.hasOwn(raw, "subscriptionUsage")) {
+      if (!enumValue(raw["subscriptionUsage"], ["show", "hide"])) return undefined;
+      parsed.subscriptionUsage = raw["subscriptionUsage"];
+      updatedNames.add("subscriptionUsage");
     }
     if (Object.hasOwn(raw, "colors")) {
       const rawColors = raw["colors"];
