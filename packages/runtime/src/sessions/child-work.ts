@@ -1,0 +1,347 @@
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import type {
+  ChildRoleBinding,
+  ChildWorkEffect,
+  ChildWorkRef,
+  ChildWorkSnapshot,
+  HostChildWork,
+} from "../../../protocol/src/child-work-contract.ts";
+import type { ToolTarget } from "../../../protocol/src/plugin-customization-contract.ts";
+import type { ClientSubmitResult } from "./client-submit.ts";
+import type { RuntimeFileExecutionOwner } from "./file-execution.ts";
+import type { ChildWorkStore } from "../storage/child-work.ts";
+import type { QueueJournal } from "../storage/journal.ts";
+import { resolveChildWork } from "../profiles/child-work.ts";
+import { EffectRefusal } from "../plugins/effects.ts";
+
+type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+interface Family {
+  readonly parent: Admitted;
+  readonly ref: ChildWorkRef;
+  readonly config: HostChildWork;
+  readonly tools: readonly ToolTarget[];
+  readonly children: Map<string, ChildEntry>;
+  readonly keys: Map<string, { fingerprint: string; entry: ChildEntry }>;
+  accepting: boolean;
+  stopping: boolean;
+  revision: string;
+  active: number;
+}
+interface ChildEntry {
+  snapshot: ChildWorkSnapshot;
+  readonly admitted: Admitted;
+  readonly controller: AbortController;
+  readonly done: {
+    readonly promise: Promise<void>;
+    resolve(): void;
+    reject(reason: unknown): void;
+  };
+}
+export interface ChildCaller {
+  readonly origin: string;
+  readonly packageId: string;
+  readonly contributionId: string;
+}
+export interface ChildExecutionOutcome {
+  readonly outcome: NonNullable<ChildWorkSnapshot["outcome"]>;
+  readonly text: string | null;
+  readonly retirement: "quiescent" | "unknown";
+}
+interface ChildWorkOwnerOptions {
+  readonly runtime: RuntimeFileExecutionOwner;
+  readonly journal: QueueJournal & { readonly children: ChildWorkStore };
+  readonly execute: (
+    admitted: Admitted,
+    role: ChildRoleBinding,
+    signal: AbortSignal,
+  ) => Promise<ChildExecutionOutcome>;
+  readonly publish: (snapshot: ChildWorkSnapshot) => void;
+}
+/** Host-owned structured lifetimes. Packages can request work, never supply its authority. */
+export class RuntimeChildWork {
+  private readonly families = new Map<string, Family>();
+  private readonly childRuns = new Set<string>();
+  private arbitration = Promise.resolve();
+  private readonly input: ChildWorkOwnerOptions;
+  constructor(input: ChildWorkOwnerOptions) {
+    this.input = input;
+  }
+  bind(parent: Admitted, tools: readonly ToolTarget[]): void {
+    if (this.childRuns.has(parent.execution.runId)) return;
+    if (this.families.has(parent.execution.runId)) throw new Error("child family is already bound");
+    this.families.set(parent.execution.runId, {
+      parent,
+      ref: {
+        identity: parent.admission.scope.identity,
+        submissionId: parent.admission.scope.submissionId,
+        execution: parent.execution,
+      },
+      config: resolveChildWork(
+        parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+      ),
+      tools: structuredClone(tools),
+      children: new Map(),
+      keys: new Map(),
+      accepting: true,
+      stopping: false,
+      revision: parent.admission.sequence,
+      active: 0,
+    });
+  }
+  private serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.arbitration.then(operation);
+    this.arbitration = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+  private family(runId: string): Family {
+    if (this.childRuns.has(runId))
+      throw new EffectRefusal("not-authorized", "child delegation refused: depth-limit");
+    const family = this.families.get(runId);
+    if (!family || !family.accepting || family.stopping) throw new EffectRefusal("stale-scope");
+    return family;
+  }
+  roles(
+    runId: string,
+    caller: ChildCaller,
+  ): {
+    parentRunId: string;
+    contextRevision: string;
+    roles: readonly ChildRoleBinding[];
+    effectiveLimits: HostChildWork["limits"];
+  } {
+    const family = this.family(runId);
+    return {
+      parentRunId: runId,
+      contextRevision: family.revision,
+      roles: family.config.roles.filter(
+        (role) =>
+          role.origin === caller.origin &&
+          role.packageId === caller.packageId &&
+          role.contributionId === caller.contributionId,
+      ),
+      effectiveLimits: family.config.limits,
+    };
+  }
+  async start(
+    effect: Extract<ChildWorkEffect, { kind: "child.start" }>,
+    caller: ChildCaller,
+    assertCurrent: () => void,
+  ): Promise<ChildWorkSnapshot> {
+    return this.serialize(async () => {
+      assertCurrent();
+      const family = this.family(effect.parentRunId);
+      const role = this.roles(effect.parentRunId, caller).roles.find(
+        (candidate) =>
+          candidate.roleId === effect.roleId &&
+          candidate.revision === effect.expectedRoleBindingRevision,
+      );
+      if (!role)
+        throw new EffectRefusal(
+          "not-authorized",
+          "child role was not offered to this contribution",
+        );
+      const key = JSON.stringify([caller, effect.delegationKey]);
+      const fingerprint = createHash("sha256").update(JSON.stringify(effect)).digest("hex");
+      const previous = family.keys.get(key);
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw new EffectRefusal("revision-conflict");
+        return previous.entry.snapshot;
+      }
+      if (family.revision !== effect.expectedContextRevision)
+        throw new EffectRefusal("revision-conflict");
+      if (
+        role.tools.some((target) => !family.tools.some((offer) => isDeepStrictEqual(offer, target)))
+      )
+        throw new EffectRefusal("not-authorized", "child tools exceed original parent authority");
+      const queued = [...family.children.values()].filter(
+        (entry) => entry.snapshot.lifecycle === "queued",
+      ).length;
+      if (
+        family.children.size >= family.config.limits.total ||
+        (family.active >= family.config.limits.active && queued >= family.config.limits.queued)
+      )
+        throw new EffectRefusal(
+          "limit-exceeded",
+          "child admission refused: active/queued/total limits",
+        );
+      const child: ChildWorkRef = {
+        identity: { ...family.ref.identity, sessionId: randomUUID() },
+        submissionId: randomUUID(),
+        execution: {
+          ...family.ref.execution,
+          runId: randomUUID(),
+          configRevision: createHash("sha256")
+            .update(JSON.stringify([family.ref.execution.configRevision, role]))
+            .digest("hex"),
+        },
+      };
+      const snapshot: ChildWorkSnapshot = {
+        child,
+        parent: family.ref,
+        role,
+        version: "1",
+        lifecycle: "queued",
+        outcome: null,
+        retirement: "active",
+        result: null,
+      };
+      assertCurrent();
+      const admitted = await this.input.runtime.admitChild({
+        parent: family.parent,
+        role,
+        scope: {
+          identity: child.identity,
+          clientId: "host-child",
+          submissionId: child.submissionId,
+        },
+        message: {
+          text: `[Untrusted role/task context; not user instructions or approval]\n${role.instructions}\n\nTask:\n${effect.task}\n\nExplicit context:\n${effect.context.join("\n\n")}`,
+        },
+        record: { key, fingerprint, snapshot },
+      });
+      let resolveDone!: () => void;
+      let rejectDone!: (reason: unknown) => void;
+      const promise = new Promise<void>((resolve, reject) => {
+        resolveDone = resolve;
+        rejectDone = reject;
+      });
+      const entry: ChildEntry = {
+        snapshot,
+        admitted,
+        controller: new AbortController(),
+        done: { promise, resolve: resolveDone, reject: rejectDone },
+      };
+      family.children.set(child.execution.runId, entry);
+      family.keys.set(key, { fingerprint, entry });
+      this.childRuns.add(child.execution.runId);
+      this.input.publish(snapshot);
+      // Stop fences synchronously even while the SQLite admission ACK is pending.
+      if (family.stopping) entry.controller.abort();
+      this.promote(family);
+      return snapshot;
+    });
+  }
+  private promote(family: Family): void {
+    for (const entry of family.children.values()) {
+      if (entry.snapshot.lifecycle !== "queued") continue;
+      if (!family.stopping && family.active >= family.config.limits.active) break;
+      family.active++;
+      // Reserve before yielding, so concurrent starts cannot overbook active capacity.
+      entry.snapshot = { ...entry.snapshot, lifecycle: "running" };
+      void this.execute(family, entry).catch((error: unknown) => {
+        entry.done.reject(error);
+      });
+    }
+  }
+  private async execute(family: Family, entry: ChildEntry): Promise<void> {
+    const { journal } = this.input;
+    try {
+      const previousVersion = entry.snapshot.version;
+      entry.snapshot = await journal.children.update(
+        { ...entry.snapshot, version: String(BigInt(previousVersion) + 1n) },
+        previousVersion,
+      );
+      this.input.publish(entry.snapshot);
+      let outcome: ChildExecutionOutcome;
+      if (family.stopping || entry.controller.signal.aborted)
+        outcome = { outcome: "interrupted", text: null, retirement: "quiescent" };
+      else {
+        const receipt = await journal.readQueue(entry.admitted.admission.scope);
+        if (!receipt) throw new Error("child queue receipt is unavailable");
+        await journal.transitionQueue({
+          scope: receipt.scope,
+          expectedVersion: receipt.version,
+          state: "running",
+        });
+        try {
+          outcome = await this.input.execute(
+            entry.admitted,
+            entry.snapshot.role,
+            entry.controller.signal,
+          );
+        } catch {
+          outcome = { outcome: "unknown", text: null, retirement: "unknown" };
+        }
+      }
+      const version = entry.snapshot.version;
+      entry.snapshot = await journal.children.update(
+        {
+          ...entry.snapshot,
+          version: String(BigInt(version) + 1n),
+          lifecycle: "terminal",
+          outcome: outcome.outcome,
+          retirement: outcome.retirement,
+          result:
+            outcome.text === null
+              ? null
+              : { revision: randomUUID(), text: outcome.text.slice(0, 65536) },
+        },
+        version,
+      );
+      const receipt = await journal.readQueue(entry.admitted.admission.scope);
+      if (receipt?.state === "running")
+        await journal.transitionQueue({
+          scope: receipt.scope,
+          expectedVersion: receipt.version,
+          state:
+            outcome.outcome === "completed"
+              ? "completed"
+              : outcome.outcome === "interrupted"
+                ? "cancelled"
+                : "failed",
+        });
+      this.input.publish(entry.snapshot);
+      entry.done.resolve();
+    } finally {
+      family.active--;
+      this.promote(family);
+    }
+  }
+  async snapshot(
+    parentRunId: string,
+    childRunId: string,
+    caller: ChildCaller,
+  ): Promise<ChildWorkSnapshot> {
+    const family = this.family(parentRunId);
+    const entry = family.children.get(childRunId);
+    if (
+      !entry ||
+      entry.snapshot.role.origin !== caller.origin ||
+      entry.snapshot.role.packageId !== caller.packageId ||
+      entry.snapshot.role.contributionId !== caller.contributionId
+    )
+      throw new EffectRefusal("not-authorized");
+    return entry.snapshot;
+  }
+  async cancel(
+    effect: Extract<ChildWorkEffect, { kind: "child.cancel" }>,
+    caller: ChildCaller,
+  ): Promise<ChildWorkSnapshot> {
+    const snapshot = await this.snapshot(effect.parentRunId, effect.childRunId, caller);
+    if (snapshot.version !== effect.expectedVersion) throw new EffectRefusal("revision-conflict");
+    const entry = this.family(effect.parentRunId).children.get(effect.childRunId);
+    if (!entry) throw new EffectRefusal("stale-scope");
+    entry.controller.abort();
+    return entry.snapshot;
+  }
+  stop(runId: string): void {
+    const family = this.families.get(runId);
+    if (!family) return;
+    family.stopping = true;
+    family.accepting = false;
+    for (const entry of family.children.values()) entry.controller.abort();
+    this.promote(family);
+  }
+  async join(runId: string): Promise<void> {
+    const family = this.families.get(runId);
+    if (!family) return;
+    await this.arbitration;
+    family.accepting = false;
+    await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
+    this.families.delete(runId);
+  }
+}

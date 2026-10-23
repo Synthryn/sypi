@@ -1,0 +1,299 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import type {
+  ChildRoleBinding,
+  ChildWorkEffect,
+} from "../../../protocol/src/child-work-contract.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { openJournal } from "../storage/journal.ts";
+import { RuntimeFileExecutionOwner } from "./file-execution.ts";
+import { createRuntimeClientPeer, type ClientTurnDisplayResult } from "./client-turn-peer.ts";
+import { RuntimeChildWork } from "./child-work.ts";
+import { ProviderPermits } from "./provider-permits.ts";
+
+function gate<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const caller = { origin: "local", packageId: "roles", contributionId: "delegate" };
+const role: ChildRoleBinding = {
+  ...caller,
+  roleId: "review",
+  revision: "role-1",
+  label: "Review",
+  credentialReference: "role-account",
+  modelReference: "role-model",
+  effort: null,
+  instructions: "Review explicit task context only",
+  tools: [{ kind: "core", id: "read" }],
+  fileGrantIds: ["workspace-read"],
+};
+function response(text: string) {
+  const item = {
+    id: "message",
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text }],
+  };
+  const events = [
+    { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+    {
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      item_id: "message",
+      delta: text,
+    },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: { id: "response", status: "completed", output: [item] },
+    },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+async function fixture(
+  input: {
+    active?: number;
+    queued?: number;
+    total?: number;
+    roles?: readonly ChildRoleBinding[];
+    fetcher?: typeof fetch;
+  } = {},
+) {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-child-work-"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  writeFileSync(join(directory, "note.txt"), "authorized note");
+  const roles = input.roles ?? [role];
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "profile",
+        {
+          status: "available" as const,
+          definition: { id: "profile", displayName: "Parent", revision: "saved-1", sections: {} },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {
+          hostChildWork: {
+            roles: roles as unknown as ControlValue,
+            limits: {
+              active: input.active ?? 2,
+              queued: input.queued ?? 8,
+              total: input.total ?? 16,
+            },
+          },
+        },
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: directory,
+    profiles: catalog,
+    journal,
+    policy: { grants: [{ id: "workspace-read", directory: ".", operations: ["read"] }] },
+    owner: {
+      requestEdit: async () => undefined,
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    },
+    checkResumeBindings: async (profile) =>
+      profile.profile.sections.authReferences.values["credentialReference"] === "role-account" &&
+      profile.profile.sections.authReferences.values["modelReference"] === "role-model",
+  });
+  const parent = await runtime.submit({
+    scope: {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "parent-session" },
+      clientId: "user",
+      submissionId: "parent-submission",
+    },
+    profileId: "profile",
+    message: { text: "private parent transcript sentinel" },
+  });
+  if (parent.status !== "admitted") throw new Error("parent admission failed");
+  const requests: unknown[] = [];
+  const permits = new ProviderPermits(2);
+  const children = new RuntimeChildWork({
+    runtime,
+    journal,
+    publish: () => {},
+    execute: async (admitted, binding, signal) => {
+      let outcome: ClientTurnDisplayResult | undefined;
+      const peer = createRuntimeClientPeer({
+        journal,
+        selection: {
+          accountId: binding.credentialReference,
+          apiKey: "secret-child-token",
+          model: binding.modelReference,
+        },
+        maxModelRequests: 1,
+        signal,
+        fetcher: permits.wrap(async (url, init) => {
+          requests.push(JSON.parse(String(init?.body)));
+          return input.fetcher ? input.fetcher(url, init) : response("child result");
+        }),
+        publish: (result) => {
+          outcome = result;
+          return true;
+        },
+      });
+      try {
+        await peer.runAdmitted(admitted);
+      } finally {
+        peer.dispose();
+      }
+      return {
+        outcome:
+          outcome?.status === "completed" ? "completed" : signal.aborted ? "interrupted" : "failed",
+        text: outcome?.status === "completed" ? outcome.text : null,
+        retirement: "quiescent",
+      };
+    },
+  });
+  children.bind(parent, [{ kind: "core", id: "read" }]);
+  const start = (key: string): Extract<ChildWorkEffect, { kind: "child.start" }> => ({
+    kind: "child.start",
+    parentRunId: parent.execution.runId,
+    expectedContextRevision: parent.admission.sequence,
+    delegationKey: key,
+    roleId: "review",
+    expectedRoleBindingRevision: "role-1",
+    task: `Task ${key}`,
+    context: ["explicit seed"],
+  });
+  return {
+    children,
+    parent,
+    requests,
+    journal,
+    runtime,
+    catalog,
+    start,
+    close: async () => {
+      children.stop(parent.execution.runId);
+      await children.join(parent.execution.runId);
+      await journal.close();
+      rmSync(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+test("two admitted children progress concurrently and retain isolated provider contexts", async () => {
+  const both = gate<void>();
+  const release = gate<void>();
+  let entered = 0;
+  const f = await fixture({
+    fetcher: async () => {
+      if (++entered === 2) both.resolve();
+      await release.promise;
+      return response("parallel result");
+    },
+  });
+  try {
+    const first = await f.children.start(f.start("one"), caller, () => {});
+    const second = await f.children.start(f.start("two"), caller, () => {});
+    await both.promise;
+    expect(entered).toBe(2);
+    expect(first.child.execution.runId).not.toBe(second.child.execution.runId);
+    expect(first.child.identity.sessionId).not.toBe(f.parent.admission.scope.identity.sessionId);
+    expect(JSON.stringify(f.requests)).not.toContain("private parent transcript sentinel");
+    expect(JSON.stringify(f.requests)).toContain("explicit seed");
+    release.resolve();
+    await f.children.join(f.parent.execution.runId);
+    expect(
+      (await f.journal.children.read(f.parent.execution.runId)).map((child) => [
+        child.outcome,
+        child.result?.text,
+      ]),
+    ).toEqual([
+      ["completed", "parallel result"],
+      ["completed", "parallel result"],
+    ]);
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+});
+
+test("child authority and depth refusals retain a permitted production control", async () => {
+  const f = await fixture({
+    roles: [role, { ...role, roleId: "expanded", tools: [{ kind: "core", id: "write" }] }],
+  });
+  try {
+    await expect(
+      f.children.start({ ...f.start("expanded"), roleId: "expanded" }, caller, () => {}),
+    ).rejects.toThrow("exceed original parent authority");
+    const child = await f.children.start(f.start("permitted"), caller, () => {});
+    await expect(
+      f.children.start(
+        { ...f.start("grandchild"), parentRunId: child.child.execution.runId },
+        caller,
+        () => {},
+      ),
+    ).rejects.toThrow("depth-limit");
+    await f.children.join(f.parent.execution.runId);
+    expect(await f.journal.children.read(f.parent.execution.runId)).toHaveLength(1);
+    expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("child queue and total bounds are disclosed and parent Stop cancels its family", async () => {
+  const entered = gate<void>();
+  const f = await fixture({
+    active: 1,
+    queued: 1,
+    total: 2,
+    fetcher: async (_url, init) => {
+      entered.resolve();
+      await new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("stopped", "AbortError")),
+          { once: true },
+        );
+      });
+      throw new Error("unreachable");
+    },
+  });
+  try {
+    const first = await f.children.start(f.start("one"), caller, () => {});
+    await entered.promise;
+    const second = await f.children.start(f.start("two"), caller, () => {});
+    expect(second.lifecycle).toBe("queued");
+    await expect(f.children.start(f.start("three"), caller, () => {})).rejects.toThrow("limits");
+    expect((await f.children.start(f.start("one"), caller, () => {})).child).toEqual(first.child);
+    f.children.stop(f.parent.execution.runId);
+    await f.children.join(f.parent.execution.runId);
+    const results = await f.journal.children.read(f.parent.execution.runId);
+    expect(results.every((child) => child.lifecycle === "terminal")).toBe(true);
+    expect(results.map((child) => child.outcome)).toEqual(["interrupted", "interrupted"]);
+    expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
