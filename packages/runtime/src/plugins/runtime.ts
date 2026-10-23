@@ -511,6 +511,13 @@ export function createPluginRuntime(input: {
       if (!selected) throw new Error("package not installed");
       removing.set(key, selected);
       disabled.add(key);
+      for (const target of hosts.values())
+        if (
+          target.instance.package.origin === origin &&
+          target.instance.package.id === id &&
+          !dispatcher.retainsLoop(target.instance.instanceId)
+        )
+          target.host.fence();
       activate();
       await Promise.all(
         [...hosts.values()]

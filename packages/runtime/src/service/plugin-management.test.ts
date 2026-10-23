@@ -578,6 +578,7 @@ it.each(["drain", "cancel"] as const)(
       expect(runtime.dispatcher.discover("profile")).toEqual([]);
       expect(runtime.events.hasConsumers, JSON.stringify(await result)).toBe(false);
       expect(await result).toEqual({ status: "removed", remaining: [] });
+      expect(runtime.events.hasConsumers).toBe(false);
       expect(management.list().packages).toEqual([]);
       expect(runtime.dispatcher.registry.discover()).toEqual([]);
     });

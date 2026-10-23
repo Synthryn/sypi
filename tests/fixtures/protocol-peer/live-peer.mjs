@@ -91,7 +91,7 @@ if (mode === "runtime-parent") {
   const request = (method, params) =>
     new Promise((resolve, reject) => {
       const id = `p:route-${++serial}`;
-      pending.set(id, { resolve, reject, method });
+      pending.set(id, { resolve, reject });
       send({ jsonrpc: "2.0", id, method, params });
     });
   const completed = (frame) =>
@@ -199,7 +199,7 @@ if (mode === "runtime-parent") {
       } else if (!frame.method && pending.has(frame.id)) {
         const waiter = pending.get(frame.id);
         pending.delete(frame.id);
-        if (frame.error) waiter.reject(new Error(`${waiter.method}: ${frame.error.message}`));
+        if (frame.error) waiter.reject(new Error(frame.error.message));
         else waiter.resolve(frame.result);
       } else if (frame.method === "plugin.invoke") {
         if (!registered) {

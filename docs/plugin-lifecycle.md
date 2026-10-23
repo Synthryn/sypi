@@ -91,6 +91,8 @@ after resource retirement succeeds. False retains the staged bytes; the current
 management owner reports the withdrawn package disabled and permits subsequent
 explicit uninstall. That retained listing is local to the running owner, not a new
 durable installed-package record. The raw route defaults omitted `uninstall` to true.
+Hosts without retained loop/provider admissions release their observers and event
+listeners synchronously when removal starts, before asynchronous cleanup.
 
 Queued loop/provider admissions retain their selected registrations during drain,
 even after discovery is withdrawn. Cancel removes those queued admissions, including

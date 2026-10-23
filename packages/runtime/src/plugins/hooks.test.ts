@@ -513,7 +513,7 @@ it("subscription registration authenticates instance and complete package owner"
         },
       },
     });
-    expect(refused.output).toEqual({ error: "host.events.subscribe: undeclared-contribution" });
+    expect(refused.output).toEqual({ error: "undeclared-contribution" });
     events.publish(event(scope, "permitted"));
     await effect();
   });
@@ -547,7 +547,7 @@ it.each(["hook phase", "handler contract"] as const)(
         },
       });
       expect(registration.output).toEqual({
-        error: "host.contributions.describe: undeclared-contribution",
+        error: "undeclared-contribution",
       });
       reviewed.pop();
       // A registry record is metadata, not authority to extend the committed activation.
@@ -580,7 +580,7 @@ it.each(["hook phase", "handler contract"] as const)(
         },
       });
       expect(subscription.output).toEqual({
-        error: "host.events.subscribe: undeclared-contribution",
+        error: "undeclared-contribution",
       });
       events.publish(event(scope, "still-permitted"));
       await effect();
