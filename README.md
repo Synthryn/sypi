@@ -417,12 +417,17 @@ and waits for runtime confirmation before closing. With no work, quitting is imm
 **Remember my choice** saves the decision in user settings for this private state
 directory. **Quit settings** changes it later, including restoring **Ask each time**.
 A second Ctrl+C never bypasses an open dialog; use Tab/Shift+Tab and Enter/Space
-or click a choice. Escape cancels an idle quit dialog.
+or click a choice. Escape selects **Stop and quit** while no decision is pending.
 
 The CLI starts a separate headless runtime and reattaches when reopened with the
 same state directory. Keeping work running detaches only the UI; it does not
 restart or resume interrupted work. Explicit quit decisions update the runtime's
 existing last-user-detach policy rather than introducing a second stop policy.
+After the last authenticated client disconnects, a headless runtime with no active
+dispatches or runnable queued work exits after 30 seconds. Reattaching resets this
+idle timeout. Paused queue entries remain durable but do not keep an explicitly
+stopped runtime alive. Work retained by **Keep running** prevents idle shutdown
+until it finishes; an unused runtime is also reclaimed if its terminal disappears.
 SIGINT, SIGTERM and SIGHUP received while the UI is usable request the same dialog.
 An already-destroyed terminal or SIGKILL cannot display a confirmation.
 

@@ -1330,8 +1330,8 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
             }, 8_000);
             uiProcess.stdout.on("data", checkEditor);
           });
-          // The fixed 100x32 Full toolbar places Profiles on row 2, columns 20–27.
-          uiProcess.stdin.write("\x1b[<0;22;2M\x1b[<0;22;2m");
+          // The host quit toolbar adds one row above the fixed Full toolbar.
+          uiProcess.stdin.write("\x1b[<0;22;3M\x1b[<0;22;3m");
           await editorReady;
           assert.equal(loadedModules().includes("profiles/editor-react.js"), true);
         }

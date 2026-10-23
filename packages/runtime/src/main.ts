@@ -322,29 +322,33 @@ export async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);
-  if (process.send) {
-    process.send({
-      kind: "runtime-ready",
-      socketPath: runtime.socketPath,
-      userCredentialPath: runtime.credentialPaths.user,
-    });
-    process.disconnect?.();
-  }
-  process.stdout.write(
-    `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
-  );
-  await new Promise<void>((resolveStop) => {
-    const stop = () => {
-      process.removeListener("SIGINT", stop);
-      process.removeListener("SIGTERM", stop);
-      resolveStop();
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
+  let stop!: () => void;
+  const stopped = new Promise<void>((resolveStop) => {
+    stop = resolveStop;
   });
-  process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
-  await runtime.waitForActiveDispatches();
-  await runtime.close();
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    if (process.send) {
+      process.send({
+        kind: "runtime-ready",
+        socketPath: runtime.socketPath,
+        userCredentialPath: runtime.credentialPaths.user,
+      });
+      process.disconnect?.();
+    }
+    process.stdout.write(
+      `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
+    );
+    // A terminal can disappear without sending a quit request.
+    await Promise.race([stopped, runtime.waitForIdle(30_000)]);
+    process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
+    await runtime.waitForActiveDispatches();
+  } finally {
+    process.removeListener("SIGINT", stop);
+    process.removeListener("SIGTERM", stop);
+    await runtime.close();
+  }
 }
 
 async function main(): Promise<void> {

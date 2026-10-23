@@ -464,6 +464,7 @@ export interface PrivateRuntimeApplication {
   readonly socketPath: string;
   readonly credentialPaths: PrivateLocalService["credentialPaths"];
   waitForActiveDispatches(): Promise<void>;
+  waitForIdle(timeoutMs: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -2608,6 +2609,7 @@ export async function startPrivateRuntimeApplication(
           pluginOwners.delete(JSON.stringify(head.receipt.scope));
           activeDispatches.delete(work);
           promoteQueue();
+          updateIdle();
         });
       activeDispatches.add(work);
     }).catch(() => {
@@ -3082,6 +3084,27 @@ export async function startPrivateRuntimeApplication(
   const modelCatalogueControllers = new Set<AbortController>();
   let closing = false;
   const controllingUsers = new Set<string>();
+  const attachedClients = new Set<string>();
+  let idleTimer: NodeJS.Timeout | undefined;
+  let idleWait: { timeoutMs: number; resolve(): void } | undefined;
+  function updateIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    if (
+      closing ||
+      !idleWait ||
+      attachedClients.size > 0 ||
+      activeDispatches.size > 0 ||
+      activeTurns.size > 0 ||
+      (!queuePaused && [...queue.values()].some((entry) => entry.receipt.state === "queued"))
+    )
+      return;
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      idleWait?.resolve();
+      idleWait = undefined;
+    }, idleWait.timeoutMs);
+  }
   let detachTimer: ReturnType<typeof setTimeout> | undefined;
   let detachGeneration = 0;
   const clearDetachTimer = () => {
@@ -3114,12 +3137,16 @@ export async function startPrivateRuntimeApplication(
     principal: PrivateLocalPrincipal,
     clientInstanceId: string,
   ) => {
+    attachedClients.add(connectionId);
+    updateIdle();
     if (closing || principal !== "user") return;
     controllingUsers.add(connectionId);
     clientInstances.set(connectionId, clientInstanceId);
     clearDetachTimer();
   };
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
+    attachedClients.delete(connectionId);
+    updateIdle();
     for (const sessionId of pluginAttachments.get(connectionId) ?? [])
       sessionPluginEvent(sessionId, "session.detached");
     pluginAttachments.delete(connectionId);
@@ -4710,7 +4737,10 @@ export async function startPrivateRuntimeApplication(
             () => undefined,
           );
           activeDispatches.add(completion);
-          void completion.finally(() => activeDispatches.delete(completion));
+          void completion.finally(() => {
+            activeDispatches.delete(completion);
+            updateIdle();
+          });
           return response(call, {
             operationId: dispatched.operationId,
             invocationId: dispatched.invocationId,
@@ -7246,6 +7276,7 @@ export async function startPrivateRuntimeApplication(
       release = resolveSettled;
     });
     activeDispatches.add(settled);
+    updateIdle();
     return dispatchCore(frame, principal, sendFrame, connectionId)
       .then((result) => {
         if (configuration) {
@@ -7312,6 +7343,7 @@ export async function startPrivateRuntimeApplication(
       .finally(() => {
         activeDispatches.delete(settled);
         release();
+        updateIdle();
       });
   };
 
@@ -7422,8 +7454,18 @@ export async function startPrivateRuntimeApplication(
   return {
     socketPath: service.socketPath,
     credentialPaths: service.credentialPaths,
+    waitForIdle(timeoutMs): Promise<void> {
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0)
+        throw new TypeError("idle timeout must be a nonnegative integer");
+      if (idleWait) throw new Error("idle shutdown is already being watched");
+      return new Promise<void>((resolveIdle) => {
+        idleWait = { timeoutMs, resolve: resolveIdle };
+        updateIdle();
+      });
+    },
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
+      updateIdle();
       for (const controller of modelCatalogueControllers) controller.abort();
       clearInterval(retentionTimer);
       await retentionPending;
@@ -7435,6 +7477,7 @@ export async function startPrivateRuntimeApplication(
     async close(): Promise<void> {
       if (!service) return;
       closing = true;
+      updateIdle();
       clearInterval(retentionTimer);
       await retentionPending;
       await originalCollector.close();

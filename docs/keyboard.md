@@ -27,7 +27,7 @@ In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active
 or queued. Otherwise the host asks: **Keep running in background**, **Stop and
 quit**, or **Cancel**. Tab/Shift+Tab moves between choices and the **Remember my
 choice** checkbox; Enter/Space activates the focused control. Pointer activation
-is also supported. Escape cancels the dialog while no decision is pending.
+is also supported. Escape selects **Stop and quit** while no decision is pending.
 Stop and quit uses Escape's full-stop semantics, pauses the queue and waits for
 the runtime to confirm completion; it does not use stop-and-continue.
 
@@ -38,6 +38,8 @@ cancel, or configure a remembered choice instead. No new forced-quit shortcut is
 introduced. A terminal closed externally (or SIGKILL) cannot show a dialog.
 Reopening with the same state directory reattaches to the continuing runtime;
 it never automatically resumes interrupted or suspended work.
+An unattended headless runtime exits after 30 seconds without attached clients,
+active work or runnable queued work; reconnecting resets that idle timeout.
 
 ## Queue and stopping work
 

@@ -112,11 +112,12 @@ export function createExitDialog(options: {
               dismissible={!pending}
               closeOnEscape={!pending}
               closeOnOutsideClick={false}
-              closeCommandId="host.quit.cancel"
+              closeCommandId={dialog === "quit" ? "host.quit.stop" : "host.quit.cancel"}
               className="col gap-0 p-1 bg-surface"
             >
               {dialog === "quit" ? (
                 <>
+                  <Text text="Quit with work running?" />
                   <Text text="Active or queued work remains. Choose what happens when this UI closes." />
                   <Button
                     label="Keep running in background"

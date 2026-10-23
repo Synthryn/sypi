@@ -13,13 +13,14 @@ import type { PrivateRuntimeApplication } from "../../../../packages/runtime/src
 
 for (const mode of ["full", "minimal"] as const) {
   for (const decision of ["Cancel", "Keep running in background", "Stop and quit"] as const) {
-    void test(`${mode} quit dialog ${decision}`, { timeout: 20_000 }, async () => {
+    void test(`${mode} quit dialog ${decision}`, { timeout: 20_000 }, async (t) => {
       const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-exit-"));
       const stateDirectory = join(directory, "state");
       const workspaceDirectory = join(directory, "work");
       mkdirSync(stateDirectory, { mode: 0o700 });
       mkdirSync(workspaceDirectory, { mode: 0o700 });
       const provider = createPrivateProviderFixture({ holdFirstResponse: true });
+      t.signal.addEventListener("abort", () => provider.releaseFirstResponse(), { once: true });
       let runtime: PrivateRuntimeApplication | undefined;
       let aborted = false;
       try {
@@ -94,7 +95,9 @@ for (const mode of ["full", "minimal"] as const) {
                 assert.doesNotMatch(renderer.screen.captureText(), /Quit with work running/u);
                 assert.equal(aborted, false);
                 await click("Quit");
-                await click("Stop and quit");
+                assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+                assert.ok((await renderer.user.idle()).ok);
+                assert.equal(aborted, true, "Escape stops work, rather than cancelling quit");
               } else if (decision === "Stop and quit") {
                 // Keyboard activation follows the same host command as pointer activation.
                 const stop = renderer.screen.getByRole("button", { name: decision });
@@ -137,6 +140,32 @@ for (const mode of ["full", "minimal"] as const) {
         });
         assert.ok(runtime);
         if (decision === "Keep running in background") {
+          await runPrivateNativeApplication({
+            attach: {
+              socketPath: runtime.socketPath,
+              userCredentialPath: runtime.credentialPaths.user,
+            },
+            presentation: mode,
+            runUi: async (workspace, owner) => {
+              assert.equal(owner, undefined, "reopening attaches without starting another runtime");
+              const renderer = testRender(workspace.source, {
+                viewport: { columns: 110, rows: 42 },
+                actions: workspace.actions,
+              });
+              try {
+                assert.ok((await renderer.user.idle()).ok);
+                assert.match(renderer.screen.captureText(), /Inspect notes.txt/u);
+                assert.equal(provider.requests(), 1);
+                assert.equal(provider.firstResponseEnded(), false);
+                await workspace.actions["host.quit"]?.();
+                assert.ok((await renderer.user.idle()).ok);
+                assert.doesNotMatch(renderer.screen.captureText(), /Quit with work running/u);
+                assert.equal(aborted, false, "remembered continue skips dialog and retains work");
+              } finally {
+                assert.ok(renderer.dispose().ok);
+              }
+            },
+          });
           const connection = await connectPrivateLocalService({
             socketPath: runtime.socketPath,
             credentialPath: runtime.credentialPaths.user,
@@ -160,4 +189,40 @@ for (const mode of ["full", "minimal"] as const) {
       }
     });
   }
+  void test(`${mode} quits directly without active work`, { timeout: 10_000 }, async () => {
+    const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-exit-idle-"));
+    const stateDirectory = join(directory, "state");
+    const workspaceDirectory = join(directory, "work");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    try {
+      await runPrivateNativeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        presentation: mode,
+        runUi: async (workspace) => {
+          const renderer = testRender(workspace.source, {
+            viewport: { columns: 110, rows: 42 },
+            actions: workspace.actions,
+          });
+          try {
+            await enterNativeWorkspace(workspace, renderer);
+            assert.ok(
+              (
+                await renderer.user.clickTarget(
+                  renderer.screen.getByRole("button", { name: "Quit" }),
+                )
+              ).ok,
+            );
+            assert.ok((await renderer.user.idle()).ok);
+            assert.doesNotMatch(renderer.screen.captureText(), /Quit with work running/u);
+          } finally {
+            assert.ok(renderer.dispose().ok);
+          }
+        },
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 }
