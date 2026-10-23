@@ -1918,6 +1918,7 @@ export async function startPrivateRuntimeApplication(
       receipt: JournalQueueReceipt;
       run?: () => Promise<void>;
       lease?: GenerationLease;
+      releaseCustomization?: () => void;
     }
   >();
   const visibleQueue = new Map<string, JournalQueueReceipt>();
@@ -2493,6 +2494,8 @@ export async function startPrivateRuntimeApplication(
         })
         .finally(() => {
           head.lease?.release();
+          head.releaseCustomization?.();
+          delete head.releaseCustomization;
           delete head.lease;
           pluginOwners.delete(JSON.stringify(head.receipt.scope));
           activeDispatches.delete(work);
@@ -4241,6 +4244,8 @@ export async function startPrivateRuntimeApplication(
             } catch (error) {
               if (resume) {
                 entry.lease?.release();
+                entry.releaseCustomization?.();
+                delete entry.releaseCustomization;
                 delete entry.lease;
                 delete entry.run;
                 pluginOwners.delete(JSON.stringify(scope));
@@ -4249,6 +4254,8 @@ export async function startPrivateRuntimeApplication(
             }
             if (!resume) {
               entry.lease?.release();
+              entry.releaseCustomization?.();
+              delete entry.releaseCustomization;
               delete entry.lease;
               pluginOwners.delete(JSON.stringify(scope));
             }
@@ -6378,6 +6385,7 @@ export async function startPrivateRuntimeApplication(
                   admitted.customization?.bindings ?? [],
                 );
                 queue.set(key, {
+                  ...(releaseCustomization ? { releaseCustomization } : {}),
                   receipt,
                   ...(admitted.admission.generationLease
                     ? { lease: admitted.admission.generationLease }
@@ -6671,7 +6679,10 @@ export async function startPrivateRuntimeApplication(
       pluginSessions.clear();
       service = undefined;
       await managedPlugins?.close();
-      for (const entry of queue.values()) entry.lease?.release();
+      for (const entry of queue.values()) {
+        entry.lease?.release();
+        entry.releaseCustomization?.();
+      }
       await journal.close();
     },
   };

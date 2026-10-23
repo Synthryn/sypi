@@ -30,6 +30,8 @@ export async function pluginToolFixture(
   effects?: PluginEffectLedger,
   runtimeId = "runtime",
   customization = false,
+  family: "messages" | "chat-completions" = "messages",
+  permissionMode: "declared" | "inherit-profile" = "inherit-profile",
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
@@ -85,7 +87,7 @@ export async function pluginToolFixture(
             kind: "provider" as const,
             contributionId: "provider",
             label: "Fixture adapter",
-            family: "messages" as const,
+            family,
             capabilities: [
               { name: "text-input" as const, status: "claimed" as const },
               { name: "text-output" as const, status: "claimed" as const },
@@ -205,7 +207,7 @@ export async function pluginToolFixture(
             registryLease: "barrier",
           }
         : dispatcher.captureOccurrence(instance, scope, deadline, {
-            permissionMode: "inherit-profile",
+            permissionMode,
             requestedCapabilities: [],
           }),
     captureObservation: (_params, deadline) => ({

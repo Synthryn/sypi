@@ -151,6 +151,8 @@ Projected plugin text is extension context, never a user instruction or permissi
 receipt. Disabling a loop detaches new admissions but retains the running loop;
 removal drains it unless explicitly cancelled. New admissions use warned core,
 never a mid-run handover.
+`needs-input` completes the current submission with the loop's question in the
+conversation; the user's next submission is a new admission, not a replay.
 
 `model.request.tools` is a list of `ToolTarget`s, not registration references:
 core targets use `{kind:"core",id}`, MCP targets use
@@ -181,6 +183,11 @@ output. `prepare` cannot change the selected model, tool schemas or credential
 binding. `complete` never receives raw response events or authentication headers.
 An unavailable selection refuses before transport; neither callback failure nor
 missing registration chooses a fallback provider.
+Normalized requests pass through the host's context-capacity/compaction preflight
+before transport, and use the core usage receipts and contributor observations.
+Summary requests remain host-owned and do not enter adapter callbacks.
+Chat Completions retains its existing host transport output-limit constraints;
+the normalized output allowance does not add unsupported wire fields.
 
 Layout descriptors contain placement slot/position, bounded row/column style,
 package-local component contribution ids and text fallback. At activation, SyPi

@@ -80,6 +80,10 @@ export async function customize(frame, request, instanceId) {
       replacement: "after",
     },
   });
+  if (
+    input.conversation.some((message) => message.kind === "user" && message.text === "needs-input")
+  )
+    return { status: "needs-input", question: "Which file next?" };
   return {
     status: "completed",
     finalText: JSON.stringify({

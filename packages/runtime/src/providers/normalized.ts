@@ -11,6 +11,7 @@ import { requestGenerateContent } from "./generate-content.ts";
 import { requestBedrockConverse } from "./bedrock-converse.ts";
 import { requestChatCompletions, type ChatCompletionsRequest } from "./chat-completions.ts";
 import { reflectsSelectedCredential } from "./safe-progress.ts";
+import { reportedUsage, type ClientTurnUsageCall } from "../usage/reported.ts";
 
 export async function requestNormalized(input: {
   readonly provider:
@@ -24,8 +25,11 @@ export async function requestNormalized(input: {
   readonly request: ProviderPrepareInput;
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
+  readonly prepareBody?: (body: ControlObject) => Promise<ControlObject>;
+  readonly onResponse?: (usage: ClientTurnUsageCall) => Promise<void>;
 }): Promise<ProviderCompleteInput> {
   const { request, selection, signal } = input;
+  const prepare = input.prepareBody ?? (async (body: ControlObject) => body);
   const tools = new Map(request.tools.map((tool) => [tool.alias, tool]));
   const alias = (message: Extract<TurnMessage, { kind: "tool-call" }>) => {
     const offer = request.tools.find(
@@ -77,7 +81,7 @@ export async function requestNormalized(input: {
     const response = await requestResponses(
       {
         ...common,
-        body: {
+        body: await prepare({
           input: history,
           tools: request.tools.map((tool) => ({
             type: "function",
@@ -86,10 +90,11 @@ export async function requestNormalized(input: {
             parameters: tool.inputSchema,
           })),
           max_output_tokens: request.options.maxOutputTokens,
-        } as unknown as ControlObject,
+        } as unknown as ControlObject),
       },
       input.fetcher,
     );
+    await input.onResponse?.(reportedUsage(input.provider, 1, response));
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({
@@ -102,7 +107,7 @@ export async function requestNormalized(input: {
       {
         ...common,
         ...input.chat,
-        body: {
+        body: await prepare({
           messages: chatMessages,
           tools: request.tools.map((tool) => ({
             type: "function",
@@ -112,11 +117,11 @@ export async function requestNormalized(input: {
               parameters: tool.inputSchema,
             },
           })),
-          max_tokens: request.options.maxOutputTokens,
-        } as unknown as ControlObject,
+        } as unknown as ControlObject),
       },
       input.fetcher,
     );
+    await input.onResponse?.(reportedUsage(input.provider, 1, response));
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({
@@ -156,7 +161,7 @@ export async function requestNormalized(input: {
     const response = await requestMessages(
       {
         ...common,
-        body: {
+        body: await prepare({
           messages,
           system: request.messages
             .flatMap((message) => (message.kind === "system" ? [message.text] : []))
@@ -167,10 +172,11 @@ export async function requestNormalized(input: {
             description: tool.description,
             input_schema: tool.inputSchema,
           })),
-        } as unknown as ControlObject,
+        } as unknown as ControlObject),
       },
       input.fetcher,
     );
+    await input.onResponse?.(reportedUsage(input.provider, 1, response));
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
@@ -190,7 +196,7 @@ export async function requestNormalized(input: {
     const response = await requestGenerateContent(
       {
         ...common,
-        body: {
+        body: await prepare({
           contents,
           generationConfig: { maxOutputTokens: request.options.maxOutputTokens },
           tools: [
@@ -202,10 +208,11 @@ export async function requestNormalized(input: {
               })),
             },
           ],
-        } as unknown as ControlObject,
+        } as unknown as ControlObject),
       },
       input.fetcher,
     );
+    await input.onResponse?.(reportedUsage(input.provider, 1, response));
     if (response.status !== "completed" || !response.candidates[0])
       throw new Error(`model request ${response.status}`);
     text = response.candidates[0].text;
@@ -243,7 +250,7 @@ export async function requestNormalized(input: {
       {
         ...common,
         selection: { ...common.selection, region: selection.region },
-        body: {
+        body: await prepare({
           messages,
           inferenceConfig: { maxTokens: request.options.maxOutputTokens },
           toolConfig: {
@@ -255,10 +262,11 @@ export async function requestNormalized(input: {
               },
             })),
           },
-        } as unknown as ControlObject,
+        } as unknown as ControlObject),
       },
       input.fetcher,
     );
+    await input.onResponse?.(reportedUsage(input.provider, 1, response));
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
@@ -277,4 +285,45 @@ export async function requestNormalized(input: {
   if (reflectsSelectedCredential(JSON.stringify(output), selection.apiKey))
     throw new Error("credential reflected in normalized output");
   return { requestId: request.requestId, output, finish: calls.length ? "tool-calls" : "complete" };
+}
+
+/** Summary requests use the same host-owned transport and never enter plugin callbacks. */
+export async function summarizeNormalized(
+  input: Pick<
+    Parameters<typeof requestNormalized>[0],
+    "provider" | "selection" | "chat" | "fetcher" | "signal"
+  >,
+  body: ControlObject,
+) {
+  const common = {
+    selection: input.selection,
+    body,
+    ...(input.signal ? { signal: input.signal } : {}),
+  };
+  const response =
+    input.provider === "responses"
+      ? await requestResponses(common, input.fetcher)
+      : input.provider === "messages"
+        ? await requestMessages(common, input.fetcher)
+        : input.provider === "chat-completions"
+          ? await requestChatCompletions({ ...common, ...input.chat }, input.fetcher)
+          : input.provider === "generate-content"
+            ? await requestGenerateContent(common, input.fetcher)
+            : await requestBedrockConverse(
+                {
+                  ...common,
+                  selection: { ...input.selection, region: input.selection.region ?? "" },
+                },
+                input.fetcher,
+              );
+  return {
+    text:
+      "text" in response
+        ? response.text
+        : "candidates" in response
+          ? (response.candidates[0]?.text ?? "")
+          : "",
+    completed: response.status === "completed",
+    usage: reportedUsage(input.provider, 1, response),
+  };
 }

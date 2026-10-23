@@ -11,17 +11,36 @@ import { createRuntimeClientPeer } from "../sessions/client-turn-peer.ts";
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { openJournal } from "../storage/journal.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
+import type { ClientTurnUsageCall } from "../usage/reported.ts";
+import type { ContributorObservation } from "../usage/contributors.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",
   packageId: "route",
   contributionId,
 });
-it.each([false, true])(
-  "plugin loop uses host transport, asks Once and retains disabled work (adapter=%s)",
-  async (adapter) => {
-    const fixture = await pluginToolFixture("profile", undefined, "runtime", true);
+it.each([
+  { adapter: false, family: "messages", needsInput: false },
+  { adapter: true, family: "messages", needsInput: false },
+  { adapter: true, family: "chat-completions", needsInput: false },
+  { adapter: false, family: "messages", needsInput: true },
+] as const)(
+  "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput)",
+  async ({ adapter, family, needsInput }) => {
+    const fixture = await pluginToolFixture("profile", undefined, "runtime", true, family);
     const journal = await openJournal(join(fixture.root, "journal.sqlite"));
+    const contextStates: ContextReadback[] = [];
+    bindCompactionHost(journal, {
+      limits: () => ({
+        contextWindow: null,
+        maxInputTokens: null,
+        maxOutputTokens: null,
+        source: "unknown",
+      }),
+      publish: (state) => contextStates.push(state),
+      decide: async () => "decline",
+    });
     const profiles = new ProfileDraftCatalog({
       profiles: new Map([
         [
@@ -129,9 +148,19 @@ it.each([false, true])(
     const bodies: ControlObject[] = [];
     const credential = "KEY_SENTINEL_NEVER_PLUGIN_BYTES";
     const fetcher: typeof fetch = async (_url, init) => {
-      expect(new Headers(init?.headers).get("x-api-key")).toBe(credential);
+      expect(
+        new Headers(init?.headers).get(family === "messages" ? "x-api-key" : "authorization"),
+      ).toBe(family === "messages" ? credential : `Bearer ${credential}`);
       if (typeof init?.body !== "string") throw new Error("expected serialized provider body");
       bodies.push(JSON.parse(init.body) as ControlObject);
+      if (family === "chat-completions") {
+        return new Response(
+          `data: ${JSON.stringify({ id: "reply", choices: [{ index: 0, delta: { content: "host reply" }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ id: "reply", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } })}\n\n` +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       const events = [
         {
           type: "message_start",
@@ -164,14 +193,21 @@ it.each([false, true])(
       );
     };
     const outcomes: unknown[] = [];
+    const usage: ClientTurnUsageCall[] = [];
+    const contributors: ContributorObservation[] = [];
     const peer = createRuntimeClientPeer({
       journal,
-      provider: "messages",
+      provider: family,
       selection: { accountId: "account", apiKey: credential, model: "synthetic-model" },
       maxOutputTokens: 32,
       maxModelRequests: 3,
       pluginDispatcher: fixture.dispatcher,
       fetcher,
+      recordContributors: (observation) => contributors.push(observation),
+      publishUsage: (observation) => {
+        usage.push(...observation.calls);
+        return true;
+      },
       publish: (result) => {
         outcomes.push(result);
         return true;
@@ -186,7 +222,7 @@ it.each([false, true])(
       const submission = await submit(
         encodeRpcRequest("client.session.submit", "first", {
           sequenceId: "first",
-          payload: { text: "Edit note with consent" },
+          payload: { text: needsInput ? "needs-input" : "Edit note with consent" },
           selectionRevision: issueClientSelectionToken({ identity, execution, clientId: "client" }),
         }),
       );
@@ -212,10 +248,17 @@ it.each([false, true])(
       expect(outcomes).toEqual([
         expect.objectContaining({
           status: "completed",
-          text: expect.stringContaining('"staleRefused":true'),
+          text: expect.stringContaining(needsInput ? "Which file next?" : '"staleRefused":true'),
         }),
       ]);
-      expect(JSON.stringify(outcomes)).toContain("staleModelRefused");
+      expect(JSON.stringify(outcomes).includes("staleModelRefused")).toBe(!needsInput);
+      expect(contextStates[0]).toMatchObject({ state: "ready", model: "synthetic-model" });
+      expect(contributors[0]?.contributors.length).toBeGreaterThan(0);
+      expect(usage[0]).toMatchObject(
+        family === "messages"
+          ? { provider: family, inputTokens: 1, outputTokens: 2 }
+          : { provider: family, promptTokens: 1, completionTokens: 2 },
+      );
       expect(bodies).toHaveLength(1);
       for (const call of invokes.mock.calls) expect(JSON.stringify(call)).not.toContain(credential);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-prepare")).toBe(adapter);

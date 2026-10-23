@@ -101,7 +101,14 @@ it("admitted model tools require per-tool consent, persist Always across restart
       },
     },
   );
-  const fixture = await pluginToolFixture(profileId, ledger);
+  const fixture = await pluginToolFixture(
+    profileId,
+    ledger,
+    "runtime",
+    false,
+    "messages",
+    "declared",
+  );
   fixture.dispatcher.bindToolConsent(grants, request);
   const journal = await openJournal(join(fixture.root, "admission.sqlite"));
   const { scope } = fixture;

@@ -57,12 +57,12 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
     fallback: { kind: "text", text: "Layout unavailable" },
   };
   const prepare = {
-    id: "prepare",
+    id: "normalize-prepare",
     inputContract: "provider.prepare.input.v1",
     outputContract: "provider.prepare.output.v1",
   };
   const complete = {
-    id: "complete",
+    id: "normalize-complete",
     inputContract: "provider.complete.input.v1",
     outputContract: "provider.complete.output.v1",
   };
@@ -168,12 +168,25 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
       runId: "run",
       operationId: "operation",
     };
-    for (const handler of [prepare, complete]) {
-      expect(await host.invoke(handler.id, scope, handler, { marker: handler.id })).toMatchObject({
-        status: "completed",
-        output: { input: { marker: handler.id } },
-      });
-    }
+    const prepared = {
+      requestId: "request",
+      modelId: "model",
+      messages: [{ kind: "user", text: "Hello" }],
+      tools: [],
+      options: { effort: null, maxOutputTokens: 32 },
+    };
+    expect(await host.invoke("prepare", scope, prepare, prepared)).toMatchObject({
+      status: "completed",
+      output: { modelId: "model", messages: prepared.messages, options: prepared.options },
+    });
+    const output = [{ kind: "assistant", text: "Hello back" }];
+    expect(
+      await host.invoke("complete", scope, complete, {
+        requestId: "request",
+        output,
+        finish: "complete",
+      }),
+    ).toMatchObject({ status: "completed", output: { output } });
     const editor = registry.snapshot().find((record) => record.descriptor.kind === "component");
     if (!editor) throw new Error("missing editor");
     expect(

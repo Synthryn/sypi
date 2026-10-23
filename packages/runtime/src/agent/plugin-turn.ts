@@ -17,13 +17,22 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { PluginCommandDispatcher, CommandOwner } from "../plugins/dispatch.ts";
-import { requestNormalized } from "../providers/normalized.ts";
+import { requestNormalized, summarizeNormalized } from "../providers/normalized.ts";
+import { preflightCompaction, ContextBlockedError } from "../context/compaction.ts";
+import { withToolContributors, type RecordContributors } from "../usage/contributors.ts";
+import {
+  settleProviderUsage,
+  type RecordUsage,
+  type ClientTurnUsageCall,
+} from "../usage/reported.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   appendAdmittedUserMessage,
   captureProviderRequestContext,
   completeConversationSubmission,
   closeStoppedConversation,
+  validateProviderRequestCapacity,
+  buildProviderRequestIntent,
 } from "../context/request-context.ts";
 import { captureFileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
@@ -47,10 +56,13 @@ export async function runPluginTurn(
     signal?: AbortSignal;
     maxModelRequests: number;
     maxOutputTokens: number;
+    recordUsage?: RecordUsage;
+    recordContributors?: RecordContributors;
+    publishUsage?: (calls: readonly ClientTurnUsageCall[]) => void;
   },
 ): Promise<
   | { status: "completed"; text: string }
-  | { status: "stopped" | "provider-failed" | "reconciliation-required" }
+  | { status: "stopped" | "provider-failed" | "reconciliation-required" | "context-unavailable" }
 > {
   const { admitted, journal, dispatcher } = input;
   return runSharedFileTurn({
@@ -210,6 +222,7 @@ export async function runPluginTurn(
           throw new Error("credential reflected in plugin input");
       };
       credentialFree(snapshot);
+      const usageCalls: ClientTurnUsageCall[] = [];
       const model = async (
         effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
         signal: AbortSignal,
@@ -263,13 +276,108 @@ export async function runPluginTurn(
           };
         }
         credentialFree(request);
-        const intent = await journal.recordIntent(scope, requestId, {
-          kind: "plugin-model",
-          request: request as unknown as ControlValue,
+        const requestContext = await captureProviderRequestContext({
+          journal,
+          admitted,
+          requestId,
+          provider: input.provider,
+          accountBindingId: input.selection.accountId,
+          apiKey: input.selection.apiKey,
+          model: input.selection.model,
+          ...(input.provider === "bedrock-converse"
+            ? {
+                bedrockRegion: input.selection.region,
+                bedrockMaxOutputTokens: input.maxOutputTokens,
+              }
+            : {}),
+          ...(input.chat?.service ? { service: input.chat.service } : {}),
         });
-        if (!intent.created) throw new Error("model intent already exists");
-        const response = await requestNormalized({ ...input, request, signal });
-        await journal.recordResult(scope, requestId, "completed");
+        const settle = async (effectId: string, usage: ClientTurnUsageCall) => {
+          const receipt = await settleProviderUsage({
+            journal,
+            scope,
+            effectId,
+            outcome: "completed",
+            call: () => usage,
+            ...(input.recordUsage ? { recordUsage: input.recordUsage } : {}),
+          });
+          if (!receipt.created) throw new Error("model outcome already exists");
+          usageCalls.push(usage);
+        };
+        const response = await requestNormalized({
+          ...input,
+          request,
+          signal,
+          prepareBody: async (body) => {
+            let projected = body;
+            const prepared = await preflightCompaction({
+              journal,
+              admitted,
+              cut: requestContext.cut,
+              provider: input.provider,
+              model: input.selection.model,
+              body,
+              outputReserve: request.options.maxOutputTokens,
+              signal,
+              project: async (checkpoint) => {
+                projected = { ...body, ...(await requestContext.project(checkpoint)) };
+                return projected;
+              },
+              rebuild: async () => projected,
+              summarize: async (summaryBody, effectId) => {
+                const receipt = await journal.recordIntent(
+                  scope,
+                  effectId,
+                  buildProviderRequestIntent({
+                    provider: input.provider,
+                    phase: "loop-round",
+                    accountId: input.selection.accountId,
+                    model: input.selection.model,
+                    body: summaryBody,
+                  }),
+                );
+                if (!receipt.created) throw new Error("summary intent already exists");
+                const summary = await summarizeNormalized({ ...input, signal }, summaryBody);
+                credentialFree(summary.text);
+                await settle(effectId, summary.usage);
+                return summary;
+              },
+            });
+            const intent = buildProviderRequestIntent({
+              provider: input.provider,
+              phase: "loop-round",
+              accountId: input.selection.accountId,
+              model: input.selection.model,
+              body: prepared,
+            });
+            validateProviderRequestCapacity({
+              provider: input.provider,
+              body: prepared,
+              model: input.selection.model,
+              intent,
+            });
+            const receipt = await journal.recordIntent(scope, requestId, intent);
+            if (!receipt.created) throw new Error("model intent already exists");
+            const finalized = await requestContext.finalize();
+            try {
+              input.recordContributors?.({
+                scope,
+                effectId: requestId,
+                intentSequence: receipt.sequence,
+                contributors: withToolContributors(
+                  finalized.contributors,
+                  input.provider,
+                  Array.isArray(prepared["tools"]) ? prepared["tools"] : [],
+                ),
+              });
+            } catch {
+              // Observational sidecar failures cannot replay a provider request.
+            }
+            return prepared;
+          },
+          onResponse: async (usage) =>
+            settle(requestId, { ...usage, request: usageCalls.length + 1 }),
+        });
         let output = response.output;
         if (provider) {
           credentialFree(response);
@@ -294,12 +402,28 @@ export async function runPluginTurn(
             throw new Error("invalid provider complete output");
           output = value["output"];
         }
+        const latestUsage = usageCalls.at(-1);
         credentialFree(output);
         return {
           requestId,
           contextRevision: snapshot.contextRevision,
           output,
-          usage: { inputTokens: null, outputTokens: null },
+          usage: {
+            inputTokens:
+              latestUsage && "inputTokens" in latestUsage
+                ? latestUsage.inputTokens
+                : latestUsage && "promptTokens" in latestUsage
+                  ? latestUsage.promptTokens
+                  : null,
+            outputTokens:
+              latestUsage && "outputTokens" in latestUsage
+                ? latestUsage.outputTokens
+                : latestUsage && "completionTokens" in latestUsage
+                  ? latestUsage.completionTokens
+                  : latestUsage && "candidateTokens" in latestUsage
+                    ? latestUsage.candidateTokens
+                    : null,
+          },
           finish: response.finish,
         };
       };
@@ -434,14 +558,20 @@ export async function runPluginTurn(
           );
           const output =
             result.status === "completed" ? (result.output as Record<string, unknown>) : undefined;
+          if (!output) throw new Error("plugin loop did not complete");
           if (
-            !output ||
-            output["status"] !== "completed" ||
-            typeof output["finalText"] !== "string" ||
-            Object.keys(output).toSorted().join() !== "finalText,status"
-          )
-            throw new Error("plugin loop did not complete");
-          text = output["finalText"];
+            output["status"] === "needs-input" &&
+            typeof output["question"] === "string" &&
+            Object.keys(output).toSorted().join() === "question,status"
+          ) {
+            text = output["question"];
+          } else if (
+            output["status"] === "completed" &&
+            typeof output["finalText"] === "string" &&
+            Object.keys(output).toSorted().join() === "finalText,status"
+          ) {
+            text = output["finalText"];
+          } else throw new Error("plugin loop did not complete");
         } else {
           text = "";
           for (let round = 0; round < input.maxModelRequests; round++) {
@@ -493,10 +623,16 @@ export async function runPluginTurn(
         });
         await completeConversationSubmission(journal, admitted);
         return { status: "completed" as const, text };
-      } catch {
+      } catch (error) {
+        if (error instanceof ContextBlockedError) {
+          await completeConversationSubmission(journal, admitted);
+          return { status: "context-unavailable" as const };
+        }
         if (input.signal?.aborted && (await closeStoppedConversation(journal, admitted)))
           return { status: "stopped" as const };
         return { status: "reconciliation-required" as const };
+      } finally {
+        input.publishUsage?.(usageCalls);
       }
     },
   });
