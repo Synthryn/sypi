@@ -6,6 +6,7 @@ import type {
 import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
+import { openQuitSettings } from "./quit-settings.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
@@ -742,7 +743,7 @@ function lastUserDetachSettings(options: PrivateRuntimeApplicationOptions) {
       `last user detach grace must be an integer from 0 to ${MAX_LAST_USER_DETACH_GRACE_MS} ms`,
     );
   }
-  return { behavior, graceMs } as const;
+  return { behavior, graceMs };
 }
 
 function objectParams(
@@ -1740,6 +1741,7 @@ export async function startPrivateRuntimeApplication(
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
+  const quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
   const cliSkillSelection =
     options.selectedSkillIds === undefined
@@ -3839,6 +3841,9 @@ export async function startPrivateRuntimeApplication(
     )
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
+      "client.runtime.quitState",
+      "client.runtime.quitChoice.set",
+      "client.runtime.quit",
       "client.runtime.open",
       "client.command.grant.migrate",
       "client.command.invoke",
@@ -4262,6 +4267,40 @@ export async function startPrivateRuntimeApplication(
           );
       }
       switch (call.method) {
+        case "client.runtime.quitState": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, {
+            active:
+              activeTurns.size > 0 ||
+              [...queue.values()].some((entry) => entry.receipt.state === "queued"),
+            choice: quitSettings.read(),
+          });
+        }
+        case "client.runtime.quitChoice.set": {
+          const params = objectParams(call.params, ["choice"]);
+          const choice = params?.["choice"];
+          if (choice !== null && choice !== "continue" && choice !== "stop")
+            return rpcError(call, -32602, "invalid quit choice");
+          quitSettings.write(choice);
+          return response(call, { choice });
+        }
+        case "client.runtime.quit": {
+          const params = objectParams(call.params, ["behavior"]);
+          const behavior = params?.["behavior"];
+          if (behavior !== "continue" && behavior !== "stop")
+            return rpcError(call, -32602, "invalid quit behavior");
+          clearDetachTimer();
+          detachSettings.behavior = behavior;
+          if (behavior === "stop") {
+            await serializeQueue(async () => {
+              queuePaused = true;
+              for (const active of activeTurns.values()) await stopActiveTurn(active);
+              publishQueue();
+            });
+            while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+          }
+          return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
+        }
         case "client.network.destinations.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { destinations: networkDestinations.listFromUser() });
@@ -7172,6 +7211,14 @@ export async function startPrivateRuntimeApplication(
     sendFrame: (frame: Uint8Array) => boolean,
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
+    try {
+      const envelope = parseRpcEnvelope(frame);
+      // Quit joins admitted dispatches; it must not join its own response.
+      if (envelope.kind === "request" && envelope.method === "client.runtime.quit")
+        return dispatchCore(frame, principal, sendFrame, connectionId);
+    } catch {
+      return dispatchCore(frame, principal, sendFrame, connectionId);
+    }
     let configuration: { profileId: string; before: string; project: string } | undefined;
     if (pluginLifecycleActive && (portable || options.pluginRoute?.events.hasConsumers)) {
       try {

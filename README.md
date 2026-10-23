@@ -410,6 +410,22 @@ reconnect during the grace period cancels the pending stop. Callers of
 `startPrivateRuntimeApplication` can set the same policy with
 `lastUserDetach` and `lastUserDetachGraceMs`.
 
+In Full and Minimal, **Quit** or Ctrl+C asks what to do when work is active or
+queued: **Keep running in background**, **Stop and quit**, or **Cancel**.
+Stop uses the same full-stop behavior as Escape (including pausing the queue)
+and waits for runtime confirmation before closing. With no work, quitting is immediate.
+**Remember my choice** saves the decision in user settings for this private state
+directory. **Quit settings** changes it later, including restoring **Ask each time**.
+A second Ctrl+C never bypasses an open dialog; use Tab/Shift+Tab and Enter/Space
+or click a choice. Escape cancels an idle quit dialog.
+
+The CLI starts a separate headless runtime and reattaches when reopened with the
+same state directory. Keeping work running detaches only the UI; it does not
+restart or resume interrupted work. Explicit quit decisions update the runtime's
+existing last-user-detach policy rather than introducing a second stop policy.
+SIGINT, SIGTERM and SIGHUP received while the UI is usable request the same dialog.
+An already-destroyed terminal or SIGKILL cannot display a confirmation.
+
 `--allow-files <relative-dir>` grants workspace-relative reads and edits;
 `--allow-file-writes <relative-dir>` grants writes separately. Omit either flag
 to leave that grant absent. Passing both for the same directory keeps them as

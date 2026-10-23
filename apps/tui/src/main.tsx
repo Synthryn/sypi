@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 
-import { createAppSource, runApp } from "sytui";
+import { createAppSource, createApp, type SytuiApp } from "sytui";
+import { attachOrStartRuntime } from "./app/runtime-host.ts";
+import { createExitDialog } from "./app/exit-dialog.tsx";
+import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
+import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -19,7 +23,6 @@ import { createRemoteProfilePeer } from "../../../packages/client/src/remote-pro
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import {
-  loadPrivateFixtureProvider,
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
   type PrivateRuntimeProvider,
@@ -693,6 +696,8 @@ export async function runPrivateNativeApplication(
   let result: unknown;
   let runFailure: unknown;
   let runFailed = false;
+  let quitChoice: QuitChoice = null;
+  let disposeExitDialog: (() => void) | undefined;
   const markDisconnected = (): void => {
     if (!transportAvailable) return;
     transportAvailable = false;
@@ -949,16 +954,61 @@ export async function runPrivateNativeApplication(
       };
       activeWorkspace = { ...baseWorkspace, source, actions: routedActions };
     }
-    result = options.runUi
-      ? await options.runUi(activeWorkspace, runtime)
-      : await withWholeMillisecondTimers(() =>
-          runApp({
-            source: activeWorkspace.source,
-            actions: activeWorkspace.actions,
-            keymap: activeWorkspace.keymap,
-            keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
-          }),
-        );
+    let app: SytuiApp<number> | undefined;
+    const exitDialog = createExitDialog({
+      source: activeWorkspace.source,
+      actions: activeWorkspace.actions,
+      peer: createExitPeer(trackedClientConnection),
+      close: async (choice) => {
+        quitChoice = choice;
+        await app?.close();
+      },
+    });
+    disposeExitDialog = () => exitDialog.dispose();
+    activeWorkspace = {
+      ...activeWorkspace,
+      source: exitDialog.source,
+      actions: exitDialog.actions,
+    };
+    if (options.runUi) result = await options.runUi(activeWorkspace, runtime);
+    else {
+      const requestQuit = () => {
+        void exitDialog.requestQuit();
+      };
+      app = createApp({
+        source: activeWorkspace.source,
+        actions: activeWorkspace.actions,
+        keymap: activeWorkspace.keymap,
+        keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
+        advanced: { interrupts: { enabled: false } },
+        interactionOptions: {
+          onKey: (event) => {
+            if (
+              (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||
+              event.key.toLowerCase() === "control-c"
+            ) {
+              requestQuit();
+              return true;
+            }
+            return false;
+          },
+          onSignal: (event) => {
+            if (event.signal === "interrupt" || event.signal === "terminate") requestQuit();
+          },
+        },
+      });
+      const terminalApp = app;
+      process.on("SIGINT", requestQuit);
+      process.on("SIGTERM", requestQuit);
+      process.on("SIGHUP", requestQuit);
+      try {
+        result = await withWholeMillisecondTimers(() => terminalApp.run());
+      } finally {
+        process.removeListener("SIGINT", requestQuit);
+        process.removeListener("SIGTERM", requestQuit);
+        process.removeListener("SIGHUP", requestQuit);
+      }
+    }
   } catch (error) {
     runFailure = error;
     runFailed = true;
@@ -967,35 +1017,40 @@ export async function runPrivateNativeApplication(
   let drainFailure: unknown;
   const cleanupFailures: unknown[] = [];
   try {
-    await Promise.all([
-      settlePendingApprovalsBeforeQuit(
-        approvalPeer,
-        pendingRequests,
-        pendingApprovalDecisions,
-        approvalNotifications,
-      ),
-      settlePendingCommandApprovalsBeforeQuit(
-        approvalPeer,
-        pendingRequests,
-        pendingApprovalDecisions,
-        commandApprovalNotifications,
-      ),
-    ]);
+    if (quitChoice !== "continue") {
+      await Promise.all([
+        settlePendingApprovalsBeforeQuit(
+          approvalPeer,
+          pendingRequests,
+          pendingApprovalDecisions,
+          approvalNotifications,
+        ),
+        settlePendingCommandApprovalsBeforeQuit(
+          approvalPeer,
+          pendingRequests,
+          pendingApprovalDecisions,
+          commandApprovalNotifications,
+        ),
+      ]);
+    }
     unsubscribe?.();
     unsubscribeClientDisconnect?.();
     unsubscribeApprovalDisconnect?.();
-    while (pendingRequests.size > 0) {
-      await Promise.allSettled(pendingRequests);
-    }
-    if (runtime) {
-      await runtime.waitForActiveDispatches();
-      await runtime.close();
+    if (quitChoice !== "continue") {
+      while (pendingRequests.size > 0) {
+        await Promise.allSettled(pendingRequests);
+      }
+      if (runtime) {
+        await runtime.waitForActiveDispatches();
+        await runtime.close();
+      }
     }
   } catch (error) {
     drainFailure = error;
   }
   try {
     disposeOnboarding?.();
+    disposeExitDialog?.();
     workspace?.source.dispose();
   } catch (error) {
     cleanupFailures.push(error);
@@ -1065,19 +1120,13 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : undefined;
+  const attach = await attachOrStartRuntime(parsed.runtime.stateDirectory, process.argv.slice(2));
   reportRunReceipt(
     await runPrivateNativeApplication({
-      stateDirectory: parsed.runtime.stateDirectory,
-      workspaceDirectory: parsed.runtime.workspaceDirectory,
+      attach,
       presentation: parsed.presentation,
       ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
       ...(parsed.stopContinueKey === undefined ? {} : { stopContinueKey: parsed.stopContinueKey }),
-      ...(provider === undefined ? {} : { provider }),
-      ...(parsed.runtime.grants === undefined ? {} : { grants: parsed.runtime.grants }),
-      ...(parsed.runtime.commandPolicy === undefined
-        ? {}
-        : { commandPolicy: parsed.runtime.commandPolicy }),
     }),
   );
 }

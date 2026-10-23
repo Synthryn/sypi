@@ -322,6 +322,14 @@ export async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);
+  if (process.send) {
+    process.send({
+      kind: "runtime-ready",
+      socketPath: runtime.socketPath,
+      userCredentialPath: runtime.credentialPaths.user,
+    });
+    process.disconnect?.();
+  }
   process.stdout.write(
     `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
   );

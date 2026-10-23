@@ -21,6 +21,24 @@ normal focused-button activation of **Send** remain available. Pasting or
 expanding and collapsing a long draft never submits it. The choice is local to
 that UI launch; it does not persist to profiles or change later launches.
 
+## Quitting
+
+In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active
+or queued. Otherwise the host asks: **Keep running in background**, **Stop and
+quit**, or **Cancel**. Tab/Shift+Tab moves between choices and the **Remember my
+choice** checkbox; Enter/Space activates the focused control. Pointer activation
+is also supported. Escape cancels the dialog while no decision is pending.
+Stop and quit uses Escape's full-stop semantics, pauses the queue and waits for
+the runtime to confirm completion; it does not use stop-and-continue.
+
+**Remember my choice** persists the selected background/stop behavior for this
+private state directory. Open **Quit settings** to change it or restore **Ask
+each time**. A second Ctrl+C does not force past the dialog. Select a choice,
+cancel, or configure a remembered choice instead. No new forced-quit shortcut is
+introduced. A terminal closed externally (or SIGKILL) cannot show a dialog.
+Reopening with the same state directory reattaches to the continuing runtime;
+it never automatically resumes interrupted or suspended work.
+
 ## Queue and stopping work
 
 Full and Minimal show the shared runtime queue above the message composer, including
