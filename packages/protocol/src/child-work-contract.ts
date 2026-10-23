@@ -68,6 +68,12 @@ export interface ChildWorkStatus extends Pick<
   readonly handoff?: "available" | "accepted" | null;
 }
 export type ChildWorkEffect =
+  | {
+      readonly kind: "child.delegate";
+      readonly parentRunId: string;
+      readonly roleId: string;
+      readonly task: string;
+    }
   | { readonly kind: "child.roles"; readonly parentRunId: string }
   | {
       readonly kind: "child.status" | "child.await";
@@ -109,6 +115,14 @@ const keys = (value: Record<string, unknown>, names: readonly string[]) =>
 export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   if (!object(value) || !id(value["parentRunId"])) return false;
   switch (value["kind"]) {
+    case "child.delegate":
+      return (
+        keys(value, ["kind", "parentRunId", "roleId", "task"]) &&
+        id(value["roleId"]) &&
+        typeof value["task"] === "string" &&
+        value["task"].trim().length > 0 &&
+        value["task"].length <= 16384
+      );
     case "child.roles":
       return keys(value, ["kind", "parentRunId"]);
     case "child.status":

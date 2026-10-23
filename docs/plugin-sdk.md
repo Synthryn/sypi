@@ -326,3 +326,37 @@ For the existing managed effect, network, lifecycle and consent boundaries, see
 Credentialed generic network response bodies are withheld unless the trusted user
 explicitly permits their return; that opt-in may expose an echoed credential and
 must never be used as a provider-adapter shortcut.
+
+## Structured child work
+
+Negotiate `host.child-work.v1`. The SDK host entry exports the child effect,
+role, limits, snapshot and handoff types. User-configured
+`pluginConfiguration.hostChildWork` binds pre-approved roles to exact package
+origin/id/contribution ids, provider credential/model references and narrowed
+tools/file grants. Packages cannot self-grant a role. Default configurable
+provider-request/active/queued/total limits are 2/2/8/16; `child.roles` returns
+the effective limits and only roles offered to the current contribution.
+
+Inside an admitted model-tool or loop operation, use `child.roles`, then
+`child.start` with its context revision and the offered role revision, and
+`child.await`. Status/cancel/handoff effects retain the same parent run and
+contribution attribution. Model tools still require their ordinary per-tool
+consent. One-level delegation, parent join, Stop cascade and durable receipts
+are host-owned. Restart never automatically resumes a child; unfinished work
+is interrupted/stopped or unknown and requires reconciliation.
+
+Only a user-originated command handler may request
+`{ kind: "child.delegate", parentRunId: scope.runId, roleId, task }`.
+The host admits a new package-attributed, model-free structured root in the
+current session for the original profile, starts the offered role child, awaits
+and joins it, accepts its durable handoff and appends the untrusted result to
+the transcript. The next user message sees that handoff. The effect returns
+`{ text }` with the result and effective limits. It is refused outside that
+command admission, including inside a model tool or view action; packages
+cannot supply a replacement profile or execution owner.
+
+The separately installable [subagents package](../plugins/subagents/README.md)
+implements `/delegate <role> <task>`, a consented model tool and a portable
+status panel. It is absent from the default core artifact/prompt. The host
+queue owns authoritative live/restart child status; portable package content
+does not approve execution or authorize recovery.

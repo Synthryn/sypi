@@ -22,6 +22,17 @@ export class PluginChildBackend implements EffectBackend {
       done: Promise<unknown>;
     }
   >();
+  private readonly commands = new Map<
+    string,
+    (roleId: string, task: string, signal: AbortSignal) => Promise<PluginHostJson>
+  >();
+  bindCommand(
+    operationId: string,
+    delegate: (roleId: string, task: string, signal: AbortSignal) => Promise<PluginHostJson>,
+  ): () => void {
+    this.commands.set(operationId, delegate);
+    return () => this.commands.delete(operationId);
+  }
   bind(owner: RuntimeChildWork, generations: PluginGenerationRegistry): void {
     if (this.owner) throw new Error("child owner is already bound");
     this.owner = owner;
@@ -54,6 +65,17 @@ export class PluginChildBackend implements EffectBackend {
       !occurrence.contributionId
     )
       throw new EffectRefusal("stale-scope");
+    if (effect.kind === "child.delegate") {
+      const delegate = this.commands.get(occurrence.operationId);
+      if (!delegate) throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: async () => {
+          context.assertCurrent();
+          return delegate(effect.roleId, effect.task, context.signal);
+        },
+        release() {},
+      };
+    }
     const caller = {
       origin: occurrence.instance.package.origin,
       packageId: occurrence.instance.package.id,

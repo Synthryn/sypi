@@ -1,0 +1,437 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, it, vi } from "vitest";
+import { t } from "tar";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+  type PrivateRuntimeSnapshot,
+} from "../../../packages/runtime/src/service/application.ts";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../packages/client/src/local-connection.ts";
+import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
+import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
+import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
+import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
+import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
+import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
+
+function gate() {
+  let finish!: () => void;
+  const promise = new Promise<void>((done) => {
+    finish = done;
+  });
+  return { promise, resolve: finish };
+}
+function reply(block: ControlObject) {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "message",
+        type: "message",
+        role: "assistant",
+        model: "synthetic",
+        content: [],
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: block },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: {
+        stop_reason: block["type"] === "tool_use" ? "tool_use" : "end_turn",
+        stop_sequence: null,
+      },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+async function fixture(block = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
+  const workspaceDirectory = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspaceDirectory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const selector = {
+    origin: "local:sypi-subagents",
+    packageId: "subagents",
+    contributionId: "delegate-tool",
+  };
+  expect(
+    openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(
+      {
+        id: "profile",
+        displayName: "Parent",
+        revision: "saved",
+        sections: {
+          authReferences: {
+            local: { credentialReference: "parent", modelReference: "parent-model" },
+          },
+          pluginConfiguration: {
+            local: {
+              hostSelections: { loop: { kind: "core" }, tools: [selector] },
+              hostChildWork: {
+                roles: ["delegate", "delegate-tool"].map((contributionId) => ({
+                  ...selector,
+                  contributionId,
+                  roleId: "review",
+                  revision: "role-1",
+                  label: "Chosen reviewer",
+                  credentialReference: "child",
+                  modelReference: "child-model",
+                  effort: null,
+                  instructions: "Review only the explicit task",
+                  tools: [],
+                  fileGrantIds: [],
+                })),
+                limits: { providerRequests: 2, active: 2, queued: 8, total: 16 },
+              },
+            },
+          },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  const started = gate();
+  const release = gate();
+  const messages: string[] = [];
+  const childMessages: string[] = [];
+  const approvals: unknown[] = [];
+  let aborted = 0;
+  let serial = 0;
+  const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+  const provider = {
+    kind: "messages" as const,
+    label: "Parent",
+    credentialReference: "parent",
+    modelReference: "parent-model",
+    selection: { accountId: "offline", apiKey: "synthetic", model: "synthetic" },
+    maxOutputTokens: 128,
+    fetcher: async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        tools: { name: string; description: string }[];
+        messages: unknown;
+      };
+      const text = JSON.stringify(body.messages);
+      messages.push(text);
+      if (text.includes("Use child model tool") && !text.includes("tool_result")) {
+        const tool = body.tools.find((entry) =>
+          entry.description.includes("Spawn and await one pre-approved"),
+        );
+        if (!tool) throw new Error("Selected child model tool missing");
+        return reply({
+          type: "tool_use",
+          id: "child-call",
+          name: tool.name,
+          input: { role: "review", task: "Model delegated sentinel" },
+        });
+      }
+      return reply({ type: "text", text: "Parent response" });
+    },
+  };
+  const options = {
+    stateDirectory,
+    workspaceDirectory,
+    provider,
+    additionalProviders: [
+      {
+        ...provider,
+        label: "Child",
+        credentialReference: "child",
+        modelReference: "child-model",
+        fetcher: async (_url: unknown, init?: RequestInit) => {
+          childMessages.push(String(init?.body));
+          started.resolve();
+          if (block) {
+            let abort!: () => void;
+            const cancelled = new Promise<never>((_resolve, reject) => {
+              abort = () => {
+                aborted++;
+                reject(new DOMException("stopped", "AbortError"));
+              };
+            });
+            init?.signal?.addEventListener("abort", abort, { once: true });
+            try {
+              if (init?.signal?.aborted) abort();
+              await Promise.race([release.promise, cancelled]);
+            } finally {
+              init?.signal?.removeEventListener("abort", abort);
+            }
+          }
+          return reply({ type: "text", text: "Chosen role handoff sentinel" });
+        },
+      },
+    ],
+  };
+  let app: PrivateRuntimeApplication;
+  let client: PrivateLocalConnection;
+  let detach: (() => Promise<void>) | undefined;
+  let detachApproval: (() => void) | undefined;
+  async function rpc(method: string, params: ControlObject = {}) {
+    const response = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `subagents-${++serial}`, params)),
+    );
+    if (response.kind !== "response" || "error" in response)
+      throw new Error(JSON.stringify(response));
+    return response.result as ControlObject;
+  }
+  async function connect() {
+    app = await startPrivateRuntimeApplication(options);
+    client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+      clientInstanceId: "subagents-user",
+    });
+    await rpc("client.profile.select", { profileId: "profile" });
+    const opened = (await rpc("client.runtime.open")) as unknown as PrivateRuntimeSnapshot;
+    const replay = replayEventProjection(new TextEncoder().encode(opened.frame), []);
+    if (replay.status !== "applied") throw new Error("Invalid runtime snapshot");
+    const peer = createPluginClient(client, portableContributionMode);
+    detach = await peer.subscribeContributions(
+      { attachmentId: "subagents-panel", identity: replay.projection.identity, afterCursor: "0" },
+      () => {},
+      (error) => {
+        throw error;
+      },
+    );
+    const profilePeer = createRemoteProfilePeer(client);
+    detachApproval = profilePeer.onPluginApproval((approval) => {
+      approvals.push(approval);
+      void profilePeer.decidePluginApproval(approval, "allow-once");
+    });
+    return peer;
+  }
+  let peer = await connect();
+  const artifact = resolve(import.meta.dirname, "../sypi-subagents-0.1.0.tgz");
+  expect(await peer.listPluginCommands("subagents-panel")).toEqual([]);
+  const review = await peer.reviewPlugin(
+    artifact,
+    `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,
+  );
+  expect(review.binding.manifest.tools[0]?.consent).toEqual({
+    family: "plugin",
+    capability: "tool.invoke",
+  });
+  try {
+    await rpc("client.plugins.approve", { reviewId: review.reviewId });
+  } catch (error) {
+    await closeConnection();
+    calls.mockRestore();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+  async function command(text: string) {
+    const current = await peer.contributionSnapshot("subagents-panel");
+    const record = current.snapshot.records.find(
+      (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === "delegate",
+    );
+    if (!record) throw new Error("Delegate command missing");
+    const before = calls.mock.results.length;
+    expect(
+      await peer.invokePluginCommand({
+        attachmentId: "subagents-panel",
+        command: { registrationId: record.registrationId, expectedRevision: record.revision },
+        profileId: "profile",
+        expectedConfigRevision: current.snapshot.configRevision,
+        submissionId: `delegate-${++serial}`,
+        arguments: { text },
+      }),
+    ).toMatchObject({ status: "admitted" });
+    const pending = calls.mock.results[before]?.value;
+    if (!(pending instanceof Promise)) throw new Error("Missing real process invocation");
+    return { completed: pending as Promise<unknown> };
+  }
+  async function submit(text: string) {
+    const opened = await rpc("client.runtime.open");
+    const sequenceId = `submit-${++serial}`;
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => (notice.params as ControlObject)["submissionId"] === sequenceId,
+    );
+    expect(
+      await rpc("client.session.submit", {
+        sequenceId,
+        selectionRevision: opened["selectionRevision"],
+        payload: { text },
+      }),
+    ).toMatchObject({ status: "admitted" });
+    return { terminal };
+  }
+  async function closeConnection() {
+    await detach?.();
+    detach = undefined;
+    detachApproval?.();
+    detachApproval = undefined;
+    await client.close();
+    await app.close();
+  }
+  return {
+    rpc,
+    command,
+    submit,
+    started,
+    release,
+    messages,
+    childMessages,
+    approvals,
+    get aborted() {
+      return aborted;
+    },
+    get peer() {
+      return peer;
+    },
+    async restart() {
+      await closeConnection();
+      peer = await connect();
+    },
+    async close() {
+      release.resolve();
+      await closeConnection();
+      calls.mockRestore();
+      makePluginFixtureWritable(root);
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+it("managed delegate runs only the chosen child and records its handoff for the next request", async () => {
+  const f = await fixture();
+  try {
+    expect(await (await f.command("unknown refuse this task")).completed).toMatchObject({
+      status: "failed",
+    });
+    expect(f.childMessages).toEqual([]);
+    expect(f.messages).toEqual([]);
+    expect(await (await f.command("review Command task sentinel")).completed).toMatchObject({
+      status: "completed",
+      output: { text: expect.stringContaining("Chosen role handoff sentinel") },
+    });
+    expect(f.messages).toEqual([]);
+    expect(f.childMessages).toHaveLength(1);
+    expect(f.childMessages[0]).toContain("Command task sentinel");
+    expect(f.childMessages[0]).toContain("Review only the explicit task");
+    const snapshot = await f.peer.contributionSnapshot("subagents-panel");
+    expect(JSON.stringify(snapshot.snapshot)).toContain('"providerRequests":2');
+    expect(JSON.stringify(snapshot.snapshot)).toContain("no automatic resume");
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toHaveLength(1);
+    expect(children[0]).toMatchObject({
+      roleLabel: "Chosen reviewer",
+      outcome: "completed",
+      retirement: "quiescent",
+      handoff: "accepted",
+    });
+    expect(await (await f.submit("Read the accepted handoff")).terminal).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(f.messages.at(-1)).toContain("Chosen role handoff sentinel");
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("model tool requires consent and cannot invoke command-only delegation", async () => {
+  const f = await fixture();
+  let refused = 0;
+  // oxlint-disable-next-line typescript/unbound-method -- Call the original production ledger with its original receiver.
+  const original = PluginEffectLedger.prototype.admit;
+  const spy = vi
+    .spyOn(PluginEffectLedger.prototype, "admit")
+    .mockImplementation(function (this: PluginEffectLedger, params) {
+      if (params.effect.kind === "child.roles") {
+        expect(() =>
+          original.call(this, {
+            ...params,
+            effect: {
+              kind: "child.delegate",
+              parentRunId: params.effect.parentRunId,
+              roleId: "review",
+              task: "Forbidden model command",
+            },
+          }),
+        ).toThrow("not-authorized");
+        refused++;
+      }
+      return original.call(this, params);
+    });
+  try {
+    expect(await (await f.submit("Use child model tool")).terminal).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(refused).toBe(1);
+    expect(f.approvals).toHaveLength(1);
+    expect(f.childMessages).toHaveLength(1);
+    expect(f.childMessages[0]).toContain("Model delegated sentinel");
+    expect(f.messages.at(-1)).toContain("Chosen role handoff sentinel");
+    expect(f.messages.at(-1)).toContain("providerRequests");
+  } finally {
+    spy.mockRestore();
+    await f.close();
+  }
+}, 20000);
+
+it("delegate Stop cascades and restart retains stopped children without resume", async () => {
+  const f = await fixture(true);
+  try {
+    const command = await f.command("review Wait for Stop");
+    await f.started.promise;
+    const opened = await f.rpc("client.runtime.open");
+    const { status: _status, ...target } = opened["activeStop"] as ControlObject;
+    await f.rpc("client.session.stop", target);
+    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(f.aborted).toBe(1);
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toHaveLength(1);
+    expect(children[0]).toMatchObject({
+      lifecycle: "terminal",
+      outcome: "interrupted",
+      retirement: "quiescent",
+    });
+    await f.restart();
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual(children);
+    expect(f.childMessages).toHaveLength(1);
+    expect(f.messages).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("packed core omits subagents code and package dependencies", async () => {
+  const entries: string[] = [];
+  await t({
+    file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
+    onReadEntry: (entry) => {
+      entries.push(entry.path);
+    },
+  });
+  expect(entries.length).toBeGreaterThan(0);
+  expect(
+    entries.filter(
+      (path) =>
+        path.includes("plugins/subagents/") || path.includes("node_modules/@sypi/subagents/"),
+    ),
+  ).toEqual([]);
+  const manifest = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, "../../../package.json"), "utf8"),
+  ) as { dependencies?: Record<string, unknown> };
+  expect(manifest.dependencies?.["@sypi/subagents"]).toBeUndefined();
+});

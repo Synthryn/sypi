@@ -3325,6 +3325,15 @@ export async function startPrivateRuntimeApplication(
       options.pluginRoute.dispatcher.generations,
     );
   let service: PrivateLocalService | undefined;
+  const packageDelegations = new Map<
+    string,
+    {
+      roleId: string;
+      task: string;
+      caller: { origin: string; packageId: string; contributionId: string };
+      settle(): void;
+    }
+  >();
   type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
   async function executeQueued(
     current: SessionContext,
@@ -3616,7 +3625,77 @@ export async function startPrivateRuntimeApplication(
           }),
         ]);
       }
-      await turnPeer.runAdmitted(admitted);
+      const delegation = packageDelegations.get(admitted.admission.scope.submissionId);
+      if (delegation) {
+        await appendAdmittedUserMessage(journal, admitted);
+        const offered = childWork.roles(actualExecution.runId, delegation.caller);
+        const role = offered.roles.find((entry) => entry.roleId === delegation.roleId);
+        if (!role) throw new Error("Child role was not offered to this command");
+        const started = await childWork.start(
+          {
+            kind: "child.start",
+            parentRunId: actualExecution.runId,
+            expectedContextRevision: offered.contextRevision,
+            delegationKey: admitted.admission.scope.submissionId,
+            roleId: role.roleId,
+            expectedRoleBindingRevision: role.revision,
+            task: delegation.task,
+            context: [],
+          },
+          delegation.caller,
+          () => activeTurn.controller.signal.throwIfAborted(),
+        );
+        const child = await childWork.awaitChild(
+          actualExecution.runId,
+          started.child.execution.runId,
+          delegation.caller,
+          activeTurn.controller.signal,
+        );
+        if (child.outcome !== "completed" || !child.result)
+          throw new Error("Delegated child did not complete");
+        const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. One level; parent joins; Stop cascades; no automatic resume.`;
+        const text =
+          `[Child ${role.label}; untrusted handoff]\n${disclosure}\n${child.result.text}`.slice(
+            0,
+            16384,
+          );
+        await childWork.handoff(
+          {
+            kind: "child.handoff",
+            parentRunId: actualExecution.runId,
+            childRunId: child.child.execution.runId,
+            expectedContextRevision: offered.contextRevision,
+            expectedResultRevision: child.result.revision,
+            handoffKey: admitted.admission.scope.submissionId,
+            summary: text,
+          },
+          delegation.caller,
+          () => activeTurn.controller.signal.throwIfAborted(),
+        );
+        const conversationScope = {
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+        };
+        await journal.conversation.appendRecord({
+          ...conversationScope,
+          recordId: "delegated-handoff",
+          kind: "assistant-message",
+          content: { text },
+        });
+        if (!(await journal.conversation.completeSubmission(conversationScope)))
+          throw new Error("Delegated handoff could not complete");
+        outcome = {
+          identity: current.identity,
+          clientId: admitted.admission.scope.clientId,
+          submissionId: admitted.admission.scope.submissionId,
+          profileId: admitted.execution.profileId,
+          sequence: admitted.admission.sequence,
+          status: "completed",
+          text,
+        };
+      } else {
+        await turnPeer.runAdmitted(admitted);
+      }
       if (root) await childWork.join(actualExecution.runId);
     } catch {
       outcome = {
@@ -4462,6 +4541,99 @@ export async function startPrivateRuntimeApplication(
               } finally {
                 signal.removeEventListener("abort", cancel);
                 packageSubmissions.delete(submissionId);
+              }
+            },
+            async (roleId, task, signal, instance, contributionId) => {
+              const selection = commandSelection;
+              if (
+                signal.aborted ||
+                session !== commandSession ||
+                issueClientSelectionToken(trustedSelection(session, connectionId)) !==
+                  issueClientSelectionToken(selection) ||
+                selection.execution.profileId !== instance.profileId
+              )
+                throw new Error("Delegation is no longer current");
+              const roles = resolveChildWork(
+                captured.snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
+              ).roles;
+              if (
+                !roles.some(
+                  (role) =>
+                    role.roleId === roleId &&
+                    role.origin === instance.package.origin &&
+                    role.packageId === instance.package.id &&
+                    role.contributionId === contributionId,
+                )
+              )
+                throw new Error("Child role was not offered to this command");
+              const submissionId = randomUUID();
+              let settle!: () => void;
+              const completed = new Promise<void>((finish) => {
+                settle = finish;
+              });
+              packageDelegations.set(submissionId, {
+                roleId,
+                task,
+                settle,
+                caller: {
+                  origin: instance.package.origin,
+                  packageId: instance.package.id,
+                  contributionId,
+                },
+              });
+              const cancel = () => {
+                void (async () => {
+                  const active = activeTurns.get(submissionId);
+                  if (active) {
+                    await stopActiveTurn(active);
+                    return;
+                  }
+                  const entry = [...queue.values()].find(
+                    ({ receipt }) => receipt.scope.submissionId === submissionId,
+                  );
+                  if (entry)
+                    await dispatchCore(
+                      encodeRpcRequest("client.queue.remove", randomUUID(), {
+                        scope: controlValue(entry.receipt.scope),
+                        expectedVersion: entry.receipt.version,
+                      }),
+                      "user",
+                      sendFrame,
+                      connectionId,
+                    );
+                  settle();
+                })().catch(settle);
+              };
+              try {
+                const submitted = await dispatchCore(
+                  encodeRpcRequest("client.session.submit", submissionId, {
+                    sequenceId: submissionId,
+                    selectionRevision: issueClientSelectionToken(selection),
+                    payload: {
+                      text: `[Package ${instance.package.origin}/${instance.package.id}; delegate ${roleId}]\n${task}`,
+                    },
+                  }),
+                  "user",
+                  sendFrame,
+                  connectionId,
+                );
+                const result = submitted && parseRpcEnvelope(submitted);
+                if (!result || result.kind !== "response" || "error" in result)
+                  throw new Error("Delegation admission was refused");
+                signal.addEventListener("abort", cancel, { once: true });
+                if (signal.aborted) cancel();
+                await completed;
+                const view = views.readSessionView(
+                  commandSession.identity,
+                  selection.clientId,
+                  submissionId,
+                );
+                if (signal.aborted || view?.status !== "completed")
+                  throw new Error("Delegation did not complete");
+                return { text: view.text ?? "" };
+              } finally {
+                signal.removeEventListener("abort", cancel);
+                packageDelegations.delete(submissionId);
               }
             },
           );
@@ -6906,6 +7078,7 @@ export async function startPrivateRuntimeApplication(
                     ).finally(() => {
                       releaseCustomization?.();
                       packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();
+                      packageDelegations.get(admitted.admission.scope.submissionId)?.settle();
                     }),
                 });
                 untransferredLease = undefined;

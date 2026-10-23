@@ -383,6 +383,13 @@ export class PluginCommandDispatcher {
       instance: PluginHostInstance,
       scope: PluginHostScope,
     ) => Promise<string>,
+    delegate?: (
+      roleId: string,
+      task: string,
+      signal: AbortSignal,
+      instance: PluginHostInstance,
+      contributionId: string,
+    ) => Promise<PluginHostJson>,
   ): CommandDispatch {
     const owner = structuredClone(ownerInput);
     const generation = this.generations.current();
@@ -441,6 +448,11 @@ export class PluginCommandDispatcher {
           submit(text, signal, binding.instance, scope),
         )
       : undefined;
+    const releaseDelegate = delegate
+      ? this.children.bindCommand(operationId, (roleId, task, signal) =>
+          delegate(roleId, task, signal, binding.instance, descriptor.contributionId),
+        )
+      : undefined;
     const scope: PluginHostScope = {
       ...owner.identity,
       profileId: owner.profileId,
@@ -460,6 +472,7 @@ export class PluginCommandDispatcher {
     const release = () => {
       this.operations.delete(operationId);
       releaseSubmission?.();
+      releaseDelegate?.();
       this.registry.releaseMetadata(contributionOwner, metadata);
       lease.release();
     };
@@ -469,11 +482,8 @@ export class PluginCommandDispatcher {
           invocationId,
           scope,
           descriptor.handler,
-          {
-            commandId: descriptor.contributionId,
-            arguments: input,
-          },
-          submit ? 120000 : 10000,
+          { commandId: descriptor.contributionId, arguments: input },
+          submit || delegate ? 120000 : 10000,
         )
         .finally(release);
     } catch (error) {
@@ -811,7 +821,16 @@ export class PluginCommandDispatcher {
             "child.cancel",
             "child.handoff",
           ]
-        : [];
+        : this.registry
+              .discover()
+              .some(
+                (record) =>
+                  record.descriptor.kind === "command" &&
+                  record.descriptor.contributionId === operation.contributionId &&
+                  this.registry.ownedBy(record.registrationId, instance.instanceId),
+              )
+          ? ["child.delegate"]
+          : [];
     return {
       instance,
       configRevision: scope.configRevision,
@@ -994,6 +1013,7 @@ export async function createPluginEffectLedger(input: {
         : {}),
       ...(input.children
         ? {
+            "child.delegate": input.children,
             "child.roles": input.children,
             "child.start": input.children,
             "child.status": input.children,

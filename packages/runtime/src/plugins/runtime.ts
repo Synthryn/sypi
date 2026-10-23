@@ -62,6 +62,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "child.roles",
   "child.status",
   "child.await",
+  "child.delegate",
   "child.start",
   "child.cancel",
   "child.handoff",
