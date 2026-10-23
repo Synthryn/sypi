@@ -11,7 +11,11 @@ Inputs:
 
 - `SYPI_PERF_PHASE=prepare`: open the store and, with
   `SYPI_PERF_PACKAGES=selected`, review/install/activate the locally built
-  notifications, memory and plan archives. Build those packages first.
+  notifications, memory and plan archives. Build those packages first. Preparation
+  disables each package after installation, closes the runtime, then saves the
+  complete enabled selection through the profile store. This avoids overlapping
+  old/new graph reservations while preparing the combined startup fixture; it is
+  not evidence that sequential live installation of all three succeeds.
 - `SYPI_PERF_PHASE=measure` (default): start a real runtime, authenticate the native
   client, render the selected `SYPI_PERF_PRESENTATION=full|minimal`, type during
   controlled SSE bursts, stop a held response, then allow a real file-read request.
