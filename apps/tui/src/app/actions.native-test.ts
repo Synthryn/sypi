@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +8,13 @@ import { connectPrivateLocalService } from "../../../../packages/client/src/loca
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { assessContextCapacity } from "../../../../packages/runtime/src/context/capacity.ts";
+import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
+import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import { createClientWorkspace } from "./client-app.tsx";
 import { runPrivateNativeApplication } from "../main.tsx";
 
 // The maintained user inventory is also the route input, not a list of source spellings.
@@ -24,11 +31,14 @@ const inventory = readFileSync(join(process.cwd(), "docs/actions.md"), "utf8")
   });
 assert.ok(inventory.length > 0);
 
+await prepareFullPresentation();
+await prepareMinimalPresentation();
 for (const mode of ["full", "minimal"] as const) {
   for (const route of ["keyboard", "pointer"] as const) {
-    for (let start = 0; start < inventory.length; start += 5) {
+    for (let start = 0; start < inventory.length; start += start < 45 ? 5 : 1) {
+      const end = Math.min(start + (start < 45 ? 5 : 1), inventory.length);
       void test(
-        `${mode} core action inventory via ${route} rows ${start + 1}-${Math.min(start + 5, inventory.length)}`,
+        `${mode} core action inventory via ${route} rows ${start + 1}-${end}`,
         { timeout: 110_000 },
         async () => {
           const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-actions-"));
@@ -36,13 +46,16 @@ for (const mode of ["full", "minimal"] as const) {
           const workspaceDirectory = join(directory, "work");
           mkdirSync(stateDirectory, { mode: 0o700 });
           mkdirSync(workspaceDirectory, { mode: 0o700 });
-          const provider = createPrivateProviderFixture();
+          mkdirSync(join(workspaceDirectory, "allowed"));
+          writeFileSync(join(workspaceDirectory, "allowed/notes.txt"), "before\n");
+          const provider = createPrivateProviderFixture({ holdFirstResponse: start === 46 });
           try {
             await runPrivateNativeApplication({
               stateDirectory,
               workspaceDirectory,
               presentation: mode,
               provider,
+              grants: [{ id: "action-files", directory: "allowed", operations: ["read", "edit"] }],
               runUi: async (workspace, runtime) => {
                 const renderer = testRender(workspace.source, {
                   viewport: { columns: 120, rows: 50 },
@@ -73,7 +86,10 @@ for (const mode of ["full", "minimal"] as const) {
                     await connection.close();
                   }
                 }
-                const activate = async (role: "button" | "textbox" | "listitem", name: string) => {
+                const activate = async (
+                  role: "button" | "textbox" | "listitem",
+                  name: string | RegExp,
+                ) => {
                   await waitForNativeWorkspace(
                     workspace,
                     renderer,
@@ -115,6 +131,12 @@ for (const mode of ["full", "minimal"] as const) {
                     }
                   }
                   await idle();
+                  if (role === "textbox")
+                    assert.equal(
+                      renderer.screen.queryFocused(),
+                      target.nodeId,
+                      `${name} retains focus`,
+                    );
                 };
                 const search = async (command: string) => {
                   await activate("button", "Search");
@@ -134,12 +156,121 @@ for (const mode of ["full", "minimal"] as const) {
                       "onboarding representative completes",
                     );
                   }
-                  for (const action of inventory.slice(start, start + 5)) {
+                  for (const action of inventory.slice(start, end)) {
                     try {
                       // Every row starts from Session so navigation cannot accidentally depend on the previous row.
                       await activate("button", "Session");
                       assert.ok((await renderer.user.resize({ columns: 120, rows: 50 })).ok);
                       await idle();
+                      const fill = async (name: string, value: string) => {
+                        await activate("textbox", name);
+                        const result =
+                          name === "Message input"
+                            ? await renderer.user.text(value)
+                            : await renderer.user.fill(value);
+                        assert.ok(result.ok, name);
+                        await idle();
+                        if (name === "Message input")
+                          assert.equal(
+                            renderer.screen.getByRole("textbox", { name }).node?.value,
+                            value,
+                          );
+                      };
+                      const text = async (expected: string) => {
+                        await waitForNativeWorkspace(
+                          workspace,
+                          renderer,
+                          () => renderer.screen.captureText().includes(expected),
+                          expected,
+                        );
+                      };
+                      if (action.id === "runtime.retained") {
+                        await fill(
+                          "Message input",
+                          "Inspect allowed/notes.txt and request the edit.",
+                        );
+                        await activate("button", "send");
+                        await activate("button", "Approvals");
+                        await text("Operation: file read");
+                        await activate("button", "Allow Once");
+                        await text("Operation: file edit");
+                        await activate("button", "Allow Once");
+                        await activate("button", "Session");
+                        await text("The approved file change is complete.");
+                        assert.equal(
+                          readFileSync(join(workspaceDirectory, "allowed/notes.txt"), "utf8"),
+                          "after approved edit\n",
+                        );
+                        const submissionId =
+                          workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId;
+                        assert.ok(submissionId);
+                        await activate("button", /Expand result .*fixture-edit-1/u);
+                        await text("Retained tool result");
+                        await text("after approved edit");
+                        await activate("button", "Close result");
+                        await activate("button", "Original outputs");
+                        await fill("Request ID", submissionId);
+                        await fill("Tool-call ID", "fixture-read-1");
+                        await activate("button", "Read original");
+                        await text("before");
+                        await activate("button", "Pin original");
+                        await waitForNativeWorkspace(
+                          workspace,
+                          renderer,
+                          () =>
+                            renderer.screen.queryByRole("button", { name: "Unpin original" }) !==
+                            null,
+                          "original is pinned",
+                        );
+                        await activate("button", "Close originals");
+                        await activate("button", "Usage");
+                        await activate("button", /Usage ·/u);
+                        await activate("button", "Refresh");
+                        await text("Provider-reported native-request");
+                        await activate("button", "Close");
+                        await search("Current admission metadata");
+                        await activate("button", "Preview");
+                        await text(submissionId);
+                        await activate("button", "Close");
+                        assert.equal(provider.requests(), 3, "inspection never replays a provider");
+                        continue;
+                      }
+                      if (action.id === "runtime.queue-stop") {
+                        await fill("Message input", "Hold this active task.");
+                        await activate("button", "send");
+                        await waitForNativeWorkspace(
+                          workspace,
+                          renderer,
+                          () => provider.requests() > 0,
+                          "provider receives the active task",
+                        );
+                        await fill("Message input", "Remove this queued message.");
+                        await activate("button", "send");
+                        await text("Remove this queued message.");
+                        await activate("button", "Remove 1");
+                        await text("Queue · 0 items");
+                        await activate("button", "Quit");
+                        await text("Quit with work running");
+                        await activate("button", "Cancel");
+                        assert.equal(provider.firstResponseEnded(), false);
+                        await activate("button", "Stop");
+                        provider.releaseFirstResponse();
+                        await waitForNativeWorkspace(
+                          workspace,
+                          renderer,
+                          () =>
+                            renderer.screen.getByRole("button", { name: "Stop" }).node?.state
+                              .disabled === true,
+                          "active task stops",
+                        );
+                        await activate("button", "Resume queue");
+                        assert.equal(
+                          provider.requests(),
+                          1,
+                          "removed queue item is never dispatched",
+                        );
+                        continue;
+                      }
                       if (action.setup !== "Session") {
                         for (const step of action.setup.split(" > ")) {
                           if (step.startsWith("Search: ")) await search(step.slice(8));
@@ -191,12 +322,13 @@ for (const mode of ["full", "minimal"] as const) {
                       }
                     } catch (cause) {
                       throw new Error(
-                        `${mode}/${route}/${action.id}: ${String(cause)}\n${renderer.screen.captureText()}`,
+                        `${mode}/${route}/${action.id}: ${String(cause)}\n${renderer.screen.captureText()}\nProvider requests: ${provider.requests()}\n${JSON.stringify(workspace.session.snapshot?.transcript)}`,
                         { cause },
                       );
                     }
                   }
                 } finally {
+                  provider.releaseFirstResponse();
                   assert.ok(renderer.dispose().ok);
                 }
               },
@@ -208,5 +340,181 @@ for (const mode of ["full", "minimal"] as const) {
         },
       );
     }
+  }
+}
+
+for (const mode of ["full", "minimal"] as const) {
+  for (const route of ["keyboard", "pointer"] as const) {
+    void test(`${mode} context consent family via ${route}`, { timeout: 15_000 }, async () => {
+      const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+      const execution = { profileId: "work", runId: "run", generation: "1", configRevision: "1" };
+      const frame = new TextEncoder().encode(
+        `${JSON.stringify({
+          kind: "snapshot",
+          version: { major: 1, minor: 0 },
+          identity,
+          cursor: "0",
+          state: {
+            submissions: [
+              {
+                clientId: "client",
+                submissionId: "submission",
+                disposition: "started",
+                execution,
+                terminal: null,
+              },
+            ],
+            completedStreams: [],
+            waitingApprovals: [],
+            runtime: "active",
+          },
+          recent: [],
+        })}\n`,
+      );
+      const replay = replayEventProjection(frame, []);
+      assert.equal(replay.status, "applied");
+      if (replay.status !== "applied") throw new Error("invalid context fixture");
+      const capacity = assessContextCapacity({
+        observation: { status: "estimated", tokens: 90, source: "fixture" },
+        limits: {
+          contextWindow: 100,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "fixture",
+        },
+        outputReserve: 0,
+        warningThreshold: 90,
+      });
+      let state: ContextReadback = {
+        profileId: "work",
+        runId: "run",
+        requestId: "request",
+        model: "model",
+        capacity,
+        state: "awaiting-consent",
+        reason: "Capacity threshold reached",
+        offer: {
+          capacity,
+          retainedRecordIds: ["latest"],
+          removedRecordIds: ["older"],
+          originals: [],
+          disclosure: "Originals retain normal expiry.",
+          plan: {
+            id: "plan",
+            requestId: "request",
+            sourceSequence: "1",
+            scope: { identity, clientId: "client", submissionId: "submission", profileId: "work" },
+            parentId: null,
+            providerId: "provider",
+            accountBindingId: "account",
+            model: "model",
+            configRevision: "1",
+            promptDigest: "digest",
+            method: "summary",
+            boundary: "next-request",
+            sourceSequences: ["1"],
+            retainedSequences: ["2"],
+            originalReferences: [],
+          },
+        },
+      };
+      const catalog = new ProfileDraftCatalog({
+        profiles: new Map([
+          [
+            "work",
+            {
+              status: "available",
+              definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+            },
+          ],
+        ]),
+        schemas: {
+          authReferences: { kind: "object", fields: {} },
+          appearance: { kind: "object", fields: {} },
+          permissionRequests: { kind: "object", fields: {} },
+          pluginConfiguration: { kind: "namespaces" },
+        },
+        builtin: {
+          revision: "1",
+          sections: {
+            authReferences: {},
+            appearance: {},
+            permissionRequests: {},
+            pluginConfiguration: {},
+          },
+        },
+        bindings: { credential: new Set(), model: new Set() },
+      });
+      const choices: unknown[] = [];
+      const workspace = createClientWorkspace({
+        presentationMode: mode,
+        initialSnapshotFrame: frame,
+        initialSnapshot: {
+          connection: "connected",
+          profile: { id: "work", label: "Work" },
+          projection: replay.projection,
+          transcript: [],
+        },
+        profilePeer: {
+          ...createProfileEditorPeer(catalog, "context-actions"),
+          getContextState: async () => state,
+          decideContextConsent: async (target, choice) => {
+            choices.push({ target, choice });
+            state = { ...state, state: "declined", offer: null };
+          },
+        },
+        sendFrame: async () => {
+          assert.fail("consent must not submit a message");
+        },
+        requestResync: (reason) => {
+          assert.fail(reason);
+        },
+      });
+      const renderer = testRender(workspace.source, {
+        viewport: { columns: 120, rows: 50 },
+        actions: workspace.actions,
+      });
+      try {
+        await waitForNativeWorkspace(
+          workspace,
+          renderer,
+          () => renderer.screen.queryByRole("button", { name: "Decline" }) !== null,
+          "context consent is routed into the workspace",
+        );
+        const target = renderer.screen.getByRole("button", { name: "Decline" });
+        if (route === "pointer") {
+          const result = await renderer.user.clickTarget(target);
+          assert.ok(result.ok);
+          assert.equal(result.value.pointer?.activated, true);
+        } else {
+          for (let tabs = 0; tabs < 20 && renderer.screen.queryFocused() !== target.nodeId; tabs++)
+            assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          assert.equal(renderer.screen.queryFocused(), target.nodeId);
+          const result = await renderer.user.keyboard({ key: "Enter" });
+          assert.ok(result.ok);
+          assert.equal(result.value.command?.commandId, "context.decline");
+        }
+        await waitForNativeWorkspace(
+          workspace,
+          renderer,
+          () => renderer.screen.queryByRole("dialog", { name: "Context compaction" }) === null,
+          "declined offer is dismissed",
+        );
+        assert.deepEqual(choices, [
+          {
+            target: {
+              profileId: "work",
+              runId: "run",
+              requestId: "request",
+              planId: "plan",
+            },
+            choice: "decline",
+          },
+        ]);
+      } finally {
+        assert.ok(renderer.dispose().ok);
+        workspace.source.dispose();
+      }
+    });
   }
 }
