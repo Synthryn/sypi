@@ -1,0 +1,106 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
+
+export interface ChildAdmissionRecord {
+  readonly key: string;
+  readonly fingerprint: string;
+  readonly snapshot: ChildWorkSnapshot;
+}
+export interface ChildWorkStore {
+  read(parentRunId: string): Promise<readonly ChildWorkSnapshot[]>;
+  update(snapshot: ChildWorkSnapshot, expectedVersion: string): Promise<ChildWorkSnapshot>;
+}
+export type ChildStoreCommand =
+  | { readonly kind: "read"; readonly parentRunId: string }
+  | {
+      readonly kind: "update";
+      readonly snapshot: ChildWorkSnapshot;
+      readonly expectedVersion: string;
+    };
+export const CHILD_SCHEMA_OBJECTS = ["journal_children_v7", "journal_child_handoffs_v7"] as const;
+export function createChildSchema(database: DatabaseSync): void {
+  database.exec(`
+    CREATE TABLE journal_children_v7 (
+      run_id TEXT PRIMARY KEY, parent_run_id TEXT NOT NULL, delegation_key TEXT NOT NULL,
+      fingerprint TEXT NOT NULL, snapshot_json TEXT NOT NULL,
+      UNIQUE(parent_run_id, delegation_key)
+    ) STRICT;
+    CREATE TABLE journal_child_handoffs_v7 (
+      parent_run_id TEXT NOT NULL, handoff_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      receipt_json TEXT NOT NULL, PRIMARY KEY(parent_run_id, handoff_key)
+    ) STRICT;
+  `);
+}
+export function insertChildAdmission(database: DatabaseSync, record: ChildAdmissionRecord): void {
+  const previous = database
+    .prepare(
+      "SELECT fingerprint FROM journal_children_v7 WHERE parent_run_id = ? AND delegation_key = ?",
+    )
+    .get(record.snapshot.parent.execution.runId, record.key) as { fingerprint: string } | undefined;
+  if (previous)
+    throw new Error(
+      previous.fingerprint === record.fingerprint
+        ? "child admission already recorded"
+        : "child delegation key conflicts",
+    );
+  database
+    .prepare("INSERT INTO journal_children_v7 VALUES (?, ?, ?, ?, ?)")
+    .run(
+      record.snapshot.child.execution.runId,
+      record.snapshot.parent.execution.runId,
+      record.key,
+      record.fingerprint,
+      JSON.stringify(record.snapshot),
+    );
+}
+export function recoverChildren(database: DatabaseSync): void {
+  const rows = database.prepare("SELECT run_id, snapshot_json FROM journal_children_v7").all() as {
+    run_id: string;
+    snapshot_json: string;
+  }[];
+  for (const row of rows) {
+    const snapshot = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+    if (snapshot.lifecycle === "terminal") continue;
+    const recovered: ChildWorkSnapshot = {
+      ...snapshot,
+      version: String(BigInt(snapshot.version) + 1n),
+      lifecycle: "terminal",
+      outcome: snapshot.lifecycle === "queued" ? "interrupted" : "unknown",
+      retirement: snapshot.lifecycle === "queued" ? "quiescent" : "unknown",
+    };
+    database
+      .prepare("UPDATE journal_children_v7 SET snapshot_json = ? WHERE run_id = ?")
+      .run(JSON.stringify(recovered), row.run_id);
+  }
+}
+export function applyChildStoreCommand(
+  database: DatabaseSync,
+  command: ChildStoreCommand,
+): readonly ChildWorkSnapshot[] | ChildWorkSnapshot {
+  if (command.kind === "read") {
+    const rows = database
+      .prepare(
+        "SELECT snapshot_json FROM journal_children_v7 WHERE parent_run_id = ? ORDER BY rowid",
+      )
+      .all(command.parentRunId) as { snapshot_json: string }[];
+    return rows.map((row) => JSON.parse(row.snapshot_json) as ChildWorkSnapshot);
+  }
+  const row = database
+    .prepare("SELECT snapshot_json FROM journal_children_v7 WHERE run_id = ?")
+    .get(command.snapshot.child.execution.runId) as { snapshot_json: string } | undefined;
+  if (!row) throw new Error("child record is unavailable");
+  const previous = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+  if (
+    previous.version !== command.expectedVersion ||
+    previous.lifecycle === "terminal" ||
+    JSON.stringify(previous.child) !== JSON.stringify(command.snapshot.child) ||
+    JSON.stringify(previous.parent) !== JSON.stringify(command.snapshot.parent) ||
+    JSON.stringify(previous.role) !== JSON.stringify(command.snapshot.role) ||
+    BigInt(command.snapshot.version) !== BigInt(previous.version) + 1n
+  )
+    throw new Error("child record revision conflict");
+  database
+    .prepare("UPDATE journal_children_v7 SET snapshot_json = ? WHERE run_id = ?")
+    .run(JSON.stringify(command.snapshot), command.snapshot.child.execution.runId);
+  return command.snapshot;
+}

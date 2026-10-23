@@ -1,3 +1,7 @@
+import { resolveChildWork } from "../profiles/child-work.ts";
+import type { ChildAdmissionRecord } from "../storage/child-work.ts";
+import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
+import { isDeepStrictEqual } from "node:util";
 import type { PluginCustomizationResolution } from "../profiles/customization.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
@@ -386,6 +390,7 @@ export class RuntimeFileExecutionOwner {
       journal: input.journal,
       ...(input.generations ? { generations: input.generations } : {}),
       captureExecution: async (profile, skillSettingsSnapshot, generation) => {
+        resolveChildWork(profile.profile.sections.pluginConfiguration.values["hostChildWork"]);
         const customization = input.captureCustomization?.(profile);
         const selection = this.#captureSelection({
           profile,
@@ -501,6 +506,108 @@ export class RuntimeFileExecutionOwner {
     }
   }
 
+  /** Internal child admission consumes the original snapshot, never today's editable profile. */
+  async admitChild(input: {
+    readonly parent: Extract<RuntimeFileExecutionResult, { status: "admitted" }>;
+    readonly role: ChildRoleBinding;
+    readonly scope: JournalScope;
+    readonly message: ControlValue;
+    readonly record: ChildAdmissionRecord;
+  }): Promise<Extract<RuntimeFileExecutionResult, { status: "admitted" }>> {
+    const { parent, role, scope, record } = input;
+    if (parent.admission.receipt.queue?.enqueue.child)
+      throw new Error("child delegation refused: depth-limit");
+    const configured = resolveChildWork(
+      parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+    );
+    if (!configured.roles.some((candidate) => isDeepStrictEqual(candidate, role)))
+      throw new Error("child role is outside the admitted parent envelope");
+    const frozen = parent.admission.frozenSelection?.execution as unknown as
+      | FrozenFileSelection
+      | undefined;
+    if (!frozen) throw new Error("parent execution snapshot is unavailable");
+    if (role.fileGrantIds.some((id) => !frozen.policy.grants.some((grant) => grant.id === id)))
+      throw new Error("child file policy exceeds parent authority");
+    const profile: ProfileAdmissionSnapshot = {
+      ...parent.admission.profile,
+      profile: {
+        ...parent.admission.profile.profile,
+        sections: {
+          ...parent.admission.profile.profile.sections,
+          authReferences: {
+            ...parent.admission.profile.profile.sections.authReferences,
+            values: {
+              credentialReference: role.credentialReference,
+              modelReference: role.modelReference,
+            },
+          },
+          skills: { values: {}, provenance: {} },
+          pluginConfiguration: {
+            ...parent.admission.profile.profile.sections.pluginConfiguration,
+            values: {
+              ...parent.admission.profile.profile.sections.pluginConfiguration.values,
+              hostChildWork: { roles: [] },
+            },
+          },
+        },
+      },
+    };
+    if (!this.#checkResumeBindings || !(await this.#checkResumeBindings(profile)))
+      throw new Error("explicit child provider binding is unavailable");
+    const allowed = new Set(
+      role.tools.flatMap((target) => (target.kind === "core" ? [target.id] : [])),
+    );
+    const childExecution: FrozenFileSelection = {
+      ...frozen,
+      executionIdentity: record.snapshot.child.execution,
+      policy: {
+        grants: frozen.policy.grants
+          .filter((grant) => role.fileGrantIds.includes(grant.id))
+          .map((grant) => ({
+            ...grant,
+            operations: grant.operations.filter((operation) =>
+              operation === "read"
+                ? allowed.has("read") || allowed.has("search")
+                : allowed.has(operation),
+            ),
+          })),
+      },
+      commandAuthorityAvailable:
+        frozen.commandAuthorityAvailable === true && allowed.has("command"),
+      skills: [],
+      skillStatus: "ready",
+      selection: { ...frozen.selection, selectedSkillIds: [], disabledSkillIds: [] },
+    };
+    const frozenSelection: JournalFrozenSelection = {
+      profile,
+      execution: childExecution as unknown as ControlValue,
+    };
+    const transition = await this.#journal.admit({
+      scope,
+      payload: input.message,
+      enqueue: {
+        profileId: parent.execution.profileId,
+        message: input.message,
+        selectionRevision: record.snapshot.child.execution.configRevision,
+        references: {},
+        frozenSelection,
+        child: record,
+      },
+    });
+    const admission: AcceptedRuntimeSubmission = {
+      scope,
+      profileId: parent.execution.profileId,
+      message: input.message,
+      profile,
+      receipt: transition.submission,
+      sequence: transition.sequence,
+      frozenSelection,
+    };
+    const result = await this.#executeAdmission(admission);
+    if (result.status !== "admitted")
+      throw new Error("child admission could not retain its execution");
+    return result;
+  }
   /** Rebuilds tools for explicit Resume without resolving today's profile or Skill settings. */
   async rehydrate(scope: JournalScope): Promise<RuntimeFileExecutionResult> {
     const result = await this.#admission.rehydrate(scope, (frozen) => this.#revalidate(frozen));

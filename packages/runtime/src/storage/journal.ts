@@ -1,3 +1,4 @@
+import type { ChildWorkStore } from "./child-work.ts";
 import type { CompactionStore, CompactionCheckpoint, CompactionAttempt } from "./compaction.ts";
 import type { GrantStore, AuthoritySnapshot, ConsentReceipt } from "../permissions/grants.ts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -897,6 +898,7 @@ function checkedJournalSubmissionPageRead(
  */
 export async function openJournal(databasePath: string): Promise<
   QueueJournal & {
+    readonly children: ChildWorkStore;
     readonly grants: GrantStore;
     /** Owner-only read across client instances within the exact runtime/history/session. */
     readUserSubmission(
@@ -1120,6 +1122,12 @@ export async function openJournal(databasePath: string): Promise<
     },
     build,
     conversation,
+    children: {
+      read: (parentRunId) =>
+        request({ type: "child-store", command: { kind: "read", parentRunId } }),
+      update: (snapshot, expectedVersion) =>
+        request({ type: "child-store", command: { kind: "update", snapshot, expectedVersion } }),
+    },
     compaction: {
       appendAttempt: (attempt) =>
         request<void>({ type: "compaction", command: { kind: "attempt", attempt } }),
@@ -1422,6 +1430,7 @@ export async function openJournal(databasePath: string): Promise<
                   JSON.stringify(enqueue.frozenSelection),
                 ) as journalWorkerModule.JournalFrozenSelection,
               }),
+          ...(enqueue.child === undefined ? {} : { child: structuredClone(enqueue.child) }),
         };
       }
       return request<JournalTransition>({

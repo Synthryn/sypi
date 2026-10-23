@@ -206,3 +206,14 @@ or lifecycle scripts are supported.
 Inherit-profile consent does not broaden the captured profile ceiling, installation
 or live generation lease. Changed package bytes or destinations need new consent.
 Strong same-account OS sandboxing and automatic restart/replay are not promised.
+
+## Child journal compatibility
+
+The journal's additive version 7 stores host-owned child associations and result
+revisions alongside independent child submissions. Admission and its parent link
+commit together. Older writers refuse this format rather than downgrade it.
+Reopening never resumes children: queued, undispatched work becomes interrupted;
+nonterminal dispatched work becomes outcome/retirement unknown. Retained terminal
+results and parent links remain readable without an installed orchestration package.
+This is clean-reopen behavior, not a promise that remote effects were undone or a
+power-loss durability qualification.

@@ -1,4 +1,13 @@
 import {
+  createChildSchema,
+  recoverChildren,
+  insertChildAdmission,
+  applyChildStoreCommand,
+  CHILD_SCHEMA_OBJECTS,
+  type ChildAdmissionRecord,
+  type ChildStoreCommand,
+} from "./child-work.ts";
+import {
   compactionProjection,
   compactionProjectionKey,
   readLatestCompaction,
@@ -50,10 +59,11 @@ const QUEUE_FORMAT = "journal-candidate-v3-queue";
 const AUTHORITY_FORMAT = "journal-candidate-v4-authority";
 const SETTINGS_FORMAT = "journal-candidate-v5-profile-settings";
 const COMPACTION_FORMAT = "journal-candidate-v6-context";
+const CHILD_FORMAT = "journal-candidate-v7-child-work";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 6;
+const JOURNAL_SCHEMA_VERSION = 7;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -74,7 +84,9 @@ export function assertJournalSchemaVersion(
               ? 5
               : format === COMPACTION_FORMAT
                 ? 6
-                : undefined;
+                : format === CHILD_FORMAT
+                  ? 7
+                  : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -88,7 +100,7 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 6) return;
+    if (version === 7) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
@@ -123,8 +135,9 @@ export function upgradeJournalSchema(database: Database): void {
     }
     if (version < 4) createGrantSchema(database);
     if (version < 5) createGrantSettingsSchema(database);
-    createCompactionSchema(database);
-    database.exec(`UPDATE journal_meta SET value = '${COMPACTION_FORMAT}' WHERE key = 'format'`);
+    if (version < 6) createCompactionSchema(database);
+    createChildSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${CHILD_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -267,6 +280,7 @@ export interface JournalEnqueue {
   readonly references: Readonly<Record<string, string>>;
   readonly profileRevisions?: Readonly<Record<string, string>>;
   readonly frozenSelection?: JournalFrozenSelection;
+  readonly child?: ChildAdmissionRecord;
 }
 
 export interface JournalQueueReceipt {
@@ -307,6 +321,7 @@ export interface JournalTransition {
 }
 
 export type JournalCommand =
+  | { readonly type: "child-store"; readonly command: ChildStoreCommand }
   | { readonly type: "grant-store"; readonly command: GrantStoreCommand }
   | {
       readonly type: "latest-admission";
@@ -1306,6 +1321,7 @@ function submit(
       )
       .run(...identityValues(scope), payloadDigest, sequence);
     writeEvent(database, sequence, "submission.admitted", scope, null, payloadDigest, null);
+    if (enqueue?.child) insertChildAdmission(database, enqueue.child);
     if (enqueue) {
       database
         .prepare("INSERT INTO journal_queue_v3 VALUES (?, ?, 'queued', ?, NULL)")
@@ -2623,6 +2639,17 @@ async function openDatabase(
       GRANT_SETTINGS_TABLE,
       ...COMPACTION_SCHEMA_OBJECTS,
     ]);
+    const childSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+      ...GRANT_TABLES,
+      GRANT_SETTINGS_TABLE,
+      ...COMPACTION_SCHEMA_OBJECTS,
+      ...CHILD_SCHEMA_OBJECTS,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2685,7 +2712,8 @@ async function openDatabase(
         !queueSchema &&
         !authoritySchema &&
         !settingsSchema &&
-        !compactionSchema
+        !compactionSchema &&
+        !childSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2702,7 +2730,8 @@ async function openDatabase(
         (schemaVersion === 3) !== queueSchema ||
         (schemaVersion === 4) !== authoritySchema ||
         (schemaVersion === 5) !== settingsSchema ||
-        (schemaVersion === 6) !== compactionSchema
+        (schemaVersion === 6) !== compactionSchema ||
+        (schemaVersion === 7) !== childSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
@@ -2733,6 +2762,7 @@ async function openDatabase(
     }
     if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
     suspendQueuedAdmissions(database);
+    transaction(database, () => recoverChildren(database));
 
     return {
       database,
@@ -2772,6 +2802,9 @@ async function startWorker(databasePath: string): Promise<void> {
       try {
         let value: unknown;
         switch (message.type) {
+          case "child-store":
+            value = transaction(database, () => applyChildStoreCommand(database, message.command));
+            break;
           case "compaction":
             value = transaction(database, () => applyCompactionCommand(database, message.command));
             break;
