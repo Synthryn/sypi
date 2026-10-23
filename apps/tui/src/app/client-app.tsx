@@ -1,6 +1,6 @@
-import { renderPluginLayout } from "../plugins/layout.tsx";
 /** @jsxImportSource sytui */
 
+import { renderPluginLayout } from "../plugins/layout.tsx";
 import {
   compileKeymap,
   createAppSource,
@@ -1206,18 +1206,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const layout = contributionReplacement?.snapshot;
     if (
       !layoutRestored &&
-      layout?.layout?.some((selection) => selection.contents.length && !selection.collapsed)
+      layout?.layout?.some((selection) => selection.contents.length && !selection.collapsed) &&
+      !layout.layout.some(
+        (selection) =>
+          selection.slot === "main-replacement" &&
+          selection.contents.length &&
+          !selection.collapsed,
+      )
     )
-      return (
-        <Stack direction="column" className="col grow overflow-clip">
-          <Button
-            label="SyPi · Restore default layout"
-            commandId="workspace.layout.restore"
-            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
-          />
-          {renderPluginLayout(layout, host)}
-        </Stack>
-      );
+      return renderPluginLayout(layout, host);
     if (!portableViews.length) return host;
     const viewport = context?.viewport ?? { columns: 80, rows: 24 };
     const contributionRows = Math.max(1, Math.floor(viewport.rows / 3));
@@ -4096,7 +4093,36 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       };
       let rendered: UIElement;
       try {
-        const renderedWorkspace = presentation(frame);
+        const workspace = presentation(frame);
+        const layout = contributionReplacement?.snapshot;
+        const layoutSelected =
+          !layoutRestored &&
+          sessionViewSelected &&
+          layout?.layout?.some(
+            (selection) =>
+              selection.slot === "main-replacement" &&
+              selection.contents.length &&
+              !selection.collapsed,
+          );
+        const renderedWorkspace = layoutSelected ? (
+          <Stack direction="column" className="col w-full h-full">
+            <Stack id={stopControls.contentKeys} direction="row" bindings={[stopBinding]}>
+              <Text text="SyPi · Host controls" />
+              <Button label="SyPi · Restore default layout" commandId="workspace.layout.restore" />
+              <Button label="SyPi · Search" commandId="workspace.global-search" />
+              <Button label="SyPi · Approvals" commandId="workspace.approvals" />
+              <Button
+                id={stopControls.task}
+                label="SyPi · Stop"
+                commandId="workspace.stop"
+                disabled={stopDisabled}
+              />
+            </Stack>
+            {renderPluginLayout(layout, workspace)}
+          </Stack>
+        ) : (
+          workspace
+        );
         const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
         globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
         globalSearch?.updateContext();

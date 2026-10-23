@@ -228,10 +228,13 @@ Both presentations render the same reviewed portable component tree through
 public SyTUI React. Component controls without an action contract are inert.
 Every region has a host-authored “SyPi · Plugin content” marker and package
 identity; plugin text that resembles an approval remains marked plugin content.
-The workspace navigation, Stop, consent and approval destinations are outside
-the replaceable session surface. An arriving approval takes that surface away
-from the layout, retaining the host decision controls. The host's **SyPi · Restore
-default layout** control restores the session for this workspace without changing
+`main-replacement` replaces the whole terminal workspace, including its title,
+sidebar and navigation, except a protected **SyPi · Host controls** strip.
+Its keyboard-reachable Search, Approvals, Stop and Restore controls belong to
+SyPi, never the plugin. Other slots compose around the session surface.
+An arriving approval suspends replacement and shows the host decision surface;
+host dialogs remain outside plugin content. The host's **SyPi · Restore
+default layout** control restores the workspace without changing
 the saved profile. Unavailable layouts/components restore the default with a
 warning. The existing session shell owns the draft and active-run state throughout
 layout changes; restoration does not recreate it.

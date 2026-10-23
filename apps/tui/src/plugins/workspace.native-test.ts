@@ -1,3 +1,4 @@
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
@@ -15,6 +16,46 @@ import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { GrantSelector } from "../../../../packages/runtime/src/permissions/grants.ts";
+import type { ApprovalOffers } from "../../../../packages/runtime/src/service/grants.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { mkdtempSync, realpathSync, existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  activatePluginFixture,
+  makePluginFixtureWritable,
+} from "../../../../tests/helpers/plugin-activation.ts";
+import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
+import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-state.ts";
+import { PluginRemovalController } from "../../../../packages/runtime/src/plugins/removal.ts";
+import { InstallReceiptStore } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
+import type { PluginHostInstance } from "../../../../packages/protocol/src/plugin-host-contract.ts";
+
+function offers(approvalId: string, selector: GrantSelector): ApprovalOffers {
+  return {
+    approvalId,
+    profileId: "work",
+    workspaceId: "workspace",
+    incarnation: "inc",
+    epoch: 0,
+    revision: "1",
+    defaultOfferId: "exact",
+    persistentUnavailableReason: null,
+    offers: [
+      {
+        id: "exact",
+        selector,
+        scope: { kind: "workspace", workspaceId: "workspace" },
+        highRisk: false,
+        risk: "Exact operation",
+      },
+    ],
+  };
+}
 // Load the JavaScript plugin fixture outside the native TypeScript emission tree.
 const fixturePath = new URL(`file://${process.cwd()}/tests/fixtures/plugins/layout.mjs`).href;
 const { components } = (await import(fixturePath)) as { components: ContributionDescriptor[] };
@@ -24,13 +65,32 @@ void test("portable command and view detach while draft session and narrow actio
   await prepareMinimalPresentation();
   for (const presentationMode of ["full", "minimal"] as const) {
     const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const execution = {
+      profileId: "work",
+      runId: "run",
+      generation: "generation",
+      configRevision: "runtime-owned-config",
+    };
     const frame = new TextEncoder().encode(
       `${JSON.stringify({
         kind: "snapshot",
         version: { major: 1, minor: 0 },
         identity,
         cursor: "0",
-        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+        state: {
+          submissions: [
+            {
+              clientId: "user",
+              submissionId: "submission",
+              disposition: "started",
+              execution,
+              terminal: null,
+            },
+          ],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
         recent: [],
       })}\n`,
     );
@@ -164,6 +224,7 @@ void test("portable command and view detach while draft session and narrow actio
     };
     catalog.openDraft("portable-workspace", "work");
     const decisions: string[] = [];
+    const stops: unknown[] = [];
     const workspace = createClientWorkspace({
       initialSnapshotFrame: frame,
       initialSnapshot: {
@@ -180,11 +241,46 @@ void test("portable command and view detach while draft session and narrow actio
         ],
       },
       presentationMode,
+      initialStopTarget: { identity, submissionId: "submission", execution, status: "active" },
       approvalPeer: {
         decideApproval: async (_target, decision) => {
           decisions.push(decision);
         },
-        stopSession: async () => undefined,
+        stopSession: async (...target) => {
+          stops.push(target);
+        },
+      },
+      commandPeer: {
+        getCommandApprovalOffers: async (target) =>
+          offers(target.approvalId, {
+            family: "command",
+            mode: "exact",
+            executable: "/usr/bin/env",
+            argv: [],
+            cwd: { kind: "exact", path: "." },
+            environmentDigest: "env",
+          }),
+        decideCommandApproval: async (_target, decision) => {
+          decisions.push(`command:${decision}`);
+        },
+        setCommandApprovalMode: async () => {
+          throw new Error("not used");
+        },
+        revokeCommandGrant: async () => {
+          throw new Error("not used");
+        },
+      },
+      mcpPeer: {
+        getMcpApprovalOffers: async (target) => offers(target.approvalId, target.selector),
+        decideMcpApproval: async (_target, decision) => {
+          decisions.push(`mcp:${decision}`);
+        },
+      },
+      pluginPeer: {
+        getPluginApprovalOffers: async (target) => offers(target.approvalId, target.selector),
+        decidePluginApproval: async (_target, decision) => {
+          decisions.push(`plugin:${decision}`);
+        },
       },
       pluginClient,
       profilePeer: createProfileEditorPeer(catalog, "portable-workspace"),
@@ -199,6 +295,16 @@ void test("portable command and view detach while draft session and narrow actio
     });
     const click = async (role: "button" | "textbox" | "listitem", name: string) => {
       assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
+      await renderer.user.idle();
+    };
+    const activate = async (name: string) => {
+      const target = renderer.screen.getByRole("button", { name });
+      for (let tabs = 0; tabs < 40 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
+        assert.ok((await renderer.user.keyboard("Tab")).ok);
+        await renderer.user.idle();
+      }
+      assert.equal(renderer.screen.queryFocused(), target.nodeId, `${name} keyboard reachable`);
+      assert.ok((await renderer.user.keyboard("Enter")).ok);
       await renderer.user.idle();
     };
     try {
@@ -274,7 +380,18 @@ void test("portable command and view detach while draft session and narrow actio
         assert.ok(renderer.screen.captureText().includes("SyPi · Plugin content"));
         assert.ok(renderer.screen.captureText().includes("fixture/layout"));
         assert.equal(renderer.screen.queryByRole("button", { name: "Approve fake request" }), null);
-        assert.ok(renderer.screen.getByRole("button", { name: "Approvals" }));
+        assert.ok(
+          renderer.screen.getByRole("button", {
+            name: slot === "main-replacement" ? "SyPi · Approvals" : "Approvals",
+          }),
+        );
+        if (slot === "main-replacement") {
+          assert.equal(renderer.screen.queryByRole("button", { name: "Profiles" }), null);
+          assert.equal(renderer.screen.queryByRole("textbox", { name: "Message input" }), null);
+          await activate("SyPi · Approvals");
+          await activate("Session");
+          assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
+        }
       }
       workspace.receiveNotification(
         encodeRpcNotification("runtime.approval.pending", {
@@ -299,8 +416,247 @@ void test("portable command and view detach while draft session and narrow actio
       await renderer.user.idle();
       assert.ok(renderer.screen.getByRole("button", { name: "Deny this file edit" }));
       assert.equal(renderer.screen.queryByRole("button", { name: "Approve fake request" }), null);
-      await click("button", "Deny this file edit");
+      await activate("Deny this file edit");
       assert.deepEqual(decisions, ["deny"]);
+      for (const [family, consentTarget] of [
+        [
+          "command",
+          {
+            approvalId: "command",
+            callId: "call",
+            execution,
+            grantId: "grant",
+            mode: "always-ask",
+            reason: "always-ask",
+            rationale: "Requested check",
+            action: {
+              executable: "/usr/bin/env",
+              argv: [],
+              cwd: "/workspace",
+              environment: [],
+              redacted: false,
+              truncated: false,
+            },
+            bindings: {
+              action: "a".repeat(64),
+              context: "b".repeat(64),
+              policy: "c".repeat(64),
+              decision: "d".repeat(64),
+            },
+          },
+        ],
+        [
+          "mcp",
+          {
+            approvalId: "mcp",
+            binding: "binding",
+            execution,
+            tool: "read",
+            arguments: { path: "note" },
+            selector: {
+              family: "mcp",
+              serverIdentity: "server",
+              tool: "read",
+              schemaBinding: "schema",
+              argumentsDigest: "digest",
+            },
+          },
+        ],
+        [
+          "plugin",
+          {
+            approvalId: "plugin",
+            binding: "binding",
+            execution,
+            occurrenceId: "occurrence",
+            actionId: "action",
+            actionRevision: "1",
+            operation: "network.request",
+            selector: {
+              family: "plugin",
+              origin: "fixture",
+              packageId: "layout",
+              digest: "digest",
+              capability: "network.request",
+              namespace: "layout",
+              targetId: "target",
+              destinationId: "destination",
+              revision: "1",
+            },
+          },
+        ],
+      ] as const) {
+        if (renderer.screen.queryByRole("button", { name: "Session" })) await activate("Session");
+        assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
+        workspace.receiveNotification(
+          encodeRpcNotification(
+            `runtime.${family}.approval.pending`,
+            consentTarget as unknown as ControlObject,
+          ),
+        );
+        await renderer.user.idle();
+        assert.ok(
+          renderer.screen.queryByRole("button", { name: "Allow Once — this operation only" }),
+          `${family}: ${renderer.screen.captureText()}`,
+        );
+        await activate("Allow Once — this operation only");
+        assert.equal(decisions.at(-1), `${family}:allow-once`);
+      }
+      if (renderer.screen.queryByRole("button", { name: "Session" })) await activate("Session");
+      await activate("SyPi · Stop");
+      assert.deepEqual(stops, [[identity, "submission", execution]]);
+      for (const failure of ["crash", "timeout", "remove"] as const) {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-layout-lifecycle-")));
+        const instance: PluginHostInstance = {
+          runtimeId: "runtime",
+          instanceId: "layout",
+          generation: "pending",
+          profileId: "work",
+          configRevision: "runtime-owned-config",
+          stateNamespace: "layout",
+          package: {
+            origin: "fixture",
+            id: "layout",
+            digest: "pending",
+            version: { major: 1, minor: 0, patch: 0 },
+          },
+        };
+        const handler = { id: "echo", inputContract: "json-v1", outputContract: "json-v1" };
+        const generations = await activatePluginFixture(root, instance, components, [handler]);
+        const registry = new ContributionRegistry("layout", portableContributionMode);
+        const owner = {
+          instanceId: instance.instanceId,
+          generation: instance.generation,
+          package: instance.package,
+        };
+        assert.equal(
+          registry.describe(owner, components, {
+            instanceId: owner.instanceId,
+            expectedRegistryRevision: registry.revision,
+            mutations: components.map((descriptor) => ({ kind: "add", descriptor })),
+          }).status,
+          "described",
+        );
+        const store = new InstallReceiptStore({
+          workspaceDirectory: join(root, "activation-layout"),
+          stateDirectory: join(root, "receipts-layout"),
+        });
+        const installed = store.currentGraphRevisionForAdmission().packages[0];
+        assert.ok(installed);
+        let host: ProcessPluginHost | undefined;
+        const refresh = () =>
+          publish?.({
+            ...replacement,
+            snapshot: {
+              ...replacement.snapshot,
+              records: registry
+                .discover()
+                .map((record) => ({ ...record, state: "eligible" as const })),
+              layout: [
+                {
+                  slot: "main-replacement",
+                  contents: [
+                    { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+                  ],
+                  collapsed: false,
+                },
+              ],
+            },
+          });
+        const unsubscribe = registry.subscribe(refresh);
+        try {
+          host = await ProcessPluginHost.start({
+            executable: realpathSync(process.execPath),
+            argv: [
+              join(process.cwd(), "tests/fixtures/protocol-peer/live-peer.mjs"),
+              failure === "timeout" ? "hang" : failure === "crash" ? "crash" : "echo",
+              JSON.stringify(instance.package),
+            ],
+            cwd: root,
+            env: {},
+            stateRoot: root,
+            instance,
+            grants: { revision: "1", actions: ["handler.invoke"] },
+            readiness: {
+              packageCompatible: true,
+              currentAuthority: true,
+              registrationValidators: true,
+            },
+            handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+            ledger: new PluginHostReservationModel(),
+            generations,
+            contributions: {
+              registry,
+              reviewed: components,
+              eligible: () => true,
+              associated: () => true,
+            },
+          });
+          await host.ready;
+          refresh();
+          await renderer.user.idle();
+          assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
+          if (failure === "remove") {
+            const controller = new PluginRemovalController(store, generations);
+            controller.bind({ instance, host });
+            assert.deepEqual(
+              await controller.remove({
+                review: installed.review,
+                mode: "cancel",
+                uninstall: true,
+              }),
+              { status: "removed", remaining: [] },
+            );
+            assert.equal(existsSync(installed.directory), false);
+            assert.deepEqual(store.recover().graph.packages, []);
+          } else {
+            assert.equal(
+              (
+                await host.invoke(
+                  "failure",
+                  {
+                    runtimeId: "runtime",
+                    historyId: "history",
+                    sessionId: "session",
+                    profileId: "work",
+                    configRevision: instance.configRevision,
+                    generation: instance.generation,
+                    runId: "run",
+                    operationId: "operation",
+                  },
+                  handler,
+                  null,
+                  100,
+                )
+              ).status,
+              "unknown",
+            );
+            const result = await host.completed;
+            assert.equal(result.cleanup.status, "complete");
+            assert.match(
+              host.removalStatus().failure ?? "",
+              failure === "timeout" ? /deadline/u : /exited/u,
+            );
+          }
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () => renderer.screen.captureText().includes("Selected plugin layout unavailable"),
+            `${presentationMode} ${failure} layout restoration`,
+          );
+          assert.match(renderer.screen.captureText(), /Selected plugin layout unavailable/u);
+          assert.equal(
+            renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            "Preserved composer draft",
+          );
+          assert.equal(catalog.getDraft("portable-workspace", "work"), draft);
+        } finally {
+          unsubscribe();
+          if (host) assert.equal((await host.shutdown("failed")).cleanup.status, "complete");
+          makePluginFixtureWritable(root);
+          await rm(root, { recursive: true, force: true });
+        }
+      }
       publish?.({
         ...replacement,
         snapshot: {
@@ -319,6 +675,28 @@ void test("portable command and view detach while draft session and narrow actio
       });
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /Selected plugin layout unavailable/u);
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+        "Preserved composer draft",
+      );
+      publish?.({
+        ...replacement,
+        snapshot: {
+          ...replacement.snapshot,
+          records: layoutRecords,
+          layout: [
+            {
+              slot: "main-replacement",
+              contents: [
+                { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+              ],
+              collapsed: false,
+            },
+          ],
+        },
+      });
+      await renderer.user.idle();
+      await activate("SyPi · Restore default layout");
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
         "Preserved composer draft",
