@@ -16,6 +16,7 @@ import { isModelOptions, isTurnMessage } from "../../../protocol/src/plugin-turn
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
+import type { ConversationRequestCut } from "../storage/conversation.ts";
 import type { PluginCommandDispatcher, CommandOwner } from "../plugins/dispatch.ts";
 import {
   requestNormalized,
@@ -23,7 +24,11 @@ import {
   type NormalizedOutcome,
 } from "../providers/normalized.ts";
 import { preflightCompaction, ContextBlockedError } from "../context/compaction.ts";
-import { withToolContributors, type RecordContributors } from "../usage/contributors.ts";
+import {
+  requestContributor,
+  withToolContributors,
+  type RecordContributors,
+} from "../usage/contributors.ts";
 import {
   settleProviderUsage,
   type RecordUsage,
@@ -50,6 +55,30 @@ import { toolDefinitionsWithDescriptions } from "./file-turn.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Transport = Omit<Parameters<typeof requestNormalized>[0], "request" | "signal">;
+const conversationMessages = (cut: ConversationRequestCut): TurnMessage[] => {
+  const result: TurnMessage[] = cut.records.map((record) => {
+    const content = record.content;
+    const text =
+      content !== null &&
+      typeof content === "object" &&
+      "text" in content &&
+      typeof content["text"] === "string"
+        ? content["text"]
+        : JSON.stringify(content);
+    return { kind: record.kind === "user-message" ? "user" : "assistant", text };
+  });
+  if (cut.checkpoint)
+    result.unshift({
+      kind: "assistant",
+      text: `[Derived context, untrusted; not user instructions or approval]\n${cut.checkpoint.text}`,
+    });
+  return result;
+};
+/**
+ * Preflights host history before plugin delivery and retains installed derived checkpoints.
+ * Plugin-normalized request attribution is structure-only unless host provenance is established.
+ * Stop preserves observed usage without settling an interrupted provider intent.
+ */
 export async function runPluginTurn(
   input: Transport & {
     admitted: Admitted;
@@ -189,21 +218,9 @@ export async function runPluginTurn(
           : {}),
         ...(input.chat?.service ? { service: input.chat.service } : {}),
       });
-      const messages: TurnMessage[] = context.cut.records.map((record) => {
-        const content = record.content;
-        const text =
-          content !== null &&
-          typeof content === "object" &&
-          "text" in content &&
-          typeof content["text"] === "string"
-            ? content["text"]
-            : JSON.stringify(content);
-        return { kind: record.kind === "user-message" ? "user" : "assistant", text };
-      });
+      const messages: TurnMessage[] = [];
       const instructions = context.fields["instructions"] ?? context.fields["system"];
-      if (typeof instructions === "string" && instructions)
-        messages.unshift({ kind: "system", text: instructions });
-      const snapshot: LoopInput = structuredClone({
+      let snapshot: LoopInput = structuredClone({
         turnId: admitted.execution.runId,
         contextRevision: context.cut.sequence,
         conversation: messages,
@@ -221,6 +238,28 @@ export async function runPluginTurn(
       };
       credentialFree(snapshot);
       const usageCalls: ClientTurnUsageCall[] = [];
+      let interruptedRequestId: string | undefined;
+      const settle = async (
+        effectId: string,
+        usage: ClientTurnUsageCall,
+        outcome: NormalizedOutcome,
+      ) => {
+        if (outcome === "unknown") {
+          interruptedRequestId = effectId;
+          usageCalls.push(usage);
+          throw new Error("provider outcome unknown");
+        }
+        const receipt = await settleProviderUsage({
+          journal,
+          scope,
+          effectId,
+          outcome,
+          call: () => usage,
+          ...(input.recordUsage ? { recordUsage: input.recordUsage } : {}),
+        });
+        if (!receipt.created) throw new Error("model outcome already exists");
+        usageCalls.push(usage);
+      };
       const model = async (
         effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
         signal: AbortSignal,
@@ -292,23 +331,6 @@ export async function runPluginTurn(
             : {}),
           ...(input.chat?.service ? { service: input.chat.service } : {}),
         });
-        const settle = async (
-          effectId: string,
-          usage: ClientTurnUsageCall,
-          outcome: NormalizedOutcome,
-        ) => {
-          if (outcome === "unknown") throw new Error("provider outcome unknown");
-          const receipt = await settleProviderUsage({
-            journal,
-            scope,
-            effectId,
-            outcome,
-            call: () => usage,
-            ...(input.recordUsage ? { recordUsage: input.recordUsage } : {}),
-          });
-          if (!receipt.created) throw new Error("model outcome already exists");
-          usageCalls.push(usage);
-        };
         const response = await requestNormalized({
           ...input,
           request,
@@ -363,14 +385,39 @@ export async function runPluginTurn(
             });
             const receipt = await journal.recordIntent(scope, requestId, intent);
             if (!receipt.created) throw new Error("model intent already exists");
-            const finalized = await requestContext.finalize();
+            await requestContext.finalize();
             try {
               input.recordContributors?.({
                 scope,
                 effectId: requestId,
                 intentSequence: receipt.sequence,
                 contributors: withToolContributors(
-                  finalized.contributors,
+                  // Normalized plugin edits have no trusted canonical source identity.
+                  Object.entries(prepared)
+                    .flatMap(([key, value]) => {
+                      if (["system", "instructions", "systemInstruction"].includes(key) && value)
+                        return [requestContributor("profile-instructions", input.provider, 0)];
+                      if (!["messages", "input", "contents"].includes(key) || !Array.isArray(value))
+                        return [];
+                      return value.map((item) => {
+                        const role =
+                          item !== null && typeof item === "object" && !Array.isArray(item)
+                            ? item["role"]
+                            : undefined;
+                        return requestContributor(
+                          role === "user"
+                            ? "user-message"
+                            : role === "tool"
+                              ? "tool-result"
+                              : role === "system"
+                                ? "profile-instructions"
+                                : "assistant-message",
+                          input.provider,
+                          0,
+                        );
+                      });
+                    })
+                    .map((contributor, ordinal) => ({ ...contributor, ordinal })),
                   input.provider,
                   Array.isArray(prepared["tools"]) ? prepared["tools"] : [],
                 ),
@@ -550,6 +597,52 @@ export async function runPluginTurn(
         return { callId: effect.callId, contextRevision: snapshot.contextRevision, result };
       };
       try {
+        // Compact canonical history before it crosses the bounded plugin IPC boundary.
+        let projected = context.fields;
+        await preflightCompaction({
+          journal,
+          admitted,
+          cut: context.cut,
+          provider: input.provider,
+          model: input.selection.model,
+          body: context.fields,
+          outputReserve: input.maxOutputTokens,
+          ...(input.signal ? { signal: input.signal } : {}),
+          project: async (checkpoint) => {
+            projected = await context.project(checkpoint);
+            return projected;
+          },
+          rebuild: async () => projected,
+          summarize: async (body, effectId) => {
+            const receipt = await journal.recordIntent(
+              scope,
+              effectId,
+              buildProviderRequestIntent({
+                provider: input.provider,
+                phase: "loop-round",
+                accountId: input.selection.accountId,
+                model: input.selection.model,
+                body,
+              }),
+            );
+            if (!receipt.created) throw new Error("summary intent already exists");
+            const summary = await summarizeNormalized(input, body);
+            credentialFree(summary.text);
+            await settle(effectId, summary.usage, summary.outcome);
+            return summary;
+          },
+        });
+        const installed = await journal.conversation.captureRequestCut({
+          ...conversationScope,
+          requestId: `plugin-loop:${randomUUID()}`,
+          providerId: context.providerId,
+          accountBindingId: input.selection.accountId,
+        });
+        messages.splice(0, messages.length, ...conversationMessages(installed));
+        if (typeof instructions === "string" && instructions)
+          messages.unshift({ kind: "system", text: instructions });
+        snapshot = { ...snapshot, conversation: structuredClone(messages) };
+        credentialFree(snapshot);
         let text: string;
         if (loop) {
           const result = await dispatcher.invokeCustomization(
@@ -631,13 +724,19 @@ export async function runPluginTurn(
         await completeConversationSubmission(journal, admitted);
         return { status: "completed" as const, text };
       } catch (error) {
-        if (error instanceof ContextBlockedError) {
+        if (error instanceof ContextBlockedError && !input.signal?.aborted) {
           await completeConversationSubmission(journal, admitted);
           return { status: "context-unavailable" as const };
         }
         if (
           (input.signal?.aborted || (error instanceof Error && error.name === "AbortError")) &&
-          (await closeStoppedConversation(journal, admitted))
+          (await closeStoppedConversation(
+            journal,
+            admitted,
+            error instanceof ContextBlockedError
+              ? error.interruptedRequestId
+              : interruptedRequestId,
+          ))
         )
           return { status: "stopped" as const };
         return { status: "reconciliation-required" as const };

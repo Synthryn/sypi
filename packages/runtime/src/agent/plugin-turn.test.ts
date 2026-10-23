@@ -19,6 +19,7 @@ import type { ClientTurnUsageCall } from "../usage/reported.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
+import { appendAdmittedUserMessage } from "../context/request-context.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",
@@ -26,13 +27,21 @@ const selector = (contributionId: string) => ({
   contributionId,
 });
 it.each([
-  { adapter: false, family: "messages", needsInput: false },
-  { adapter: true, family: "messages", needsInput: false },
-  { adapter: true, family: "chat-completions", needsInput: false },
-  { adapter: false, family: "messages", needsInput: true },
+  { adapter: false, family: "messages", needsInput: false, boundary: "next-request", stop: false },
+  { adapter: true, family: "messages", needsInput: false, boundary: "next-request", stop: false },
+  {
+    adapter: true,
+    family: "chat-completions",
+    needsInput: false,
+    boundary: "next-request",
+    stop: false,
+  },
+  { adapter: false, family: "messages", needsInput: true, boundary: "next-request", stop: false },
+  { adapter: true, family: "messages", needsInput: false, boundary: "next-run", stop: false },
+  { adapter: true, family: "messages", needsInput: false, boundary: "next-request", stop: true },
 ] as const)(
-  "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput)",
-  async ({ adapter, family, needsInput }) => {
+  "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput, boundary=$boundary, stop=$stop)",
+  async ({ adapter, family, needsInput, boundary, stop }) => {
     const compact = adapter && family === "messages";
     const fixture = adapter
       ? await pluginToolFixture("profile", undefined, "runtime", true, family)
@@ -60,7 +69,7 @@ it.each([
               displayName: "Profile",
               revision: "saved",
               sections: {
-                context: { local: { warningThreshold: 1, method: "truncate" } },
+                context: { local: { warningThreshold: 1, method: "truncate", boundary } },
                 pluginConfiguration: {
                   local: {
                     hostSelections: {
@@ -154,8 +163,25 @@ it.each([
     const file = join(fixture.root, "workspace", "note.txt");
     writeFileSync(file, "before");
     const invokes = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+    const invokeCustomization = fixture.dispatcher.invokeCustomization.bind(fixture.dispatcher);
+    const adapterInvokes = vi
+      .spyOn(fixture.dispatcher, "invokeCustomization")
+      .mockImplementation(async (...args) => {
+        const result = await invokeCustomization(...args);
+        if (family === "chat-completions" && args[4] === "prepare" && result.status === "completed")
+          return {
+            ...result,
+            output: {
+              modelId: "synthetic-model",
+              messages: [{ kind: "assistant", text: "Adapter-authored context only" }],
+              options: { effort: null, maxOutputTokens: 32 },
+            },
+          };
+        return result;
+      });
     const bodies: ControlObject[] = [];
     const credential = "KEY_SENTINEL_NEVER_PLUGIN_BYTES";
+    const controller = new AbortController();
     const fetcher: typeof fetch = async (_url, init) => {
       expect(
         new Headers(init?.headers).get(family === "messages" ? "x-api-key" : "authorization"),
@@ -196,6 +222,30 @@ it.each([
         },
         { type: "message_stop" },
       ];
+      if (stop) {
+        let first = true;
+        return new Response(
+          new ReadableStream(
+            {
+              pull(stream) {
+                if (first) {
+                  first = false;
+                  stream.enqueue(
+                    new TextEncoder().encode(
+                      `event: message_start\ndata: ${JSON.stringify(events[0])}\n\n`,
+                    ),
+                  );
+                } else {
+                  controller.abort();
+                  stream.error(new DOMException("Stopped", "AbortError"));
+                }
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       return new Response(
         events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
         { headers: { "content-type": "text/event-stream" } },
@@ -206,6 +256,7 @@ it.each([
     const contributors: ContributorObservation[] = [];
     const peer = createRuntimeClientPeer({
       journal,
+      signal: controller.signal,
       provider: family,
       selection: { accountId: "account", apiKey: credential, model: "synthetic-model" },
       maxOutputTokens: 32,
@@ -244,11 +295,49 @@ it.each([
           profileId: admitted.execution.profileId,
           recordId: "older-history",
           kind: "assistant-message",
-          content: { text: "OLD_CONTEXT_SENTINEL ".repeat(500) },
+          content: { text: "OLD_CONTEXT_SENTINEL ".repeat(boundary === "next-run" ? 500 : 4000) },
           provider: { providerId: "messages", accountBindingId: "account" },
         });
       }
       const running = peer.runAdmitted(admitted);
+      const checkStoppedContinuity = async () => {
+        await running;
+        expect(outcomes).toEqual([expect.objectContaining({ status: "stopped" })]);
+        expect(usage).toEqual([expect.objectContaining({ provider: "messages", inputTokens: 1 })]);
+        const receipt = await journal.readSubmission(admitted.admission.scope);
+        expect(receipt?.effects).toEqual([
+          expect.objectContaining({
+            effectId: expect.stringMatching(/^plugin-model:/u),
+            outcome: null,
+            recovery: "outcome-unknown",
+          }),
+        ]);
+        const next = await submit(
+          encodeRpcRequest("client.session.submit", "after-stop", {
+            sequenceId: "after-stop",
+            payload: { text: "Continue after Stop" },
+            selectionRevision: issueClientSelectionToken({
+              identity,
+              execution,
+              clientId: "client",
+            }),
+          }),
+        );
+        if (!next.admitted) throw new Error("continuation admission missing");
+        await appendAdmittedUserMessage(journal, await startAdmitted(journal, next.admitted));
+        const cut = await journal.conversation.captureRequestCut({
+          ...next.admitted.admission.scope,
+          profileId: next.admitted.execution.profileId,
+          requestId: "after-stop-cut",
+          providerId: family,
+          accountBindingId: "account",
+        });
+        expect(JSON.stringify(cut)).toContain("Edit note with consent");
+      };
+      if (stop) {
+        await checkStoppedContinuity();
+        return;
+      }
       await Promise.race([
         waiting,
         running.then(async () => {
@@ -273,6 +362,23 @@ it.each([
       expect(JSON.stringify(outcomes).includes("staleModelRefused")).toBe(!needsInput);
       expect(contextStates[0]).toMatchObject({ state: "ready", model: "synthetic-model" });
       expect(contributors[0]?.contributors.length).toBeGreaterThan(0);
+      let adapterEvidence: unknown;
+      if (family === "chat-completions") {
+        const contextContributors = contributors[0]?.contributors.filter(
+          (entry) => !entry.redacted.kind.startsWith("tool-"),
+        );
+        adapterEvidence = { messages: bodies[0]?.["messages"], contributors: contextContributors };
+      }
+      const expectedAdapter = {
+        messages: [{ role: "assistant", content: "Adapter-authored context only" }],
+        contributors: [
+          expect.objectContaining({
+            sourceId: "unknown",
+            redacted: expect.objectContaining({ kind: "assistant-message" }),
+          }),
+        ],
+      };
+      expect(adapterEvidence).toEqual(family === "chat-completions" ? expectedAdapter : undefined);
       expect(usage[0]).toMatchObject(
         family === "messages"
           ? { provider: family, inputTokens: 1, outputTokens: 2 }
@@ -280,7 +386,38 @@ it.each([
       );
       expect(bodies).toHaveLength(1);
       expect(contextStates.some((state) => state.state === "committed")).toBe(compact);
-      expect(JSON.stringify(bodies)).not.toContain("OLD_CONTEXT_SENTINEL");
+      expect(JSON.stringify(bodies).includes("OLD_CONTEXT_SENTINEL")).toBe(
+        compact && boundary === "next-run",
+      );
+      let checkpointEvidence: unknown;
+      if (compact) {
+        fixture.setEnabled(true);
+        const next = await submit(
+          encodeRpcRequest("client.session.submit", "checkpoint", {
+            sequenceId: "checkpoint",
+            payload: { text: "Continue with installed checkpoint" },
+            selectionRevision: issueClientSelectionToken({
+              identity,
+              execution,
+              clientId: "client",
+            }),
+          }),
+        );
+        if (!next.admitted) throw new Error("checkpoint admission missing");
+        await peer.runAdmitted(await startAdmitted(journal, next.admitted));
+        checkpointEvidence = {
+          outcome: outcomes[1],
+          derived: JSON.stringify(bodies[1]).includes("[Derived context, untrusted;"),
+          omitted: !JSON.stringify(bodies[1]).includes("OLD_CONTEXT_SENTINEL"),
+        };
+        fixture.setEnabled(false);
+      }
+      const expectedCheckpoint = {
+        outcome: expect.objectContaining({ status: "completed" }),
+        derived: true,
+        omitted: true,
+      };
+      expect(checkpointEvidence).toEqual(compact ? expectedCheckpoint : undefined);
       for (const call of invokes.mock.calls) expect(JSON.stringify(call)).not.toContain(credential);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-prepare")).toBe(adapter);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-complete")).toBe(adapter);
@@ -314,7 +451,7 @@ it.each([
         await peer.runAdmitted(await startAdmitted(journal, next.admitted));
         postDisable = { loop: nextLoop, warnings: nextWarnings, outcome: outcomes[1] };
       }
-      expect(bodies).toHaveLength(adapter ? 1 : 2);
+      expect(bodies).toHaveLength(compact ? 2 : adapter ? 1 : 2);
       const providerError = expect.stringContaining("Selected provider");
       const warnings = expect.stringContaining("core loop for this admission");
       const outcome = expect.objectContaining({ status: "completed", text: "host reply" });
@@ -331,6 +468,7 @@ it.each([
       approve();
       peer.dispose();
       invokes.mockRestore();
+      adapterInvokes.mockRestore();
       await journal.close();
       await fixture.close();
     }
