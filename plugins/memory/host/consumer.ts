@@ -92,6 +92,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "memory-view",
     viewId: "memory",
     placement: { surface: "session-panel", position: 0 },
+    actionHandler: null,
     requiredInteractions: ["group", "text"],
     fallback: {
       kind: "text",
