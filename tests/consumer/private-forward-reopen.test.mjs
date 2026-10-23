@@ -252,6 +252,9 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       }
     }
     const [baselineFormat, currentFormat] = artifactFormats;
+    const baselineVersion = Number(/^journal-candidate-v(\d+)/u.exec(baselineFormat)[1]);
+    const currentVersion = Number(/^journal-candidate-v(\d+)/u.exec(currentFormat)[1]);
+    assert.ok(currentVersion >= baselineVersion, "the candidate must not downgrade the baseline");
     const provider = deterministicProvider();
     const profileId = randomUUID();
     const { schemas, expectedValues, sections, builtin, bindings } = profileConfiguration(
@@ -533,11 +536,12 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
       true,
     );
     await releaseJournal();
+    const newerFormat = `journal-candidate-v${currentVersion + 1}-newer`;
     const formatDatabase = new DatabaseSync(unsupportedJournalPath);
     try {
       const changed = formatDatabase
         .prepare("UPDATE journal_meta SET value = ? WHERE key = 'format'")
-        .run("unsupported-forward-reopen-format");
+        .run(newerFormat);
       assert.equal(Number(changed.changes), 1);
     } finally {
       formatDatabase.close();
@@ -545,7 +549,10 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const unsupportedBytes = readFileSync(unsupportedJournalPath);
     await assert.rejects(
       current.journal.openJournal(unsupportedJournalPath),
-      /unsupported SQLite journal format unsupported-forward-reopen-format; binary supports version 7; refusing downgrade/u,
+      new RegExp(
+        `unsupported SQLite journal format ${newerFormat}; binary supports version ${currentVersion}; refusing downgrade`,
+        "u",
+      ),
     );
     assert.deepEqual(readFileSync(unsupportedJournalPath), unsupportedBytes);
 

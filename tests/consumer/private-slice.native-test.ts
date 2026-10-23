@@ -564,6 +564,36 @@ test("private native slice saves profiles streams approved file work and reopens
           );
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
 
+          // New profiles do not inherit account authority from built-in defaults.
+          await click(renderer, "button", "Models");
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () =>
+              renderer.screen.queryByRole("button", {
+                name: "Refresh configured destinations",
+              }) !== null,
+            "model destinations open for the new profile",
+          );
+          await click(renderer, "button", "Refresh configured destinations");
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () =>
+              renderer.screen.queryByRole("button", { name: "Next destination" })?.node?.state
+                .disabled === false,
+            "configured destination becomes selectable",
+          );
+          await click(renderer, "button", "Next destination");
+          await click(renderer, "button", "Use destination in draft");
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () => renderer.screen.captureText().includes("Destination in temporary draft"),
+            "the explicit account selection reaches the draft",
+          );
+          await click(renderer, "button", "Close");
+
           const themeReceipt = await click(renderer, "switch", "Dark appearance", () =>
             actions.wait("profile.theme.toggle"),
           );
@@ -583,9 +613,13 @@ test("private native slice saves profiles streams approved file work and reopens
           await showSessionIfNeeded(renderer);
           const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
           assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+          const typed = await renderer.user.text("Inspect allowed/notes.txt and request the edit.");
+          assert.equal(typed.ok, true);
+          assert.equal(typed.value.handled, true, "the native composer handles the draft");
+          await renderer.user.idle();
           assert.equal(
-            (await renderer.user.text("Inspect allowed/notes.txt and request the edit.")).ok,
-            true,
+            renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            "Inspect allowed/notes.txt and request the edit.",
           );
           previousSubmissionIds = new Set(
             workspace.session.snapshot?.projection.submissions.map(
