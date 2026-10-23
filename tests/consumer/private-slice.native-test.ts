@@ -418,12 +418,21 @@ async function createProfile(
 }
 
 async function selectProfile(
+  workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
   label: string,
   expectedProfileId: string,
   actions: ReturnType<typeof trackActions>,
   currentProfileId: () => string | null,
 ): Promise<void> {
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () =>
+      renderer.screen.queryByRole("button", { name: "Saved profiles" })?.node?.state.disabled ===
+        false && !/Updating whole profile draft/u.test(renderer.screen.captureText()),
+    "profile draft ready before selecting a saved profile",
+  );
   await click(renderer, "button", "Saved profiles", () => actions.wait());
   const option = await renderer.screen.waitFor(() => {
     const candidate = renderer.screen.queryByRole("option", { name: label });
@@ -534,6 +543,7 @@ test("private native slice saves profiles streams approved file work and reopens
           selectedProfileLabel = launchProfile.label;
           assert.notEqual(selectedProfileId, defaultProfile.id);
           await selectProfile(
+            workspace,
             renderer,
             defaultProfile.label,
             defaultProfile.id,
@@ -542,6 +552,7 @@ test("private native slice saves profiles streams approved file work and reopens
           );
           assert.equal(workspace.session.snapshot?.profile.id, defaultProfile.id);
           await selectProfile(
+            workspace,
             renderer,
             launchProfile.label,
             launchProfile.id,
@@ -880,6 +891,7 @@ test("private native slice saves profiles streams approved file work and reopens
             "reopened native editor must show the selected profile identity",
           );
           await selectProfile(
+            workspace,
             renderer,
             defaultProfileLabel,
             defaultProfileId,
@@ -887,6 +899,7 @@ test("private native slice saves profiles streams approved file work and reopens
             () => workspace.session.snapshot?.profile.id ?? null,
           );
           await selectProfile(
+            workspace,
             renderer,
             selectedProfileLabel,
             selectedProfileId,

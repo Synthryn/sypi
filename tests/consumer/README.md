@@ -79,6 +79,9 @@ reopen before making another edit. Native readiness barriers must observe the
 guarded editor operation and settled UI, not the legacy `loadDraft`/`saveDraft`
 methods or renderer idling alone. Use `waitForNativeWorkspace` for source-driven
 I/O completion so a notification during a pending native render is not lost.
+Saved-profile selection uses the same source-driven readiness barrier, including
+after reopening the runtime. The Context preference loader must not open a
+competing draft while the whole-profile editor owns its guarded read.
 
 A settled Stop with known effects renders `Stopped` and persists `stopped`, while
 the transcript labels its cancelled entry `Assistant · stopped` (SYPI-417,

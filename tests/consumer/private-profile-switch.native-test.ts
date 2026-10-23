@@ -17,6 +17,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
+import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 type ActionMap = Record<string, () => void | Promise<void>>;
 
@@ -121,15 +122,27 @@ async function waitForSourceRenderedText(
 }
 
 async function createProfile(
+  workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
   actions: ReturnType<typeof trackActions>,
   displayName: string,
 ): Promise<void> {
   await click(renderer, "button", "Profiles");
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () =>
+      renderer.screen.queryByRole("textbox", { name: "New profile name" })?.node?.state.disabled ===
+        false && !/Updating whole profile draft/u.test(renderer.screen.captureText()),
+    "whole-profile editor opening before native input targeting",
+  );
   const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
   const focused = await renderer.user.clickTarget(input);
   if (!focused.ok) throw new Error(`${focused.error.code}: profile input focus failed`);
   assert.equal(focused.value.handled, true);
+  assert.equal(focused.value.targetId?.toString(), input.nodeId);
+  assert.ok(input.nodeId);
+  renderer.screen.assertFocus(input.nodeId);
   const typed = await renderer.user.text(displayName);
   if (!typed.ok) throw new Error(`${typed.error.code}: profile name input failed`);
   await renderer.user.idle();
@@ -143,11 +156,20 @@ async function createProfile(
 }
 
 async function selectProfile(
+  workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
   actions: ReturnType<typeof trackActions>,
   profile: { readonly id: string; readonly label: string },
   currentProfileId: () => string | undefined,
 ): Promise<void> {
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () =>
+      renderer.screen.queryByRole("button", { name: "Saved profiles" })?.node?.state.disabled ===
+        false && !/Updating whole profile draft/u.test(renderer.screen.captureText()),
+    "profile draft ready before selecting a saved profile",
+  );
   await click(renderer, "button", "Saved profiles");
   const option = renderer.screen.getByRole("option", { name: profile.label });
   const selected = await renderer.user.clickTarget(option);
@@ -421,11 +443,12 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           profileA = originalProfile;
           historyA = initial.projection.identity;
 
-          await createProfile(renderer, actions, "Profile B");
+          await createProfile(workspace, renderer, actions, "Profile B");
           const newProfile = workspace.session.snapshot?.profile;
           if (!newProfile) throw new Error("created profile B was not selected");
           assert.notEqual(newProfile.id, originalProfile.id);
           await selectProfile(
+            workspace,
             renderer,
             actions,
             originalProfile,
@@ -492,6 +515,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
 
           await click(renderer, "button", "Profiles");
           await selectProfile(
+            workspace,
             renderer,
             actions,
             newProfile,
@@ -520,6 +544,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           assert.equal(provider.firstResponseEnded(), false);
 
           await selectProfile(
+            workspace,
             renderer,
             actions,
             originalProfile,
@@ -574,6 +599,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
 
           await click(renderer, "button", "Profiles");
           await selectProfile(
+            workspace,
             renderer,
             actions,
             newProfile,

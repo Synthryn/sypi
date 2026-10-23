@@ -3611,10 +3611,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       } catch {
         const profileId = runtimeSnapshot.profile.id;
         showContextUsage = false;
-        if (contextAppearanceRead !== profileId) {
+        // The editor owns draft reads while open; a competing read invalidates its guard reply.
+        if (!editorLive && contextAppearanceRead !== profileId) {
           contextAppearanceRead = profileId;
           void Promise.resolve()
-            .then(() => options.profilePeer.openDraft(profileId))
+            .then(() => {
+              if (!disposed && !editorLive && runtimeSnapshot.profile.id === profileId)
+                return options.profilePeer.openDraft(profileId);
+              return undefined;
+            })
             .then(() => {
               if (!disposed && runtimeSnapshot.profile.id === profileId) invalidate();
               return undefined;
