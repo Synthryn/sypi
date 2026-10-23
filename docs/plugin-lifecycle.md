@@ -79,6 +79,11 @@ Stop target, including decisions made by another client.
 Disabling withdraws new calls immediately, drains all admitted work, then awaits
 process host shutdown, including owned children. Retained hosts are not interrupted
 while their admitted loop, command or language query is still running.
+Incomplete or unknown process shutdown is reported as failed with remaining cleanup
+resources, never as a clean disabled host. Delegation cancellation is an execution
+outcome only after the delegated family confirms quiescence; uncertain retirement
+keeps removal incomplete. Code-intelligence configuration is read only when its
+own package activates, so corrupt configuration cannot block unrelated packages.
 
 ## Profile execution order
 

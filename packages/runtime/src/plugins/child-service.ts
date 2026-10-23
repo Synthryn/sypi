@@ -7,6 +7,12 @@ import type { RuntimeChildWork } from "../sessions/child-work.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
+export interface ChildDelegationResult {
+  value: PluginHostJson;
+  retirement: "quiescent" | "unknown";
+  completed: boolean;
+}
+
 /** Child effects retain the admitted run and contribution, never a package-supplied owner. */
 export class PluginChildBackend implements EffectBackend {
   readonly capMs = 120000;
@@ -22,14 +28,14 @@ export class PluginChildBackend implements EffectBackend {
       done: Promise<unknown>;
     }
   >();
-  private readonly delegations = new Map<string, Set<Promise<PluginHostJson>>>();
+  private readonly delegations = new Map<string, Set<Promise<void>>>();
   private readonly commands = new Map<
     string,
-    (roleId: string, task: string, signal: AbortSignal) => Promise<PluginHostJson>
+    (roleId: string, task: string, signal: AbortSignal) => Promise<ChildDelegationResult>
   >();
   bindCommand(
     operationId: string,
-    delegate: (roleId: string, task: string, signal: AbortSignal) => Promise<PluginHostJson>,
+    delegate: (roleId: string, task: string, signal: AbortSignal) => Promise<ChildDelegationResult>,
   ): () => void {
     this.commands.set(operationId, delegate);
     return () => this.commands.delete(operationId);
@@ -45,7 +51,10 @@ export class PluginChildBackend implements EffectBackend {
     };
   }
   retains(instanceId: string): boolean {
-    return [...this.active.values()].some((entry) => entry.instanceId === instanceId);
+    return (
+      this.delegations.has(instanceId) ||
+      [...this.active.values()].some((entry) => entry.instanceId === instanceId)
+    );
   }
   async settle(instanceId: string, cancel: boolean): Promise<void> {
     if (cancel) this.fenced.add(instanceId);
@@ -59,10 +68,8 @@ export class PluginChildBackend implements EffectBackend {
         ...active.map(([runId, entry]) => owner.retireChild(entry.parentRunId, runId, true)),
       );
     }
-    const retirement = await Promise.allSettled(retiring);
     const delegations = this.delegations.get(instanceId);
-    // Delegation failure is an execution outcome, not uncertain child retirement.
-    if (delegations) await Promise.allSettled(delegations);
+    const retirement = await Promise.allSettled([...retiring, ...(delegations ?? [])]);
     const failures = retirement.flatMap((result) =>
       result.status === "rejected" ? [result.reason as unknown] : [],
     );
@@ -93,13 +100,19 @@ export class PluginChildBackend implements EffectBackend {
             pending = new Set();
             this.delegations.set(instanceId, pending);
           }
-          pending.add(done);
-          try {
-            return await done;
-          } finally {
-            pending.delete(done);
+          const retirement = done.then((result) => {
+            if (result.retirement !== "quiescent")
+              throw new Error("Delegation retirement is uncertain");
+            pending.delete(retirement);
             if (pending.size === 0) this.delegations.delete(instanceId);
-          }
+            return undefined;
+          });
+          pending.add(retirement);
+          void retirement.catch(() => {});
+          const result = await done;
+          await retirement;
+          if (!result.completed) throw new Error("Delegation did not complete");
+          return result.value;
         },
         release() {},
       };

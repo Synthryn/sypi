@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  existsSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -20,6 +28,7 @@ import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
 import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../../../packages/runtime/src/sessions/file-execution.ts";
+import { RuntimeChildWork } from "../../../packages/runtime/src/sessions/child-work.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
@@ -69,12 +78,14 @@ async function fixture(
   delayed = false,
   cancelOnAdmission = false,
   executeCommand = false,
+  invalidCodeConfig = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);
   mkdirSync(stateDirectory, { mode: 0o700 });
+  if (invalidCodeConfig) writeFileSync(join(stateDirectory, "code-intelligence.json"), "{");
   const selector = {
     origin: "local:sypi-subagents",
     packageId: "subagents",
@@ -621,6 +632,82 @@ it("cancel-removal retires an active delegation without treating cancellation as
     ]);
     expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
   } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("cancel-removal retains a delegation whose family retirement is unknown", async () => {
+  const f = await fixture(true);
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const joinFamily = RuntimeChildWork.prototype.join;
+  const retirement = vi
+    .spyOn(RuntimeChildWork.prototype, "join")
+    .mockImplementation(async function (this: RuntimeChildWork, ...args) {
+      await joinFamily.apply(this, args);
+      throw new Error("child family retirement is unknown; reconciliation required");
+    });
+  try {
+    const command = await f.command("review Unknown retirement");
+    await f.started.promise;
+    const removed = await f.rpc("client.plugins.remove", {
+      origin: "local:sypi-subagents",
+      packageId: "subagents",
+      mode: "cancel",
+    });
+    expect(removed).toMatchObject({ status: "removal-incomplete" });
+    expect(removed["remaining"]).toEqual(
+      expect.arrayContaining([expect.stringContaining("Child retirement is uncertain")]),
+    );
+    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(f.aborted).toBe(1);
+    expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
+  } finally {
+    retirement.mockRestore();
+    await f.close();
+  }
+}, 20000);
+
+it("unrelated package activates despite invalid code-intelligence configuration", async () => {
+  const f = await fixture(false, false, false, false, true);
+  try {
+    expect(await (await f.command("review Unrelated activation")).completed).toMatchObject({
+      status: "completed",
+    });
+    expect(f.childMessages).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("disable reports unresolved process cleanup instead of clean disabled status", async () => {
+  const f = await fixture();
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const shutdown = ProcessPluginHost.prototype.shutdown;
+  const stopping = vi
+    .spyOn(ProcessPluginHost.prototype, "shutdown")
+    .mockImplementation(async function (this: ProcessPluginHost, ...args) {
+      const result = await shutdown.apply(this, args);
+      return { ...result, cleanup: { ...result.cleanup, status: "unknown" } };
+    });
+  try {
+    const result = await f.rpc("client.plugins.enabled.set", {
+      origin: "local:sypi-subagents",
+      packageId: "subagents",
+      scope: "project",
+      enabled: false,
+    });
+    expect(result).toMatchObject({
+      packages: [
+        expect.objectContaining({
+          enabled: false,
+          state: "failed",
+          remaining: [expect.stringContaining("process cleanup unknown")],
+        }),
+      ],
+    });
+    expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
+  } finally {
+    stopping.mockRestore();
     await f.close();
   }
 }, 20000);

@@ -3370,6 +3370,7 @@ export async function startPrivateRuntimeApplication(
       signal: AbortSignal;
       task: string;
       caller: { origin: string; packageId: string; contributionId: string };
+      retirement: "quiescent" | "unknown";
       settle(): void;
     }
   >();
@@ -3674,6 +3675,7 @@ export async function startPrivateRuntimeApplication(
             entry.roleId === delegation.roleId && entry.revision === delegation.roleRevision,
         );
         if (!role) throw new Error("Child role was not offered to this command");
+        delegation.retirement = "unknown";
         const started = await childWork.start(
           {
             kind: "child.start",
@@ -3769,6 +3771,8 @@ export async function startPrivateRuntimeApplication(
         childWork.stop(actualExecution.runId);
         try {
           await childWork.join(actualExecution.runId);
+          const delegation = packageDelegations.get(admitted.admission.scope.submissionId);
+          if (delegation) delegation.retirement = "quiescent";
         } catch {
           outcome = undefined;
         }
@@ -4668,6 +4672,7 @@ export async function startPrivateRuntimeApplication(
                 approvalSettings: commandApprovalSettings,
                 signal,
                 task,
+                retirement: "quiescent",
                 settle,
                 caller: {
                   origin: instance.package.origin,
@@ -4724,9 +4729,11 @@ export async function startPrivateRuntimeApplication(
                   selection.clientId,
                   submissionId,
                 );
-                if (signal.aborted || view?.status !== "completed")
-                  throw new Error("Delegation did not complete");
-                return { text: view.text ?? "" };
+                return {
+                  value: { text: view?.text ?? "" },
+                  completed: !signal.aborted && view?.status === "completed",
+                  retirement: packageDelegations.get(submissionId)?.retirement ?? "unknown",
+                };
               } finally {
                 signal.removeEventListener("abort", cancel);
                 packageDelegations.delete(submissionId);

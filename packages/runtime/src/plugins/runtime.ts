@@ -146,6 +146,7 @@ export function createPluginRuntime(input: {
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const disabled = new Set<string>();
+  const disableFailures = new Map<string, string[]>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
     !disabled.has(packageKey(instance.package.origin, instance.package.id));
@@ -347,19 +348,27 @@ export function createPluginRuntime(input: {
             env: {
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
-              SYPI_CODE_INTELLIGENCE_CONFIG: JSON.stringify({
-                ...(() => {
-                  try {
-                    return JSON.parse(
-                      readFileSync(join(input.stateDirectory, "code-intelligence.json"), "utf8"),
-                    ) as Record<string, unknown>;
-                  } catch (error) {
-                    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-                    throw error;
+              ...(binding.instance.package.origin === "local:sypi-code-intelligence" &&
+              binding.instance.package.id === "code-intelligence"
+                ? {
+                    SYPI_CODE_INTELLIGENCE_CONFIG: JSON.stringify({
+                      ...(() => {
+                        try {
+                          return JSON.parse(
+                            readFileSync(
+                              join(input.stateDirectory, "code-intelligence.json"),
+                              "utf8",
+                            ),
+                          ) as Record<string, unknown>;
+                        } catch (error) {
+                          if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+                          throw error;
+                        }
+                      })(),
+                      workspace: workspaceId,
+                    }),
                   }
-                })(),
-                workspace: workspaceId,
-              }),
+                : {}),
             },
             stateRoot: input.stateDirectory,
             instance: binding.instance,
@@ -484,6 +493,8 @@ export function createPluginRuntime(input: {
       events,
     },
     status(origin, id) {
+      const failures = disableFailures.get(packageKey(origin, id));
+      if (failures?.length) return { state: "failed", remaining: failures };
       if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
       const current = store.currentGraphRevisionForAdmission().revision;
       const selected = [...hosts.values()].filter(
@@ -507,15 +518,24 @@ export function createPluginRuntime(input: {
         ({ instance }) => instance.package.origin === origin && instance.package.id === id,
       );
       activate();
-      await Promise.all(
+      const results = await Promise.allSettled(
         selected.map(async (target) => {
           await dispatcher.settleLoops(target.instance.instanceId, false);
-          await target.host.shutdown("drained");
+          const result = await target.host.shutdown("drained");
+          if (!["complete", "not_started"].includes(result.cleanup.status))
+            throw new Error(
+              `${target.instance.instanceId}: process cleanup ${result.cleanup.status}`,
+            );
         }),
       );
+      const remaining = results.flatMap((result) =>
+        result.status === "rejected" ? [String(result.reason)] : [],
+      );
+      disableFailures.set(packageKey(origin, id), remaining);
     },
     async enable(origin, id) {
       disabled.delete(packageKey(origin, id));
+      disableFailures.delete(packageKey(origin, id));
       const graph = store.currentGraphRevisionForAdmission();
       try {
         const packages = graph.packages.map(({ review, directory }) => ({
@@ -554,7 +574,7 @@ export function createPluginRuntime(input: {
         )
           target.host.fence();
       activate();
-      await Promise.all(
+      const settlements = await Promise.allSettled(
         [...hosts.values()]
           .filter(
             (target) =>
@@ -562,6 +582,10 @@ export function createPluginRuntime(input: {
           )
           .map((target) => dispatcher.settleLoops(target.instance.instanceId, mode === "cancel")),
       );
+      const remaining = settlements.flatMap((result) =>
+        result.status === "rejected" ? [String(result.reason)] : [],
+      );
+      if (remaining.length) return { status: "removal-incomplete", remaining };
       const result = await removal.remove({ review: selected.review, mode, uninstall });
       if (result.status === "removed" && uninstall) {
         removing.delete(key);
