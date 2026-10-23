@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
+import { ProviderAuth } from "../../packages/runtime/src/providers/provider-auth.ts";
+import { ProviderAccounts } from "../../packages/runtime/src/service/provider-accounts.ts";
+
+const SENTINEL = "sentinel-private-token-9b9a2f7e";
+function storage() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-provider-auth-"));
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(workspace, { mode: 0o700 });
+  return { root, state, workspace, store: new CredentialStore(state, workspace) };
+}
+async function fixture(handler) {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const captured = { path: request.url, headers: request.headers, body };
+    requests.push(captured);
+    try {
+      await handler(captured, response);
+    } catch {
+      response.writeHead(500).end("fixture failure");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return {
+    origin,
+    requests,
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((error) => {
+          if (error) reject(error);
+          else resolve();
+        });
+        server.closeAllConnections();
+      }),
+  };
+}
+const binding = (provider = "anthropic") => ({
+  provider,
+  accountId: "account-test",
+  model: "fixture-model",
+  kind: provider === "anthropic" ? "messages" : "responses",
+  ...(provider === "anthropic" ? { optionsJson: '{"messages":{"maxOutputTokens":4096}}' } : {}),
+});
+const tokenSet = (accessToken = SENTINEL, expiresAt = Date.now() + 3600_000) => ({
+  type: "oauth",
+  accessToken,
+  refreshToken: "refresh-secret-private-7654321",
+  expiresAt,
+});
+const jwt = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "chatgpt-fixture-account" } })).toString("base64url")}.signature`;
+
+for (const provider of ["anthropic", "openai-codex"]) {
+  test(`${provider} exchanges PKCE and persists private tokens without publishing them`, async () => {
+    const files = storage();
+    let challenge;
+    const server = await fixture((request, response) => {
+      const fields =
+        provider === "anthropic"
+          ? JSON.parse(request.body)
+          : Object.fromEntries(new URLSearchParams(request.body));
+      assert.equal(fields.grant_type, "authorization_code");
+      assert.equal(fields.code, "fixture-code");
+      assert.equal(
+        createHash("sha256").update(fields.code_verifier).digest("base64url"),
+        challenge.searchParams.get("code_challenge"),
+      );
+      response.setHeader("Content-Type", "application/json");
+      response.end(
+        JSON.stringify({
+          access_token: SENTINEL,
+          refresh_token: "fixture-refresh-token-private",
+          expires_in: 3600,
+          id_token: jwt,
+        }),
+      );
+    });
+    const strategy = {
+      authorize: `${server.origin}/authorize`,
+      token: `${server.origin}/token`,
+      clientId: "fixture-client",
+      redirect:
+        provider === "anthropic"
+          ? "https://fixture.invalid/callback"
+          : `${server.origin}/auth/callback`,
+      scopes: "fixture",
+    };
+    const auth = new ProviderAuth(files.store, fetch, Date.now, {
+      anthropic: strategy,
+      "openai-codex": strategy,
+    });
+    try {
+      const login = await auth.begin("owner", provider, binding(provider));
+      challenge = new URL(login.url);
+      assert.equal(challenge.searchParams.get("code_challenge_method"), "S256");
+      await assert.rejects(auth.finish("other-owner", login.loginId, "fixture-code#wrong"));
+      await assert.rejects(auth.finish("owner", login.loginId, "fixture-code#wrong"));
+      assert.equal(server.requests.length, 0);
+      const record = await auth.finish(
+        "owner",
+        login.loginId,
+        `fixture-code#${challenge.searchParams.get("state")}`,
+      );
+      assert.equal(record.secret.accessToken, SENTINEL);
+      assert.equal(
+        record.binding.accountId,
+        provider === "openai-codex" ? "chatgpt-fixture-account" : "account-test",
+      );
+      assert.equal(statSync(files.store.path).mode & 0o777, 0o600);
+      assert.equal(statSync(join(files.state, "auth")).mode & 0o777, 0o700);
+      assert.ok(!JSON.stringify(auth.accounts()).includes(SENTINEL));
+      assert.ok(!record.id.includes(SENTINEL));
+      assert.equal(
+        new CredentialStore(files.state, files.workspace).get(record.id).secret.accessToken,
+        SENTINEL,
+      );
+      auth.logout(record.id);
+      assert.deepEqual(auth.accounts(), []);
+      assert.ok(!readFileSync(files.store.path, "utf8").includes(SENTINEL));
+      await assert.rejects(auth.credential(record.id));
+    } finally {
+      auth.close();
+      await server.close();
+      rmSync(files.root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("refresh on expiry is single-flight, rotation persists, and logout fences late refresh", async () => {
+  const files = storage();
+  let release;
+  let entered;
+  const arrived = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let refreshes = 0;
+  const server = await fixture(async (request, response) => {
+    refreshes++;
+    assert.equal(JSON.parse(request.body).grant_type, "refresh_token");
+    entered();
+    await gate;
+    response.end(
+      JSON.stringify({
+        access_token: "rotated-private-access-token",
+        refresh_token: "rotated-private-refresh-token",
+        expires_in: 3600,
+      }),
+    );
+  });
+  const strategy = {
+    authorize: server.origin,
+    token: server.origin,
+    clientId: "fixture",
+    redirect: "https://fixture.invalid/callback",
+    scopes: "fixture",
+  };
+  const auth = new ProviderAuth(files.store, fetch, Date.now, {
+    anthropic: strategy,
+    "openai-codex": strategy,
+  });
+  try {
+    const record = files.store.save(binding(), tokenSet(SENTINEL, 1));
+    const pending = Promise.all([
+      auth.credential(record.id),
+      auth.credential(record.id),
+      auth.credential(record.id),
+    ]);
+    await arrived;
+    release();
+    const refreshed = await pending;
+    assert.equal(refreshes, 1);
+    assert.equal(new Set(refreshed.map((entry) => entry.revision)).size, 1);
+    assert.equal(files.store.get(record.id).secret.refreshToken, "rotated-private-refresh-token");
+    const late = auth.credential(record.id, "rotated-private-access-token");
+    auth.logout(record.id);
+    await assert.rejects(late, /changed during refresh/);
+    assert.deepEqual(auth.accounts(), []);
+  } finally {
+    release();
+    auth.close();
+    await server.close();
+    rmSync(files.root, { recursive: true, force: true });
+  }
+});
+
+for (const provider of ["anthropic", "openai-codex", "responses", "generate-content"]) {
+  test(`${provider} adapter uses only its credential and refreshes a rejected subscription once`, async () => {
+    const files = storage();
+    let sends = 0;
+    const server = await fixture((request, response) => {
+      if (request.path === "/token") {
+        response.end(
+          JSON.stringify({
+            access_token: "renewed-private-access-abcdef",
+            refresh_token: "renewed-private-refresh-abcdef",
+            expires_in: 3600,
+          }),
+        );
+      } else {
+        sends++;
+        if (provider === "anthropic") {
+          assert.equal(request.headers["x-api-key"], undefined);
+          assert.ok(request.headers["anthropic-beta"].includes("oauth-2025-04-20"));
+          assert.equal(request.headers["x-app"], "cli");
+        }
+        if (provider === "openai-codex") {
+          assert.equal(request.path, "/backend-api/codex/responses");
+          assert.equal(request.headers["chatgpt-account-id"], "account-test");
+          assert.equal(JSON.parse(request.body).store, false);
+        }
+        const header =
+          request.headers[provider === "generate-content" ? "x-goog-api-key" : "authorization"];
+        assert.equal(
+          header,
+          `${provider === "generate-content" ? "" : "Bearer "}${sends === 1 ? SENTINEL : "renewed-private-access-abcdef"}`,
+        );
+        response
+          .writeHead(sends === 1 && ["anthropic", "openai-codex"].includes(provider) ? 401 : 200)
+          .end("fixture response");
+      }
+    });
+    const fetcher = (url, init) => {
+      const remote = new URL(String(url));
+      return fetch(
+        `${server.origin}${remote.pathname.includes("oauth/token") ? "/token" : remote.pathname}`,
+        init,
+      );
+    };
+    const accounts = new ProviderAccounts(files.state, files.workspace, fetcher);
+    try {
+      const selected = accounts.binding({
+        provider,
+        accountId: "account-test",
+        model: "fixture-model",
+        optionsJson: "",
+      });
+      const record = accounts.auth.store.save(
+        selected,
+        ["anthropic", "openai-codex"].includes(provider)
+          ? tokenSet()
+          : { type: "api-key", apiKey: SENTINEL },
+      );
+      const bound = accounts.provider(record);
+      assert.ok(!JSON.stringify(bound).includes(SENTINEL));
+      const headers =
+        provider === "generate-content"
+          ? { "x-goog-api-key": bound.selection.apiKey }
+          : { Authorization: `Bearer ${bound.selection.apiKey}` };
+      const result = await bound.fetcher(
+        provider === "anthropic"
+          ? "https://api.anthropic.com/v1/messages"
+          : "https://api.openai.com/v1/responses",
+        { method: "POST", headers, body: "{}" },
+      );
+      assert.equal(await result.text(), "fixture response");
+      assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
+      accounts.auth.logout(record.id);
+      await assert.rejects(bound.fetcher("https://api.openai.com/v1/responses", { headers }));
+      assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
+    } finally {
+      accounts.auth.close();
+      await server.close();
+      rmSync(files.root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("credential file rejects public permissions and transport refuses split secret reflection", async () => {
+  const files = storage();
+  const accounts = new ProviderAccounts(
+    files.state,
+    files.workspace,
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(Buffer.from(SENTINEL.slice(0, 10)));
+            controller.enqueue(Buffer.from(SENTINEL.slice(10)));
+            controller.close();
+          },
+        }),
+      ),
+  );
+  try {
+    const selected = accounts.binding({
+      provider: "responses",
+      accountId: "account",
+      model: "model",
+      optionsJson: "",
+    });
+    const record = files.store.save(selected, { type: "api-key", apiKey: SENTINEL });
+    const bound = accounts.provider(record);
+    const response = await bound.fetcher("https://api.openai.com/v1/responses", {
+      headers: { Authorization: `Bearer ${bound.selection.apiKey}` },
+    });
+    await assert.rejects(response.text(), /reflected credential/);
+    chmodSync(files.store.path, 0o644);
+    assert.throws(() => files.store.records(), /ownership, permissions/);
+    chmodSync(files.store.path, 0o600);
+    assert.throws(
+      () =>
+        files.store.save({ ...selected, model: SENTINEL }, { type: "api-key", apiKey: SENTINEL }),
+      /secret bytes/,
+    );
+  } finally {
+    accounts.auth.close();
+    rmSync(files.root, { recursive: true, force: true });
+  }
+});

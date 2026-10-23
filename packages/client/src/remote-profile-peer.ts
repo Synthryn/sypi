@@ -1,5 +1,10 @@
 import { isChildWorkStatus } from "../../protocol/src/child-work-contract.ts";
 import {
+  parseProviderAuthResult,
+  type ProviderAuthRequest,
+  type ProviderAuthResult,
+} from "../../protocol/src/provider-auth-contract.ts";
+import {
   isPluginExecutionOrder,
   type PluginOrderEntry,
 } from "../../runtime/src/profiles/plugin-order.ts";
@@ -486,6 +491,7 @@ interface CachedProfileView {
 }
 
 export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
+  providerAuth?(request: ProviderAuthRequest): Promise<ProviderAuthResult>;
   followQueue?(
     queue: NonNullable<RuntimeClientSnapshot["queue"]>,
   ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
@@ -3102,6 +3108,9 @@ export function createRemoteProfilePeer(
         throw new Error("invalid Context decision");
       const result = resultObject(await call("client.context.consent.decide", { target, choice }));
       if (result["choice"] !== choice) throw new Error("invalid Context decision receipt");
+    },
+    async providerAuth(request) {
+      return parseProviderAuthResult(await call("client.provider.auth", request));
     },
     async listProviderBindings(): Promise<readonly PrivateRuntimeProviderBindingSummary[]> {
       const result = resultObject(await call("client.profile.providerBindings.list", {}));

@@ -1,0 +1,213 @@
+import { createHash } from "node:crypto";
+import { createHeadlessProviderBindings } from "./provider-launch.ts";
+import type { PrivateRuntimeProvider } from "./application.ts";
+import { ProviderAuth } from "../providers/provider-auth.ts";
+import {
+  CredentialStore,
+  type CredentialBinding,
+  type CredentialRecord,
+} from "../providers/credentials.ts";
+
+export const API_KEY_PROVIDERS = [
+  "responses",
+  "messages",
+  "generate-content",
+  "xai-responses",
+  "meta-responses",
+  "azure-responses",
+  "bedrock-converse",
+  "openai",
+  "siliconflow-cn",
+  "mistral",
+  "nvidia",
+  "deepinfra",
+  "together",
+  "deepseek",
+  "cerebras",
+  "groq",
+  "fireworks",
+  "openrouter",
+  "venice",
+  "coreweave",
+  "novita",
+  "moonshot",
+  "gmi-cloud",
+  "stepfun",
+] as const;
+export interface AccountInput {
+  provider: string;
+  accountId: string;
+  model: string;
+  optionsJson: string;
+}
+export class ProviderAccounts {
+  readonly auth: ProviderAuth;
+  private readonly fetcher: typeof fetch;
+  constructor(stateDirectory: string, workspaceDirectory: string, fetcher: typeof fetch = fetch) {
+    this.fetcher = fetcher;
+    this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
+  }
+  binding(input: AccountInput): CredentialBinding {
+    const subscription = input.provider === "anthropic" || input.provider === "openai-codex";
+    if (!subscription && !API_KEY_PROVIDERS.some((provider) => provider === input.provider))
+      throw new Error("Unsupported provider");
+    if (
+      ![input.accountId, input.model].every(
+        (value) => typeof value === "string" && /^[\x21-\x7e]{1,256}$/u.test(value),
+      ) ||
+      typeof input.optionsJson !== "string" ||
+      input.optionsJson.length > 16_384
+    )
+      throw new Error("Invalid account/model metadata");
+    const kind =
+      input.provider === "anthropic"
+        ? "messages"
+        : input.provider === "openai-codex"
+          ? "responses"
+          : API_KEY_PROVIDERS.slice(0, 7).some((provider) => provider === input.provider)
+            ? input.provider
+            : "chat-completions";
+    let optionsJson = input.optionsJson || undefined;
+    if (!optionsJson && (kind === "messages" || kind === "generate-content"))
+      optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
+    if (!optionsJson && kind === "chat-completions")
+      optionsJson = JSON.stringify({ "chat-completions": { service: input.provider } });
+    const binding = {
+      provider: input.provider,
+      accountId: input.accountId,
+      model: input.model,
+      kind,
+      ...(optionsJson === undefined ? {} : { optionsJson }),
+    };
+    this.provider({
+      id: "credential-validation",
+      revision: "validation",
+      binding,
+      secret: { type: "api-key", apiKey: "validation" },
+    });
+    return binding;
+  }
+  providers(): PrivateRuntimeProvider[] {
+    return this.auth.store.records().map((record) => this.provider(record));
+  }
+  provider(record: CredentialRecord): PrivateRuntimeProvider {
+    const { binding, id } = record;
+    // A nonsecret transport marker lets existing adapters retain their request validation.
+    const marker = `sypi-transport-${id}`;
+    const modelReference = `${id}:${createHash("sha256").update(JSON.stringify(binding)).digest("hex").slice(0, 24)}`;
+    const args = [
+      "--provider-kind",
+      binding.kind,
+      "--provider-account",
+      binding.accountId,
+      "--provider-model",
+      binding.model,
+      "--provider-credential-reference",
+      id,
+      "--provider-model-reference",
+      modelReference,
+      "--provider-label",
+      `${binding.provider} · ${record.secret.type === "oauth" ? "subscription" : "API billing"}`,
+      "--provider-key-env",
+      "SYPI_ACCOUNT_KEY",
+    ];
+    if (binding.optionsJson !== undefined) args.push("--provider-options", binding.optionsJson);
+    const transport: typeof fetch = async (input, init) => {
+      const captured = await this.auth.credential(id);
+      const token =
+        captured.secret.type === "api-key" ? captured.secret.apiKey : captured.secret.accessToken;
+      const send = async (credential: CredentialRecord) => {
+        const secret =
+          credential.secret.type === "api-key"
+            ? credential.secret.apiKey
+            : credential.secret.accessToken;
+        const headers = new Headers(init?.headers);
+        for (const [key, value] of headers)
+          if (value.includes(marker)) headers.set(key, value.replaceAll(marker, secret));
+        let destination = input;
+        let body = init?.body;
+        if (credential.secret.type === "oauth") {
+          headers.delete("x-api-key");
+          headers.set("Authorization", `Bearer ${secret}`);
+          if (binding.provider === "anthropic") {
+            headers.set("anthropic-beta", "oauth-2025-04-20,interleaved-thinking-2025-05-14");
+            headers.set("x-app", "cli");
+          } else {
+            const requested = new URL(String(input));
+            if (requested.href !== "https://api.openai.com/v1/responses")
+              throw new Error(
+                "Subscription model listing is unavailable; select an entitled model explicitly",
+              );
+            destination = "https://chatgpt.com/backend-api/codex/responses";
+            headers.set("ChatGPT-Account-Id", credential.binding.accountId);
+            headers.set("OpenAI-Beta", "responses=experimental");
+            headers.set("originator", "sypi");
+            if (typeof body === "string") {
+              const parsed = JSON.parse(body) as Record<string, unknown>;
+              parsed["store"] = false;
+              parsed["instructions"] ??= "";
+              body = JSON.stringify(parsed);
+            }
+          }
+        }
+        try {
+          const response = await this.fetcher(destination, {
+            ...init,
+            ...(body === undefined ? {} : { body }),
+            headers,
+            redirect: "error",
+          });
+          return protectResponse(response, [
+            secret,
+            ...(credential.secret.type === "oauth" ? [credential.secret.refreshToken] : []),
+          ]);
+        } catch {
+          throw new Error("Provider transport failed (details withheld)");
+        }
+      };
+      const response = await send(captured);
+      if (response.status !== 401 || captured.secret.type === "api-key") return response;
+      await response.body?.cancel();
+      const refreshed = await this.auth.credential(id, token);
+      return send(refreshed);
+    };
+    const provider = createHeadlessProviderBindings(
+      args,
+      { SYPI_ACCOUNT_KEY: marker },
+      transport,
+    ).provider;
+    if (!provider) throw new Error("Provider binding unavailable");
+    return provider;
+  }
+}
+
+/** Keep token bytes out of adapter projections, even across split stream chunks. */
+function protectResponse(response: Response, secrets: string[]): Response {
+  const patterns = secrets
+    .flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)])
+    .map((value) => Buffer.from(value));
+  const retained = Math.max(...patterns.map((value) => value.length)) - 1;
+  const headers = new Headers(response.headers);
+  for (const [name, value] of headers)
+    if (secrets.some((secret) => value.includes(secret))) headers.delete(name);
+  let pending = Buffer.alloc(0);
+  const guard = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      pending = Buffer.concat([pending, chunk]);
+      if (patterns.some((pattern) => pending.includes(pattern)))
+        throw new Error("Provider reflected credential bytes");
+      const count = pending.length - retained;
+      if (count > 0) {
+        controller.enqueue(pending.subarray(0, count));
+        pending = pending.subarray(count);
+      }
+    },
+    flush(controller) {
+      if (pending.length) controller.enqueue(pending);
+    },
+  });
+  return new Response(response.body?.pipeThrough(guard) ?? null, {
+    status: response.status,
+    headers,
+  });
+}

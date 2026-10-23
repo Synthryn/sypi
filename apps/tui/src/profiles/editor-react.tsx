@@ -167,6 +167,7 @@ export interface ProfileEditorPeer {
   profileCommandId?(profileId: string): string;
   selectProfile?(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   listProviderBindings?: RemoteProfilePeerWithProviderBindings["listProviderBindings"];
+  providerAuth?: RemoteProfilePeerWithProviderBindings["providerAuth"];
   selectProviderBinding?: RemoteProfilePeerWithProviderBindings["selectProviderBinding"];
   getAppearanceSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getAppearanceFollowSourceId?(profileId: string): string | undefined;
@@ -4636,6 +4637,7 @@ export function createProfileEditor(
               listProviderBindings,
               selectProviderBinding,
               loadDraft,
+              ...(peer.providerAuth ? { providerAuth: peer.providerAuth.bind(peer) } : {}),
               ...(peer.listReportedModels
                 ? { listReportedModels: peer.listReportedModels.bind(peer) }
                 : {}),

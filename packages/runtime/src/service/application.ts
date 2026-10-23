@@ -7,6 +7,8 @@ import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
+import { ProviderAccounts, API_KEY_PROVIDERS } from "./provider-accounts.ts";
+import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
@@ -1729,20 +1731,24 @@ export async function startPrivateRuntimeApplication(
   const revokedFileGrantIds = new Set<string>();
   const detachSettings = lastUserDetachSettings(options);
   const provider = captureProvider(options.provider);
-  const providers = Object.freeze([
+  const providers = [
     ...(provider === undefined ? [] : [provider]),
     ...(options.additionalProviders ?? []).map((configured) => {
       const captured = captureProvider(configured);
       if (!captured) throw new TypeError("additional private runtime provider is unavailable");
       return captured;
     }),
-  ]);
+  ];
   assertUniqueProviderBindings(providers);
   assertProviderMetadataSecretFree(providers);
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
   const quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
+  const bootstrapProviders = [...providers];
+  const accounts = new ProviderAccounts(stateDirectory, workspaceDirectory);
+  providers.push(...accounts.providers());
+  assertUniqueProviderBindings(providers);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
   const cliSkillSelection =
     options.selectedSkillIds === undefined
@@ -1765,6 +1771,10 @@ export async function startPrivateRuntimeApplication(
     stateDirectory,
     workspaceDirectory,
   });
+  const updateAccountBindings = () => {
+    providers.splice(0, providers.length, ...bootstrapProviders, ...accounts.providers());
+    profileCatalog.setAvailableBindings(defaultBindings(providers));
+  };
   const generatedConversationProfiles = new Set<string>();
   const savedEpoch = randomUUID();
   let savedSequence = 0;
@@ -3900,6 +3910,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.list",
       "client.profile.providerBindings.list",
       "client.provider.models.list",
+      "client.provider.auth",
       "client.profile.open",
       "client.profile.authReferences.select",
       "client.profile.name.set",
@@ -5221,6 +5232,48 @@ export async function startPrivateRuntimeApplication(
             revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
             scope,
           });
+        }
+        case "client.provider.auth": {
+          try {
+            const request = parseProviderAuthRequest(call.params);
+            let challenge;
+            if (request.action === "begin") {
+              const binding = accounts.binding(request.account);
+              if (binding.provider !== "anthropic" && binding.provider !== "openai-codex")
+                return rpcError(call, -32602, "Select a subscription provider");
+              challenge = await accounts.auth.begin(connectionId, binding.provider, binding);
+            } else if (request.action === "api-key") {
+              if (
+                request.account.provider === "anthropic" ||
+                request.account.provider === "openai-codex"
+              )
+                return rpcError(call, -32602, "Select the separate API-billed provider");
+              accounts.auth.store.save(accounts.binding(request.account), {
+                type: "api-key",
+                apiKey: request.apiKey,
+              });
+              updateAccountBindings();
+            } else if (request.action === "finish") {
+              await accounts.auth.finish(connectionId, request.loginId, request.code);
+              updateAccountBindings();
+            } else if (request.action === "cancel") {
+              accounts.auth.cancel(connectionId, request.loginId);
+            } else if (request.action === "logout") {
+              accounts.auth.logout(request.credentialId);
+              updateAccountBindings();
+            }
+            return response(call, {
+              accounts: accounts.auth.accounts(),
+              providers: API_KEY_PROVIDERS,
+              ...(challenge ? { challenge } : {}),
+            });
+          } catch {
+            return rpcError(
+              call,
+              -32602,
+              "Provider login failed; check input or login again (details withheld)",
+            );
+          }
         }
         case "client.provider.models.list": {
           const params = objectParams(call.params, ["credentialReference", "modelReference"]);
@@ -7446,8 +7499,10 @@ export async function startPrivateRuntimeApplication(
       },
       onConnectionClosed: connectionClosed,
       onConnectionSettled: (connectionId) => {
+        // Login transactions belong to this authenticated UI connection only.
         savedSubscribers.delete(connectionId);
         savedNoticeChannels.delete(connectionId);
+        accounts.auth.cancelOwner(connectionId);
         profileCatalog.releaseClientDrafts(connectionId);
       },
     });
@@ -7492,6 +7547,7 @@ export async function startPrivateRuntimeApplication(
       if (!service) return;
       closing = true;
       updateIdle();
+      accounts.auth.close();
       clearInterval(retentionTimer);
       await retentionPending;
       await originalCollector.close();

@@ -157,13 +157,32 @@ profiles. Choose **General**, **Review**, **Planning**, **Import file**, or
 (at most 1 MiB) into an independent copy; the source is never modified. Invalid
 imports explain the required file format and let you retry or skip.
 
-Next, open the existing **model browser** to choose an explicitly configured
-provider/account/model binding. Credentials are selected by key reference:
-SyPi never asks you to paste a secret into onboarding or displays the secret.
-For CLI accounts, configure `--provider-key-env` as described below before
-launching. The key is read from that environment variable into runtime memory;
-SyPi does not save it to disk. Its durable storage, if any, belongs to your shell
-or secret manager. This setup does not add a provider login or credential vault.
+Next choose **Choose model → Provider login** to add **Claude subscription**,
+**ChatGPT**, an **API key**, or **Other providers**. The same model browser is
+available in Settings in Full and Minimal. Enter the exact entitled model ID,
+open the displayed/copyable URL, and finish browser login or paste its complete
+code/callback. API keys and pasted codes use masked inputs. After login, return
+to destinations, Refresh, explicitly select the account/model, and Save the
+profile. Status distinguishes **subscription** from **API billing**; **Logout**
+removes the credential without silently selecting a different billing route.
+
+**Credential-file security:** interactive credentials are stored in
+`<runtime-home>/auth/auth.json`, an owner-owned `0600` JSON file in `0700`
+directories with atomic rename. This is file-permission protection only:
+not encryption, not a keychain, and not protection against the same OS user,
+administrators or readable backups. Profiles reference random IDs; exported
+profiles, journals and logs do not contain token sets or keys. Existing CLI
+`--provider-key-env` bindings remain memory-only. See
+[provider coverage](docs/provider-coverage.md#interactive-credentials).
+
+Subscription endpoints, registrations and required vendor headers are
+**UNVERIFIED-OFFLINE**. No builder contacted vendors or used real credentials.
+Jarod should verify current third-party-use permission, client IDs/scopes,
+redirect/token/inference endpoints and identity headers, then optionally check
+login, natural refresh, a tiny explicitly approved request and logout using an
+existing authorized account. The exact endpoint table and
+[live-check list](docs/provider-coverage.md#unverified-offline-endpoints-and-live-checklist)
+separate offline fixture evidence from live interoperability.
 
 Review approval mode (Always ask by default) and light/dark theme, then the
 starter's requested grants and risk. Grants require **Confirm starter grants**;

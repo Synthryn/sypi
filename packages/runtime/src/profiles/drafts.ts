@@ -549,7 +549,7 @@ export class ProfileDraftCatalog {
   readonly #schemas: ResolutionInput["schemas"];
   readonly #builtin: ResolutionInput["builtin"];
   readonly #configured: ResolutionInput["configured"];
-  readonly #bindings: ResolutionInput["bindings"];
+  #bindings: ResolutionInput["bindings"];
   readonly #persistence: CatalogPersistence | undefined;
   #profiles: Map<string, ProfileEntry>;
   readonly #drafts = new Map<string, Map<string, DraftRecord>>();
@@ -576,6 +576,13 @@ export class ProfileDraftCatalog {
             this.#issuedRevisions.add(provenance.revision);
       }
     }
+  }
+
+  setAvailableBindings(bindings: ResolutionInput["bindings"]): void {
+    this.#bindings = {
+      credential: new Set(bindings.credential),
+      model: new Set(bindings.model),
+    };
   }
 
   openDraft(clientId: string, profileId: string): ProfileDraft {

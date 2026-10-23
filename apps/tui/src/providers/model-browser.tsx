@@ -12,6 +12,7 @@ import { Dialog, ListController, TextInputController, dispatchControllerAction }
 import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { createProviderLogin } from "./login.tsx";
 
 export interface ModelBrowserContext {
   readonly profileId: string;
@@ -66,6 +67,7 @@ function allocateControlIds() {
     details: allocateNodeId(),
     page: allocateNodeId(),
     destinations: allocateNodeId(),
+    login: allocateNodeId(),
   };
 }
 
@@ -73,7 +75,11 @@ function allocateControlIds() {
 export function createModelBrowser(
   peer: Pick<
     RemoteProfilePeerWithProviderBindings,
-    "listProviderBindings" | "selectProviderBinding" | "listReportedModels" | "loadDraft"
+    | "listProviderBindings"
+    | "selectProviderBinding"
+    | "listReportedModels"
+    | "loadDraft"
+    | "providerAuth"
   >,
   getContext: () => ModelBrowserContext,
   onClose: () => void,
@@ -110,6 +116,21 @@ export function createModelBrowser(
     controlled: true,
   });
   const actions: Record<string, (action?: UIActionContext) => void | Promise<void>> = {};
+  const authRequest = peer.providerAuth?.bind(peer);
+  const login = authRequest
+    ? createProviderLogin({
+        request: authRequest,
+        context: () => {
+          const current = getContext();
+          return !disposed && !closed && current.open && current.connected
+            ? JSON.stringify(current)
+            : undefined;
+        },
+        refresh,
+        changed: refreshBindings,
+      })
+    : undefined;
+  if (login) Object.assign(actions, login.actions);
   function matchingBindings(): { binding: Binding; index: number }[] {
     const query = configuredSearch.snapshot.value.toLocaleLowerCase();
     return bindings
@@ -352,6 +373,7 @@ export function createModelBrowser(
   }
   function close(): void {
     if (disposed || closed) return;
+    login?.close();
     closed = true;
     revision++;
     onClose();
@@ -378,6 +400,9 @@ export function createModelBrowser(
     refresh();
   }
   Object.assign(actions, {
+    "models.login": async () => {
+      if (available()) await login?.open();
+    },
     "models.refresh": refreshBindings,
     "models.inspect": inspect,
     "models.close": close,
@@ -460,6 +485,25 @@ export function createModelBrowser(
     render: (_state, context) => {
       reconcile();
       const enabled = available();
+      if (login?.isOpen()) {
+        const columns = Math.max(1, (context?.viewport.columns ?? 80) - 4);
+        const rendered = Dialog({
+          id: controlIds.dialog,
+          label: "Provider login",
+          title: "Provider login",
+          open: identity.open && !closed,
+          columns,
+          invokerId,
+          dismissible: true,
+          closeCommandId: "models.login.back",
+          closeLabel: "Back",
+          closeId: controlIds.close,
+          children: login.render(columns),
+        });
+        actions["models.login.back"] = () => login.close();
+        captureActionOrigins(rendered);
+        return rendered;
+      }
       const captured = { ...identity };
       const token = revision;
       const visibleBindings = matchingBindings();
@@ -571,6 +615,15 @@ export function createModelBrowser(
         children: renderReactLayout(
           <Stack direction="column" gap={0}>
             {legacyReactSlot(renderTaskControls?.())}
+            {login ? (
+              <Button
+                id={controlIds.login}
+                label="Provider login"
+                commandId="models.login"
+                disabled={!enabled}
+                style={controlStyle}
+              />
+            ) : null}
             <RichText
               columns={columns}
               wrap
@@ -778,7 +831,7 @@ export function createModelBrowser(
     if (!disposed) appSource.updateState((value) => value + 1);
   }
   const source = createControllerSource({
-    controllers: { search, configuredSearch, selection },
+    controllers: { search, configuredSearch, selection, ...login?.controllers },
     source: appSource,
   });
   return {
@@ -797,6 +850,7 @@ export function createModelBrowser(
     reopen,
     dispose() {
       disposed = true;
+      login?.dispose();
       actionOrigins = Object.freeze([]);
       revision++;
       source.dispose();

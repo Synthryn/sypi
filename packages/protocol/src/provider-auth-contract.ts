@@ -1,0 +1,98 @@
+export interface ProviderAccountInput {
+  provider: string;
+  accountId: string;
+  model: string;
+  optionsJson: string;
+}
+export type ProviderAuthRequest =
+  | { action: "list" }
+  | { action: "begin"; account: ProviderAccountInput }
+  | { action: "api-key"; account: ProviderAccountInput; apiKey: string }
+  | { action: "finish"; loginId: string; code: string }
+  | { action: "cancel"; loginId: string }
+  | { action: "logout"; credentialId: string };
+export interface ProviderAccountStatus {
+  id: string;
+  provider: string;
+  accountId: string;
+  model: string;
+  billing: "subscription" | "API billing";
+}
+export interface ProviderAuthResult {
+  accounts: ProviderAccountStatus[];
+  providers: readonly string[];
+  challenge?: { loginId: string; url: string; callbackListening: boolean };
+}
+export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid login request");
+  const request = value as Record<string, unknown>;
+  const action = request["action"];
+  const fields =
+    action === "list"
+      ? ["action"]
+      : action === "begin"
+        ? ["action", "account"]
+        : action === "api-key"
+          ? ["action", "account", "apiKey"]
+          : action === "finish"
+            ? ["action", "loginId", "code"]
+            : action === "cancel"
+              ? ["action", "loginId"]
+              : action === "logout"
+                ? ["action", "credentialId"]
+                : [];
+  if (
+    !fields.length ||
+    Object.keys(request).length !== fields.length ||
+    fields.some((field) => !Object.hasOwn(request, field))
+  )
+    throw new Error("Invalid login request");
+  for (const field of fields.filter((name) => name !== "account"))
+    if (typeof request[field] !== "string" || (request[field] as string).length > 16_384)
+      throw new Error("Invalid login field");
+  if (Object.hasOwn(request, "account")) {
+    const account = request["account"] as Record<string, unknown> | null;
+    if (
+      !account ||
+      typeof account !== "object" ||
+      Array.isArray(account) ||
+      Object.keys(account).length !== 4 ||
+      !["provider", "accountId", "model", "optionsJson"].every(
+        (field) =>
+          typeof account[field] === "string" && (account[field] as string).length <= 16_384,
+      )
+    )
+      throw new Error("Invalid account metadata");
+  }
+  return request as unknown as ProviderAuthRequest;
+}
+export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
+  if (!value || typeof value !== "object") throw new Error("Invalid login result");
+  const result = value as ProviderAuthResult;
+  if (
+    !Array.isArray(result.accounts) ||
+    result.accounts.length > 256 ||
+    !Array.isArray(result.providers) ||
+    !result.providers.every((provider) => typeof provider === "string" && provider.length <= 256) ||
+    result.accounts.some(
+      (account) =>
+        !account ||
+        ![account.id, account.provider, account.accountId, account.model].every(
+          (field) => typeof field === "string" && field.length <= 256,
+        ) ||
+        !["subscription", "API billing"].includes(account.billing),
+    )
+  )
+    throw new Error("Invalid account status");
+  if (
+    result.challenge &&
+    (typeof result.challenge.loginId !== "string" ||
+      typeof result.challenge.url !== "string" ||
+      result.challenge.url.length > 8192 ||
+      !/^https?:\/\//u.test(result.challenge.url) ||
+      typeof result.challenge.callbackListening !== "boolean")
+  )
+    throw new Error("Invalid login challenge");
+  return result;
+}

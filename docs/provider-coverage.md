@@ -13,19 +13,82 @@ files show synthetic source coverage only, not a passing run or vendor check.
 | DeepSeek direct API             | Implemented through Chat Completions with explicit `service: "deepseek"` and configured credentials.                                                                                                                                                                                                                                                       | [Chat Completions adapter](../packages/runtime/src/providers/chat-completions.ts), [service fixture](../packages/runtime/src/service/deepseek.test.ts)                                                                                                                                                                                                                                                                                                                                                                                           |
 | Local compatible endpoint       | Implemented as explicit `service: "local"`; this route is anonymous and limited to loopback HTTP endpoints. See [endpoint limits](private-provider-selection.md#capability-snapshot).                                                                                                                                                                      | [Chat Completions adapter](../packages/runtime/src/providers/chat-completions.ts), [local endpoint fixture](../packages/runtime/src/service/local-endpoint.test.ts)                                                                                                                                                                                                                                                                                                                                                                              |
 | Other configured API adapters   | Alternate Responses services (xAI, Meta, Azure), Google GenerateContent, AWS Bedrock Converse, and other Chat Completions services are listed in the [capability snapshot](private-provider-selection.md#capability-snapshot); this guide does not repeat its service/options catalog. These are configured adapter routes, not subscription-login routes. | [Responses](../packages/runtime/src/providers/responses.ts), [GenerateContent](../packages/runtime/src/providers/generate-content.ts), [Bedrock Converse](../packages/runtime/src/providers/bedrock-converse.ts), and [Chat Completions](../packages/runtime/src/providers/chat-completions.ts); representative offline service fixtures: [Azure](../packages/runtime/src/service/azure-responses.test.ts), [Meta](../packages/runtime/src/service/meta-responses.test.ts), [Bedrock](../packages/runtime/src/service/bedrock-converse.test.ts). |
-| ChatGPT-plan subscription route | Not implemented in this source snapshot. The OpenAI direct Responses API-key route above is not subscription access.                                                                                                                                                                                                                                       | No subscription-auth entrypoint is present in the private CLI configuration path; see [`main.ts`](../packages/runtime/src/main.ts) and [`provider-launch.ts`](../packages/runtime/src/service/provider-launch.ts).                                                                                                                                                                                                                                                                                                                               |
-| Anthropic subscription route    | Not implemented in this source snapshot. The Anthropic direct Messages API-key route above is not subscription access.                                                                                                                                                                                                                                     | No subscription-auth entrypoint is present in the private CLI configuration path; see [`main.ts`](../packages/runtime/src/main.ts) and [`provider-launch.ts`](../packages/runtime/src/service/provider-launch.ts).                                                                                                                                                                                                                                                                                                                               |
+| ChatGPT-plan subscription route | PKCE browser login, loopback callback on localhost:1455 plus manual callback paste, renewable tokens and a distinct Codex Responses endpoint. UNVERIFIED-OFFLINE.                                                                                                                                                                                          | [OAuth lifecycle](../packages/runtime/src/providers/provider-auth.ts), [account transport](../packages/runtime/src/service/provider-accounts.ts), [local fixtures](../tests/integration/provider-auth.test.mjs).                                                                                                                                                                                                                                                                                                                                 |
+| Anthropic subscription route    | PKCE browser login with code#state paste, renewable tokens and OAuth Messages headers. UNVERIFIED-OFFLINE; vendor identity requirements remain subject to live verification.                                                                                                                                                                               | [OAuth lifecycle](../packages/runtime/src/providers/provider-auth.ts), [account transport](../packages/runtime/src/service/provider-accounts.ts), [local fixtures](../tests/integration/provider-auth.test.mjs).                                                                                                                                                                                                                                                                                                                                 |
 
 For non-local CLI routes, the headless entrypoint accepts an explicit
 `--provider-key-env` name plus selected model and binding references; trusted
 runtime bootstrap in [`application.ts`](../packages/runtime/src/service/application.ts)
-can also supply provider bindings. These configuration
-mechanisms are not interactive login. Accepting protocol-shaped direct-API
-credentials does not establish subscription support, vendor entitlement or
-eligibility, live conformance, or Alpha verification. This page makes no
-current vendor eligibility or contract claim and does not substitute paid API
-access for a requested subscription route.
+can also supply provider bindings. Interactive **Provider login** in the model
+browser adds a separate private account binding. API-key and subscription billing
+remain separate; there is no automatic provider/account/API-billing fallback.
+Accepting protocol-shaped credentials does not establish vendor entitlement,
+eligibility, live conformance or Alpha verification.
 
 Current Alpha runtime/provider qualification is pending and unverified. This
 guide does not report a test pass or live verification; absence of current
 proof here does not imply that no historical test has ever run.
+
+## Interactive credentials
+
+In onboarding choose **Choose model → Provider login**; in either Full or Minimal
+open the model browser from Settings. Choose **Claude subscription**, **ChatGPT**,
+**API key**, or **Other providers**. Enter the exact entitled model ID. API-key
+entry supports every non-local provider in the existing registry; **Other
+providers** lists their IDs. Existing provider options use the same namespaced
+JSON as the private CLI (Azure resourceHost, Bedrock region, OpenRouter routing,
+and model-specific required settings still need explicit values).
+
+The authorization URL is displayed and selectable for terminal copy. Open it
+yourself; no browser command runs. Paste the complete `code#state` or callback
+URL; ChatGPT also accepts its localhost callback followed by **Finish login**.
+If port 1455 is busy, use manual paste instead. Login expires after five minutes.
+After login, return to destinations, Refresh, explicitly select the new binding,
+then Save the profile. Signing in never silently changes an existing destination.
+Account status labels **subscription** versus **API billing**. **Logout** removes
+the stored credential and prevents further sends, including frozen bindings;
+it does not undo an already sent provider request or revoke the vendor account.
+
+Credentials live only in `<runtime-home>/auth/auth.json`: owner-owned JSON mode
+`0600`, inside owner-only `0700` directories, published with atomic rename.
+This is **file-permission protection only**, not encryption or a keychain;
+the same OS user, administrators and backups may read it. Protect the runtime
+home and backups accordingly. Wrong ownership, symlinks and public permissions
+are refused, never silently repaired. Atomic publication is not a power-loss
+durability promise. Profiles contain random credential IDs, not keys/tokens.
+Profile export excludes authentication references. Journals and ordinary logs
+do not receive token sets, login codes or API keys. CLI environment-key bindings
+remain memory-only and are not copied into this file.
+
+Access tokens refresh within 60 seconds of expiry and once on a 401, single-flight
+per credential. Rotation is persisted before use; logout fences late refresh.
+Copilot device login and Gemini CLI OAuth are follow-ups: their additional
+client-registration, policy and inference contracts have not been established
+offline. Their absence does not substitute another provider or billing route.
+
+## UNVERIFIED-OFFLINE endpoints and live checklist
+
+All following vendor registration/protocol values are from offline knowledge,
+not fetched or vendor-verified. No live login, billable request or subscription
+purchase is required from builders.
+
+| Strategy      | Authorization                             | Token                                          | Inference                                         |
+| ------------- | ----------------------------------------- | ---------------------------------------------- | ------------------------------------------------- |
+| Anthropic     | `https://claude.ai/oauth/authorize`       | `https://console.anthropic.com/v1/oauth/token` | `https://api.anthropic.com/v1/messages`           |
+| ChatGPT/Codex | `https://auth.openai.com/oauth/authorize` | `https://auth.openai.com/oauth/token`          | `https://chatgpt.com/backend-api/codex/responses` |
+
+Jarod's optional live checks, using only separately authorized existing accounts:
+
+1. Verify current vendor permission for third-party subscription use, public-client
+   registrations/client IDs, scopes, exact redirects, endpoints and required
+   beta/identity headers. Working fixture flows do not establish permission.
+2. Complete each browser flow and manual-paste path; verify account identity,
+   plan eligibility, exact model entitlement and subscription billing label.
+3. With explicit billable-call approval, send one tiny text request and one
+   harmless tool round trip; confirm streaming, Stop and no API-billing fallback.
+4. Observe natural token refresh and reopen persistence; log out and confirm the
+   next send refuses. Do not manufacture live expiry or exhaust quota.
+5. Check file ownership/modes and backup protection on each supported host.
+   Account permissions protect neither against the same OS user nor root.
+6. Record unavailable accounts or unsupported vendor contracts as NOT RUN or
+   BLOCKED, never require buying plans or relabel offline fixtures as live proof.
