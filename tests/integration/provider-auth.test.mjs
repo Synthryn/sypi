@@ -16,6 +16,11 @@ import { test } from "node:test";
 import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
 import { ProviderAuth } from "../../packages/runtime/src/providers/provider-auth.ts";
 import { ProviderAccounts } from "../../packages/runtime/src/service/provider-accounts.ts";
+import {
+  anthropicSubscription,
+  anthropicSubscriptionBody,
+} from "../../packages/runtime/src/providers/anthropic-subscription.ts";
+import { openaiSubscription } from "../../packages/runtime/src/providers/openai-subscription.ts";
 
 const SENTINEL = "sentinel-private-token-9b9a2f7e";
 function storage() {
@@ -222,13 +227,25 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
         sends++;
         if (provider === "anthropic") {
           assert.equal(request.headers["x-api-key"], undefined);
-          assert.ok(request.headers["anthropic-beta"].includes("oauth-2025-04-20"));
-          assert.equal(request.headers["x-app"], "cli");
+          for (const [key, value] of Object.entries(anthropicSubscription.headers))
+            assert.equal(request.headers[key], value);
+          assert.deepEqual(JSON.parse(request.body).system, [
+            { type: "text", text: anthropicSubscription.preamble },
+            { type: "text", text: "Keep the user's instructions." },
+          ]);
         }
         if (provider === "openai-codex") {
           assert.equal(request.path, "/backend-api/codex/responses");
           assert.equal(request.headers["chatgpt-account-id"], "account-test");
           assert.equal(JSON.parse(request.body).store, false);
+          assert.equal(request.headers["x-app"], undefined);
+          assert.equal(request.headers["anthropic-beta"], undefined);
+          assert.notEqual(
+            request.headers["user-agent"],
+            anthropicSubscription.headers["user-agent"],
+          );
+          assert.equal(JSON.parse(request.body).instructions, "Keep the user's instructions.");
+          assert.equal(JSON.parse(request.body).system, undefined);
         }
         const header =
           request.headers[provider === "generate-content" ? "x-goog-api-key" : "authorization"];
@@ -272,7 +289,15 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
         provider === "anthropic"
           ? "https://api.anthropic.com/v1/messages"
           : "https://api.openai.com/v1/responses",
-        { method: "POST", headers, body: "{}" },
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(
+            provider === "anthropic"
+              ? { system: [{ type: "text", text: "Keep the user's instructions." }] }
+              : { instructions: "Keep the user's instructions." },
+          ),
+        },
       );
       assert.equal(await result.text(), "fixture response");
       assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
@@ -390,5 +415,72 @@ test("Codex callback validates state and owner cancellation fences token publica
     auth.close();
     await server.close();
     rmSync(files.root, { recursive: true, force: true });
+  }
+});
+
+test("subscription system adaptation preserves string instructions and rejects malformed blocks", () => {
+  assert.deepEqual(JSON.parse(anthropicSubscriptionBody('{"system":"user instruction"}')).system, [
+    { type: "text", text: anthropicSubscription.preamble },
+    { type: "text", text: "user instruction" },
+  ]);
+  assert.deepEqual(JSON.parse(anthropicSubscriptionBody("{}")).system, [
+    { type: "text", text: anthropicSubscription.preamble },
+  ]);
+  assert.throws(() => anthropicSubscriptionBody('{"system":{}}'), /Invalid subscription/);
+  assert.throws(() => anthropicSubscriptionBody(undefined), /requires a JSON body/);
+});
+
+const vendorLiterals = (value) =>
+  Object.values(value).flatMap((entry) =>
+    typeof entry === "string" ? [entry] : vendorLiterals(entry),
+  );
+
+test("provider definitions retain updateable protocol shape and own vendor literals", () => {
+  for (const definition of [anthropicSubscription, openaiSubscription]) {
+    assert.deepEqual(Object.keys(definition.oauth).toSorted(), [
+      "authorize",
+      "clientId",
+      "redirect",
+      "scopes",
+      "token",
+    ]);
+    for (const value of Object.values(definition.oauth)) assert.equal(typeof value, "string");
+    for (const key of ["authorize", "token", "redirect"])
+      assert.ok(new URL(definition.oauth[key]).host);
+    assert.equal(new URL(definition.inference).protocol, "https:");
+    assert.ok(Object.keys(definition.headers).length > 0);
+    for (const value of Object.values(definition.headers)) assert.equal(typeof value, "string");
+    for (const value of Object.values(definition.authorizeParams))
+      assert.equal(typeof value, "string");
+  }
+  assert.deepEqual(Object.keys(anthropicSubscription).toSorted(), [
+    "authorizeParams",
+    "headers",
+    "inference",
+    "oauth",
+    "preamble",
+  ]);
+  assert.deepEqual(Object.keys(openaiSubscription).toSorted(), [
+    "accountClaim",
+    "accountHeader",
+    "accountNamespace",
+    "adapterEndpoint",
+    "authorizeParams",
+    "headers",
+    "inference",
+    "oauth",
+  ]);
+  const sources = [
+    "../../packages/runtime/src/providers/provider-auth.ts",
+    "../../packages/runtime/src/providers/credentials.ts",
+    "../../packages/runtime/src/service/provider-accounts.ts",
+  ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
+  for (const definition of [anthropicSubscription, openaiSubscription]) {
+    for (const value of vendorLiterals(definition).filter((entry) => entry.length > 4)) {
+      for (const source of sources) assert.ok(!source.includes(JSON.stringify(value)), value);
+    }
+  }
+  for (const source of sources) {
+    assert.doesNotMatch(source, /https?:\/\/|oauth-\d{4}/);
   }
 });

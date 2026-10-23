@@ -1,3 +1,8 @@
+import {
+  anthropicSubscription,
+  anthropicSubscriptionBody,
+} from "../providers/anthropic-subscription.ts";
+import { openaiSubscription } from "../providers/openai-subscription.ts";
 import { createHash } from "node:crypto";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
@@ -138,18 +143,25 @@ export class ProviderAccounts {
           headers.delete("x-api-key");
           headers.set("Authorization", `Bearer ${secret}`);
           if (binding.provider === "anthropic") {
-            headers.set("anthropic-beta", "oauth-2025-04-20,interleaved-thinking-2025-05-14");
-            headers.set("x-app", "cli");
-          } else {
             const requested = new URL(input instanceof Request ? input.url : input);
-            if (requested.href !== "https://api.openai.com/v1/responses")
+            if (requested.href !== anthropicSubscription.inference)
               throw new Error(
                 "Subscription model listing is unavailable; select an entitled model explicitly",
               );
-            destination = "https://chatgpt.com/backend-api/codex/responses";
-            headers.set("ChatGPT-Account-Id", credential.binding.accountId);
-            headers.set("OpenAI-Beta", "responses=experimental");
-            headers.set("originator", "sypi");
+            destination = anthropicSubscription.inference;
+            for (const [key, value] of Object.entries(anthropicSubscription.headers))
+              headers.set(key, value);
+            body = anthropicSubscriptionBody(body);
+          } else {
+            const requested = new URL(input instanceof Request ? input.url : input);
+            if (requested.href !== openaiSubscription.adapterEndpoint)
+              throw new Error(
+                "Subscription model listing is unavailable; select an entitled model explicitly",
+              );
+            destination = openaiSubscription.inference;
+            headers.set(openaiSubscription.accountHeader, credential.binding.accountId);
+            for (const [key, value] of Object.entries(openaiSubscription.headers))
+              headers.set(key, value);
             if (typeof body === "string") {
               const parsed = JSON.parse(body) as Record<string, unknown>;
               parsed["store"] = false;

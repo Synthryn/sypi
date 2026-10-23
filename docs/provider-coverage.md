@@ -93,11 +93,32 @@ Jarod's optional live checks, using only separately authorized existing accounts
 6. Record unavailable accounts or unsupported vendor contracts as NOT RUN or
    BLOCKED, never require buying plans or relabel offline fixtures as live proof.
 
-Anthropic first-party identity-header compatibility is not enabled pending an
-explicit owner exception to the repository identity constraint. The current
-bearer/beta/x-app transport is offline-tested, not a claim that live subscription
-inference meets the vendor's complete identity contract.
+The Anthropic subscription transport adds the required protocol user-agent,
+OAuth beta and application headers and prepends the protocol system block while
+preserving user system instructions. The owner-approved L04 exception is confined
+to its definition/transport module; this identity is never SyPi UI branding.
+Offline fixtures do not establish current vendor permission or live conformance.
 Logout also cancels pending logins for that provider, because a pending ChatGPT
 account claim is not known before token exchange. Secret-free binding identities
 are retained after logout so saved profiles remain readable but unavailable;
 logging in again does not revive a revoked credential ID.
+
+## Updating provider login values
+
+Vendor changes are one-file edits: update
+[`anthropic-subscription.ts`](../packages/runtime/src/providers/anthropic-subscription.ts)
+or [`openai-subscription.ts`](../packages/runtime/src/providers/openai-subscription.ts).
+Each definition owns authorization/token (including refresh) endpoints, client
+registration, redirect/callback port, scopes, authorization parameters, inference
+URLs and subscription headers. The Anthropic module also owns the protocol
+user-agent version and system preamble under the owner-approved L04 exception;
+do not copy those identity literals into other source files or user-visible UI.
+The OpenAI definition additionally owns the adapter endpoint and account claim
+namespace/header. Keep endpoint and registration changes together; no strategy
+logic edit should be needed for a vendor value change.
+
+Run the provider-auth integration fixtures after editing. Their definition-shape
+and source-literal guard checks protect centralized maintenance; local HTTP
+fixtures check actual headers, system preservation, PKCE, refresh and separation
+between subscriptions. Optional live verification remains separate, following
+the checklist above; never put real credentials in fixtures.

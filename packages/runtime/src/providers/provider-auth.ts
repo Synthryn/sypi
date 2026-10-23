@@ -1,3 +1,5 @@
+import { anthropicSubscription } from "./anthropic-subscription.ts";
+import { openaiSubscription } from "./openai-subscription.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
@@ -15,22 +17,9 @@ interface Strategy {
   redirect: string;
   scopes: string;
 }
-// UNVERIFIED-OFFLINE: vendor registrations/endpoints require the documented live checks.
 const STRATEGIES: Record<OAuthProvider, Strategy> = {
-  anthropic: {
-    authorize: "https://claude.ai/oauth/authorize",
-    token: "https://console.anthropic.com/v1/oauth/token",
-    clientId: "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
-    redirect: "https://console.anthropic.com/oauth/code/callback",
-    scopes: "org:create_api_key user:profile user:inference",
-  },
-  "openai-codex": {
-    authorize: "https://auth.openai.com/oauth/authorize",
-    token: "https://auth.openai.com/oauth/token",
-    clientId: "app_EMoamEEZ73f0CkXaXp7hrann",
-    redirect: "http://localhost:1455/auth/callback",
-    scopes: "openid profile email offline_access",
-  },
+  anthropic: anthropicSubscription.oauth,
+  "openai-codex": openaiSubscription.oauth,
 };
 interface Login {
   owner: string;
@@ -153,11 +142,9 @@ export class ProviderAuth {
     );
     url.searchParams.set("code_challenge_method", "S256");
     url.searchParams.set("state", state);
-    if (provider === "anthropic") url.searchParams.set("code", "true");
-    else {
-      url.searchParams.set("id_token_add_organizations", "true");
-      url.searchParams.set("originator", "sypi");
-    }
+    const definition = provider === "anthropic" ? anthropicSubscription : openaiSubscription;
+    for (const [key, value] of Object.entries(definition.authorizeParams))
+      url.searchParams.set(key, value);
     return { loginId, url: url.href, callbackListening };
   }
   async finish(owner: string, loginId: string, pasted: string): Promise<CredentialRecord> {
@@ -312,8 +299,8 @@ function codexAccountId(idToken: string | undefined): string {
       string,
       unknown
     >;
-    const auth = claims["https://api.openai.com/auth"] as Record<string, unknown>;
-    const id = auth["chatgpt_account_id"];
+    const auth = claims[openaiSubscription.accountNamespace] as Record<string, unknown>;
+    const id = auth[openaiSubscription.accountClaim];
     // This claim routes a token-authenticated request; it never grants local authority.
     if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/u.test(id)) throw new Error("claim");
     return id;
