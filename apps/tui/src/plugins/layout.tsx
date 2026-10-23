@@ -9,6 +9,7 @@ import type {
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
 import type { PluginLayoutSlot } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import { renderReactLayout } from "../presentation/react-compat.ts";
+import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 
 function node(value: PublicClientNode): ReactNode {
   switch (value.kind) {
@@ -77,13 +78,24 @@ export function renderPluginLayout(
         continue;
       }
       contents.push(
-        <Stack key={layout.registrationId} direction="column" className="col min-w-0 overflow-clip">
-          <Text text="SyPi · Plugin content" />
-          <Text text={`${layout.package.origin}/${layout.package.id}`} />
+        <Panel
+          key={layout.registrationId}
+          label={`SyPi · Plugin content · ${layout.package.origin}/${layout.package.id}`}
+          className="col min-w-0 overflow-clip"
+          style={{
+            layout: { padding: 1 },
+            paint: { border: "cyan", borderWidth: 1 },
+          }}
+        >
+          <Text
+            text={`╔═ SyPi · Plugin content · ${layout.package.origin}/${layout.package.id} ═╗`}
+            style={HOST_CHROME_STYLE}
+          />
           <Stack
             direction={layout.descriptor.style.direction}
             gap={layout.descriptor.style.gap}
             className="grow min-w-0 overflow-clip"
+            style={{ paint: { foreground: "default", background: "default", emphasis: [] } }}
           >
             {components.map((component) => (
               <Panel
@@ -95,8 +107,8 @@ export function renderPluginLayout(
               </Panel>
             ))}
           </Stack>
-          <Text text="SyPi · End plugin content" />
-        </Stack>,
+          <Text text="╚═ End plugin content ═╝" style={HOST_CHROME_STYLE} />
+        </Panel>,
       );
     }
     regions.set(selection.slot, contents);

@@ -372,11 +372,20 @@ async function waitForSourceRenderedText(
 }
 
 async function createProfile(
+  workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
   name: string,
   actions: ReturnType<typeof trackActions>,
 ): Promise<void> {
   await click(renderer, "button", "Profiles");
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () =>
+      renderer.screen.queryByRole("textbox", { name: "New profile name" })?.node?.state.disabled ===
+        false && !/Updating whole profile draft/u.test(renderer.screen.captureText()),
+    "whole-profile editor opening before native input targeting",
+  );
   const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
   assert.ok(input.nodeId, "profile name input must have a native node identity");
   const focused = await renderer.user.clickTarget(input);
@@ -415,8 +424,12 @@ async function selectProfile(
   actions: ReturnType<typeof trackActions>,
   currentProfileId: () => string | null,
 ): Promise<void> {
-  await click(renderer, "button", "Saved profiles");
-  const option = renderer.screen.getByRole("option", { name: label });
+  await click(renderer, "button", "Saved profiles", () => actions.wait());
+  const option = await renderer.screen.waitFor(() => {
+    const candidate = renderer.screen.queryByRole("option", { name: label });
+    assert.ok(candidate, `Saved profile ${label} is not ready:\n${renderer.screen.captureText()}`);
+    return candidate;
+  });
   const details = (): string =>
     `screen:\n${renderer.screen.captureText()}\ncurrent profile: ${currentProfileId() ?? "<none>"}`;
   if (!option.nodeId) throw new Error(`profile option has no native node identity\n${details()}`);
@@ -514,7 +527,7 @@ test("private native slice saves profiles streams approved file work and reopens
           defaultProfileId = defaultProfile.id;
           defaultProfileLabel = defaultProfile.label;
 
-          await createProfile(renderer, "Launch profile", actions);
+          await createProfile(workspace, renderer, "Launch profile", actions);
           const launchProfile = workspace.session.snapshot?.profile;
           assert.ok(launchProfile);
           selectedProfileId = launchProfile.id;

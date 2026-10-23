@@ -23,7 +23,13 @@ await prepareMinimalPresentation();
 function fixture(
   mode: "full" | "minimal",
   trigger: "warning" | "estimated-overflow" | "known-overflow" = "warning",
-  options: { hidden?: boolean; cold?: boolean; lostResponse?: boolean; replacement?: boolean } = {},
+  options: {
+    hidden?: boolean;
+    cold?: boolean;
+    lostResponse?: boolean;
+    replacement?: boolean;
+    pendingDecision?: boolean;
+  } = {},
 ) {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
   const frame = new TextEncoder().encode(
@@ -32,7 +38,25 @@ function fixture(
       version: { major: 1, minor: 0 },
       identity,
       cursor: "0",
-      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+      state: {
+        submissions: [
+          {
+            clientId: "client",
+            submissionId: "submission",
+            disposition: "started",
+            execution: {
+              profileId: "work",
+              runId: "run",
+              generation: "generation",
+              configRevision: "revision",
+            },
+            terminal: null,
+          },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
       recent: [],
     }) + "\n",
   );
@@ -118,6 +142,12 @@ function fixture(
     bindings: { credential: new Set(), model: new Set() },
   });
   const choices: string[] = [];
+  const stops: unknown[][] = [];
+  // The project's ES2022 type library does not expose Promise.withResolvers.
+  let releaseDecision!: () => void;
+  const decision = new Promise<void>((resolve) => {
+    releaseDecision = resolve;
+  });
   const peer = createProfileEditorPeer(catalog, "context-ui");
   let loaded = !options.cold;
   const delayed: UIActionContext[] = [];
@@ -131,6 +161,23 @@ function fixture(
     },
     initialSnapshotFrame: frame,
     presentationMode: mode,
+    initialStopTarget: {
+      identity,
+      submissionId: "submission",
+      status: "active",
+      execution: {
+        profileId: "work",
+        runId: "run",
+        generation: "generation",
+        configRevision: "revision",
+      },
+    },
+    approvalPeer: {
+      decideApproval: async () => undefined,
+      stopSession: async (...args) => {
+        stops.push(args);
+      },
+    },
     ...(options.replacement
       ? {
           pluginClient: {
@@ -200,6 +247,7 @@ function fixture(
       getContextState: async () => state,
       decideContextConsent: async (_target, choice) => {
         choices.push(choice);
+        if (options.pendingDecision) await decision;
         state = { ...state, state: "declined", offer: null };
         if (options.lostResponse) throw new Error("response lost after admission");
       },
@@ -214,6 +262,7 @@ function fixture(
       if (key !== "context.once") return Reflect.get(target, key);
       return async (input?: UIActionContext) => {
         if (holdOnce && input) delayed.push(input);
+        else if (options.pendingDecision) void target["context.once"]?.(input);
         else await target["context.once"]?.(input);
       };
     },
@@ -279,6 +328,8 @@ function fixture(
     workspace,
     renderer,
     choices,
+    stops,
+    releaseDecision,
     idle,
     click,
     catalog,
@@ -293,6 +344,45 @@ function fixture(
 }
 
 for (const mode of ["full", "minimal"] as const) {
+  for (const replacement of [false, true]) {
+    void test(`Context ${mode} Stop remains reachable${replacement ? " over replacement" : ""}`, async () => {
+      for (const pendingDecision of [false, true]) {
+        const f = fixture(mode, "warning", { replacement, pendingDecision });
+        try {
+          await f.idle();
+          assert.ok(f.renderer.screen.getByRole("dialog", { name: "Context compaction" }));
+          if (pendingDecision) {
+            await f.click("Once");
+            assert.equal(
+              f.renderer.screen.getByRole("button", { name: "Once" }).node?.state.disabled,
+              true,
+            );
+            await f.click("Stop task");
+          } else {
+            assert.ok((await f.renderer.user.keyboard("Escape")).ok);
+            await f.idle();
+          }
+          assert.equal(f.stops.length, 1);
+          assert.deepEqual(f.stops[0], [
+            { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+            "submission",
+            {
+              profileId: "work",
+              runId: "run",
+              generation: "generation",
+              configRevision: "revision",
+            },
+          ]);
+          assert.deepEqual(f.choices, pendingDecision ? ["once"] : []);
+        } finally {
+          f.releaseDecision();
+          await f.idle();
+          f.renderer.dispose();
+          f.workspace.source.dispose();
+        }
+      }
+    });
+  }
   for (const choice of ["Once", "Decline", "Settings"] as const) {
     void test(`Context ${mode} ${choice} survives whole-terminal replacement`, async () => {
       const f = fixture(mode, "warning", { replacement: true });

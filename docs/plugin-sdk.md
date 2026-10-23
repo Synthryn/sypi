@@ -131,11 +131,13 @@ before a provider request or enqueue receipt is created; the client must review
 its profile selections rather than reconcile an uncertain submission. There is
 no account/model fallback.
 
-## Loop, provider and layout ABI (part 2)
+## Loop, provider, tools and layout execution
 
 Selected loop and provider contributions execute in the isolated plugin host.
+Selected tools remain subject to per-tool grants; nested effects require their
+own consent and never inherit authority from a loop or tool invocation.
 Selection never grants credentials or replaces host consent, transport or effect
-receipts. Layout presentation is owned by the client.
+receipts. Full and Minimal render selected portable layouts in the client.
 
 A loop descriptor uses `kind:"loop"`, a label/handler and the exact contracts
 `turn.loop.input.v1` / `turn.loop.output.v1`. `LoopInput` contains normalized
@@ -226,16 +228,21 @@ Use `top`, `bottom`, `left`, `right`, or `main-replacement` (one replacement).
 the default layout. Selection never enables a package or grants permission.
 Both presentations render the same reviewed portable component tree through
 public SyTUI React. Component controls without an action contract are inert.
-Every region has a host-authored “SyPi · Plugin content” marker and package
-identity; plugin text that resembles an approval remains marked plugin content.
+Every region is enclosed by a host-drawn border and title with package identity.
+The frame cells lie outside the clipped plugin tree. Inverse bold cyan chrome is
+reserved for host frames and controls; portable plugin nodes cannot request it.
+Copied marker text or a fake “SyPi · Host controls” block remains ordinary plugin
+content inside that frame, and plugin buttons cannot invoke host actions.
 `main-replacement` replaces the whole terminal workspace, including its title,
 sidebar and navigation, except a protected **SyPi · Host controls** strip.
 Its keyboard-reachable Search, Approvals, Stop and Restore controls belong to
 SyPi, never the plugin. Other slots compose around the session surface.
 An arriving approval suspends replacement and shows the host decision surface;
-host dialogs remain outside plugin content. The host's **SyPi · Restore
-default layout** control restores the workspace without changing
-the saved profile. Unavailable layouts/components restore the default with a
+host dialogs remain outside plugin content. Compaction consent includes a
+host-owned Stop button and Escape full-stop binding, including while a decision
+RPC is pending. Stop does not continue the queue.
+The host's **SyPi · Restore default layout** control restores the workspace without
+changing the saved profile. Unavailable layouts/components restore the default with a
 warning. The existing session shell owns the draft and active-run state throughout
 layout changes; restoration does not recreate it.
 

@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { renderPluginLayout } from "../plugins/layout.tsx";
+import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   compileKeymap,
   createAppSource,
@@ -1003,6 +1004,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
   const contextView = createContextView({
     peer: options.profilePeer,
+    stop: () => ({ disabled: currentTaskStopDisabled(), action: () => requestStop() }),
     identity: () =>
       !disposed &&
       transportAvailable &&
@@ -4134,7 +4136,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
         const renderedWorkspace = layoutSelected ? (
           <Stack direction="column" className="col w-full h-full">
-            <Stack id={layoutControls.keys} direction="row" bindings={[stopBinding]}>
+            <Stack
+              id={layoutControls.keys}
+              direction="row"
+              bindings={[stopBinding]}
+              style={HOST_CHROME_STYLE}
+            >
               <Text text="SyPi · Host controls" />
               <Button label="SyPi · Restore default layout" commandId="workspace.layout.restore" />
               <Button
@@ -4171,7 +4178,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         );
         // Return this same resolved tree so downstream discovery cannot evaluate factories twice.
         rendered = resolveViewportTree(
-          <Stack className="col w-full h-full" direction="column" gap={0}>
+          <Stack
+            className="col w-full h-full"
+            direction="column"
+            gap={0}
+            style={view === "approval" ? HOST_CHROME_STYLE : undefined}
+          >
             {renderedWorkspace}
             {pluginsPage?.source.render(pluginsPage.source.getSnapshot(), context) ?? null}
             {view === "session"

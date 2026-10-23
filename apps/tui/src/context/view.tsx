@@ -1,12 +1,13 @@
 /** @jsxImportSource sytui */
-import { createAppSource, type UIActionContext } from "sytui";
-import { Button, Dialog, RichText, ScrollArea, Stack, Text } from "sytui/ui";
+import { createAppSource, type UIActionContext, type UIElement } from "sytui";
+import { Button, Dialog, RichText, ScrollArea, Stack, Text, createActionBinding } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
   ContextReadback,
   CompactionChoice,
 } from "../../../../packages/runtime/src/context/compaction.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 
 export function contextUsage(state: ContextReadback): string {
   const c = state.capacity;
@@ -17,6 +18,7 @@ export function createContextView(options: {
   peer: Partial<Pick<RemoteProfilePeer, "getContextState" | "decideContextConsent">>;
   identity(): { key: string; profileId: string } | undefined;
   settings(): void | Promise<void>;
+  stop(): { disabled: boolean; action(): void };
 }) {
   let owner = "";
   let generation = 0;
@@ -72,6 +74,7 @@ export function createContextView(options: {
       const offer = state.offer;
       const columns = context?.viewport.columns ?? 80;
       const compact = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+      const stop = options.stop();
       const button = (choice: CompactionChoice, label: string) => (
         <Button
           id={node(choice)}
@@ -83,11 +86,32 @@ export function createContextView(options: {
       );
       // SYTUI-3131: retain native Dialog until framework Dialog preserves invokerId.
       return (
-        <Dialog label="Context compaction" title="Context compaction" columns={columns}>
+        <Dialog
+          id={node("dialog")}
+          label="Context compaction"
+          title="Context compaction"
+          columns={columns}
+          dismissible
+          closeOnEscape
+          closeOnOutsideClick={false}
+          closeCommandId="context.stop"
+          close={null}
+        >
           <Stack
             direction="column"
             gap={0}
+            id={node("stop-keys")}
+            bindings={[
+              createActionBinding({
+                commandId: "context.stop",
+                title: "Stop current task",
+                disabled: stop.disabled,
+                keyboardRoutes: [{ keys: ["Escape"] }],
+                pointerRoutes: [],
+              }),
+            ]}
             style={{
+              paint: HOST_CHROME_STYLE.paint,
               layout: {
                 height: { kind: "cells", value: Math.max(8, (context?.viewport.rows ?? 24) - 8) },
               },
@@ -132,6 +156,13 @@ export function createContextView(options: {
               {button("once", "Once")}
               {button("decline", "Decline")}
               {button("settings", "Settings")}
+              <Button
+                id={node("stop")}
+                commandId="context.stop"
+                label="Stop task"
+                disabled={stop.disabled}
+                style={compact}
+              />
             </Stack>
             {offer.capacity.trigger === "estimated-overflow"
               ? button("send-unchanged", "Send unchanged")
@@ -143,6 +174,28 @@ export function createContextView(options: {
     },
   });
   const actions: Record<string, (input?: UIActionContext) => Promise<void>> = {};
+  actions["context.stop"] = async (input) => {
+    reconcile();
+    if (
+      !input ||
+      input.commandId !== "context.stop" ||
+      !["keyboard", "pointer"].includes(input.inputRoute) ||
+      !state?.offer ||
+      state.state !== "awaiting-consent"
+    )
+      return;
+    const button = Button({ id: node("stop"), label: "Stop task" });
+    const contains = (element: UIElement): boolean =>
+      element.props["id"] === input.nodeId || element.children.some(contains);
+    if (
+      input.nodeId !== ids.get("stop-keys") &&
+      input.nodeId !== ids.get("dialog") &&
+      !contains(button)
+    )
+      return;
+    const stop = options.stop();
+    if (!stop.disabled) stop.action();
+  };
   for (const choice of ["once", "decline", "settings", "send-unchanged"] as const) {
     actions[`context.${choice}`] = async (input) => {
       reconcile();
