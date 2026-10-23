@@ -1,0 +1,408 @@
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { expect, it, vi } from "vitest";
+import { managedPluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
+import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { resolvePluginCustomization } from "../profiles/customization.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { RuntimeCommandExecutionOwner } from "../sessions/command-execution.ts";
+import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
+import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
+import { openJournal } from "../storage/journal.ts";
+import {
+  captureProviderRequestContext,
+  appendAdmittedUserMessage,
+} from "../context/request-context.ts";
+import { runPluginTurn } from "./plugin-turn.ts";
+
+const selector = (contributionId: string) => ({
+  origin: "fixture",
+  packageId: "route",
+  contributionId,
+});
+async function fixture(loop: boolean) {
+  const plugin = await managedPluginToolFixture();
+  const journal = await openJournal(join(plugin.root, "turn.sqlite"));
+  writeFileSync(join(plugin.root, "workspace", "missing.txt"), "read control");
+  const profiles = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "profile",
+        {
+          status: "available",
+          definition: {
+            id: "profile",
+            displayName: "Profile",
+            revision: "saved",
+            sections: {
+              instructions: { local: { text: "PROFILE_INSTRUCTION_SENTINEL" } },
+              pluginConfiguration: {
+                local: {
+                  hostSelections: {
+                    loop: loop
+                      ? { kind: "extension", selector: selector("loop") }
+                      : { kind: "core" },
+                    tools: [],
+                  },
+                },
+              },
+              ...(!loop
+                ? {
+                    authReferences: {
+                      local: {
+                        providerChoice: {
+                          kind: "extension",
+                          bindingId: "account",
+                          selector: selector("provider"),
+                        },
+                      },
+                    },
+                  }
+                : {}),
+            },
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: {
+        kind: "object",
+        fields: { providerChoice: { kind: "customization", selection: "provider" } },
+      },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const { scope } = plugin;
+  const identity = {
+    runtimeId: scope.runtimeId,
+    historyId: scope.historyId,
+    sessionId: scope.sessionId,
+  };
+  const execution = {
+    profileId: scope.profileId,
+    runId: scope.runId,
+    generation: scope.generation,
+    configRevision: scope.configRevision,
+  };
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: join(plugin.root, "workspace"),
+    profiles,
+    journal,
+    generations: plugin.generations,
+    policy: { grants: [{ id: "files", directory: ".", operations: ["read", "edit"] }] },
+    owner: {
+      requestEdit: async () => ({ approvalId: "edit" }),
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    },
+    captureCustomization: (snapshot) =>
+      resolvePluginCustomization(snapshot.profile, plugin.dispatcher.discover("profile")),
+  });
+  const submit = createClientSubmitHandler({
+    runtime,
+    trusted: { identity, execution, clientId: "client" },
+  });
+  const admit = async (sequenceId: string) => {
+    const result = await submit(
+      encodeRpcRequest("client.session.submit", sequenceId, {
+        sequenceId,
+        payload: { text: "Run requested tool" },
+        selectionRevision: issueClientSelectionToken({ identity, execution, clientId: "client" }),
+      }),
+    );
+    if (!result.admitted) throw new Error(new TextDecoder().decode(result.response));
+    return startAdmitted(journal, result.admitted);
+  };
+  return {
+    plugin,
+    journal,
+    admit,
+    async close() {
+      await journal.close();
+      await plugin.close();
+    },
+  };
+}
+function messageResponse(tool = false) {
+  const block = tool
+    ? {
+        type: "tool_use",
+        id: "command-call",
+        name: "command",
+        input: {
+          executable: process.execPath,
+          argv: ["-e", "process.stdout.write('command ran')"],
+          cwd: ".",
+          why: "Run permitted test command",
+        },
+      }
+    : { type: "text", text: "answer" };
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "reply",
+        type: "message",
+        role: "assistant",
+        model: "synthetic-model",
+        content: [],
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: tool ? { ...block, input: {} } : block,
+    },
+    ...(tool
+      ? [
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) },
+          },
+        ]
+      : []),
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+it.each([true, false])(
+  "host command context permits consent then execution (plugin loop=%s)",
+  async (loop) => {
+    const f = await fixture(loop);
+    const original = f.plugin.dispatcher.invokeCustomization.bind(f.plugin.dispatcher);
+    const invoke = vi
+      .spyOn(f.plugin.dispatcher, "invokeCustomization")
+      .mockImplementation(async (...args) => {
+        if (args[4] !== "loop") return original(...args);
+        const turn = args[6];
+        if (!turn) throw new Error("missing turn service");
+        const result = await turn.tool(
+          {
+            kind: "tool.call",
+            turnId: turn.snapshot.turnId,
+            callId: "loop-command",
+            tool: { kind: "core", id: "command" },
+            arguments: {
+              executable: process.execPath,
+              argv: ["-e", "process.stdout.write('command ran')"],
+              cwd: ".",
+              why: "Run permitted test command",
+            },
+          },
+          new AbortController().signal,
+        );
+        return {
+          status: "completed",
+          output: { status: "completed", finalText: JSON.stringify(result) },
+        };
+      });
+    try {
+      const admitted = await f.admit("command");
+      const owner = new RuntimeCommandExecutionOwner({
+        workspaceRoot: join(f.plugin.root, "workspace"),
+        originalsDirectory: join(f.plugin.root, "originals"),
+        policy: { grants: [{ id: "node", executable: process.execPath, directory: "." }] },
+      });
+      let approvals = 0;
+      const commandExecutor = owner.createTurnExecutor({
+        admitted,
+        journal: f.journal,
+        approval: owner.approvalOptions(undefined),
+        requestUserApproval: (prompt) => {
+          approvals++;
+          return { status: "approved", binding: prompt.bindings.decision };
+        },
+      });
+      let sends = 0;
+      const result = await runPluginTurn({
+        admitted,
+        journal: f.journal,
+        dispatcher: f.plugin.dispatcher,
+        tools: [],
+        commandExecutor,
+        provider: "messages",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        maxModelRequests: 3,
+        fetcher: async () => messageResponse(++sends === 1),
+      });
+      expect(result.status).toBe("completed");
+      expect(approvals).toBe(1);
+      const next = await f.admit("inspect-command");
+      await appendAdmittedUserMessage(f.journal, next);
+      const records = await f.journal.conversation.captureRequestCut({
+        ...next.admission.scope,
+        profileId: next.execution.profileId,
+        requestId: "inspect-command",
+        providerId: "messages",
+        accountBindingId: "account",
+      });
+      expect(JSON.stringify(records.records)).toContain("command ran");
+    } finally {
+      invoke.mockRestore();
+      await f.close();
+    }
+  },
+);
+
+it.each([
+  "responses",
+  "messages",
+  "chat-completions",
+  "generate-content",
+  "bedrock-converse",
+] as const)("plugin loop receives profile and Skill instructions for %s", async (provider) => {
+  const f = await fixture(true);
+  const snapshots: unknown[] = [];
+  const invoke = vi
+    .spyOn(f.plugin.dispatcher, "invokeCustomization")
+    .mockImplementation(async (...args) => {
+      snapshots.push(args[1]);
+      return { status: "completed", output: { status: "completed", finalText: "done" } };
+    });
+  try {
+    const admitted = await f.admit(provider);
+    const withSkills = {
+      ...admitted,
+      skillInstructions: {
+        ...admitted.skillInstructions,
+        skills: [
+          {
+            skillId: "skill",
+            instructions: "SKILL_INSTRUCTION_SENTINEL",
+            execution: admitted.execution,
+            source: {
+              rootDirectory: ".",
+              skillDirectory: "skill",
+              skillFile: "skill/SKILL.md",
+              grantId: "files",
+              grantDirectory: ".",
+              fileIdentity: { device: "1", inode: "1" },
+              directoryIdentity: { device: "1", inode: "2" },
+            },
+          },
+        ],
+      },
+    };
+    const result = await runPluginTurn({
+      admitted: withSkills,
+      journal: f.journal,
+      dispatcher: f.plugin.dispatcher,
+      tools: [],
+      provider,
+      selection: {
+        accountId: "account",
+        apiKey: "synthetic-key",
+        model: "synthetic-model",
+        region: "us-east-1",
+      },
+      maxOutputTokens: 32,
+      maxModelRequests: 1,
+    });
+    expect(result.status).toBe("completed");
+    expect(JSON.stringify(snapshots)).toContain("PROFILE_INSTRUCTION_SENTINEL");
+    expect(JSON.stringify(snapshots)).toContain("SKILL_INSTRUCTION_SENTINEL");
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});
+
+it("Generate Content tool persistence permits a subsequent request and admission", async () => {
+  const f = await fixture(true);
+  const invoke = vi
+    .spyOn(f.plugin.dispatcher, "invokeCustomization")
+    .mockImplementation(async (...args) => {
+      const turn = args[6];
+      if (!turn) throw new Error("missing turn service");
+      await turn.tool(
+        {
+          kind: "tool.call",
+          turnId: turn.snapshot.turnId,
+          callId: "read-call",
+          tool: { kind: "core", id: "read" },
+          arguments: { path: "missing.txt", range: null },
+        },
+        new AbortController().signal,
+      );
+      return { status: "completed", output: { status: "completed", finalText: "done" } };
+    });
+  try {
+    const admitted = await f.admit("generate");
+    expect(
+      await runPluginTurn({
+        admitted,
+        journal: f.journal,
+        dispatcher: f.plugin.dispatcher,
+        tools: [],
+        provider: "generate-content",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        maxModelRequests: 1,
+      }),
+    ).toEqual({ status: "completed", text: "done" });
+    const next = await f.admit("next");
+    await appendAdmittedUserMessage(f.journal, next);
+    const context = await captureProviderRequestContext({
+      journal: f.journal,
+      admitted: next,
+      requestId: "next-request",
+      provider: "generate-content",
+      accountBindingId: "account",
+      apiKey: "synthetic-key",
+      model: "synthetic-model",
+    });
+    expect(context.fields["contents"]).toEqual(
+      expect.arrayContaining([
+        {
+          role: "model",
+          parts: [
+            {
+              functionCall: {
+                id: "read-call",
+                name: "read",
+                args: { path: "missing.txt", range: null },
+              },
+            },
+          ],
+        },
+        expect.objectContaining({
+          role: "user",
+          parts: [
+            expect.objectContaining({
+              functionResponse: expect.objectContaining({ id: "read-call", name: "read" }),
+            }),
+          ],
+        }),
+      ]),
+    );
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});

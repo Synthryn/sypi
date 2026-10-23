@@ -18,7 +18,6 @@ import { bindCompactionHost, type ContextReadback } from "../context/compaction.
 import type { ClientTurnUsageCall } from "../usage/reported.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import type { PluginRemovalResult } from "../plugins/removal.ts";
 import { appendAdmittedUserMessage } from "../context/request-context.ts";
 
 const selector = (contributionId: string) => ({
@@ -481,58 +480,6 @@ it.each([
       invokes.mockRestore();
       adapterInvokes.mockRestore();
       await journal.close();
-      await fixture.close();
-    }
-  },
-);
-
-it.each(["drain", "cancel"] as const)(
-  "queued customization removal %s retains ownership until release",
-  async (mode) => {
-    const fixture = await managedPluginToolFixture();
-    const records = fixture.dispatcher.discover("profile");
-    const provider = records.find((record) => record.descriptor.kind === "provider");
-    if (!provider) throw new Error("provider missing");
-    const release = fixture.dispatcher.retainCustomizationRun(
-      "queued",
-      "profile",
-      records.map((record) => ({
-        registrationId: record.registrationId,
-        revision: record.revision,
-      })),
-    );
-    if (!fixture.management.remove) throw new Error("removal unavailable");
-    let removal: Promise<PluginRemovalResult> | undefined;
-    try {
-      removal = fixture.management.remove("fixture", "route", mode, true);
-      expect(fixture.dispatcher.discover("profile")).toEqual([]);
-      const result = await fixture.dispatcher.invokeCustomization(
-        { registrationId: provider.registrationId, expectedRevision: provider.revision },
-        {
-          requestId: "queued",
-          modelId: "synthetic-model",
-          messages: [{ kind: "user", text: "Continue" }],
-          tools: [],
-          options: { effort: null, maxOutputTokens: 32 },
-        },
-        {
-          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
-          profileId: "profile",
-          configRevision: "config",
-          clientId: "client",
-          submissionId: "queued",
-          admittedConfig: {},
-          permissionCeiling: [],
-        },
-        "queued",
-        "prepare",
-      );
-      expect(result.status).toBe(mode === "cancel" ? "cancelled" : "completed");
-      release();
-      expect((await removal).status).toBe("removed");
-    } finally {
-      release();
-      await removal;
       await fixture.close();
     }
   },

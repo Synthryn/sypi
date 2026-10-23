@@ -92,6 +92,12 @@ management owner reports the withdrawn package disabled and permits subsequent
 explicit uninstall. That retained listing is local to the running owner, not a new
 durable installed-package record. The raw route defaults omitted `uninstall` to true.
 
+Queued loop/provider admissions retain their selected registrations during drain,
+even after discovery is withdrawn. Cancel removes those queued admissions, including
+work paused by Stop, and aborts active provider-only transport before releasing its
+owners. An already-sent request with an unknown outcome still requires reconciliation;
+removal does not make it retry-safe.
+
 `removal-incomplete` names unresolved resources and remains visible for retry in the
 running management owner. Startup failure before acquiring a host releases its empty
 activation lease; retirement failures and unsettled effects still prevent successful

@@ -3067,9 +3067,7 @@ export async function startPrivateRuntimeApplication(
     captureCustomization: (snapshot) => {
       const resolved = resolvePluginCustomization(
         snapshot.profile,
-        options.pluginRoute?.dispatcher
-          .discover(snapshot.profile.profileId)
-          .filter((record) => record.descriptor.kind === "tool") ?? [],
+        options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
       );
       if (resolved.provider && !providerBindingFor(snapshot.profile, providers))
         throw new TypeError("selected provider binding is unavailable; request was not admitted");

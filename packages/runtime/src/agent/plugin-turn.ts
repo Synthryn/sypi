@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import {
   isToolSchema,
@@ -79,6 +78,17 @@ const conversationMessages = (cut: ConversationRequestCut): TurnMessage[] => {
  * Plugin-normalized request attribution is structure-only unless host provenance is established.
  * Stop preserves observed usage without settling an interrupted provider intent.
  */
+function sameToolTarget(left: ToolOffer["target"], right: ToolOffer["target"]): boolean {
+  if (left.kind === "core" && right.kind === "core") return left.id === right.id;
+  if (left.kind === "mcp" && right.kind === "mcp")
+    return left.selectionId === right.selectionId && left.toolId === right.toolId;
+  return (
+    left.kind === "extension" &&
+    right.kind === "extension" &&
+    left.reference.registrationId === right.reference.registrationId &&
+    left.reference.expectedRevision === right.reference.expectedRevision
+  );
+}
 export async function runPluginTurn(
   input: Transport & {
     admitted: Admitted;
@@ -245,6 +255,7 @@ export async function runPluginTurn(
             : systemInstruction &&
                 typeof systemInstruction === "object" &&
                 !Array.isArray(systemInstruction) &&
+                "parts" in systemInstruction &&
                 Array.isArray(systemInstruction["parts"])
               ? systemInstruction["parts"]
                   .flatMap((part) =>
@@ -323,7 +334,7 @@ export async function runPluginTurn(
           modelId: input.selection.model,
           messages: effect.messages,
           tools: offers.filter((offer) =>
-            effect.tools.some((target) => isDeepStrictEqual(target, offer.target)),
+            effect.tools.some((target) => sameToolTarget(target, offer.target)),
           ),
           options: effect.options,
         };
@@ -536,7 +547,7 @@ export async function runPluginTurn(
         effect: Extract<PluginTurnEffectSpec, { kind: "tool.call" }>,
         signal: AbortSignal,
       ): Promise<PluginTurnEffectValue> => {
-        const offer = offers.find((item) => isDeepStrictEqual(item.target, effect.tool));
+        const offer = offers.find((item) => sameToolTarget(item.target, effect.tool));
         if (!offer || !matchesToolSchema(offer.inputSchema, effect.arguments))
           throw new Error("stale or invalid tool target");
         const batch = prepareFileToolBatch(

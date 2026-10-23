@@ -278,7 +278,7 @@ export class PluginCommandDispatcher {
       });
     if (cancel) {
       for (const run of retained) run.controller.abort();
-      await Promise.all(retained.map((run) => run.cancelQueued?.()));
+      await Promise.all(retained.flatMap((run) => (run.cancelQueued ? [run.cancelQueued()] : [])));
     }
     if (cancel) for (const loop of loops) loop.cancel();
     await Promise.all([...loops.map((loop) => loop.done), ...retained.map((run) => run.done)]);
