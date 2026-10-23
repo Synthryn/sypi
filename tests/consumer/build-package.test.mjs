@@ -49,6 +49,7 @@ import errno, fcntl, json, os, pty, selectors, signal, struct, subprocess, sys, 
 process_group = os.getpgrp()
 session_id = os.getsid(0)
 master, slave = pty.openpty()
+original_terminal_modes = termios.tcgetattr(master)
 fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
 rows, columns, _, _ = struct.unpack(
     "HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
@@ -132,11 +133,13 @@ while not drained or child.poll() is None:
             else:
                 drained = True
 selector.close()
+terminal_restored = termios.tcgetattr(master) == original_terminal_modes
 os.close(master)
 status = child.wait()
 os.write(sys.stderr.fileno(), ("SYPI_PTY_REAPED " + json.dumps({
     "clientPid": child.pid, "status": status,
     "forced": termination_sent or kill_sent,
+    "terminalRestored": terminal_restored,
 }) + "\n").encode())
 sys.exit(0 if status in (0, 130, -signal.SIGINT) else (status if status >= 0 else 1))
 `;
@@ -235,7 +238,12 @@ test("PTY owner reaps a child that refuses graceful shutdown", { timeout: 24_000
     owner.stdin.end();
     const result = await within(exited, 9_000, "PTY owner did not reap resistant child");
     assert.ok(startup, "PTY startup ownership missing");
-    assert.deepEqual(reaped, { clientPid: startup.clientPid, status: -9, forced: true });
+    assert.deepEqual(reaped, {
+      clientPid: startup.clientPid,
+      status: -9,
+      forced: true,
+      terminalRestored: true,
+    });
     assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
   } finally {
     if (!closed) {
@@ -1138,7 +1146,7 @@ test("one private package launches either selected SyTUI presentation", async (t
       await setupConnection.close();
     }
 
-    async function launchInstalledPresentation(mode, submitKey) {
+    async function launchInstalledPresentation(mode, submitKey, fatalPath) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
       const moduleLog = join(scratch, `modules-${mode}-${submitKey ?? "enter"}.jsonl`);
@@ -1146,6 +1154,8 @@ test("one private package launches either selected SyTUI presentation", async (t
       writeFileSync(
         moduleHook,
         `import { register } from "node:module";
+${fatalPath === "uncaughtException" ? 'process.on("SIGUSR2", () => { throw new Error("SyPi fatal fixture"); });' : ""}
+${fatalPath === "unhandledRejection" ? 'process.on("SIGUSR2", () => { void Promise.reject(new Error("SyPi fatal fixture")); });' : ""}
 register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
   import { appendFileSync } from "node:fs";
   export async function load(url, context, nextLoad) {
@@ -1314,7 +1324,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           false,
           `${mode} startup must not allocate the profile editor`,
         );
-        if (mode === "full") {
+        if (mode === "full" && !fatalPath) {
           const editorReady = new Promise((resolveEditor, rejectEditor) => {
             const checkEditor = () => {
               const text = terminalText(output);
@@ -1344,13 +1354,30 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         }
 
         const shutdownStarted = performance.now();
-        uiProcess.stdin.end("\x03");
+        if (fatalPath) {
+          process.kill(terminalInfo.clientPid, fatalPath.startsWith("SIG") ? fatalPath : "SIGUSR2");
+        } else uiProcess.stdin.end("\x03");
         const result = await waitForExit(
           6_000,
-          `${mode} client did not exit after Ctrl-C: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
+          `${mode} client did not exit after ${fatalPath ?? "Ctrl-C"}: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
         );
-        t.diagnostic(`${mode} Ctrl-C exit: ${(performance.now() - shutdownStarted).toFixed(1)}ms`);
-        assert.deepEqual(result, { code: 0, signal: null }, diagnostic);
+        t.diagnostic(
+          `${mode} ${fatalPath ?? "Ctrl-C"} exit: ${(performance.now() - shutdownStarted).toFixed(1)}ms`,
+        );
+        assert.deepEqual(result, { code: fatalPath ? 1 : 0, signal: null }, diagnostic);
+        assert.equal(
+          clientReaped.terminalRestored,
+          true,
+          `${fatalPath ?? "quit"} restores PTY modes`,
+        );
+        assert.ok(output.includes("\x1b[?1049l"), "alternate screen restored");
+        assert.ok(output.includes("\x1b[?25h"), "cursor restored");
+        if (fatalPath?.startsWith("SIG")) {
+          assert.equal(clientReaped.status, -{ SIGQUIT: 3, SIGABRT: 6, SIGPIPE: 13 }[fatalPath]);
+        } else if (fatalPath) {
+          assert.equal(clientReaped.status, 1);
+          assert.match(output, /SyPi fatal fixture/u);
+        }
       } finally {
         if (!exit) {
           if (!uiProcess.stdin.destroyed && !uiProcess.stdin.writableEnded)
@@ -1410,7 +1437,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
                 "transcript/minimal-navigation.js",
               ]
             : ["composer/composer.js", "transcript/navigation.js"]),
-          ...(mode === "full" ? ["profiles/editor-react.js"] : []),
+          ...(mode === "full" && !fatalPath ? ["profiles/editor-react.js"] : []),
           "react",
           "react-reconciler",
         ].toSorted((left, right) => left.localeCompare(right)),
@@ -1421,6 +1448,15 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
     for (const mode of ["full", "minimal"]) {
       await launchInstalledPresentation(mode);
       await launchInstalledPresentation(mode, "control-enter");
+    }
+    for (const fatalPath of [
+      "uncaughtException",
+      "unhandledRejection",
+      "SIGQUIT",
+      "SIGABRT",
+      "SIGPIPE",
+    ]) {
+      await launchInstalledPresentation("minimal", undefined, fatalPath);
     }
 
     runtimeProcess.kill("SIGTERM");

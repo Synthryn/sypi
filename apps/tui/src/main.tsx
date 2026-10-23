@@ -998,6 +998,24 @@ export async function runPrivateNativeApplication(
         },
       });
       const terminalApp = app;
+      // createApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
+      let fatalSignal: NodeJS.Signals | undefined;
+      let fatalFailure: { cause: unknown } | undefined;
+      const closeAfterFailure = (cause: unknown) => {
+        fatalFailure ??= { cause };
+        void terminalApp.close();
+      };
+      const fatalSignals = ["SIGQUIT", "SIGABRT", "SIGPIPE"] as const;
+      const fatalListeners = fatalSignals.map((signal) => {
+        const listener = () => {
+          fatalSignal ??= signal;
+          void terminalApp.close();
+        };
+        process.on(signal, listener);
+        return { signal, listener };
+      });
+      process.on("uncaughtException", closeAfterFailure);
+      process.on("unhandledRejection", closeAfterFailure);
       process.on("SIGINT", requestQuit);
       process.on("SIGTERM", requestQuit);
       process.on("SIGHUP", requestQuit);
@@ -1007,6 +1025,15 @@ export async function runPrivateNativeApplication(
         process.removeListener("SIGINT", requestQuit);
         process.removeListener("SIGTERM", requestQuit);
         process.removeListener("SIGHUP", requestQuit);
+        for (const { signal, listener } of fatalListeners) process.removeListener(signal, listener);
+        process.removeListener("uncaughtException", closeAfterFailure);
+        process.removeListener("unhandledRejection", closeAfterFailure);
+        if (fatalFailure) {
+          const { cause } = fatalFailure;
+          process.nextTick(() => {
+            throw cause;
+          });
+        } else if (fatalSignal) process.kill(process.pid, fatalSignal);
       }
     }
   } catch (error) {

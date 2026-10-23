@@ -423,6 +423,11 @@ The CLI starts a separate headless runtime and reattaches when reopened with the
 same state directory. Keeping work running detaches only the UI; it does not
 restart or resume interrupted work. Explicit quit decisions update the runtime's
 existing last-user-detach policy rather than introducing a second stop policy.
+Launch flags do **not** reconfigure an already-running runtime: its workspace,
+provider, permissions, and detach policy remain those of its original invocation.
+UI presentation flags still apply to the new UI. To change runtime launch flags,
+stop its work, close all attached UIs, and wait for the idle runtime to exit before
+launching again with the new flags.
 After the last authenticated client disconnects, a headless runtime with no active
 dispatches or runnable queued work exits after 30 seconds. Reattaching resets this
 idle timeout. Paused queue entries remain durable but do not keep an explicitly
@@ -430,6 +435,8 @@ stopped runtime alive. Work retained by **Keep running** prevents idle shutdown
 until it finishes; an unused runtime is also reclaimed if its terminal disappears.
 SIGINT, SIGTERM and SIGHUP received while the UI is usable request the same dialog.
 An already-destroyed terminal or SIGKILL cannot display a confirmation.
+Uncaught exceptions, unhandled rejections, SIGQUIT, SIGABRT and SIGPIPE bypass
+confirmation and restore the terminal before the process's fatal action.
 
 `--allow-files <relative-dir>` grants workspace-relative reads and edits;
 `--allow-file-writes <relative-dir>` grants writes separately. Omit either flag
