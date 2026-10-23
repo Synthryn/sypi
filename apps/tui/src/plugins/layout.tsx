@@ -91,6 +91,7 @@ export function renderPluginLayout(
             text={`╔═ SyPi · Plugin content · ${layout.package.origin}/${layout.package.id} ═╗`}
             style={HOST_CHROME_STYLE}
           />
+          <Text text={`${layout.package.origin}/${layout.package.id}`} style={HOST_CHROME_STYLE} />
           <Stack
             direction={layout.descriptor.style.direction}
             gap={layout.descriptor.style.gap}

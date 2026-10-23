@@ -207,6 +207,8 @@ independent keyboard/mouse approval and Restore default layout path outside
 plugin control. Removing/failing a layout restores core without losing session
 or draft state or reviving old action handles. React remains lazily loaded;
 layout selection does not authorize imports into Full startup.
+Host-rendered package provenance has its own line so side regions do not clip
+the package identity behind the plugin-content heading.
 
 ### Selecting layouts in Full and Minimal
 
