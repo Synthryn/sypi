@@ -107,7 +107,7 @@ it("admitted model tools require per-tool consent, persist Always across restart
     "runtime",
     false,
     "messages",
-    "declared",
+    "inherit-profile",
   );
   fixture.dispatcher.bindToolConsent(grants, request);
   const journal = await openJournal(join(fixture.root, "admission.sqlite"));
