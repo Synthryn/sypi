@@ -276,7 +276,9 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
       );
       assert.equal(await result.text(), "fixture response");
       assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
+      const racingLogout = bound.fetcher("https://api.openai.com/v1/responses", { headers });
       accounts.auth.logout(record.id);
+      await assert.rejects(racingLogout);
       await assert.rejects(bound.fetcher("https://api.openai.com/v1/responses", { headers }));
       assert.equal(sends, ["anthropic", "openai-codex"].includes(provider) ? 2 : 1);
     } finally {

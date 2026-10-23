@@ -123,6 +123,8 @@ export class ProviderAccounts {
       const token =
         captured.secret.type === "api-key" ? captured.secret.apiKey : captured.secret.accessToken;
       const send = async (credential: CredentialRecord) => {
+        if (this.auth.store.get(id).revision !== credential.revision)
+          throw new Error("Credential changed before provider send; request refused");
         const secret =
           credential.secret.type === "api-key"
             ? credential.secret.apiKey
