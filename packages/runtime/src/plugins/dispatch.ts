@@ -235,10 +235,11 @@ export class PluginCommandDispatcher {
     profileId: string,
     references: readonly { registrationId: string; revision: string }[],
     cancelQueued?: () => Promise<void>,
+    parentRunId?: string,
   ): () => void {
-    const selected = this.discover(profileId).filter(
+    const selected = this.contributionsForRun(profileId, parentRunId ?? runId).filter(
       (record) =>
-        (record.descriptor.kind === "loop" || record.descriptor.kind === "provider") &&
+        ["loop", "provider", "tool"].includes(record.descriptor.kind) &&
         references.some(
           (reference) =>
             reference.registrationId === record.registrationId &&
@@ -374,6 +375,42 @@ export class PluginCommandDispatcher {
   bind(binding: BoundHost): void {
     if (this.hosts.has(binding.instance.instanceId)) throw new Error("plugin host already bound");
     this.hosts.set(binding.instance.instanceId, binding);
+  }
+  unbind(instanceId: string): void {
+    this.hosts.delete(instanceId);
+  }
+  contributionsForRun(profileId: string, runId: string) {
+    const retained = this.admittedCustomizations.get(runId);
+    return retained
+      ? retained
+          .filter(
+            ({ record, binding }) =>
+              binding.instance.profileId === profileId &&
+              this.generations.declares(binding.instance, record.descriptor) &&
+              binding.eligible(record),
+          )
+          .map(({ record }) => record)
+      : this.discover(profileId);
+  }
+  toolRecord(profileId: string, runId: string, reference: ContributionReference) {
+    const retained = this.admittedCustomizations
+      .get(runId)
+      ?.find(
+        ({ record, binding }) =>
+          binding.instance.profileId === profileId &&
+          record.registrationId === reference.registrationId &&
+          record.revision === reference.expectedRevision &&
+          this.generations.declares(binding.instance, record.descriptor) &&
+          binding.eligible(record),
+      );
+    return (
+      retained?.record ??
+      this.discover(profileId).find(
+        (record) =>
+          record.registrationId === reference.registrationId &&
+          record.revision === reference.expectedRevision,
+      )
+    );
   }
   invoke(
     reference: ContributionReference,
@@ -632,11 +669,7 @@ export class PluginCommandDispatcher {
     signal?: AbortSignal,
   ): Promise<PluginInvocationResult> {
     const owner = structuredClone(ownerInput);
-    const record = this.discover(owner.profileId).find(
-      (item) =>
-        item.registrationId === reference.registrationId &&
-        item.revision === reference.expectedRevision,
-    );
+    const record = this.toolRecord(owner.profileId, runId, reference);
     const consent = this.toolConsent;
     if (!record || record.descriptor.kind !== "tool" || !consent)
       throw new EffectRefusal("not-authorized");
@@ -678,11 +711,7 @@ export class PluginCommandDispatcher {
     const current = () => {
       if (
         controller.signal.aborted ||
-        (!dispatched &&
-          !this.discover(owner.profileId).some(
-            (item) =>
-              item.registrationId === record.registrationId && item.revision === record.revision,
-          ))
+        (!dispatched && !this.toolRecord(owner.profileId, runId, reference))
       )
         throw new EffectRefusal("not-authorized");
     };

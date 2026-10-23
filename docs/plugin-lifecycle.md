@@ -20,7 +20,7 @@ management methods are also available on the remote profile peer.
 | `reviewPlugin(artifactPath, sha256)`                       | `client.plugins.review`         | connection-bound review of a local `.tgz` and exact `sha256:` digest                                                          |
 | `updatePlugin(artifactPath, sha256)`                       | `client.plugins.review`         | replacement review; does **not** approve or activate                                                                          |
 | `approvePlugin(reviewId)`                                  | `client.plugins.approve`        | committed generation and installed packages                                                                                   |
-| `setPluginEnabled(origin, packageId, scope, enabled)`      | `client.plugins.enabled.set`    | effective state; scope is `project` or `global`, null clears the override                                                     |
+| `setPluginEnabled(origin, packageId, scope, enabled)`      | `client.plugins.enabled.set`    | effective state; scope is `profile`, `project` or `global`, null clears the override                                          |
 | `removePlugin(origin, packageId, mode, uninstall, purge?)` | `client.plugins.remove`         | `removed` or `removal-incomplete`, plus remaining resources; purge defaults false                                             |
 | `contributionSnapshot(attachmentId)`                       | `client.contributions.snapshot` | full snapshot and attachment-local view bindings                                                                              |
 | `listPluginCommands(attachmentId)`                         | `client.contributions.snapshot` | eligible command records, including registration IDs and revisions for invocation                                             |
@@ -43,6 +43,15 @@ An origin and digest identify reviewed bytes, not publisher trust or a sandbox.
 Approval belongs to the reviewing connection and current graph and is single-use.
 Updating requires reviewing and approving the **new digest**; new admissions select
 the next committed generation while admitted work retains its original leases.
+
+Enable belongs to the profile selected when the operation starts, even if the user
+switches profiles while it completes. Successful profile Save (including guarded
+editor Save), Copy, and inheritance changes reconcile executable discovery without
+restarting. Existing admitted model tools and their children retain their exact
+registrations across another profile's Enable. Replaced hosts stop accepting new
+observer events immediately and retire after retained work settles. Upgrade migration
+uses the same startup profile selection, including an unbound deleted-profile fallback;
+it does not enable an unrelated first-listed profile.
 
 Declared-mode installation consent creates exact capability grants for the approving
 session's original profile in the canonical runtime-home journal. Effects require

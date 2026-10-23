@@ -51,6 +51,25 @@ interface Subscription {
 /** Publish only committed transitions, after the owner releases its transition lock. No replay. */
 export class PluginEventPublisher {
   private readonly subscriptions = new Map<string, Subscription>();
+  private readonly withdrawn = new Set<string>();
+  withdrawConnection(instanceId: string): void {
+    this.withdrawn.add(instanceId);
+  }
+  private readonly settlementWaiters = new Map<string, Set<() => void>>();
+  async settleConnection(instanceId: string): Promise<void> {
+    if (
+      ![...this.subscriptions.values()].some(
+        (subscription) =>
+          subscription.connection.instance.instanceId === instanceId &&
+          (subscription.active || subscription.queue.length),
+      )
+    )
+      return;
+    const waiters = this.settlementWaiters.get(instanceId) ?? new Set<() => void>();
+    this.settlementWaiters.set(instanceId, waiters);
+    // ES2022 does not expose Promise.withResolvers.
+    await new Promise<void>((resolve) => waiters.add(resolve));
+  }
   private readonly activated = new Map<
     string,
     { instance: PluginHostInstance; config: PluginHostJson }
@@ -174,6 +193,7 @@ export class PluginEventPublisher {
     this.commit(value);
     for (const subscription of this.subscriptions.values()) {
       const { connection, record } = subscription;
+      if (this.withdrawn.has(connection.instance.instanceId)) continue;
       if (connection.prepared?.()) continue;
       if (!connection.eligible(record)) {
         this.close(subscription, "disabled");
@@ -292,12 +312,26 @@ export class PluginEventPublisher {
       connection.release(next.allocation);
       next.release?.();
       delete subscription.active;
+      const instanceId = connection.instance.instanceId;
+      if (
+        ![...this.subscriptions.values()].some(
+          (entry) =>
+            entry.connection.instance.instanceId === instanceId &&
+            (entry.active || entry.queue.length),
+        )
+      ) {
+        for (const resolve of this.settlementWaiters.get(instanceId) ?? []) resolve();
+        this.settlementWaiters.delete(instanceId);
+      }
     }
   }
   closeConnection(instanceId: string, reason: Closed): void {
+    this.withdrawn.delete(instanceId);
     for (const subscription of this.subscriptions.values())
       if (subscription.connection.instance.instanceId === instanceId)
         this.close(subscription, reason);
+    for (const resolve of this.settlementWaiters.get(instanceId) ?? []) resolve();
+    this.settlementWaiters.delete(instanceId);
   }
   private close(subscription: Subscription, reason: Closed, notify = true): void {
     if (subscription.closed) return;

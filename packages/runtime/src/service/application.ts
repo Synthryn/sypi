@@ -1866,6 +1866,13 @@ export async function startPrivateRuntimeApplication(
     publishSavedChange();
     generatedConversationProfiles.add(initial.profile.id);
   }
+  let selectedId =
+    rememberedEntry?.status === "available"
+      ? rememberedProfileId
+      : onboarding === "profile-deleted"
+        ? [...generatedConversationProfiles][0]
+        : profileCatalog.listProfiles()[0]?.id;
+  if (!selectedId) throw new Error("private runtime has no available profile");
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
   let contributorReceipts: ContributorReceiptStore | undefined;
@@ -2359,6 +2366,10 @@ export async function startPrivateRuntimeApplication(
       }),
     };
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
+  const persistedProfileChanged = async () => {
+    await managedPlugins?.refresh();
+    publishSavedChange();
+  };
   function sessionPluginEvent(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
@@ -2847,7 +2858,7 @@ export async function startPrivateRuntimeApplication(
     target: PluginConsentTarget,
     context: EffectBackendContext,
   ): Promise<boolean> {
-    if (context.signal.aborted) return false;
+    if (closing || context.signal.aborted) return false;
     return await new Promise<boolean>((resolveConsent) => {
       const settle = (approved: boolean) => {
         context.signal.removeEventListener("abort", abort);
@@ -2984,13 +2995,9 @@ export async function startPrivateRuntimeApplication(
     },
   });
   if (managedPlugins && options.pluginManagement) {
-    const upgradeProfileId =
-      rememberedEntry?.status === "available"
-        ? rememberedEntry.definition.id
-        : profileCatalog.listProfiles()[0]?.id;
-    if (!upgradeProfileId) throw new Error("upgrade profile unavailable");
-    options.pluginManagement.migrateProfiles(upgradeProfileId, (origin, packageId) =>
-      setProfilePackage(upgradeProfileId, origin, packageId, true),
+    const startupProfileId = selectedId;
+    options.pluginManagement.migrateProfiles(startupProfileId, (origin, packageId) =>
+      setProfilePackage(startupProfileId, origin, packageId, true),
     );
   }
   if (managedPlugins && options.pluginManagement)
@@ -3351,13 +3358,6 @@ export async function startPrivateRuntimeApplication(
     }, detachSettings.graceMs);
     detachTimer.unref();
   };
-  let selectedId =
-    rememberedEntry?.status === "available"
-      ? rememberedProfileId
-      : onboarding === "profile-deleted"
-        ? [...generatedConversationProfiles][0]
-        : profileCatalog.listProfiles()[0]?.id;
-  if (!selectedId) throw new Error("private runtime has no available profile");
   const selectedEntry = profileCatalog.loadProfile(selectedId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
@@ -3460,50 +3460,70 @@ export async function startPrivateRuntimeApplication(
         ),
       );
       const route = options.pluginRoute;
-      const childTools: SelectedModelTool[] = [
-        ...narrowed
-          .filter((tool): tool is SelectedMcpTool => !("plugin" in tool))
-          .map((tool) => ({ ...tool, execution: admitted.execution })),
-        ...(route
-          ? selectPluginTools({
-              dispatcher: route.dispatcher,
-              selectors: narrowed.flatMap((tool) => ("plugin" in tool ? [tool.plugin.key] : [])),
-              bindings: narrowed.flatMap((tool) =>
-                "plugin" in tool
-                  ? [
-                      {
-                        registrationId: tool.plugin.registrationId,
-                        revision: tool.plugin.registrationRevision,
-                      },
-                    ]
-                  : [],
-              ),
-              scope: {
-                ...admitted.admission.scope.identity,
-                ...admitted.execution,
-                operationId: admitted.admission.scope.submissionId,
-              },
-              owner: {
-                identity: admitted.admission.scope.identity,
-                profileId: admitted.execution.profileId,
-                configRevision: admitted.execution.configRevision,
-                submissionId: admitted.admission.scope.submissionId,
-                clientId: admitted.admission.scope.clientId,
-                admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-                permissionCeiling: route.permissions(admitted.admission.profile.profile),
-              },
-            })
-          : []),
-      ];
-      await executeQueued(
-        childSession,
-        admitted,
-        parent.connectionId,
-        fanout,
-        family.approval,
-        childTools,
-        signal,
+      const releaseChildTools = route?.dispatcher.retainCustomizationRun(
+        admitted.execution.runId,
+        admitted.execution.profileId,
+        narrowed.flatMap((tool) =>
+          "plugin" in tool
+            ? [
+                {
+                  registrationId: tool.plugin.registrationId,
+                  revision: tool.plugin.registrationRevision,
+                },
+              ]
+            : [],
+        ),
+        undefined,
+        parentRunId,
       );
+      try {
+        const childTools: SelectedModelTool[] = [
+          ...narrowed
+            .filter((tool): tool is SelectedMcpTool => !("plugin" in tool))
+            .map((tool) => ({ ...tool, execution: admitted.execution })),
+          ...(route
+            ? selectPluginTools({
+                dispatcher: route.dispatcher,
+                selectors: narrowed.flatMap((tool) => ("plugin" in tool ? [tool.plugin.key] : [])),
+                bindings: narrowed.flatMap((tool) =>
+                  "plugin" in tool
+                    ? [
+                        {
+                          registrationId: tool.plugin.registrationId,
+                          revision: tool.plugin.registrationRevision,
+                        },
+                      ]
+                    : [],
+                ),
+                scope: {
+                  ...admitted.admission.scope.identity,
+                  ...admitted.execution,
+                  operationId: admitted.admission.scope.submissionId,
+                },
+                owner: {
+                  identity: admitted.admission.scope.identity,
+                  profileId: admitted.execution.profileId,
+                  configRevision: admitted.execution.configRevision,
+                  submissionId: admitted.admission.scope.submissionId,
+                  clientId: admitted.admission.scope.clientId,
+                  admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+                  permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                },
+              })
+            : []),
+        ];
+        await executeQueued(
+          childSession,
+          admitted,
+          parent.connectionId,
+          fanout,
+          family.approval,
+          childTools,
+          signal,
+        );
+      } finally {
+        releaseChildTools?.();
+      }
       const view = views
         .loadSessionView(admitted.admission.scope.identity)
         .find((entry) => entry.submissionId === admitted.admission.scope.submissionId);
@@ -4389,7 +4409,7 @@ export async function startPrivateRuntimeApplication(
                       },
               });
             status = "saved";
-            publishSavedChange();
+            await persistedProfileChanged();
             skillSettingsGeneration++;
           } else if (call.method === "client.profile.discard") {
             profileCatalog.discardDraft(connectionId, profileId);
@@ -4592,6 +4612,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid plugin enablement");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
+          const profileId = session.profile.id;
           if (params["scope"] === "profile") {
             if (
               !options.pluginManagement
@@ -4603,12 +4624,7 @@ export async function startPrivateRuntimeApplication(
                 )
             )
               return rpcError(call, -32602, "package not installed");
-            setProfilePackage(
-              session.profile.id,
-              params["origin"],
-              params["packageId"],
-              params["enabled"],
-            );
+            setProfilePackage(profileId, params["origin"], params["packageId"], params["enabled"]);
             await managedPlugins?.refresh();
             portable?.changed();
             return response(call, installedForProfile());
@@ -4620,7 +4636,7 @@ export async function startPrivateRuntimeApplication(
             params["enabled"],
           );
           if (params["enabled"] === true) {
-            setProfilePackage(session.profile.id, params["origin"], params["packageId"], true);
+            setProfilePackage(profileId, params["origin"], params["packageId"], true);
             await managedPlugins?.refresh();
           }
           portable?.changed();
@@ -6262,8 +6278,7 @@ export async function startPrivateRuntimeApplication(
             params["profileId"],
           );
           if (result.status === "saved") {
-            await managedPlugins?.refresh();
-            publishSavedChange();
+            await persistedProfileChanged();
             skillSettingsGeneration++;
           }
           return response(call, {
@@ -6350,7 +6365,7 @@ export async function startPrivateRuntimeApplication(
             if (result.status !== "created")
               return rpcError(call, -32602, "profile import unavailable");
             committedImport = true;
-            publishSavedChange();
+            await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
             return response(call, {
               status: "created",
@@ -6430,7 +6445,7 @@ export async function startPrivateRuntimeApplication(
                 }),
           );
           if (result.status === "created") {
-            publishSavedChange();
+            await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
             if (params["starter"] !== undefined)
               starterProfiles.set(
@@ -6458,7 +6473,7 @@ export async function startPrivateRuntimeApplication(
             params["displayName"],
           );
           if (result.status === "copied") {
-            publishSavedChange();
+            await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
           }
           return response(call, {
@@ -6471,7 +6486,7 @@ export async function startPrivateRuntimeApplication(
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           profileCatalog.deleteProfile(params["profileId"]);
-          publishSavedChange();
+          await persistedProfileChanged();
           generatedConversationProfiles.delete(params["profileId"]);
           skillSettingsGeneration++;
           if (selectedId === params["profileId"]) {
@@ -6480,7 +6495,7 @@ export async function startPrivateRuntimeApplication(
             });
             if (result.status !== "created")
               return rpcError(call, -32005, "unbound fallback profile could not be created");
-            publishSavedChange();
+            await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
             selectedId = result.profile.id;
             onboarding = "profile-deleted";
@@ -7794,12 +7809,13 @@ export async function startPrivateRuntimeApplication(
         sessionPluginEvent(sessionId, "session.closed");
       pluginSessions.clear();
       service = undefined;
-      await managedPlugins?.close();
       for (const entry of queue.values()) {
         entry.lease?.release();
         entry.releaseCustomization?.();
       }
       releaseChildOwner?.();
+      for (const pending of pendingPluginApprovals.values()) pending.settle(false);
+      await managedPlugins?.close();
       await journal.close();
     },
   };

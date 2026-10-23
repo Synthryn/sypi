@@ -78,6 +78,7 @@ interface Entry {
     { owner: string; purpose: GenerationPurpose; stateIdentity: string | undefined; since: number }
   >;
   writerWaiters: Set<() => void>;
+  drainWaiters: Set<() => void>;
   incompatibleStores: Set<string>;
 }
 
@@ -194,6 +195,7 @@ export class PluginGenerationRegistry {
       references: new Map(),
       leases: new Map(),
       writerWaiters: new Set(),
+      drainWaiters: new Set(),
       incompatibleStores: new Set(),
     });
     this.selected = graph.revision;
@@ -285,6 +287,8 @@ export class PluginGenerationRegistry {
         entry.leases.delete(id);
         entry.references.set(purpose, (entry.references.get(purpose) ?? 1) - 1);
         if (purpose === "state-writer") for (const resolve of entry.writerWaiters) resolve();
+        if ([...entry.references.values()].every((count) => count === 0))
+          for (const resolve of entry.drainWaiters) resolve();
       },
     };
   }
@@ -304,6 +308,17 @@ export class PluginGenerationRegistry {
       })),
       drained: [...entry.references.values()].every((count) => count === 0),
     };
+  }
+  async whenDrained(generation: string): Promise<void> {
+    if (this.drainStatus(generation).drained) return;
+    const entry = this.entry(generation);
+    // ES2022 does not expose Promise.withResolvers.
+    let settled!: () => void;
+    await new Promise<void>((resolve) => {
+      settled = resolve;
+      entry.drainWaiters.add(resolve);
+    });
+    entry.drainWaiters.delete(settled);
   }
 
   retire(generation: string): { generation: string; status: "retired" } {

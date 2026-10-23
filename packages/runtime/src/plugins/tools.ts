@@ -42,7 +42,7 @@ export function selectPluginTools(input: {
   )
     throw new TypeError("duplicate selected plugin tool");
   const records = input.dispatcher
-    .discover(input.owner.profileId)
+    .contributionsForRun(input.owner.profileId, input.scope.runId)
     .filter(
       (record) =>
         record.key.generation === input.scope.generation &&
@@ -77,13 +77,10 @@ export function selectPluginTools(input: {
         } as unknown as ControlObject,
       });
       const current = () =>
-        input.dispatcher
-          .discover(input.owner.profileId)
-          .some(
-            (record) =>
-              record.registrationId === binding.registrationId &&
-              record.revision === binding.registrationRevision,
-          );
+        input.dispatcher.toolRecord(input.owner.profileId, input.scope.runId, {
+          registrationId: binding.registrationId,
+          expectedRevision: binding.registrationRevision,
+        }) !== undefined;
       return Object.freeze({
         plugin: binding,
         alias: binding.alias,

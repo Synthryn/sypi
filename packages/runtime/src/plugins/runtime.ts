@@ -252,6 +252,39 @@ export function createPluginRuntime(input: {
     }));
   const removal = new PluginRemovalController(store, generations);
   let ledger: PluginHostReservationModel | undefined;
+  const retirements = new Map<string, Promise<void>>();
+  const retireObsolete = (current: string) => {
+    for (const { instance } of hosts.values()) {
+      const generation = instance.generation;
+      if (generation === current || retirements.has(generation)) continue;
+      const targets = [...hosts.values()].filter(
+        (target) => target.instance.generation === generation,
+      );
+      for (const target of targets) events.withdrawConnection(target.instance.instanceId);
+      const retirement = (async () => {
+        await Promise.all(
+          targets.map((target) => dispatcher.settleLoops(target.instance.instanceId, false)),
+        );
+        await Promise.all(
+          targets.map((target) => events.settleConnection(target.instance.instanceId)),
+        );
+        for (const target of targets) {
+          const result = await target.host.shutdown("drained");
+          if (!["complete", "not_started"].includes(result.cleanup.status))
+            throw new Error(`obsolete host cleanup ${result.cleanup.status}`);
+          hosts.delete(target.instance.instanceId);
+          dispatcher.unbind(target.instance.instanceId);
+          removal.unbind(target.instance.instanceId);
+        }
+        await generations.whenDrained(generation);
+        generations.retire(generation);
+        retirements.delete(generation);
+      })();
+      retirements.set(generation, retirement);
+      // Keep failed retirement observable at close without an unhandled rejection.
+      void retirement.catch(() => {});
+    }
+  };
   const discard = async (graph: GraphRevision) => {
     const targets = [...hosts.values()].filter(
       ({ instance }) => instance.generation === graph.revision,
@@ -261,6 +294,8 @@ export function createPluginRuntime(input: {
       targets.map(async ({ host, instance }) => {
         await host.shutdown("failed");
         hosts.delete(instance.instanceId);
+        dispatcher.unbind(instance.instanceId);
+        removal.unbind(instance.instanceId);
       }),
     );
     generations.discard(graph.revision);
@@ -520,6 +555,7 @@ export function createPluginRuntime(input: {
         bindings: (graph) => generations.preparedBindings(graph.revision),
       },
       committed: (graph) => {
+        retireObsolete(graph.revision);
         registry.publish(graph.revision);
         activate();
       },
@@ -651,6 +687,11 @@ export function createPluginRuntime(input: {
         requested: packages.map(({ review }) => review.manifest.identity),
       });
       store.acknowledge(result.transactionId);
+      await Promise.all(
+        [...retirements.entries()]
+          .filter(([generation]) => generations.drainStatus(generation).drained)
+          .map(([, retirement]) => retirement),
+      );
     },
     permissions(profileId: string): readonly EffectCapability[] {
       const graph = generations.current().graph;
@@ -700,6 +741,7 @@ export function createPluginRuntime(input: {
     },
     async close() {
       await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
+      await Promise.all(retirements.values());
       if (authorityDatabase?.isOpen) authorityDatabase.close();
     },
   };

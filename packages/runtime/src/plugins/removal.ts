@@ -42,6 +42,9 @@ export class PluginRemovalController {
       instance: structuredClone(target.instance),
     });
   }
+  unbind(instanceId: string): void {
+    this.targets.delete(instanceId);
+  }
   /** Fences every retained instance of these bytes before returning the cleanup promise.
    * A fresh explicit approval is required to enable again; captured drafts cannot authorize it.
    */
