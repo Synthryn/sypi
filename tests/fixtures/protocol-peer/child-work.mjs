@@ -69,6 +69,15 @@ export async function exerciseChildren(frame, request, instanceId) {
     assert.equal(result.status, "completed");
     assert.equal(result.value.outcome, "completed");
   }
+  if (mode === "child-drain-consent") {
+    const written = await effect({
+      kind: "state.compare-exchange",
+      key: "after-drain",
+      expectedRevision: null,
+      value: "consented",
+    });
+    assert.equal(written.status, "completed");
+  }
   const receipt = await effect({
     kind: "child.handoff",
     parentRunId,

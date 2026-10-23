@@ -70,7 +70,12 @@ const fileApproval: PrivateRuntimeApproval = {
   replacement: "Retained proposed file change",
 };
 
-function fixture(withDecision: boolean | "file" = false, mode: PresentationMode = "full") {
+function fixture(
+  withDecision: boolean | "file" = false,
+  mode: PresentationMode = "full",
+  child = false,
+  withStopTarget = true,
+) {
   const frame = new TextEncoder().encode(
     `${JSON.stringify({
       kind: "snapshot",
@@ -102,6 +107,36 @@ function fixture(withDecision: boolean | "file" = false, mode: PresentationMode 
     selectionRevision: "selection-work",
     profile: { id: "work", label: "Work" },
     projection: replay.projection,
+    ...(child
+      ? {
+          queue: {
+            epoch: "epoch",
+            cursor: "1",
+            providerCapacity: 1 as const,
+            paused: false,
+            mode: "fifo" as const,
+            controller: null,
+            approvals: [],
+            waitingApprovals: [],
+            rows: [],
+            children: [
+              {
+                parent: { identity, execution, submissionId: target.submissionId },
+                child: {
+                  identity: { ...identity, sessionId: "child" },
+                  execution: { ...execution, runId: "child-run" },
+                  submissionId: "child-submission",
+                },
+                roleLabel: "Reviewer",
+                lifecycle: "running" as const,
+                outcome: null,
+                retirement: "active" as const,
+                handoff: null,
+              },
+            ],
+          },
+        }
+      : {}),
     transcript: [
       {
         id: "received-result",
@@ -145,7 +180,7 @@ function fixture(withDecision: boolean | "file" = false, mode: PresentationMode 
     presentationMode: mode,
     initialSnapshot: snapshot,
     initialSnapshotFrame: frame,
-    initialStopTarget: target,
+    ...(withStopTarget ? { initialStopTarget: target } : {}),
     profilePeer: {
       ...createProfileEditorPeer(catalog, "escape-stop-test"),
       async listReportedModels() {
@@ -734,3 +769,53 @@ void test(
     }
   },
 );
+
+for (const mode of ["full", "minimal"] as const) {
+  for (const operation of ["read", "edit", "create"] as const) {
+    void test(
+      `${mode} child ${operation} consent keeps parent Escape Stop`,
+      { timeout: 15_000 },
+      async () => {
+        const current = fixture(false, mode, true, operation !== "create");
+        const { workspace, renderer } = current;
+        const childExecution = { ...execution, runId: "child-run" };
+        try {
+          workspace.receiveNotification(
+            encodeRpcNotification("runtime.approval.pending", {
+              ...fileApproval,
+              execution: childExecution,
+              operation,
+              principal: { kind: "model", provider: "responses", model: "model-a" },
+            }),
+          );
+          await renderer.user.idle();
+          assert.deepEqual(workspace.getPendingApproval()?.execution, childExecution);
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+            operation === "create",
+          );
+          workspace.receiveNotification(
+            encodeRpcNotification("runtime.session.stop.state", {
+              snapshot: { activeStop: target },
+            }),
+          );
+          await renderer.user.idle();
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+            false,
+          );
+          assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+          await renderer.user.idle();
+          assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);
+          assert.deepEqual(current.decisions, []);
+          assert.deepEqual(workspace.getPendingApproval()?.execution, childExecution);
+          current.terminal(target.submissionId);
+          await renderer.user.idle();
+          assert.equal(workspace.getPendingApproval(), null);
+        } finally {
+          current.dispose();
+        }
+      },
+    );
+  }
+}

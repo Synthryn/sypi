@@ -63,6 +63,9 @@ Project enablement overrides global enablement, including false. Clearing an ove
 resumes inheritance. Enablement is a preference, not installation approval or an
 authority grant. Live state is reported separately as `active`, `disabled`, `failed`,
 or `removal-incomplete`; an unavailable live-host status is never reported active.
+Disable and removal RPCs retain their completion response, but do not hold the
+connection reader while admitted work drains. Consent and Stop requests on the
+same authenticated connection remain available until that work settles.
 
 ## Profile execution order
 

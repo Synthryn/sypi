@@ -844,7 +844,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let continuationNotice = activeStop ? continuationStatus(activeStop) : undefined;
   let stopRequest: StopRequest | undefined;
   let approvalTarget: StopTarget | undefined =
-    approval && activeStop && sameExecution(approval.execution, activeStop.execution)
+    approval && activeStop && approvalBelongsToStop(approval.execution, activeStop)
       ? activeStop
       : undefined;
   if (approval && !approvalTarget) activeStop = undefined;
@@ -3304,6 +3304,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (view === "approval") view = "session";
   }
 
+  function approvalBelongsToStop(
+    execution: PrivateRuntimeApproval["execution"],
+    target: StopTarget,
+  ): boolean {
+    return (
+      sameExecution(execution, target.execution) ||
+      !!runtimeSnapshot.queue?.children?.some(
+        (child) =>
+          sameExecution(child.child.execution, execution) &&
+          sameExecution(child.parent.execution, target.execution) &&
+          sameHistoryIdentity(child.parent.identity, target.identity) &&
+          child.parent.submissionId === target.submissionId,
+      )
+    );
+  }
+
   function setApproval(
     next: PrivateRuntimeApproval | null,
     status: string,
@@ -3327,7 +3343,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (!next) {
       approvalTarget = undefined;
       approvalOwnerResyncRequested = false;
-    } else if (!approval && activeStop && sameExecution(next.execution, activeStop.execution))
+    } else if (!approval && activeStop && approvalBelongsToStop(next.execution, activeStop))
       approvalTarget = activeStop;
     if (next && !approvalTarget) activeStop = undefined;
     approval = next;
@@ -4812,6 +4828,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
         if (stopRequest?.status === "stopped" && sameStopTarget(stopRequest.target, nextStop))
           return;
+        if (approval && !approvalTarget && approvalBelongsToStop(approval.execution, nextStop))
+          approvalTarget = nextStop;
         if (approval && (!approvalTarget || !sameStopTarget(approvalTarget, nextStop))) {
           stopProjectionNeedsResync = true;
           if (!approvalTarget) requestApprovalOwnerResync();

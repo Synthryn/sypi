@@ -65,7 +65,7 @@ function reply(block: ControlObject) {
   );
 }
 async function fixture(
-  mode: "parallel" | "limits" | "authority" | "depth" = "parallel",
+  mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" = "parallel",
   managed = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-children-")));
@@ -455,12 +455,8 @@ it("application parent Stop cascades to both children without replay", async () 
   }
 }, 20000);
 
-it("application child drain finishes admitted children then withdraws new root offers", async () => {
-  const f = await fixture("parallel", true);
-  const control = await connectPrivateLocalService({
-    socketPath: f.app.socketPath,
-    credentialPath: f.app.credentialPaths.user,
-  });
+it("application single connection answers child consent during plugin drain", async () => {
+  const f = await fixture("drain-consent", true);
   try {
     const { terminal } = await f.submit();
     await Promise.race([
@@ -470,7 +466,7 @@ it("application child drain finishes admitted children then withdraws new root o
       }),
     ]);
     let settled = false;
-    const drain = control
+    const drain = f.client
       .sendFrame(
         encodeRpcRequest("client.plugins.enabled.set", "disable", {
           origin: "fixture",
@@ -494,6 +490,7 @@ it("application child drain finishes admitted children then withdraws new root o
       });
     });
     expect(settled).toBe(false);
+    const beforeApprovals = f.approvals.length;
     f.release.resolve();
     await drain;
     const ended = await terminal;
@@ -508,6 +505,8 @@ it("application child drain finishes admitted children then withdraws new root o
       params: { status: "completed" },
     });
     expect(f.aborted).toBe(0);
+    expect(f.approvals.length).toBeGreaterThan(beforeApprovals);
+    expect(f.errors).toEqual([]);
     const before = f.childRequests;
     const next = await f.submit();
     expect(await next.terminal).toMatchObject({ params: { status: "completed" } });
@@ -516,7 +515,6 @@ it("application child drain finishes admitted children then withdraws new root o
       packages: [expect.objectContaining({ enabled: false })],
     });
   } finally {
-    await control.close();
     await f.close();
   }
 }, 20000);

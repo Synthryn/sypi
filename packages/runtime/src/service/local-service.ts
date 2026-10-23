@@ -430,8 +430,14 @@ export async function startPrivateLocalService(input: {
           });
         activeDispatches.set(dispatch, call.method);
         connectionDispatches.add(dispatch);
-        if (call.kind === "request" && call.method === "client.session.submit") {
+        if (
+          call.kind === "request" &&
+          (call.method === "client.session.submit" ||
+            call.method === "client.plugins.enabled.set" ||
+            call.method === "client.plugins.remove")
+        ) {
           void dispatch.catch(() => socket.destroy());
+          // Draining work can request consent on this same connection before it settles.
           return;
         }
         await dispatch;

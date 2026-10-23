@@ -44,6 +44,10 @@ Escape, Enter, Ctrl+Enter, Tab, Shift+Tab and F4 are reserved for stopping,
 submission, navigation and draft expansion; conflicting shortcuts (including aliases
 or key-sequence prefixes) are rejected with a configuration error.
 
+Child file consent retains the child execution as the decision target. Escape or
+**Stop** still targets its parent task and stops the associated child work in
+both Full and Minimal.
+
 Admission acknowledgment clears only the submitted, unchanged draft, so another message
 can be entered immediately. A disconnected or uncertain submission keeps the draft.
 The runtime has one global provider-turn slot, disclosed with the queue. Single-controller
