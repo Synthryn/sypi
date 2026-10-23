@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
-import {
-  enterNativeWorkspace,
-  waitForNativeWorkspace,
-} from "../../../../tests/helpers/native-workspace.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 
 // The maintained user inventory is also the route input, not a list of source spellings.
@@ -44,7 +43,7 @@ for (const mode of ["full", "minimal"] as const) {
               workspaceDirectory,
               presentation: mode,
               provider,
-              runUi: async (workspace) => {
+              runUi: async (workspace, runtime) => {
                 const renderer = testRender(workspace.source, {
                   viewport: { columns: 120, rows: 50 },
                   actions: workspace.actions,
@@ -52,6 +51,28 @@ for (const mode of ["full", "minimal"] as const) {
                 const idle = async () => {
                   assert.ok((await renderer.user.idle()).ok);
                 };
+                let sourceProfileId = "";
+                if (
+                  inventory
+                    .slice(start, start + 5)
+                    .some((action) => action.setup.includes("$source"))
+                ) {
+                  assert.ok(runtime);
+                  const connection = await connectPrivateLocalService({
+                    socketPath: runtime.socketPath,
+                    credentialPath: runtime.credentialPaths.user,
+                  });
+                  try {
+                    const created =
+                      await createRemoteProfilePeer(connection).createProfile("Source");
+                    assert.equal(created.status, "created");
+                    if (created.status !== "created")
+                      throw new Error("source fixture was not created");
+                    sourceProfileId = created.profile.id;
+                  } finally {
+                    await connection.close();
+                  }
+                }
                 const activate = async (role: "button" | "textbox" | "listitem", name: string) => {
                   await waitForNativeWorkspace(
                     workspace,
@@ -103,15 +124,38 @@ for (const mode of ["full", "minimal"] as const) {
                   await activate("listitem", command);
                 };
                 try {
-                  await enterNativeWorkspace(workspace, renderer);
+                  await idle();
+                  if (renderer.screen.captureText().includes("Welcome to SyPi")) {
+                    await activate("button", "Jump right in");
+                    await waitForNativeWorkspace(
+                      workspace,
+                      renderer,
+                      () => !renderer.screen.captureText().includes("Welcome to SyPi"),
+                      "onboarding representative completes",
+                    );
+                  }
                   for (const action of inventory.slice(start, start + 5)) {
                     try {
                       // Every row starts from Session so navigation cannot accidentally depend on the previous row.
                       await activate("button", "Session");
+                      assert.ok((await renderer.user.resize({ columns: 120, rows: 50 })).ok);
+                      await idle();
                       if (action.setup !== "Session") {
                         for (const step of action.setup.split(" > ")) {
                           if (step.startsWith("Search: ")) await search(step.slice(8));
-                          else await activate("button", step);
+                          else if (step === "Compact") {
+                            assert.ok((await renderer.user.resize({ columns: 120, rows: 40 })).ok);
+                            await idle();
+                          } else if (step.startsWith("Fill: ")) {
+                            const [name, value] = step.slice(6).split(" = ");
+                            assert.ok(name && value);
+                            await activate("textbox", name);
+                            assert.ok(
+                              (await renderer.user.fill(value.replace("$source", sourceProfileId)))
+                                .ok,
+                            );
+                            await idle();
+                          } else await activate("button", step);
                         }
                       }
                       await activate("button", action.control);
@@ -119,6 +163,12 @@ for (const mode of ["full", "minimal"] as const) {
                         workspace,
                         renderer,
                         () => {
+                          if (action.expected.startsWith("button: "))
+                            return (
+                              renderer.screen.queryByRole("button", {
+                                name: action.expected.slice(8),
+                              }) !== null
+                            );
                           if (action.expected.startsWith("dialog: "))
                             return (
                               renderer.screen.queryByRole("dialog", {
