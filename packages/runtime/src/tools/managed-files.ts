@@ -2288,12 +2288,18 @@ export async function createManagedFileTools(input: {
               }
               const removed = oldEnd - prefix;
               const added = newEnd - prefix;
+              // Detect multiline secrets before unchanged delimiters leave the hunk.
+              const safeOldLines = redactSensitiveText(
+                latest.bytes.toString("utf8"),
+                true,
+              ).value.split("\n");
+              const safeNewLines = redactSensitiveText(replacement.text, true).value.split("\n");
               const diff = [
                 `--- ${resource.relativePath}`,
                 `+++ ${resource.relativePath}`,
                 `@@ -${prefix + 1},${removed} +${prefix + 1},${added} @@`,
-                ...oldLines.slice(prefix, oldEnd).map((line) => `-${line}`),
-                ...newLines.slice(prefix, newEnd).map((line) => `+${line}`),
+                ...safeOldLines.slice(prefix, oldEnd).map((line) => `-${line}`),
+                ...safeNewLines.slice(prefix, newEnd).map((line) => `+${line}`),
               ].join("\n");
               try {
                 await options.originalStore.capture(intent.effect, {

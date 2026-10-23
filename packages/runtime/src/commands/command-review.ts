@@ -417,7 +417,10 @@ function escapeControls(value: string): string {
   return escaped;
 }
 
-export function redactSensitiveText(value: string): {
+export function redactSensitiveText(
+  value: string,
+  preserveLines = false,
+): {
   readonly value: string;
   readonly changed: boolean;
 } {
@@ -457,9 +460,17 @@ export function redactSensitiveText(value: string): {
       return `${prefix}${SECRET_VALUE}@`;
     },
   );
-  replace(
+  value = value.replace(
     /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu,
-    SECRET_VALUE,
+    (match) => {
+      changed = true;
+      return preserveLines
+        ? match
+            .split("\n")
+            .map(() => SECRET_VALUE)
+            .join("\n")
+        : SECRET_VALUE;
+    },
   );
   replace(
     /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/gu,

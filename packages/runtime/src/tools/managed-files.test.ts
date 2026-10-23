@@ -774,3 +774,71 @@ it("once and persistent file consent preserve revision and path boundaries after
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunks and counts", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-edit-diff-"));
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "client",
+    submissionId: "submission",
+  };
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  const originalStore = createOriginalStore({ directory: join(root, "originals"), scope, journal });
+  try {
+    await journal.admit({ scope, payload: { text: "rotate key and edit notes" } });
+    const tools = await createManagedFileTools({
+      root,
+      scope,
+      journal,
+      originalStore,
+      execution: {
+        profileId: "profile",
+        runId: "run",
+        generation: "generation",
+        configRevision: "revision",
+      },
+      policy: { grants: [{ id: "edit", directory: ".", operations: ["edit"] }] },
+      owner: {
+        requestEdit: async () => ({ approvalId: "approved" }),
+        isRevoked: async () => false,
+        isRevokedNow: () => false,
+      },
+    });
+    for (const [callId, before, after, expected] of [
+      [
+        "pem",
+        "heading\n-----BEGIN PRIVATE KEY-----\noldOpaqueBody\noldSecondLine\n-----END PRIVATE KEY-----\n",
+        "heading\n-----BEGIN PRIVATE KEY-----\nnewOpaqueBody\nnewSecondLine\n-----END PRIVATE KEY-----\n",
+        "@@ -3,2 +3,2 @@\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]",
+      ],
+      [
+        "ordinary",
+        "heading\nold prose\nold second line\nfooter\n",
+        "heading\nnew prose\nnew second line\nfooter\n",
+        "@@ -2,2 +2,2 @@\n-old prose\n-old second line\n+new prose\n+new second line",
+      ],
+    ]) {
+      if (!callId || !before || !after || !expected) throw new Error("missing test case");
+      writeFileSync(join(root, "notes.txt"), before);
+      expect(
+        await tools.edit({
+          callId,
+          path: "notes.txt",
+          expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+          replacement: after,
+        }),
+      ).toMatchObject({ status: "completed" });
+      expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe(after);
+      const effect = (await journal.readSubmission(scope))?.effects.find(
+        (item) => item.effectId === callId,
+      );
+      if (!effect) throw new Error("missing edit effect");
+      expect(await originalStore.read(effect)).toMatchObject({
+        result: { diff: `--- notes.txt\n+++ notes.txt\n${expected}`, added: 2, removed: 2 },
+      });
+    }
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
