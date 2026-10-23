@@ -121,7 +121,8 @@ it("managed plan command, stages and actions survive restart and keep-data reins
         selection: { accountId: "fixture", apiKey: "synthetic", model: "fixture" },
         maxOutputTokens: 512,
         fetcher: async (_url, init) => {
-          const body = JSON.parse(String(init?.body)) as {
+          if (typeof init?.body !== "string") throw new Error("Expected JSON provider request");
+          const body = JSON.parse(init.body) as {
             tools: { name: string; description: string }[];
             messages: { content: unknown }[];
           };
@@ -148,23 +149,21 @@ it("managed plan command, stages and actions survive restart and keep-data reins
           const args =
             round === 0
               ? { mode: "inspect" }
-              : round === 1
-                ? { path: "change.ts" }
-                : {
-                    mode: "submit",
-                    requestId,
-                    files: [{ path: "change.ts", text: fixtureText }],
-                    stages: reviewStages.map((stage) => ({
-                      stage,
-                      findings: [
-                        {
-                          severity: "error",
-                          location: "change.ts:1",
-                          text: `${stage}: untrusted input reaches eval`,
-                        },
-                      ],
-                    })),
-                  };
+              : {
+                  mode: "submit",
+                  requestId,
+                  files: [{ path: "change.ts", text: fixtureText }],
+                  stages: reviewStages.map((stage) => ({
+                    stage,
+                    findings: [
+                      {
+                        severity: "error",
+                        location: "change.ts:1",
+                        text: `${stage}: untrusted input reaches eval`,
+                      },
+                    ],
+                  })),
+                };
           const events = [
             {
               type: "message_start",
@@ -177,7 +176,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
                 usage: { input_tokens: 1, output_tokens: 0 },
               },
             },
-            ...(round < 3
+            ...(round < 2
               ? [
                   {
                     type: "content_block_start",
@@ -185,7 +184,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
                     content_block: {
                       type: "tool_use",
                       id: `call-${round}`,
-                      name: round === 1 ? "read" : selected.name,
+                      name: selected.name,
                       input: {},
                     },
                   },
@@ -197,9 +196,32 @@ it("managed plan command, stages and actions survive restart and keep-data reins
                   { type: "content_block_stop", index: 0 },
                 ]
               : []),
+            ...(round === 0
+              ? [
+                  {
+                    type: "content_block_start",
+                    index: 1,
+                    content_block: {
+                      type: "tool_use",
+                      id: "read-fixture",
+                      name: "read",
+                      input: {},
+                    },
+                  },
+                  {
+                    type: "content_block_delta",
+                    index: 1,
+                    delta: {
+                      type: "input_json_delta",
+                      partial_json: JSON.stringify({ path: "change.ts" }),
+                    },
+                  },
+                  { type: "content_block_stop", index: 1 },
+                ]
+              : []),
             {
               type: "message_delta",
-              delta: { stop_reason: round < 3 ? "tool_use" : "end_turn", stop_sequence: null },
+              delta: { stop_reason: round < 2 ? "tool_use" : "end_turn", stop_sequence: null },
               usage: { output_tokens: 1 },
             },
             { type: "message_stop" },
@@ -397,10 +419,17 @@ it("managed plan command, stages and actions survive restart and keep-data reins
         ),
       ).toMatchObject({ result: { status: "admitted" } });
       const finished = await terminal;
-      expect(finished, JSON.stringify({ finished, providerCalls, decisions })).toMatchObject({
+      const lastInvocation: unknown = await calls.mock.results.at(-1)?.value;
+      expect(
+        finished,
+        JSON.stringify(
+          { finished, providerCalls, decisions, lastInvocation },
+          (key, value: unknown) => (key === "snapshot" ? undefined : value),
+        ),
+      ).toMatchObject({
         params: { status: "completed" },
       });
-      expect(providerCalls).toBe(4);
+      expect(providerCalls).toBe(3);
       expect(providerMessages[2]).toContain("eval(input)");
       expect(decisions).toEqual(["tool.invoke", "tool.invoke"]);
     } finally {

@@ -80,7 +80,7 @@ type Plan = {
   done: boolean;
   review?: Review;
 };
-type State = { schemaVersion: 1; stages: string[]; plans: Plan[] };
+type State = { schemaVersion: 1; stages: string[]; plans: Plan[]; activeReviewId?: string };
 interface Context {
   state: State;
   revision: string | null;
@@ -331,6 +331,7 @@ export class PlanConsumer {
     };
     await this.save(occurrenceId, context, {
       ...context.state,
+      activeReviewId: review.id,
       plans: context.state.plans.map((item) => (item.id === plan.id ? { ...item, review } : item)),
     });
     context.status =
@@ -352,7 +353,9 @@ export class PlanConsumer {
     await this.command(occurrenceId, scope);
     const context = this.contexts.get(this.key(scope));
     if (!context) throw new Error("Missing plan context");
-    const plan = context.state.plans[context.selected];
+    const selectedRequest = input["requestId"] ?? context.state.activeReviewId;
+    const plan = context.state.plans.find((item) => item.review?.id === selectedRequest);
+    context.selected = plan ? context.state.plans.indexOf(plan) : -1;
     const review = plan?.review;
     if (!plan || !review) throw new Error("Request a review with /review first");
     if (input["mode"] === "inspect")
