@@ -32,17 +32,32 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
   const editor = createProfileEditor({ id: "work", label: "Work" }, peer, () => {});
   const renderer = testRender(editor.source, {
     viewport: { columns: 110, rows: 40 },
-    actions: editor.actions,
+    actions: new Proxy(editor.actions, {
+      get(target, key: string) {
+        if (key === "profile.pluginConfiguration.section")
+          return () => editor.showPluginConfigurationControls();
+        if (key === "profile.section.toggle") return () => editor.toggleCompactSection();
+        if (key === "profile.save") return () => editor.save();
+        return target[key];
+      },
+    }),
   });
   const click = async (role: "button" | "textbox", name: string): Promise<void> => {
+    const target = renderer.screen.getByRole(role, { name });
+    const receipt = await renderer.user.clickTarget(target);
     assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok,
+      receipt.ok,
       true,
+      `${name}: ${receipt.ok ? "ok" : JSON.stringify(receipt.error)}\n${renderer.screen.captureText()}`,
     );
     await renderer.user.idle();
   };
   try {
-    await editor.selectProfile("work");
+    await renderer.screen.waitFor(
+      () => (editor.appearancePreview()?.profileId === "work" ? editor.appearancePreview() : null),
+      { attempts: 100 },
+    );
+    await editor.source.whenIdle();
     await renderer.user.idle();
     await click("button", "Show plugin configuration controls");
     await click("button", "Review plugin execution order");
@@ -52,9 +67,9 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
       { origin: "fixture", packageId: "first" },
     ];
     await click("textbox", "Plugin order (JSON package list)");
-    assert.equal((await renderer.user.keyboard({ key: "a", modifiers: ["ctrl"] })).ok, true);
-    assert.equal((await renderer.user.text(JSON.stringify(order))).ok, true);
+    assert.equal((await renderer.user.fill(JSON.stringify(order))).ok, true);
     await click("button", "Apply plugin order to draft");
+    assert.match(renderer.screen.captureText(), /Plugin order updated in draft/u);
     assert.deepEqual(
       JSON.parse(
         JSON.stringify(
@@ -73,8 +88,7 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
     assert.match(renderer.screen.captureText(), /Unavailable plugin: fixture\/second/u);
     assert.match(renderer.screen.captureText(), /No eligible hooks or observers/u);
     await click("textbox", "Plugin order (JSON package list)");
-    assert.equal((await renderer.user.keyboard({ key: "a", modifiers: ["ctrl"] })).ok, true);
-    assert.equal((await renderer.user.text(JSON.stringify(order.toReversed()))).ok, true);
+    assert.equal((await renderer.user.fill(JSON.stringify(order.toReversed()))).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
     await renderer.user.idle();

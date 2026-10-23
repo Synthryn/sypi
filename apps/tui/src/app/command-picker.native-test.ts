@@ -156,6 +156,16 @@ void test("ambiguous slash commands pick exact fixture package identities by key
     await renderer.user.idle();
     assert.equal((await renderer.user.keyboard({ key: "Home" })).ok, true);
     await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("list", { name: "Global search results" }).node?.value,
+      "review · fixture/second",
+    );
+    assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
+    await renderer.user.idle();
+    assert.equal(
+      renderer.screen.getByRole("list", { name: "Global search results" }).node?.value,
+      "review · fixture/first",
+    );
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
     await renderer.user.idle();
     assert.equal(

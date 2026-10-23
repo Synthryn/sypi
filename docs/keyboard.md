@@ -83,8 +83,10 @@ In **Search**, type `@commands review` or `/review`. Submitting an exact
 registered `/review` from the message composer opens the same picker instead of
 sending that text to the coding model. Duplicate names show package owners and
 descriptions; click a registration, or Tab to the results and use Up/Down and
-Enter. SyPi invokes its exact registration and revision, never the first loaded
-package. Removed or disabled registrations cannot run from retained choices.
+Enter. Home/End select the first/last displayed result; search ranking, not
+package discovery order, determines that display order. SyPi invokes the exact
+registration and revision. Removed or disabled registrations cannot run from
+retained choices.
 
 In Profiles → **Plugin configuration**, choose **Review plugin execution order**.
 The editor shows resolved order and duplicate/unavailable-package conflicts.
