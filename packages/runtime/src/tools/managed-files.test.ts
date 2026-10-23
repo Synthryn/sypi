@@ -812,6 +812,18 @@ it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunk
         "@@ -3,2 +3,2 @@\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]",
       ],
       [
+        "assigned-pem",
+        "heading\nsecret=-----BEGIN PRIVATE KEY-----\noldOpaqueBody\noldSecondLine\n-----END PRIVATE KEY-----\n",
+        "heading\nsecret=-----BEGIN PRIVATE KEY-----\nnewOpaqueBody\nnewSecondLine\n-----END PRIVATE KEY-----\n",
+        "@@ -3,2 +3,2 @@\n-[redacted]\n-[redacted]\n+[redacted]\n+[redacted]",
+      ],
+      [
+        "below-multiline-credential",
+        'password="first private line\nsecond private line"\nheading\nold prose\nold second line\nfooter\n',
+        'password="first private line\nsecond private line"\nheading\nnew prose\nnew second line\nfooter\n',
+        "@@ -4,2 +4,2 @@\n-old prose\n-old second line\n+new prose\n+new second line",
+      ],
+      [
         "ordinary",
         "heading\nold prose\nold second line\nfooter\n",
         "heading\nnew prose\nnew second line\nfooter\n",

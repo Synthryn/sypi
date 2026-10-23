@@ -425,41 +425,16 @@ export function redactSensitiveText(
   readonly changed: boolean;
 } {
   let changed = false;
+  const redacted = (match: string, replacement = SECRET_VALUE): string =>
+    preserveLines
+      ? replacement.replace(/\n/gu, "") + (match.match(/\n/gu)?.join("") ?? "")
+      : replacement;
   const replace = (pattern: RegExp, replacement: string): void => {
-    value = value.replace(pattern, () => {
+    value = value.replace(pattern, (match) => {
       changed = true;
-      return replacement;
+      return redacted(match, replacement);
     });
   };
-  value = value.replace(
-    /\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
-    (_match, key: string, separator: string) => {
-      changed = true;
-      return `${key}${separator}${SECRET_VALUE}`;
-    },
-  );
-  value = value.replace(
-    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
-    (_match, key: string, separator: string) => {
-      changed = true;
-      return `${key}${separator}${SECRET_VALUE}`;
-    },
-  );
-  value = value.replace(
-    /((?:--|\/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
-    (_match, prefix: string) => {
-      changed = true;
-      return `${prefix}${SECRET_VALUE}`;
-    },
-  );
-  replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu, `Bearer ${SECRET_VALUE}`);
-  value = value.replace(
-    /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu,
-    (_match, prefix: string) => {
-      changed = true;
-      return `${prefix}${SECRET_VALUE}@`;
-    },
-  );
   value = value.replace(
     /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu,
     (match) => {
@@ -470,6 +445,35 @@ export function redactSensitiveText(
             .map(() => SECRET_VALUE)
             .join("\n")
         : SECRET_VALUE;
+    },
+  );
+  value = value.replace(
+    /\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    (match, key: string, separator: string) => {
+      changed = true;
+      return redacted(match, `${key}${separator}${SECRET_VALUE}`);
+    },
+  );
+  value = value.replace(
+    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    (match, key: string, separator: string) => {
+      changed = true;
+      return redacted(match, `${key}${separator}${SECRET_VALUE}`);
+    },
+  );
+  value = value.replace(
+    /((?:--|\/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    (match, prefix: string) => {
+      changed = true;
+      return redacted(match, `${prefix}${SECRET_VALUE}`);
+    },
+  );
+  replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu, `Bearer ${SECRET_VALUE}`);
+  value = value.replace(
+    /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu,
+    (match, prefix: string) => {
+      changed = true;
+      return redacted(match, `${prefix}${SECRET_VALUE}@`);
     },
   );
   replace(

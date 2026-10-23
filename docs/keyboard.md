@@ -130,8 +130,10 @@ original; it never reruns a tool or reads today's file. Tab to the button and
 press Enter/Space, or click it. File edits use the public SyTUI unified Diff view.
 Credential-like assignments, recognized provider keys, and PEM private-key spans
 are redacted before the diff original is stored. Private-key detection uses the
-complete before/after text even when unchanged delimiters are outside the hunk;
-ordinary lines and line counts remain available. Unconfirmed tool outcomes are
+complete before/after text before assignment redaction, even when a key follows
+`secret=` or unchanged delimiters are outside the hunk. Multiline credentials
+preserve line positions so ordinary lines and hunk counts remain accurate.
+Unconfirmed tool outcomes are
 labeled **outcome unknown**, not failed.
 
 The viewer materializes at most **80 logical lines** per page, or fewer to fit
