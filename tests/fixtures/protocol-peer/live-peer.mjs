@@ -130,7 +130,16 @@ if (mode === "runtime-parent") {
               expectedRevision: null,
               value: "observed",
             }
-          : { kind: "state.read", key: frame.params.observationId ?? frame.params.invocationId },
+          : frame.params.input?.destination
+            ? {
+                kind: "network.request",
+                destinationId: frame.params.input.destination,
+                destinationRevision: "destination-v1",
+                method: "GET",
+                headers: {},
+                body: "",
+              }
+            : { kind: "state.read", key: frame.params.observationId ?? frame.params.invocationId },
     });
     return await request("host.effect.execute", {
       instanceId,

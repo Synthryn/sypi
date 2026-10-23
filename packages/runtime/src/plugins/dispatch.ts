@@ -68,7 +68,7 @@ export function pluginConsentPreparation(
   effect: PluginHostEffectSpec | ToolConsentEffect,
   context: EffectBackendContext,
   epoch: number,
-) => Promise<{ epoch: number; current(): boolean }> {
+) => Promise<{ epoch: number; current(): boolean; revalidate(): Promise<boolean> }> {
   return async (effect, context, epoch) => {
     const { occurrence } = context;
     const profileId = occurrence.instance.profileId;
@@ -80,7 +80,11 @@ export function pluginConsentPreparation(
       effect.kind !== "tool.invoke" &&
       effect.kind !== "network.request"
     )
-      return { epoch, current: () => grants.current(profileId, snapshot) };
+      return {
+        epoch,
+        current: () => grants.current(profileId, snapshot),
+        revalidate: async () => grants.current(profileId, snapshot),
+      };
     const execution = {
       profileId,
       runId: occurrence.runId,
@@ -128,6 +132,7 @@ export function pluginConsentPreparation(
         .digest("hex");
       const target: PluginConsentTarget = {
         approvalId,
+        ...(occurrence.operationId ? { operationId: occurrence.operationId } : {}),
         execution,
         selectors: [selector],
         ...(effect.kind === "network.request" && networkDestination
@@ -154,7 +159,14 @@ export function pluginConsentPreparation(
     }
     const fresh = await grants.capture(profileId);
     if (!claim?.current() || context.signal.aborted) throw new EffectRefusal("not-authorized");
-    return { epoch: fresh.epoch, current: claim.current };
+    return {
+      epoch: fresh.epoch,
+      current: claim.current,
+      revalidate: () =>
+        occurrence.operationId === null
+          ? Promise.resolve(false)
+          : claim.revalidate(execution, occurrence.operationId),
+    };
   };
 }
 
@@ -645,6 +657,9 @@ export class PluginCommandDispatcher {
       dispatched = true;
       const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
       settled = true;
+      current();
+      if (!claim.current() && !(await claim.revalidate()))
+        throw new EffectRefusal("not-authorized");
       current();
       if (!claim.current()) throw new EffectRefusal("not-authorized");
       if (

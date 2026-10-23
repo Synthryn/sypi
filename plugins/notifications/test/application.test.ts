@@ -44,6 +44,7 @@ it("installed notifications consent to a host destination, dedup real approval p
   const app = await startPrivateRuntimeApplication({
     stateDirectory: join(root, "state"),
     workspaceDirectory: join(root, "workspace"),
+    commandPolicy: { grants: [] },
     provider: {
       kind: "chat-completions",
       label: "Offline",
@@ -184,12 +185,21 @@ it("installed notifications consent to a host destination, dedup real approval p
     const blocked = notification(connection, "runtime.command.approval.pending");
     const terminal = notification(connection, "runtime.session.terminal");
     const current = object(await rpc("client.runtime.open"));
-    await rpc("client.session.submit", {
-      sequenceId: "blocked",
-      selectionRevision: current["selectionRevision"],
-      payload: { text: "Request the version check" },
-    });
-    const commandPending = await blocked;
+    expect(
+      await rpc("client.session.submit", {
+        sequenceId: "blocked",
+        selectionRevision: current["selectionRevision"],
+        payload: { text: "Request the version check" },
+      }),
+    ).toMatchObject({ status: "admitted" });
+    const commandPending = await Promise.race([
+      blocked,
+      terminal.then((value) => {
+        throw new Error(
+          `Command ended before approval; calls=${calls}; status=${String(value.params["status"])}`,
+        );
+      }),
+    ]);
     const externalConsent = await approval;
     expect(received).toEqual([]);
     expect(externalConsent.selector.destinationId).toBe(destination.id);

@@ -40,6 +40,7 @@ export const toolSchema = {
   properties: {
     marker: { type: "string", maxLength: 32, description: "schema-sentinel" },
     nested: { type: "boolean" },
+    destination: { type: "string", maxLength: 32 },
   },
   required: [],
   additionalProperties: false,

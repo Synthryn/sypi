@@ -36,6 +36,10 @@ All network effects require separate destination/revision/method consent, includ
 declared-capability packages. Installation's generic `network.request` permission
 does not authorize a destination; a host without a consent service refuses network
 effects.
+A persistent destination grant created by a tool invocation may refresh that
+invocation's parent consent claim only across consecutive grants attributed to
+the same operation and execution. Revocations and unrelated epoch changes still
+fence the parent result; an ambiguous dispatched call remains `unknown`.
 
 ## Reviewed contributions
 

@@ -20,7 +20,8 @@ The build typechecks and bundles only the used public `sypi/sdk/*` exports from
 the pinned local core archive. `sypi`, TypeScript and esbuild are build-only inputs;
 the independent archive needs only the already prepared Node runtime, not the core
 application's dependency tree. No workspace membership or root dependency is added.
-`plugin-manifest.json` is the installer's generated copy of `sypi-plugin.json`.
+`plugin-manifest.json` is the installer's generated single-line JSON copy of
+`sypi-plugin.json`; the metadata reader uses newline-delimited control frames.
 The manifest digest is declarative identity metadata, not the archive checksum;
 review the actual `.tgz` SHA-256 and origin in the install receipt. Unsigned does
 not mean publisher authenticated.

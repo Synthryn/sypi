@@ -71,6 +71,7 @@ export interface ApprovalConsentTarget {
   selectors: GrantSelector[];
   persistentUnavailableReason?: string;
   networkDestination?: string;
+  operationId?: string;
 }
 
 const hash = (value: unknown): string =>
@@ -164,6 +165,10 @@ export function commandConsentSelectors(
 export interface GrantClaim {
   readonly id: string;
   readonly current: () => boolean;
+  readonly revalidate: (
+    execution: ApprovalConsentTarget["execution"],
+    operationId: string,
+  ) => Promise<boolean>;
 }
 export interface GrantEnforcement {
   capture(profileId: string): Promise<AuthoritySnapshot>;
@@ -249,8 +254,52 @@ export function createGrantService(options: {
   >();
   const resolved = new Map<
     string,
-    { reply: GrantDecisionReply; result: GrantDecisionReceipt; target: unknown }
+    {
+      reply: GrantDecisionReply;
+      result: GrantDecisionReceipt;
+      target: unknown;
+      owner: Pick<ApprovalConsentTarget, "execution" | "operationId">;
+    }
   >();
+  const makeClaim = (id: string, profileId: string, authority: AuthoritySnapshot): GrantClaim => {
+    let snapshot = authority;
+    const fence = fences.get(profileId) ?? 0;
+    return {
+      id,
+      current: () => current(profileId, snapshot),
+      async revalidate(execution, operationId) {
+        if (execution.profileId !== profileId || fenced.has(profileId)) return false;
+        const fresh = await capture(profileId);
+        if (fence !== (fences.get(profileId) ?? 0) || fresh.incarnation !== snapshot.incarnation)
+          return false;
+        let epoch = snapshot.epoch;
+        // Only this invocation's consecutive persistent grants may advance its parent claim.
+        while (epoch < fresh.epoch) {
+          let nextEpoch: number | undefined;
+          for (const { owner, result } of resolved.values()) {
+            const { receipt } = result;
+            if (
+              owner.operationId === operationId &&
+              isDeepStrictEqual(owner.execution, execution) &&
+              receipt.offer.profileId === profileId &&
+              receipt.offer.incarnation === snapshot.incarnation &&
+              receipt.offer.expectedEpoch === epoch &&
+              receipt.epoch === epoch + 1 &&
+              (receipt.choice === "workspace" || receipt.choice === "all-workspaces")
+            ) {
+              nextEpoch = receipt.epoch;
+              break;
+            }
+          }
+          if (nextEpoch === undefined) return false;
+          epoch = nextEpoch;
+        }
+        if (!current(profileId, fresh)) return false;
+        snapshot = fresh;
+        return true;
+      },
+    };
+  };
   return {
     async starterOffer(profileId, starter) {
       const authority = await capture(profileId);
@@ -320,7 +369,7 @@ export function createGrantService(options: {
           matchesGrant(candidate, profileId, options.workspaceId, operation),
         );
         if (!grant) return undefined;
-        return { id: grant.id, current: () => current(profileId, snapshot) };
+        return makeClaim(grant.id, profileId, snapshot);
       },
       async approved(profileId, snapshot, approvalId, execution, binding) {
         if (claimed.has(approvalId)) return undefined;
@@ -328,7 +377,7 @@ export function createGrantService(options: {
         const result = resolved.get(approvalId);
         if (!result) {
           return current(profileId, snapshot)
-            ? { id: approvalId, current: () => current(profileId, snapshot) }
+            ? makeClaim(approvalId, profileId, snapshot)
             : undefined;
         }
         const receipt = result.result.receipt;
@@ -350,7 +399,7 @@ export function createGrantService(options: {
           return undefined;
         const fresh = await capture(profileId);
         if (fresh.epoch !== receipt.epoch) return undefined;
-        const claim = { id: approvalId, current: () => current(profileId, fresh) };
+        const claim = makeClaim(approvalId, profileId, fresh);
         if ("grantId" in target && typeof target.grantId === "string")
           originalClaims.set(originalClaimKey(execution, target.grantId), claim);
         return claim;
@@ -362,9 +411,7 @@ export function createGrantService(options: {
         const grant = snapshot.grants.find((candidate) =>
           matchesGrant(candidate, execution.profileId, options.workspaceId, operation),
         );
-        return grant
-          ? { id: grant.id, current: () => current(execution.profileId, snapshot) }
-          : undefined;
+        return grant ? makeClaim(grant.id, execution.profileId, snapshot) : undefined;
       },
     },
     async offers(target: ApprovalConsentTarget): Promise<ApprovalOffers> {
@@ -513,6 +560,10 @@ export function createGrantService(options: {
         reply: structuredClone(reply),
         target: structuredClone(target),
         result,
+        owner: {
+          execution: structuredClone(entry.target.execution),
+          ...(entry.target.operationId ? { operationId: entry.target.operationId } : {}),
+        },
       });
       await capture(offer.profileId);
       options.notify("runtime.grants.changed", {

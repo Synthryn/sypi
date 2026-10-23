@@ -74,6 +74,8 @@ it("admitted model tools require per-tool consent, persist Always across restart
   const profileId = ((opened.result as ControlObject)["profile"] as ControlObject)["id"] as string;
   let database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), { readOnly: true });
   let nestedEffects = 0;
+  let networkEffects = 0;
+  let afterNetworkDispatch: (() => Promise<void>) | undefined;
   const ledger = new PluginEffectLedger(
     {
       prepare: (effect, context, epoch) =>
@@ -94,6 +96,19 @@ it("admitted model tools require per-tool consent, persist Always across restart
             async dispatch() {
               nestedEffects++;
               return { value: null };
+            },
+            release() {},
+          };
+        },
+      },
+      "network.request": {
+        capMs: 10000,
+        async prepare() {
+          return {
+            async dispatch() {
+              networkEffects++;
+              await afterNetworkDispatch?.();
+              return { status: 200, body: "delivered" };
             },
             release() {},
           };
@@ -179,6 +194,7 @@ it("admitted model tools require per-tool consent, persist Always across restart
     trusted: { identity, execution, clientId: "client" },
   });
   const calls = vi.spyOn(fixture.host, "invoke");
+  const invocations = vi.spyOn(fixture.dispatcher, "invokeTool");
   let serial = 0;
   const notices: PluginApproval[] = [];
   let notify!: (value: PluginApproval) => void;
@@ -192,7 +208,7 @@ it("admitted model tools require per-tool consent, persist Always across restart
     new Promise<PluginApproval>((resolve) => {
       notify = resolve;
     });
-  const turn = async (nested = false) => {
+  const turn = async (nested = false, destination?: string) => {
     const id = `turn-${++serial}`;
     const submitted = await submit(
       encodeRpcRequest("client.session.submit", id, {
@@ -215,7 +231,7 @@ it("admitted model tools require per-tool consent, persist Always across restart
         submissionId: id,
         clientId: "client",
         admittedConfig: {},
-        permissionCeiling: ["state.read"],
+        permissionCeiling: ["state.read", "network.request"],
       },
     });
     let round = 0;
@@ -255,7 +271,13 @@ it("admitted model tools require per-tool consent, persist Always across restart
                 {
                   type: "content_block_delta",
                   index: 0,
-                  delta: { type: "input_json_delta", partial_json: JSON.stringify({ nested }) },
+                  delta: {
+                    type: "input_json_delta",
+                    partial_json: JSON.stringify({
+                      nested,
+                      ...(destination ? { destination } : {}),
+                    }),
+                  },
                 },
                 { type: "content_block_stop", index: 0 },
               ]
@@ -331,19 +353,60 @@ it("admitted model tools require per-tool consent, persist Always across restart
     await nested;
     expect(nestedEffects).toBe(1);
     expect(calls).toHaveBeenCalledTimes(4);
+    notice = next();
+    const destinationCall = turn(true, "alerts");
+    const destinationConsent = await Promise.race([
+      notice,
+      destinationCall.then((result) => {
+        throw new Error(`Destination call ended before consent: ${JSON.stringify(result)}`);
+      }),
+    ]);
+    expect(destinationConsent.selector.capability).toBe("network.request");
+    expect(destinationConsent.selector.destinationId).toBe("alerts");
+    expect(networkEffects).toBe(0);
+    const destinationOffers = await peer.getPluginApprovalOffers(destinationConsent);
+    await peer.decidePluginApproval(destinationConsent, "always-workspace", {
+      displayed: destinationOffers,
+      offerId: destinationOffers.defaultOfferId,
+      highRiskConfirmed: false,
+    });
+    await destinationCall;
+    expect(await invocations.mock.results.at(-1)?.value).toMatchObject({ status: "completed" });
+    expect(networkEffects).toBe(1);
     const current = await peer.listProfileGrants(profileId);
-    const remembered = current.grants[0];
+    const remembered = current.grants.find(
+      (grant) => grant.selector.family === "plugin" && grant.selector.capability === "tool.invoke",
+    );
     if (!remembered) throw new Error("remembered tool grant missing");
     await peer.revokeProfileGrant(current, remembered);
     notice = next();
     const revoked = turn();
     await peer.decidePluginApproval(await notice, "deny");
     await revoked;
-    expect(calls).toHaveBeenCalledTimes(4);
+    expect(calls).toHaveBeenCalledTimes(5);
     expect(nestedEffects).toBe(1);
+    const beforeDispatch = await peer.listProfileGrants(profileId);
+    const destinationGrant = beforeDispatch.grants.find(
+      (grant) =>
+        grant.status === "active" &&
+        grant.selector.family === "plugin" &&
+        grant.selector.capability === "network.request",
+    );
+    if (!destinationGrant) throw new Error("remembered destination grant missing");
+    afterNetworkDispatch = async () => {
+      await peer.revokeProfileGrant(beforeDispatch, destinationGrant);
+    };
+    notice = next();
+    const fencedCall = turn(true, "alerts");
+    await peer.decidePluginApproval(await notice, "allow-once");
+    expect((await fencedCall).status).toBe("reconciliation-required");
+    expect(await invocations.mock.results.at(-1)?.value).toEqual({ status: "unknown" });
+    expect(calls).toHaveBeenCalledTimes(6);
+    expect(networkEffects).toBe(2);
   } finally {
     detach();
     calls.mockRestore();
+    invocations.mockRestore();
     await journal.close();
     await fixture.close();
     await client.close();
