@@ -151,7 +151,13 @@ export class MemoryConsumer {
       throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
     return result.value;
   }
-  async invoke(handlerId: string, occurrenceId: string, scope: PluginHostScope, input: unknown) {
+  async invoke(
+    handlerId: string,
+    occurrenceId: string,
+    scope: PluginHostScope,
+    input: unknown,
+    fitsOutput: (output: { result: string }) => boolean,
+  ) {
     if (
       scope.profileId !== this.instance.profileId ||
       scope.generation !== this.instance.generation
@@ -177,7 +183,7 @@ export class MemoryConsumer {
       source?: string;
       query?: string;
       limit?: number;
-      arguments?: { id?: string };
+      arguments?: { text?: string };
     };
     let action: MemoryAction;
     if (handlerId === "memory-list")
@@ -196,7 +202,7 @@ export class MemoryConsumer {
     else if (handlerId === "memory.search")
       action = { kind: "retrieve", query: args?.query as string, limit: args?.limit as number };
     else if (handlerId === "memory.delete" || handlerId === "memory-delete") {
-      const memoryId = handlerId === "memory-delete" ? args?.arguments?.id : args?.id;
+      const memoryId = handlerId === "memory-delete" ? args?.arguments?.text?.trim() : args?.id;
       // Validate even when the store is empty.
       validateMemoryAction({ kind: "read", id: memoryId });
       if (snapshot.revision === null)
@@ -243,7 +249,18 @@ export class MemoryConsumer {
         action.kind === "write"
           ? { kind: "written", id: action.record.id }
           : { kind: "deleted", id: action.id, existed: records.length !== snapshot.records.length };
-    } else result = selectMemoryObservation(snapshot, { requestId: occurrenceId, action }, policy);
+    } else {
+      if (action.kind === "retrieve")
+        action.limit = Math.min(action.limit, Math.max(1, snapshot.records.length));
+      result = selectMemoryObservation(snapshot, { requestId: occurrenceId, action }, policy);
+      // Bound the serialized string AND its actual plugin.invoke response envelope.
+      if (action.kind === "retrieve") {
+        while (!fitsOutput({ result: JSON.stringify(result) }) && action.limit > 1) {
+          action.limit--;
+          result = selectMemoryObservation(snapshot, { requestId: occurrenceId, action }, policy);
+        }
+      }
+    }
     if (handlerId === "memory-list") {
       const key = JSON.stringify([scope.operationId, scope.runId]);
       const published = await this.effect(occurrenceId, {
@@ -300,6 +317,8 @@ export class MemoryConsumer {
       this.viewRevisions.set(key, published.revision);
       result = { records: snapshot.records, revision: snapshot.revision };
     }
-    return { result: JSON.stringify(result) };
+    const output = { result: JSON.stringify(result) };
+    if (!fitsOutput(output)) throw new Error("Memory result exceeds host envelope");
+    return output;
   }
 }

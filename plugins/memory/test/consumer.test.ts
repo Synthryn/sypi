@@ -288,7 +288,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
           profileId: "a",
           expectedConfigRevision: snapshot.snapshot.configRevision,
           submissionId: "memory-delete",
-          arguments: { id: "temporary" },
+          arguments: { text: "temporary" },
         }),
       ).toMatchObject({ status: "admitted" });
       expect(await turn("memory.read", { id: "temporary" })).toMatchObject({
@@ -301,6 +301,23 @@ it("installed memory tools traverse application consent, isolate profiles and re
       value: { records: [{ id: "favorite" }] },
     });
     expect(new Set(approvals)).toEqual(new Set(["memory.write", "memory.read", "memory.search"]));
+    for (const id of ["large-a", "large-b", "large-c"])
+      expect(
+        await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
+      ).toMatchObject({ kind: "written", id });
+    const large = await turn("memory.search", { query: "large search", limit: 32 });
+    expect(large.value.more).toBe(true);
+    expect(large.value.records.map((record: { id: string }) => record.id)).toEqual([
+      "large-a",
+      "large-b",
+    ]);
+    expect(
+      large.value.records.every((record: { text: string }) => record.text === "x".repeat(6000)),
+    ).toBe(true);
+    // A valid bounded result must not fence the process or lose the remaining record.
+    expect(await turn("memory.read", { id: "large-c" })).toMatchObject({
+      value: { record: { text: "x".repeat(6000) } },
+    });
     detach();
     await client.close();
     await app.close();

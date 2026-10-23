@@ -411,18 +411,39 @@ it("purge retains unattributed legacy state until its authenticated key is read"
     if (!file) throw new Error("missing persisted state");
     const document = readPrivateJson(file.path, 65536) as Record<string, unknown>;
     delete document["owner"];
+    // Exactly fills the legacy budget; adding owner used to make this unreadable.
+    const legacy = [...Array<string>(4).fill("x".repeat(16000)), ""];
+    document["value"] = legacy;
+    legacy[4] = "x".repeat(65536 - Buffer.byteLength(JSON.stringify(document)) - 1);
+    expect(Buffer.byteLength(JSON.stringify(document)) + 1).toBe(65536);
     writePrivateJsonAtomic(file.path, document, 65536);
     expect(store.purgePackage("local", "example")).toEqual([
       "unattributed legacy plugin state retained",
     ]);
-    expect(readPrivateJson(file.path, 65536)).toMatchObject({ value: "legacy" });
+    expect(readPrivateJson(file.path, 65536)).toMatchObject({ value: legacy });
     expect(store.packageData("local", "example")).toMatchObject({
       namespaces: [],
       unattributed: true,
     });
-    expect((await perform({ kind: "state.read", key: "document" })).value).toMatchObject({
-      value: "legacy",
+    // Exercise storage directly: the outer effect response has its own smaller payload budget.
+    const context = {
+      occurrence: input,
+      occurrenceId,
+      actionId: "read-legacy",
+      actionRevision: "read-legacy",
+      signal: new AbortController().signal,
+      deadline: 1000,
+      assertCurrent() {},
+    };
+    const migrated = await store.prepare({ kind: "state.read", key: "document" }, context);
+    expect(await migrated.dispatch()).toMatchObject({
+      value: legacy,
+      mutation: document["mutation"],
     });
+    // Reopening must retain the same value and mutation after attribution.
+    const reopened = new PrivateEffectState(root, workspace);
+    const read = await reopened.prepare({ kind: "state.read", key: "document" }, context);
+    expect(await read.dispatch()).toMatchObject({ value: legacy, mutation: document["mutation"] });
     expect(store.packageData("local", "example")).toMatchObject({
       namespaces: [{ profileId: "original", namespace: "private" }],
       unattributed: false,

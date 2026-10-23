@@ -506,6 +506,8 @@ export class PluginEffectLedger {
   }
 }
 
+// Ownership attribution must not consume the legacy document's 64 KiB budget.
+const attributedStateBytes = 131072;
 /** Generic private document store: namespace derives solely from authenticated ownership. */
 export class PrivateEffectState implements EffectBackend {
   readonly capMs = 120000;
@@ -523,7 +525,9 @@ export class PrivateEffectState implements EffectBackend {
     for (const name of readdirSync(this.directory)) {
       if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
       const path = join(this.directory, name);
-      const document = readPrivateJson(path, 65536) as { owner?: unknown } | undefined;
+      const document = readPrivateJson(path, attributedStateBytes) as
+        | { owner?: unknown }
+        | undefined;
       const owner = document?.owner;
       if (
         !Array.isArray(owner) ||
@@ -547,7 +551,9 @@ export class PrivateEffectState implements EffectBackend {
     for (const { path, owner } of data.files) {
       withPrivateFileLock(path, () => {
         // Revalidate ownership under the document lock before deleting.
-        const current = readPrivateJson(path, 65536) as { owner?: unknown } | undefined;
+        const current = readPrivateJson(path, attributedStateBytes) as
+          | { owner?: unknown }
+          | undefined;
         if (JSON.stringify(current?.owner) !== JSON.stringify(owner))
           throw new Error("plugin state ownership changed");
         unlinkSync(path);
@@ -574,7 +580,7 @@ export class PrivateEffectState implements EffectBackend {
         try {
           return withPrivateFileLock(path, () => {
             context.assertCurrent();
-            const snapshot = readPrivateJson(path, 65536) as
+            const snapshot = readPrivateJson(path, attributedStateBytes) as
               | {
                   revision: string;
                   value: PluginHostJson;
@@ -583,6 +589,9 @@ export class PrivateEffectState implements EffectBackend {
                 }
               | undefined;
             if (snapshot !== undefined) {
+              const { owner: _owner, ...document } = snapshot;
+              if (Buffer.byteLength(JSON.stringify(document)) + 1 > 65536)
+                throw new EffectRefusal("unavailable");
               if (
                 !snapshot ||
                 typeof snapshot !== "object" ||
@@ -615,7 +624,7 @@ export class PrivateEffectState implements EffectBackend {
             if (effect.kind === "state.read") {
               if (!snapshot) return { revision: null, value: null, mutation: null };
               // Attribute legacy data only when its exact authenticated key is known.
-              if (!snapshot.owner) this.publish(path, { ...snapshot, owner }, 65536);
+              if (!snapshot.owner) this.publish(path, { ...snapshot, owner }, attributedStateBytes);
               return {
                 revision: snapshot.revision,
                 value: snapshot.value,

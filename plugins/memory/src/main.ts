@@ -1,9 +1,11 @@
 import {
   decodePluginHostFrame,
+  encodePluginHostFrame,
   type PluginHostEnvelope,
   type PluginHostMethodMap,
   type PluginHostMethod,
   type PluginHostRequest,
+  type PluginHostLimits,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { MemoryConsumer, declarations, type Request } from "../host/consumer.ts";
@@ -19,6 +21,7 @@ const pending = new Map<
 >();
 let serial = 0;
 let instanceId: string | undefined;
+let hostLimits: PluginHostLimits | undefined;
 const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
@@ -64,6 +67,31 @@ async function handle(frame: PluginHostRequest) {
         p.occurrenceId,
         p.scope,
         frame.params.input,
+        (candidate) => {
+          try {
+            encodePluginHostFrame(
+              {
+                jsonrpc: "2.0",
+                id: frame.id,
+                result: {
+                  instanceId: p.instanceId,
+                  invocationId: p.invocationId,
+                  status: "completed",
+                  output: candidate,
+                },
+              },
+              {
+                direction: "plugin-to-host",
+                responseMethod: "plugin.invoke",
+                contributionMode,
+                limits: hostLimits,
+              },
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        },
       );
       send({
         jsonrpc: "2.0",
@@ -174,6 +202,7 @@ initialized = (async () => {
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
   instanceId = handshake.instance.instanceId;
+  hostLimits = handshake.limits;
   await request("host.ready", { instanceId, status: "ready" });
   const negotiated = await request("host.contributions.negotiate", {
     instanceId,

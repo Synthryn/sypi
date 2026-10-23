@@ -165,6 +165,9 @@ namespaces by profile and warns about unattributed legacy data before confirmati
 Incomplete removal lists unresolved resources and can be retried; cancel does not
 undo external effects. Failed mutations report an unknown outcome and require
 Refresh rather than claiming success. Sessions and composer drafts are not removed.
+Legacy managed-state documents are attributed only when their exact authenticated
+key is read. Ownership metadata has separate storage headroom, so attribution
+preserves the full existing 65,536-byte document budget and mutation evidence.
 
 The workspace subscribes to profile-scoped portable contributions over its
 authenticated connection. Full and Minimal render panels, forms, choices and
