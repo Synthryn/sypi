@@ -161,8 +161,8 @@ is always explicit. See [keyboard details](keyboard.md).
 Open **Profiles**, then use K/P for every control in the following groups. Field
 editing uses Tab/type or click/type; choice lists support arrows and click.
 All groups are available in both modes; scrolling a settings viewport is
-arrows/PageUp/PageDown or wheel. Search profile settings also routes directly to
-named fields without scrolling through unrelated sections.
+arrows/PageUp/PageDown or wheel. Search profile settings navigates to the selected
+field's section; exact-field focus is unavailable. Use Tab or click within that section.
 
 | Group                   | Actions and route after Profiles                                                                                                                                                                           | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- |

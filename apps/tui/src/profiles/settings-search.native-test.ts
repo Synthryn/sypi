@@ -729,6 +729,11 @@ void test(
       });
     }
     assert.equal(focusedId, openerId, focusDiagnostic ?? "Show section must restore its invoker");
+    assert.equal(
+      renderer.screen.queryByRole("dialog", { name: "Search profile settings" }),
+      null,
+      "Show section closes search rather than opening a field editor",
+    );
     assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);
     assert.deepEqual(plainJson(catalog.loadProfile(child.profile.id)), savedBefore);
     await click("Search profile settings");
