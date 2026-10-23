@@ -141,7 +141,8 @@ for (const presentationMode of ["full", "minimal"] as const) {
     try {
       await renderer.user.idle();
       await click("textbox", "Message input");
-      assert.equal((await renderer.user.text("/review build ambiguous x")).ok, true);
+      const ambiguousText = `build ambiguous x ${"retained text ".repeat(20)}done`;
+      assert.equal((await renderer.user.text(`/review ${ambiguousText}`)).ok, true);
       await click("button", "send");
       assert.match(renderer.screen.captureText(), /first package review/u);
       assert.match(renderer.screen.captureText(), /second package review/u);
@@ -151,7 +152,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
         invoked.map((entry) => entry.command),
         [{ registrationId: "second-registration", expectedRevision: "second-revision" }],
       );
-      assert.deepEqual(invoked[0]?.arguments, { text: "build ambiguous x" });
+      assert.deepEqual(invoked[0]?.arguments, { text: ambiguousText });
       await click("button", "Search");
       await click("textbox", "Scoped search");
       assert.equal((await renderer.user.text("/review")).ok, true);
@@ -187,7 +188,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
         "Search without arguments must not reuse composer arguments",
       );
       await click("textbox", "Message input");
-      assert.equal((await renderer.user.text("/goal build x")).ok, true);
+      assert.equal((await renderer.user.fill("/goal build x")).ok, true);
       await click("button", "send");
       assert.equal(invoked.length, 3);
       assert.equal(invoked.at(-1)?.command.registrationId, "goal-registration");

@@ -11,7 +11,7 @@ import {
   type EffectBackend,
   type EffectOccurrenceInput,
 } from "./effects.ts";
-import { writePrivateJsonAtomic } from "../storage/private-files.ts";
+import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import type {
   PluginHostEffectSpec,
   PluginHostJson,
@@ -371,6 +371,67 @@ it("namespaced state compare exchange preserves revision and unknown publication
     expect(reopened).toMatchObject({
       value: "published",
       mutation: { actionId: lost.actionId, beforeRevision: deletion.revision },
+    });
+  } finally {
+    ledger.closeAll();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+it("purge retains unattributed legacy state until its authenticated key is read", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-effect-legacy-"));
+  const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
+  const store = new PrivateEffectState(root, workspace);
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    { "state.read": store, "state.compare-exchange": store },
+    () => 0,
+  );
+  const occurrenceId = ledger.issue(input);
+  const perform = (effect: PluginHostEffectSpec) =>
+    ledger.execute(
+      ledger.admit({
+        instanceId: input.instance.instanceId,
+        occurrenceId,
+        effect,
+        remainingMs: 1000,
+      }),
+    );
+  try {
+    expect(
+      await perform({
+        kind: "state.compare-exchange",
+        key: "document",
+        expectedRevision: null,
+        value: "legacy",
+      }),
+    ).toMatchObject({ status: "completed" });
+    const file = store.packageData("local", "example").files[0];
+    if (!file) throw new Error("missing persisted state");
+    const document = readPrivateJson(file.path, 65536) as Record<string, unknown>;
+    delete document["owner"];
+    writePrivateJsonAtomic(file.path, document, 65536);
+    expect(store.purgePackage("local", "example")).toEqual([
+      "unattributed legacy plugin state retained",
+    ]);
+    expect(readPrivateJson(file.path, 65536)).toMatchObject({ value: "legacy" });
+    expect(store.packageData("local", "example")).toMatchObject({
+      namespaces: [],
+      unattributed: true,
+    });
+    expect((await perform({ kind: "state.read", key: "document" })).value).toMatchObject({
+      value: "legacy",
+    });
+    expect(store.packageData("local", "example")).toMatchObject({
+      namespaces: [{ profileId: "original", namespace: "private" }],
+      unattributed: false,
+    });
+    expect(store.purgePackage("local", "example")).toEqual([]);
+    expect((await perform({ kind: "state.read", key: "document" })).value).toEqual({
+      revision: null,
+      value: null,
+      mutation: null,
     });
   } finally {
     ledger.closeAll();

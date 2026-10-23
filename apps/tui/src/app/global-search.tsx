@@ -92,6 +92,7 @@ export function createGlobalSearch(options: {
   let searchCaptured = false;
   let capturedEntries: readonly RuntimeTranscriptEntry[] | undefined;
   let captureDisclosure = "";
+  let composerCommandText: string | undefined;
   let items: readonly CommandPaletteItem[] = [];
   let resultCommands: string[] = [];
   let resultBindings: readonly UIActionBinding[] = [];
@@ -145,13 +146,16 @@ export function createGlobalSearch(options: {
     searchCaptured = false;
     capturedEntries = undefined;
     captureDisclosure = "";
+    composerCommandText = undefined;
     dialog.close();
     query.setValue("");
     appSource.updateState((revision) => revision + 1);
   }
 
   function prepareResults(): void {
-    items = filterCommandPaletteItems(items, query.snapshot.value);
+    const value = query.snapshot.value.trim();
+    const filter = value.startsWith("/") ? (value.split(/\s/u, 1)[0] ?? "") : value;
+    items = filterCommandPaletteItems(items, filter);
     const updated = results.setItems(
       items.map((item) => ({ id: String(item.id), label: item.label })),
     );
@@ -299,6 +303,7 @@ export function createGlobalSearch(options: {
       const search = (
         slash ? (command?.[1] ?? "") : prefix ? value.slice(prefix[0].length) : value
       ).toLowerCase();
+      const commandText = composerCommandText ?? command?.[2];
       const selectedEpoch = epoch;
       const selectedContext = context;
       if (!selectedContext) return;
@@ -327,8 +332,8 @@ export function createGlobalSearch(options: {
             }
             close();
             if (current(selectedContext) && stillRegistered())
-              return command?.[2] !== undefined && entry.invokeWithText
-                ? entry.invokeWithText(command[2])
+              return commandText !== undefined && entry.invokeWithText
+                ? entry.invokeWithText(commandText)
                 : entry.navigate();
           };
           return {
@@ -458,11 +463,12 @@ export function createGlobalSearch(options: {
     appSource.updateState((revision) => revision + 1);
   }
 
-  function open(initialQuery = ""): void {
+  function open(initialQuery = "", commandText?: string): void {
     if (disposed || !options.getContext().connected) return;
     context = { ...options.getContext() };
     scope = "profiles";
     query.setValue(initialQuery);
+    composerCommandText = commandText;
     dialog.open(options.invokerId ?? "global-search.invoker");
     refresh();
   }
@@ -599,6 +605,7 @@ export function createGlobalSearch(options: {
     const value = query.snapshot.value;
     if (value === lastQuery) return;
     lastQuery = value;
+    composerCommandText = undefined;
     refresh();
   });
   function dispose(): void {

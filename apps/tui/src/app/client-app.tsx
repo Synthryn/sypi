@@ -911,7 +911,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         (entry) => entry.label.toLowerCase() === name.toLowerCase(),
       );
       if (commands.length === 1) commands[0]?.navigate(match?.[2]);
-      else showGlobalSearch(undefined, text.trim());
+      else showGlobalSearch(undefined, `/${name}`, match?.[2]);
       return true;
     },
   );
@@ -2776,7 +2776,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return pluginPaletteCommands;
   }
 
-  function showGlobalSearch(input?: UIActionContext, initialQuery?: string): void {
+  function showGlobalSearch(
+    input?: UIActionContext,
+    initialQuery?: string,
+    commandText?: string,
+  ): void {
     if (
       (initialQuery === undefined &&
         (!input ||
@@ -2818,7 +2822,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       });
       unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
     }
-    globalSearch.open(initialQuery);
+    globalSearch.open(initialQuery, commandText);
     invalidate();
   }
 
