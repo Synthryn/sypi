@@ -17,7 +17,11 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { PluginCommandDispatcher, CommandOwner } from "../plugins/dispatch.ts";
-import { requestNormalized, summarizeNormalized } from "../providers/normalized.ts";
+import {
+  requestNormalized,
+  summarizeNormalized,
+  type NormalizedOutcome,
+} from "../providers/normalized.ts";
 import { preflightCompaction, ContextBlockedError } from "../context/compaction.ts";
 import { withToolContributors, type RecordContributors } from "../usage/contributors.ts";
 import {
@@ -103,13 +107,7 @@ export async function runPluginTurn(
       const loop = selectedReference("loop"),
         provider = selectedReference("provider");
       const providerDescriptor = provider
-        ? dispatcher.registry
-            .discover()
-            .find(
-              (record) =>
-                record.registrationId === provider.registrationId &&
-                record.revision === provider.expectedRevision,
-            )?.descriptor
+        ? dispatcher.customizationDescriptor(admitted.execution.runId, provider)
         : undefined;
       if (
         provider &&
@@ -255,6 +253,8 @@ export async function runPluginTurn(
             "prepare",
             signal,
           );
+          if (prepared.status === "cancelled")
+            throw new DOMException("Plugin run cancelled", "AbortError");
           const output =
             prepared.status === "completed"
               ? (prepared.output as Record<string, unknown>)
@@ -292,12 +292,17 @@ export async function runPluginTurn(
             : {}),
           ...(input.chat?.service ? { service: input.chat.service } : {}),
         });
-        const settle = async (effectId: string, usage: ClientTurnUsageCall) => {
+        const settle = async (
+          effectId: string,
+          usage: ClientTurnUsageCall,
+          outcome: NormalizedOutcome,
+        ) => {
+          if (outcome === "unknown") throw new Error("provider outcome unknown");
           const receipt = await settleProviderUsage({
             journal,
             scope,
             effectId,
-            outcome: "completed",
+            outcome,
             call: () => usage,
             ...(input.recordUsage ? { recordUsage: input.recordUsage } : {}),
           });
@@ -339,7 +344,7 @@ export async function runPluginTurn(
                 if (!receipt.created) throw new Error("summary intent already exists");
                 const summary = await summarizeNormalized({ ...input, signal }, summaryBody);
                 credentialFree(summary.text);
-                await settle(effectId, summary.usage);
+                await settle(effectId, summary.usage, summary.outcome);
                 return summary;
               },
             });
@@ -375,8 +380,8 @@ export async function runPluginTurn(
             }
             return prepared;
           },
-          onResponse: async (usage) =>
-            settle(requestId, { ...usage, request: usageCalls.length + 1 }),
+          onResponse: async (usage, outcome) =>
+            settle(requestId, { ...usage, request: usageCalls.length + 1 }, outcome),
         });
         let output = response.output;
         if (provider) {
@@ -556,6 +561,8 @@ export async function runPluginTurn(
             input.signal,
             { snapshot, model, tool },
           );
+          if (result.status === "cancelled")
+            throw new DOMException("Plugin run cancelled", "AbortError");
           const output =
             result.status === "completed" ? (result.output as Record<string, unknown>) : undefined;
           if (!output) throw new Error("plugin loop did not complete");
@@ -628,7 +635,10 @@ export async function runPluginTurn(
           await completeConversationSubmission(journal, admitted);
           return { status: "context-unavailable" as const };
         }
-        if (input.signal?.aborted && (await closeStoppedConversation(journal, admitted)))
+        if (
+          (input.signal?.aborted || (error instanceof Error && error.name === "AbortError")) &&
+          (await closeStoppedConversation(journal, admitted))
+        )
           return { status: "stopped" as const };
         return { status: "reconciliation-required" as const };
       } finally {

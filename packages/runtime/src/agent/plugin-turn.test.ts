@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-import { pluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
+import {
+  pluginToolFixture,
+  managedPluginToolFixture,
+} from "../../../../tests/helpers/plugin-tools.ts";
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
@@ -14,6 +17,8 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
 import type { ClientTurnUsageCall } from "../usage/reported.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";
+import { ProcessPluginHost } from "../plugins/process-host.ts";
+import type { PluginRemovalResult } from "../plugins/removal.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",
@@ -28,18 +33,21 @@ it.each([
 ] as const)(
   "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput)",
   async ({ adapter, family, needsInput }) => {
-    const fixture = await pluginToolFixture("profile", undefined, "runtime", true, family);
+    const compact = adapter && family === "messages";
+    const fixture = adapter
+      ? await pluginToolFixture("profile", undefined, "runtime", true, family)
+      : await managedPluginToolFixture("profile", family);
     const journal = await openJournal(join(fixture.root, "journal.sqlite"));
     const contextStates: ContextReadback[] = [];
     bindCompactionHost(journal, {
       limits: () => ({
-        contextWindow: null,
+        contextWindow: compact ? 30000 : null,
         maxInputTokens: null,
         maxOutputTokens: null,
         source: "unknown",
       }),
       publish: (state) => contextStates.push(state),
-      decide: async () => "decline",
+      decide: async () => "once",
     });
     const profiles = new ProfileDraftCatalog({
       profiles: new Map([
@@ -52,6 +60,7 @@ it.each([
               displayName: "Profile",
               revision: "saved",
               sections: {
+                context: { local: { warningThreshold: 1, method: "truncate" } },
                 pluginConfiguration: {
                   local: {
                     hostSelections: {
@@ -144,7 +153,7 @@ it.each([
     });
     const file = join(fixture.root, "workspace", "note.txt");
     writeFileSync(file, "before");
-    const invokes = vi.spyOn(fixture.host, "invoke");
+    const invokes = vi.spyOn(ProcessPluginHost.prototype, "invoke");
     const bodies: ControlObject[] = [];
     const credential = "KEY_SENTINEL_NEVER_PLUGIN_BYTES";
     const fetcher: typeof fetch = async (_url, init) => {
@@ -155,8 +164,8 @@ it.each([
       bodies.push(JSON.parse(init.body) as ControlObject);
       if (family === "chat-completions") {
         return new Response(
-          `data: ${JSON.stringify({ id: "reply", choices: [{ index: 0, delta: { content: "host reply" }, finish_reason: null }] })}\n\n` +
-            `data: ${JSON.stringify({ id: "reply", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } })}\n\n` +
+          `data: ${JSON.stringify({ object: "chat.completion.chunk", id: "reply", choices: [{ index: 0, delta: { content: "host reply" }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ object: "chat.completion.chunk", id: "reply", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } })}\n\n` +
             "data: [DONE]\n\n",
           { headers: { "content-type": "text/event-stream" } },
         );
@@ -229,6 +238,16 @@ it.each([
       if (!submission.admitted)
         throw new Error(`missing admission: ${new TextDecoder().decode(submission.response)}`);
       const admitted = await startAdmitted(journal, submission.admitted);
+      if (compact) {
+        await journal.conversation.appendRecord({
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+          recordId: "older-history",
+          kind: "assistant-message",
+          content: { text: "OLD_CONTEXT_SENTINEL ".repeat(500) },
+          provider: { providerId: "messages", accountBindingId: "account" },
+        });
+      }
       const running = peer.runAdmitted(admitted);
       await Promise.race([
         waiting,
@@ -260,6 +279,8 @@ it.each([
           : { provider: family, promptTokens: 1, completionTokens: 2 },
       );
       expect(bodies).toHaveLength(1);
+      expect(contextStates.some((state) => state.state === "committed")).toBe(compact);
+      expect(JSON.stringify(bodies)).not.toContain("OLD_CONTEXT_SENTINEL");
       for (const call of invokes.mock.calls) expect(JSON.stringify(call)).not.toContain(credential);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-prepare")).toBe(adapter);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-complete")).toBe(adapter);
@@ -311,6 +332,58 @@ it.each([
       peer.dispose();
       invokes.mockRestore();
       await journal.close();
+      await fixture.close();
+    }
+  },
+);
+
+it.each(["drain", "cancel"] as const)(
+  "queued customization removal %s retains ownership until release",
+  async (mode) => {
+    const fixture = await managedPluginToolFixture();
+    const records = fixture.dispatcher.discover("profile");
+    const provider = records.find((record) => record.descriptor.kind === "provider");
+    if (!provider) throw new Error("provider missing");
+    const release = fixture.dispatcher.retainCustomizationRun(
+      "queued",
+      "profile",
+      records.map((record) => ({
+        registrationId: record.registrationId,
+        revision: record.revision,
+      })),
+    );
+    if (!fixture.management.remove) throw new Error("removal unavailable");
+    let removal: Promise<PluginRemovalResult> | undefined;
+    try {
+      removal = fixture.management.remove("fixture", "route", mode, true);
+      expect(fixture.dispatcher.discover("profile")).toEqual([]);
+      const result = await fixture.dispatcher.invokeCustomization(
+        { registrationId: provider.registrationId, expectedRevision: provider.revision },
+        {
+          requestId: "queued",
+          modelId: "synthetic-model",
+          messages: [{ kind: "user", text: "Continue" }],
+          tools: [],
+          options: { effort: null, maxOutputTokens: 32 },
+        },
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "config",
+          clientId: "client",
+          submissionId: "queued",
+          admittedConfig: {},
+          permissionCeiling: [],
+        },
+        "queued",
+        "prepare",
+      );
+      expect(result.status).toBe(mode === "cancel" ? "cancelled" : "completed");
+      release();
+      expect((await removal).status).toBe("removed");
+    } finally {
+      release();
+      await removal;
       await fixture.close();
     }
   },

@@ -1,4 +1,12 @@
-import { realpathSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  realpathSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +22,17 @@ import { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.t
 import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-state.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
 import { activatePluginFixture, makePluginFixtureWritable } from "./plugin-activation.ts";
+import { c } from "tar";
+import { createHash } from "node:crypto";
+import {
+  createPluginRuntime,
+  portableContributionMode,
+} from "../../packages/runtime/src/plugins/runtime.ts";
+import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
+import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
+import { openJournal } from "../../packages/runtime/src/storage/journal.ts";
+import { createGrantService } from "../../packages/runtime/src/service/grants.ts";
+import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 
 export const toolSelector = { origin: "fixture", packageId: "route", contributionId: "inspect" };
 export const toolSchema = {
@@ -251,6 +270,103 @@ export async function pluginToolFixture(
       await host.shutdown("failed");
       makePluginFixtureWritable(root);
       rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Install an executable fixture through the real runtime to qualify live lifecycle methods. */
+export async function managedPluginToolFixture(
+  profileId = "profile",
+  family: "messages" | "chat-completions" = "messages",
+) {
+  const fixture = await pluginToolFixture(profileId, undefined, "runtime", true, family);
+  const descriptors = fixture.registry.discover().map((item) => item.descriptor);
+  await fixture.host.shutdown("drained");
+  const directory = join(fixture.root, "runtime-package");
+  const stateDirectory = join(fixture.root, "runtime-state");
+  mkdirSync(directory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const manifest = JSON.parse(
+    readFileSync(join(fixture.root, "activation-tool-instance", "plugin-manifest.json"), "utf8"),
+  ) as PluginManifest;
+  const executableManifest: PluginManifest = {
+    ...manifest,
+    permissionMode: "inherit-profile",
+    entry: {
+      kind: "process",
+      command: "node",
+      args: [
+        "peer.mjs",
+        "route",
+        "null",
+        JSON.stringify(descriptors),
+        JSON.stringify(portableContributionMode),
+      ],
+    },
+    runtimes: [{ kind: "node", range: "22.x", managed: false }],
+  };
+  writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(executableManifest));
+  for (const name of ["live-peer.mjs", "customization.mjs"])
+    copyFileSync(
+      fileURLToPath(new URL(`../fixtures/protocol-peer/${name}`, import.meta.url)),
+      join(directory, name === "live-peer.mjs" ? "peer.mjs" : name),
+    );
+  const artifactPath = join(directory, "fixture.tgz");
+  c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+    "plugin-manifest.json",
+    "peer.mjs",
+    "customization.mjs",
+  ]);
+  const review = {
+    manifest: executableManifest,
+    sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+  };
+  const runtimeJournal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  const grantService = createGrantService({
+    store: runtimeJournal.grants,
+    workspaceId: join(fixture.root, "workspace"),
+    notify() {},
+  });
+  const runtime = createPluginRuntime({
+    stateDirectory,
+    workspaceDirectory: join(fixture.root, "workspace"),
+    runtimeId: "runtime",
+    profiles: () => [{ profileId, configRevision: "config", config: {}, permissions: [] }],
+    consent: { enforcement: grantService.enforcement, request: async () => false },
+    activate() {},
+  });
+  try {
+    await runtime.initialize([]);
+    const store = new InstallReceiptStore({
+      stateDirectory,
+      workspaceDirectory: join(fixture.root, "workspace"),
+    });
+    const activated = await activateLocalGraph(store, {
+      ...runtime.host.activation,
+      packages: [{ artifactPath, review, approvalReceipt: store.approve(review, "fixture-user") }],
+      requested: [executableManifest.identity],
+    });
+    store.acknowledge(activated.transactionId);
+  } catch (error) {
+    await runtime.close();
+    await runtimeJournal.close();
+    await fixture.close();
+    throw error;
+  }
+  return {
+    ...fixture,
+    management: runtime.host,
+    dispatcher: runtime.dispatcher,
+    generations: runtime.generations,
+    scope: { ...fixture.scope, generation: runtime.generations.current().graph.revision },
+    setEnabled(enabled: boolean) {
+      if (enabled) throw new Error("fixture only qualifies disable");
+      runtime.host.disable("fixture", "route");
+    },
+    async close() {
+      await runtime.close();
+      await runtimeJournal.close();
+      await fixture.close();
     },
   };
 }

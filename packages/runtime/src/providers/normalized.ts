@@ -12,6 +12,7 @@ import { requestBedrockConverse } from "./bedrock-converse.ts";
 import { requestChatCompletions, type ChatCompletionsRequest } from "./chat-completions.ts";
 import { reflectsSelectedCredential } from "./safe-progress.ts";
 import { reportedUsage, type ClientTurnUsageCall } from "../usage/reported.ts";
+export type NormalizedOutcome = "completed" | "failed" | "cancelled" | "unknown";
 
 export async function requestNormalized(input: {
   readonly provider:
@@ -26,7 +27,7 @@ export async function requestNormalized(input: {
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
   readonly prepareBody?: (body: ControlObject) => Promise<ControlObject>;
-  readonly onResponse?: (usage: ClientTurnUsageCall) => Promise<void>;
+  readonly onResponse?: (usage: ClientTurnUsageCall, outcome: NormalizedOutcome) => Promise<void>;
 }): Promise<ProviderCompleteInput> {
   const { request, selection, signal } = input;
   const prepare = input.prepareBody ?? (async (body: ControlObject) => body);
@@ -94,7 +95,16 @@ export async function requestNormalized(input: {
       },
       input.fetcher,
     );
-    await input.onResponse?.(reportedUsage(input.provider, 1, response));
+    await input.onResponse?.(
+      reportedUsage(input.provider, 1, response),
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : response.status === "unknown"
+            ? "unknown"
+            : "failed",
+    );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({
@@ -121,7 +131,16 @@ export async function requestNormalized(input: {
       },
       input.fetcher,
     );
-    await input.onResponse?.(reportedUsage(input.provider, 1, response));
+    await input.onResponse?.(
+      reportedUsage(input.provider, 1, response),
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : response.status === "unknown"
+            ? "unknown"
+            : "failed",
+    );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({
@@ -176,7 +195,16 @@ export async function requestNormalized(input: {
       },
       input.fetcher,
     );
-    await input.onResponse?.(reportedUsage(input.provider, 1, response));
+    await input.onResponse?.(
+      reportedUsage(input.provider, 1, response),
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : response.status === "unknown"
+            ? "unknown"
+            : "failed",
+    );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
@@ -212,7 +240,16 @@ export async function requestNormalized(input: {
       },
       input.fetcher,
     );
-    await input.onResponse?.(reportedUsage(input.provider, 1, response));
+    await input.onResponse?.(
+      reportedUsage(input.provider, 1, response),
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : response.status === "unknown"
+            ? "unknown"
+            : "failed",
+    );
     if (response.status !== "completed" || !response.candidates[0])
       throw new Error(`model request ${response.status}`);
     text = response.candidates[0].text;
@@ -266,7 +303,16 @@ export async function requestNormalized(input: {
       },
       input.fetcher,
     );
-    await input.onResponse?.(reportedUsage(input.provider, 1, response));
+    await input.onResponse?.(
+      reportedUsage(input.provider, 1, response),
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : response.status === "unknown"
+            ? "unknown"
+            : "failed",
+    );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
     calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
@@ -324,6 +370,13 @@ export async function summarizeNormalized(
           ? (response.candidates[0]?.text ?? "")
           : "",
     completed: response.status === "completed",
+    outcome: (response.status === "completed"
+      ? "completed"
+      : response.status === "cancelled"
+        ? "cancelled"
+        : response.status === "unknown"
+          ? "unknown"
+          : "failed") as NormalizedOutcome,
     usage: reportedUsage(input.provider, 1, response),
   };
 }

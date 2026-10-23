@@ -188,6 +188,24 @@ export class PluginCommandDispatcher {
     string,
     readonly { record: ContributionRecord; binding: BoundHost }[]
   >();
+  private readonly retainedSettlements = new Map<
+    string,
+    {
+      controller: AbortController;
+      done: Promise<void>;
+      settle(): void;
+    }
+  >();
+  customizationDescriptor(runId: string, reference: ContributionReference) {
+    return (
+      this.admittedCustomizations.get(runId)?.map(({ record }) => record) ??
+      this.registry.discover()
+    ).find(
+      (record) =>
+        record.registrationId === reference.registrationId &&
+        record.revision === reference.expectedRevision,
+    )?.descriptor;
+  }
   retainCustomizationRun(
     runId: string,
     profileId: string,
@@ -215,11 +233,18 @@ export class PluginCommandDispatcher {
       (generation) => this.generations.acquire(generation, "invocation", runId),
     );
     this.admittedCustomizations.set(runId, retained);
+    let settle!: () => void;
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    this.retainedSettlements.set(runId, { controller: new AbortController(), done, settle });
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.admittedCustomizations.delete(runId);
+      this.retainedSettlements.delete(runId);
+      settle();
       for (const lease of leases) lease.release();
     };
   }
@@ -233,16 +258,22 @@ export class PluginCommandDispatcher {
     const loops = [...this.loopSettlements]
       .filter(([id]) => this.operations.get(id)?.instanceId === instanceId)
       .map(([, value]) => value);
+    const retained = [...this.admittedCustomizations]
+      .filter(([, records]) =>
+        records.some(({ binding }) => binding.instance.instanceId === instanceId),
+      )
+      .flatMap(([runId]) => {
+        const settlement = this.retainedSettlements.get(runId);
+        return settlement ? [settlement] : [];
+      });
+    if (cancel) for (const run of retained) run.controller.abort();
     if (cancel) for (const loop of loops) loop.cancel();
-    await Promise.all(loops.map((loop) => loop.done));
+    await Promise.all([...loops.map((loop) => loop.done), ...retained.map((run) => run.done)]);
   }
   retainsLoop(instanceId: string): boolean {
     return (
       [...this.admittedCustomizations.values()].some((records) =>
-        records.some(
-          ({ record, binding }) =>
-            record.descriptor.kind === "loop" && binding.instance.instanceId === instanceId,
-        ),
+        records.some(({ binding }) => binding.instance.instanceId === instanceId),
       ) || [...this.loopOperations].some((id) => this.operations.get(id)?.instanceId === instanceId)
     );
   }
@@ -390,6 +421,9 @@ export class PluginCommandDispatcher {
     signal?: AbortSignal,
     turn?: RuntimeTurnService,
   ): Promise<PluginInvocationResult> {
+    const retainedSignal = this.retainedSettlements.get(runId)?.controller.signal;
+    if (retainedSignal)
+      signal = signal ? AbortSignal.any([signal, retainedSignal]) : retainedSignal;
     const retained = this.admittedCustomizations
       .get(runId)
       ?.find(
