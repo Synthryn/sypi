@@ -98,6 +98,7 @@ import {
 } from "../../../protocol/src/provider-destination.ts";
 import {
   encodeRpcNotification,
+  encodeRpcRequest,
   encodeRpcResponse,
   parseRpcEnvelope,
   type RpcCallEnvelope,
@@ -3439,6 +3440,7 @@ export async function startPrivateRuntimeApplication(
     return;
   }
 
+  const packageSubmissions = new Map<string, () => void>();
   const dispatchCore = async (
     frame: Uint8Array,
     principal: PrivateLocalPrincipal,
@@ -4058,6 +4060,8 @@ export async function startPrivateRuntimeApplication(
           )}`;
           if (params["expectedConfigRevision"] !== configRevision)
             return rpcError(call, -32008, "configuration changed");
+          const commandSession = session;
+          const commandSelection = trustedSelection(commandSession, connectionId);
           const dispatched = route.dispatcher.invoke(
             params["command"] as unknown as ContributionReference,
             params["arguments"] as PluginHostJson,
@@ -4069,6 +4073,88 @@ export async function startPrivateRuntimeApplication(
               configRevision,
               admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
               permissionCeiling: route.permissions(captured.snapshot.profile),
+            },
+            async (text, signal, instance) => {
+              if (
+                signal.aborted ||
+                session !== commandSession ||
+                issueClientSelectionToken(trustedSelection(session, connectionId)) !==
+                  issueClientSelectionToken(commandSelection)
+              )
+                throw new Error("Package submission is no longer current");
+              const submissionId = randomUUID();
+              let settled!: () => void;
+              const completed = new Promise<void>((finish) => {
+                settled = finish;
+              });
+              packageSubmissions.set(submissionId, settled);
+              const cancel = () => {
+                void (async () => {
+                  const active = activeTurns.get(submissionId);
+                  if (active) {
+                    await stopActiveTurn(active);
+                    return;
+                  }
+                  const entry = [...queue.values()].find(
+                    ({ receipt }) => receipt.scope.submissionId === submissionId,
+                  );
+                  if (entry) {
+                    await dispatchCore(
+                      encodeRpcRequest("client.queue.remove", randomUUID(), {
+                        scope: entry.receipt.scope,
+                        expectedVersion: entry.receipt.version,
+                      }),
+                      "user",
+                      sendFrame,
+                      connectionId,
+                    );
+                  }
+                  settled();
+                })().catch(settled);
+              };
+              try {
+                const submitted = await dispatchCore(
+                  encodeRpcRequest("client.session.submit", submissionId, {
+                    sequenceId: submissionId,
+                    selectionRevision: issueClientSelectionToken(
+                      trustedSelection(session, connectionId),
+                    ),
+                    payload: {
+                      text: `[Package ${instance.package.origin}/${instance.package.id}]\n${text}`,
+                      admission: "read-only",
+                    },
+                  }),
+                  "user",
+                  sendFrame,
+                  connectionId,
+                );
+                const result = submitted && parseRpcEnvelope(submitted);
+                if (!result || result.kind !== "response" || "error" in result)
+                  throw new Error("Package model submission was refused");
+                signal.addEventListener("abort", cancel, { once: true });
+                if (signal.aborted) cancel();
+                await completed;
+                if (
+                  signal.aborted ||
+                  views.readSessionView(
+                    commandSession.identity,
+                    commandSelection.clientId,
+                    submissionId,
+                  )?.status !== "completed"
+                )
+                  throw new Error("Package model submission did not complete");
+                const saved = await journal.conversation.readLatestAssistantText({
+                  identity: commandSession.identity,
+                  clientId: commandSelection.clientId,
+                  submissionId,
+                  profileId: instance.profileId,
+                });
+                if (!saved) throw new Error("Package model submission produced no assistant text");
+                return saved;
+              } finally {
+                signal.removeEventListener("abort", cancel);
+                packageSubmissions.delete(submissionId);
+              }
             },
           );
           const completion = dispatched.completed.then(
@@ -6509,7 +6595,10 @@ export async function startPrivateRuntimeApplication(
                       fanout,
                       approvalSettingsForRequest,
                       capturedTools,
-                    ).finally(() => releaseCustomization?.()),
+                    ).finally(() => {
+                      releaseCustomization?.();
+                      packageSubmissions.get(admitted.admission.scope.submissionId)?.();
+                    }),
                 });
                 untransferredLease = undefined;
                 if (pluginLifecycleActive) pluginOwners.set(key, admitted);

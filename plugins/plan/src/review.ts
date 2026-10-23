@@ -1,72 +1,49 @@
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ToolSchema } from "sypi/sdk/contributions";
 
-export const reviewHandler = {
-  id: "review",
-  inputContract: "plan-review-input-v1",
-  outputContract: "plan-review-output-v1",
-};
 const text = { type: "string" as const, minLength: 1, maxLength: 2048 };
-export const reviewTool = {
-  kind: "tool",
-  contributionId: "review",
-  description:
-    "Read the pending plan change-review request with mode inspect. Read only its named files using core read tools, review supplied text against EVERY requested stage, then submit with mode submit. Never execute commands, modify files, approve execution, or select a reviewer. Findings are advisory model output, not trusted approval.",
-  handler: reviewHandler,
-  inputSchemaRevision: "plan-review-input-v1",
-  outputSchemaRevision: "plan-review-output-v1",
-  inputSchema: {
-    type: "object",
-    properties: {
-      mode: { type: "string", enum: ["inspect", "submit"] },
-      requestId: text,
-      files: {
-        type: "array",
-        maxItems: 16,
-        items: {
-          type: "object",
-          properties: { path: text, text: { type: "string", maxLength: 8192 } },
-          required: ["path", "text"],
-          additionalProperties: false,
-        },
-      },
-      stages: {
-        type: "array",
-        maxItems: 16,
-        items: {
-          type: "object",
-          properties: {
-            stage: text,
-            findings: {
-              type: "array",
-              maxItems: 16,
-              items: {
-                type: "object",
-                properties: {
-                  severity: { type: "string", enum: ["info", "warning", "error"] },
-                  location: text,
-                  text,
-                },
-                required: ["severity", "location", "text"],
-                additionalProperties: false,
-              },
-            },
-          },
-          required: ["stage", "findings"],
-          additionalProperties: false,
-        },
+export const reviewResultSchema = {
+  type: "object",
+  properties: {
+    files: {
+      type: "array",
+      maxItems: 16,
+      items: {
+        type: "object",
+        properties: { path: text, text: { type: "string", maxLength: 8192 } },
+        required: ["path", "text"],
+        additionalProperties: false,
       },
     },
-    required: ["mode"],
-    additionalProperties: false,
+    stages: {
+      type: "array",
+      maxItems: 16,
+      items: {
+        type: "object",
+        properties: {
+          stage: text,
+          findings: {
+            type: "array",
+            maxItems: 16,
+            items: {
+              type: "object",
+              properties: {
+                severity: { type: "string", enum: ["info", "warning", "error"] },
+                location: text,
+                text,
+              },
+              required: ["severity", "location", "text"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["stage", "findings"],
+        additionalProperties: false,
+      },
+    },
   },
-  outputSchema: {
-    type: "object",
-    properties: { text: { type: "string", maxLength: 12000 } },
-    required: ["text"],
-    additionalProperties: false,
-  },
-  consent: { family: "plugin", capability: "tool.invoke" },
-} satisfies ContributionDescriptor;
+  required: ["files", "stages"],
+  additionalProperties: false,
+} satisfies ToolSchema;
 
 export type Review = {
   id: string;

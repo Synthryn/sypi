@@ -25,6 +25,17 @@ export interface RuntimeTurnService {
 /** Only an admitted loop operation can reach its frozen model/tool bindings. */
 export class PluginTurnBackend implements EffectBackend {
   readonly capMs = 120000;
+  private readonly submissions = new Map<
+    string,
+    (text: string, signal: AbortSignal) => Promise<string>
+  >();
+  bindSubmission(
+    operationId: string,
+    submit: (text: string, signal: AbortSignal) => Promise<string>,
+  ): () => void {
+    this.submissions.set(operationId, submit);
+    return () => this.submissions.delete(operationId);
+  }
   private readonly turns = new Map<
     string,
     {
@@ -49,6 +60,24 @@ export class PluginTurnBackend implements EffectBackend {
     };
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
+    if (effect.kind === "model.submit") {
+      const submit = context.occurrence.operationId
+        ? this.submissions.get(context.occurrence.operationId)
+        : undefined;
+      if (
+        !submit ||
+        context.occurrence.purpose !== "invocation" ||
+        effect.admission !== "read-only"
+      )
+        throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: async () => {
+          context.assertCurrent();
+          return { text: await submit(effect.text, context.signal) };
+        },
+        release() {},
+      };
+    }
     if (effect.kind !== "model.request" && effect.kind !== "tool.call")
       throw new EffectRefusal("unavailable");
     const turn = context.occurrence.operationId

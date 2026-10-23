@@ -11,7 +11,7 @@ import {
   type ContributionDescriptor,
   type ContributionDelivery,
 } from "sypi/sdk/contributions";
-import { reviewHandler, reviewTool, reviewPaths, type Review } from "./review.ts";
+import { reviewResultSchema, reviewPaths, type Review } from "./review.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -23,7 +23,7 @@ export const actionHandler = {
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const handlers = [commandHandler, actionHandler, reviewHandler];
+export const handlers = [commandHandler, actionHandler];
 const root = {
   kind: "group" as const,
   nodeId: "plan",
@@ -70,7 +70,6 @@ export const declarations: readonly ContributionDescriptor[] = [
     handler: { ...commandHandler, id: "review-command" },
     placement: { surface: "command-palette", position: 1 },
   },
-  reviewTool,
 ];
 type Plan = {
   id: string;
@@ -138,11 +137,7 @@ function state(value: unknown): State {
         JSON.stringify(stages(review["stages"])) !== JSON.stringify(review["stages"]) ||
         (review["result"] !== null &&
           (!record(review["result"]) ||
-            !matchesToolSchema(reviewTool.inputSchema, {
-              mode: "submit",
-              requestId: review["id"],
-              ...review["result"],
-            }))) ||
+            !matchesToolSchema(reviewResultSchema, review["result"]))) ||
         Buffer.byteLength(JSON.stringify(review)) > 12000
       )
         throw new Error("Invalid review data; retained unchanged");
@@ -164,7 +159,7 @@ export class PlanConsumer {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs: effect.kind === "model.submit" ? 120000 : 5000,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -236,7 +231,7 @@ export class PlanConsumer {
               nodeId: "review-result",
               text: plan?.review
                 ? JSON.stringify(plan.review)
-                : "No review. Enter comma-separated files, request review, then ask the core model to use the selected plan review tool.",
+                : "Use /review file1,file2 to run a read-only model review.",
             },
             {
               kind: "input",
@@ -334,8 +329,7 @@ export class PlanConsumer {
       activeReviewId: review.id,
       plans: context.state.plans.map((item) => (item.id === plan.id ? { ...item, review } : item)),
     });
-    context.status =
-      "Review requested. Ask the core model to use the explicitly selected plan review tool; per-tool consent is required. No approval authority.";
+    context.status = "Review requested. Run /review with these files to submit model work.";
   }
   async reviewCommand(occurrenceId: string, scope: PluginHostScope, input: unknown) {
     if (typeof input !== "string" || Buffer.byteLength(input) > 4096)
@@ -344,35 +338,28 @@ export class PlanConsumer {
     const context = this.contexts.get(this.key(scope));
     if (!context) throw new Error("Missing plan context");
     await this.requestReview(occurrenceId, context, input);
-    await this.publish(occurrenceId, scope, context);
-    return { status: context.status, state: context.state };
-  }
-  async reviewTool(occurrenceId: string, scope: PluginHostScope, input: unknown) {
-    if (!record(input) || !matchesToolSchema(reviewTool.inputSchema, input))
-      throw new Error("Invalid review tool input");
-    await this.command(occurrenceId, scope);
-    const context = this.contexts.get(this.key(scope));
-    if (!context) throw new Error("Missing plan context");
-    const selectedRequest = input["requestId"] ?? context.state.activeReviewId;
-    const plan = context.state.plans.find((item) => item.review?.id === selectedRequest);
-    context.selected = plan ? context.state.plans.indexOf(plan) : -1;
+    const plan = context.state.plans[context.selected];
     const review = plan?.review;
-    if (!plan || !review) throw new Error("Request a review with /review first");
-    if (input["mode"] === "inspect")
-      return {
-        text: JSON.stringify({
-          planId: plan.id,
-          requestId: review.id,
-          paths: review.paths,
-          stages: review.stages,
-          instruction:
-            "Read only these files, review every stage, submit supplied text and findings. Never write files or execute commands. Advisory only.",
-        }),
-      };
-    if (input["requestId"] !== review.id || review.result !== null)
-      throw new Error("Stale or completed review request");
-    const files = input["files"] as NonNullable<Review["result"]>["files"] | undefined;
-    const results = input["stages"] as NonNullable<Review["result"]>["stages"] | undefined;
+    if (!plan || !review) throw new Error("Missing review request");
+    const submitted = await this.effect(occurrenceId, {
+      kind: "model.submit",
+      admission: "read-only",
+      text: [
+        "Review the following plan against every requested stage. Read only the named files.",
+        "Return only JSON with files: [{path,text}] and stages: [{stage,findings:[{severity,location,text}]}].",
+        "Use severity info, warning or error; locations must name a requested file, optionally :line.",
+        "Supply all files and stages in the requested order, and an empty findings array when clear.",
+        "This review is advisory, not command approval. Do not modify files or execute commands.",
+        JSON.stringify({ plan: plan.text, paths: review.paths, stages: review.stages }),
+      ].join("\n"),
+    });
+    if (!record(submitted) || typeof submitted["text"] !== "string")
+      throw new Error("Invalid model submission response");
+    const findings: unknown = JSON.parse(submitted["text"]);
+    if (!record(findings) || !matchesToolSchema(reviewResultSchema, findings))
+      throw new Error("Invalid review findings");
+    const files = findings["files"] as NonNullable<Review["result"]>["files"];
+    const results = findings["stages"] as NonNullable<Review["result"]>["stages"];
     if (
       !files ||
       !results ||
@@ -404,7 +391,7 @@ export class PlanConsumer {
     });
     context.status = "Model review retained (advisory, not approval)";
     await this.publish(occurrenceId, scope, context);
-    return { text: context.status };
+    return { status: context.status, state: context.state };
   }
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const context = this.contexts.get(this.key(params.scope));

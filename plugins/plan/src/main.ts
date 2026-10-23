@@ -26,10 +26,13 @@ const request: Request = <M extends PluginHostMethod>(
 ) =>
   new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
     const id = `p:plan-${++serial}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`${method}: deadline`));
-    }, 10000);
+    const timer = setTimeout(
+      () => {
+        pending.delete(id);
+        reject(new Error(`${method}: deadline`));
+      },
+      method === "host.effect.execute" ? 120000 : 10000,
+    );
     pending.set(id, {
       method,
       resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
@@ -62,21 +65,17 @@ async function handle(frame: PluginHostRequest) {
       const output =
         frame.method === "plugin.view.action"
           ? await consumer.action(frame.params)
-          : frame.params.handler.id === "review"
-            ? await consumer.reviewTool(p.occurrenceId, p.scope, frame.params.input)
-            : frame.params.handler.id === "review-command"
-              ? await consumer.reviewCommand(
-                  p.occurrenceId,
-                  p.scope,
-                  (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments
-                    ?.text,
-                )
-              : await consumer.command(
-                  p.occurrenceId,
-                  p.scope,
-                  (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments
-                    ?.text,
-                );
+          : frame.params.handler.id === "review-command"
+            ? await consumer.reviewCommand(
+                p.occurrenceId,
+                p.scope,
+                (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
+              )
+            : await consumer.command(
+                p.occurrenceId,
+                p.scope,
+                (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
+              );
       send({
         jsonrpc: "2.0",
         id: frame.id,

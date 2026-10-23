@@ -108,6 +108,33 @@ The package's declared or inherit-profile permission mode is preserved for neste
 tool effects: declared grants are checked against the admitted ceiling; inherited
 effects use their separate host consent. Tool invocation never changes that mode.
 
+## User-command model submissions
+
+A package may request `model.submit` only directly inside a command invoked by
+the authenticated user. Declare the `model.submit` capability and use
+`host.effect.admit` / `host.effect.execute` with:
+
+```ts
+const effect = {
+  kind: "model.submit",
+  text: "Read change.ts and return advisory findings.",
+  admission: "read-only",
+} as const;
+```
+
+The completed effect returns `{text}` containing the final assistant response.
+The admission field is mandatory and cannot widen the host's read-only ceiling:
+reads retain their ordinary consent, while edits, writes, commands, MCP and
+package tools are excluded. Observer callbacks, view actions, initialization,
+model tools and background work cannot submit turns. A view may prepare state
+for a later user command; it cannot impersonate that command.
+
+The host uses the profile's selected coding binding, ordinary queue, compaction
+preflight and usage receipts. Package origin/ID is included in the recorded
+submission and transcript. A changed selection before submission is refused;
+the package cannot supply a provider, account, execution mode or wider ceiling.
+No automatic retries or unsolicited/background submissions are performed.
+
 ## Host-owned profile selections
 
 Selections use stable `{origin, packageId, contributionId}` selectors, not runtime

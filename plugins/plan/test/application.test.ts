@@ -30,7 +30,6 @@ import { replayEventProjection } from "../../../packages/protocol/src/event-cont
 import type { PublicParams } from "../../../packages/protocol/src/public-session-contract.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
-import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 it("managed plan command, stages and actions survive restart and keep-data reinstall", async () => {
@@ -53,7 +52,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
             local: {
               hostSelections: {
                 loop: { kind: "core" },
-                tools: [{ origin: "local:sypi-plan", packageId: "plan", contributionId: "review" }],
+                tools: [],
               },
             },
           },
@@ -63,8 +62,6 @@ it("managed plan command, stages and actions survive restart and keep-data reins
     ),
   ).toEqual([]);
   let providerCalls = 0;
-  let requestId = "";
-  let reviewStages: string[] = [];
   let readText = "";
   let coreRead: unknown;
   const artifact = join(packageRoot, "sypi-plan-0.1.0.tgz");
@@ -74,6 +71,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
   let detach: (() => Promise<void>) | undefined;
   let serial = 0;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+  const effects = vi.spyOn(PluginEffectLedger.prototype, "execute");
   let refusalCount = 0;
   // oxlint-disable-next-line typescript/unbound-method -- Preserve the real admission method; every use below supplies the production ledger via .call.
   const originalAdmit = PluginEffectLedger.prototype.admit;
@@ -127,26 +125,13 @@ it("managed plan command, stages and actions survive restart and keep-data reins
             tools: { name: string; description: string }[];
             messages: { content: unknown }[];
           };
-          const selected = body.tools.find((tool) =>
-            tool.description.includes("pending plan change-review"),
-          );
-          if (!selected) throw new Error("Review tool missing");
+          expect(body.tools.map((tool) => tool.name)).toEqual(["read"]);
+          expect(JSON.stringify(body.messages)).toContain("[Package local:sypi-plan/plan]");
           const round = providerCalls++;
           if (round === 1) {
             const blocks = body.messages.flatMap((message) =>
               Array.isArray(message.content) ? message.content : [],
             ) as { type: string; tool_use_id?: string; content?: string }[];
-            const result = blocks.find(
-              (block) => block.type === "tool_result" && block.tool_use_id === "call-0",
-            );
-            if (!result?.content) throw new Error("Missing inspect tool result");
-            const output = JSON.parse(result.content) as { value: { text: string } };
-            const request = JSON.parse(output.value.text) as {
-              requestId: string;
-              stages: string[];
-            };
-            requestId = request.requestId;
-            reviewStages = request.stages;
             const read = blocks.find(
               (block) => block.type === "tool_result" && block.tool_use_id === "read-fixture",
             );
@@ -159,24 +144,19 @@ it("managed plan command, stages and actions survive restart and keep-data reins
             coreRead = readResult;
             readText = readResult.text;
           }
-          const args =
-            round === 0
-              ? { mode: "inspect" }
-              : {
-                  mode: "submit",
-                  requestId,
-                  files: [{ path: "change.ts", text: readText }],
-                  stages: reviewStages.map((stage) => ({
-                    stage,
-                    findings: [
-                      {
-                        severity: "error",
-                        location: "change.ts:1",
-                        text: `${stage}: untrusted input reaches eval`,
-                      },
-                    ],
-                  })),
-                };
+          const findings = {
+            files: [{ path: "change.ts", text: readText }],
+            stages: ["Inspect", "Check risks"].map((stage) => ({
+              stage,
+              findings: [
+                {
+                  severity: "error",
+                  location: "change.ts:1",
+                  text: `${stage}: untrusted input reaches eval`,
+                },
+              ],
+            })),
+          };
           const events = [
             {
               type: "message_start",
@@ -189,22 +169,17 @@ it("managed plan command, stages and actions survive restart and keep-data reins
                 usage: { input_tokens: 1, output_tokens: 0 },
               },
             },
-            ...(round < 2
+            ...(round === 1
               ? [
                   {
                     type: "content_block_start",
                     index: 0,
-                    content_block: {
-                      type: "tool_use",
-                      id: `call-${round}`,
-                      name: selected.name,
-                      input: {},
-                    },
+                    content_block: { type: "text", text: "" },
                   },
                   {
                     type: "content_block_delta",
                     index: 0,
-                    delta: { type: "input_json_delta", partial_json: JSON.stringify(args) },
+                    delta: { type: "text_delta", text: JSON.stringify(findings) },
                   },
                   { type: "content_block_stop", index: 0 },
                 ]
@@ -213,7 +188,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
               ? [
                   {
                     type: "content_block_start",
-                    index: 1,
+                    index: 0,
                     content_block: {
                       type: "tool_use",
                       id: "read-fixture",
@@ -223,18 +198,18 @@ it("managed plan command, stages and actions survive restart and keep-data reins
                   },
                   {
                     type: "content_block_delta",
-                    index: 1,
+                    index: 0,
                     delta: {
                       type: "input_json_delta",
                       partial_json: JSON.stringify({ path: "change.ts" }),
                     },
                   },
-                  { type: "content_block_stop", index: 1 },
+                  { type: "content_block_stop", index: 0 },
                 ]
               : []),
             {
               type: "message_delta",
-              delta: { stop_reason: round < 2 ? "tool_use" : "end_turn", stop_sequence: null },
+              delta: { stop_reason: round === 0 ? "tool_use" : "end_turn", stop_sequence: null },
               usage: { output_tokens: 1 },
             },
             { type: "message_stop" },
@@ -289,7 +264,17 @@ it("managed plan command, stages and actions survive restart and keep-data reins
       operationId = admitted.operationId;
       expect(calls.mock.results.length).toBe(before + 1);
       const result: unknown = await calls.mock.results[before]?.value;
-      expect(result).toMatchObject({ status: "completed" });
+      expect(
+        result,
+        JSON.stringify({
+          providerCalls,
+          effects: (
+            await Promise.all(
+              effects.mock.results.map((entry) => entry.value as Promise<{ status: string }>),
+            )
+          ).filter((entry) => entry.status !== "completed"),
+        }),
+      ).toMatchObject({ status: "completed" });
       return result;
     };
     const action = async (
@@ -333,6 +318,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
       "state.read",
       "state.write",
       "presentation.publish",
+      "model.submit",
     ]);
     expect((await route.peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
       state: "active",
@@ -385,18 +371,8 @@ it("managed plan command, stages and actions survive restart and keep-data reins
     expect(
       JSON.stringify((await route.peer.contributionSnapshot("plan-panel")).snapshot),
     ).toContain("Review requested");
-    await route.command("change.ts", "review");
-    expect(
-      JSON.stringify((await route.peer.contributionSnapshot("plan-panel")).snapshot),
-    ).toContain("Review requested");
     const activeConnection = connection;
     if (!activeConnection) throw new Error("Missing active connection");
-    const profilePeer = createRemoteProfilePeer(activeConnection);
-    const decisions: string[] = [];
-    const detachApproval = profilePeer.onPluginApproval((approval) => {
-      decisions.push(approval.selector.capability);
-      void profilePeer.decidePluginApproval(approval, "allow-once");
-    });
     const { promise: terminal, resolve: terminalResolve } = Promise.withResolvers<unknown>();
     const detachNotifications = activeConnection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
@@ -411,38 +387,45 @@ it("managed plan command, stages and actions survive restart and keep-data reins
         );
     });
     try {
-      const opened = parseRpcEnvelope(
-        await activeConnection.sendFrame(
-          encodeRpcRequest("client.runtime.open", `reopen-${++serial}`, {}),
-        ),
-      );
-      if (opened.kind !== "response" || !("result" in opened)) throw new Error("Open failed");
-      const snapshot = opened.result as unknown as PrivateRuntimeSnapshot;
-      expect(
-        parseRpcEnvelope(
-          await activeConnection.sendFrame(
-            encodeRpcRequest("client.session.submit", `submit-${++serial}`, {
-              sequenceId: `review-turn-${serial}`,
-              selectionRevision: snapshot.selectionRevision,
-              payload: {
-                text: "Use the selected plan review tool to inspect the request, read only change.ts, review every configured stage, and submit findings. Do not modify files or execute commands.",
-              },
-            }),
-          ),
-        ),
-      ).toMatchObject({ result: { status: "admitted" } });
+      expect(await route.command("change.ts", "review")).toMatchObject({
+        output: { status: "Model review retained (advisory, not approval)" },
+      });
       const finished = await terminal;
       const lastInvocation: unknown = await calls.mock.results.at(-1)?.value;
       expect(
         finished,
-        JSON.stringify(
-          { finished, providerCalls, decisions, lastInvocation },
-          (key, value: unknown) => (key === "snapshot" ? undefined : value),
+        JSON.stringify({ finished, providerCalls, lastInvocation }, (key, value: unknown) =>
+          key === "snapshot" ? undefined : value,
         ),
       ).toMatchObject({
         params: { status: "completed" },
       });
-      expect(providerCalls).toBe(3);
+      const reopened = parseRpcEnvelope(
+        await activeConnection.sendFrame(
+          encodeRpcRequest("client.runtime.open", `attribution-${++serial}`, {}),
+        ),
+      );
+      if (reopened.kind !== "response" || !("result" in reopened))
+        throw new Error("Missing transcript snapshot");
+      const transcript = (reopened.result as unknown as PrivateRuntimeSnapshot).transcript;
+      expect(JSON.stringify(transcript)).toContain("[Package local:sypi-plan/plan]");
+      const submissionId = (finished as { params: { submissionId: string } }).params.submissionId;
+      expect(
+        parseRpcEnvelope(
+          await activeConnection.sendFrame(
+            encodeRpcRequest("client.session.usage.get", `usage-${++serial}`, {
+              profileId: "review-profile",
+              submissionId,
+            }),
+          ),
+        ),
+      ).toMatchObject({
+        result: {
+          status: "available",
+          calls: [{ outcome: "completed" }, { outcome: "completed" }],
+        },
+      });
+      expect(providerCalls).toBe(2);
       expect(coreRead).toMatchObject({
         status: "completed",
         operation: "read",
@@ -450,9 +433,10 @@ it("managed plan command, stages and actions survive restart and keep-data reins
         revision: `sha256:${createHash("sha256").update(fixtureText).digest("hex")}`,
       });
       expect(readText).toBe(fixtureText);
-      expect(decisions).toEqual(["tool.invoke", "tool.invoke"]);
+      expect(
+        JSON.stringify((await route.peer.contributionSnapshot("plan-panel")).snapshot),
+      ).toContain("untrusted input reaches eval");
     } finally {
-      detachApproval();
       detachNotifications();
     }
     const retainedReview = {
@@ -514,6 +498,7 @@ it("managed plan command, stages and actions survive restart and keep-data reins
     expect(existsSync(join(workspaceDirectory, "forbidden.txt"))).toBe(false);
   } finally {
     admission.mockRestore();
+    effects.mockRestore();
     calls.mockRestore();
     await close();
     makePluginFixtureWritable(root);

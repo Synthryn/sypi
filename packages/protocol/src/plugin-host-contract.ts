@@ -147,6 +147,11 @@ export interface PluginHostMutation {
 }
 export type PluginHostEffectSpec =
   | PluginTurnEffectSpec
+  | {
+      readonly kind: "model.submit";
+      readonly text: string;
+      readonly admission: "read-only";
+    }
   | { readonly kind: "state.read"; readonly key: PluginHostId }
   | {
       readonly kind: "state.compare-exchange";
@@ -171,6 +176,7 @@ export type PluginHostEffectSpec =
     };
 export type PluginHostEffectValue =
   | PluginTurnEffectValue
+  | { readonly text: string }
   | {
       readonly revision: PluginHostRevision | null;
       readonly value: PluginHostJson;
@@ -663,6 +669,11 @@ const actionValue: Guard = (value) =>
 function effectSpec(value: unknown, mode?: ContributionMode): boolean {
   return (
     isPluginTurnEffectSpec(value) ||
+    shape(value, {
+      kind: oneOf("model.submit"),
+      text: (item) => text(item, 16384, 1),
+      admission: oneOf("read-only"),
+    }) ||
     shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {
       kind: oneOf("state.compare-exchange"),

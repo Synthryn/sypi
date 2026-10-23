@@ -21,6 +21,7 @@ import { openJournal } from "../storage/journal.ts";
 import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
 import { createGrantService, type GrantDecision } from "../service/grants.ts";
 import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch.ts";
+import { PluginTurnBackend } from "./turn-service.ts";
 
 const input: EffectOccurrenceInput = {
   instance: {
@@ -48,6 +49,70 @@ const input: EffectOccurrenceInput = {
   deadline: 10000,
 };
 const desktop: PluginHostEffectSpec = { kind: "desktop.submit", title: "notice", body: "original" };
+
+it("model submission requires a user command binding and rejects a wider ceiling", async () => {
+  const turns = new PluginTurnBackend();
+  const submitted: string[] = [];
+  const release = turns.bindSubmission("operation", async (text) => {
+    submitted.push(text);
+    return "Final review";
+  });
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    { "model.submit": turns },
+    () => 0,
+  );
+  const issue = (purpose: EffectOccurrenceInput["purpose"], operationId = "operation") =>
+    ledger.issue({
+      ...input,
+      purpose,
+      operationId,
+      requestedCapabilities: ["model.submit"],
+      permissionCeiling: ["model.submit"],
+    });
+  const effect = { kind: "model.submit", text: "Review", admission: "read-only" } as const;
+  const perform = (occurrenceId: string) =>
+    ledger.execute(
+      ledger.admit({
+        instanceId: "instance",
+        occurrenceId,
+        remainingMs: 1000,
+        effect,
+      }),
+    );
+  expect(() => perform(issue("initialization"))).toThrow("not-authorized");
+  for (const purpose of ["observation", "client-action"] as const)
+    expect(await perform(issue(purpose))).toMatchObject({
+      status: "refused",
+      effects: "none",
+      reason: "not-authorized",
+    });
+  expect(await perform(issue("invocation", "background"))).toMatchObject({
+    status: "refused",
+    effects: "none",
+    reason: "not-authorized",
+  });
+  const occurrenceId = issue("invocation");
+  expect(() =>
+    ledger.admit({
+      instanceId: "instance",
+      occurrenceId,
+      remainingMs: 1000,
+      effect: { ...effect, admission: "unrestricted" } as unknown as PluginHostEffectSpec,
+    }),
+  ).toThrow("invalid plugin host frame");
+  expect(await perform(occurrenceId)).toMatchObject({
+    status: "completed",
+    value: { text: "Final review" },
+  });
+  release();
+  expect(await perform(issue("invocation"))).toMatchObject({
+    status: "refused",
+    effects: "none",
+    reason: "not-authorized",
+  });
+  expect(submitted).toEqual(["Review"]);
+});
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {

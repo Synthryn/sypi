@@ -57,6 +57,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "presentation.publish",
   "desktop.submit",
   "network.request",
+  "model.submit",
 ];
 export const portableContributionMode: ContributionMode = {
   protocol: { major: 1, minor: 1 },

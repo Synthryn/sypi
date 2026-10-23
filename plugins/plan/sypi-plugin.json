@@ -19,81 +19,13 @@
       "description": "Request read-only model review of named files"
     }
   ],
-  "tools": [
-    {
-      "kind": "tool",
-      "contributionId": "review",
-      "description": "Read the pending plan change-review request with mode inspect. Read only its named files using core read tools, review supplied text against EVERY requested stage, then submit with mode submit. Never execute commands, modify files, approve execution, or select a reviewer. Findings are advisory model output, not trusted approval.",
-      "handler": {
-        "id": "review",
-        "inputContract": "plan-review-input-v1",
-        "outputContract": "plan-review-output-v1"
-      },
-      "inputSchemaRevision": "plan-review-input-v1",
-      "outputSchemaRevision": "plan-review-output-v1",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "mode": { "type": "string", "enum": ["inspect", "submit"] },
-          "requestId": { "type": "string", "minLength": 1, "maxLength": 2048 },
-          "files": {
-            "type": "array",
-            "maxItems": 16,
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": { "type": "string", "minLength": 1, "maxLength": 2048 },
-                "text": { "type": "string", "maxLength": 8192 }
-              },
-              "required": ["path", "text"],
-              "additionalProperties": false
-            }
-          },
-          "stages": {
-            "type": "array",
-            "maxItems": 16,
-            "items": {
-              "type": "object",
-              "properties": {
-                "stage": { "type": "string", "minLength": 1, "maxLength": 2048 },
-                "findings": {
-                  "type": "array",
-                  "maxItems": 16,
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "severity": { "type": "string", "enum": ["info", "warning", "error"] },
-                      "location": { "type": "string", "minLength": 1, "maxLength": 2048 },
-                      "text": { "type": "string", "minLength": 1, "maxLength": 2048 }
-                    },
-                    "required": ["severity", "location", "text"],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": ["stage", "findings"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": ["mode"],
-        "additionalProperties": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": { "text": { "type": "string", "maxLength": 12000 } },
-        "required": ["text"],
-        "additionalProperties": false
-      },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
-    }
-  ],
+  "tools": [],
   "loops": [],
   "providers": [],
   "hooks": [],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
-  "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "model.submit"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

@@ -342,6 +342,7 @@ export class PluginCommandDispatcher {
     reference: ContributionReference,
     input: PluginHostJson,
     ownerInput: CommandOwner,
+    submit?: (text: string, signal: AbortSignal, instance: PluginHostInstance) => Promise<string>,
   ): CommandDispatch {
     const owner = structuredClone(ownerInput);
     const generation = this.generations.current();
@@ -395,6 +396,11 @@ export class PluginCommandDispatcher {
     const operationId = randomUUID();
     const invocationId = randomUUID();
     const lease = this.generations.acquire(generation.graph.revision, "invocation", operationId);
+    const releaseSubmission = submit
+      ? this.turns.bindSubmission(operationId, (text, signal) =>
+          submit(text, signal, binding.instance),
+        )
+      : undefined;
     const scope: PluginHostScope = {
       ...owner.identity,
       profileId: owner.profileId,
@@ -408,15 +414,22 @@ export class PluginCommandDispatcher {
     let completed: Promise<PluginInvocationResult>;
     const release = () => {
       this.operations.delete(operationId);
+      releaseSubmission?.();
       this.registry.releaseMetadata(contributionOwner, metadata);
       lease.release();
     };
     try {
       completed = binding.host
-        .invoke(invocationId, scope, descriptor.handler, {
-          commandId: descriptor.contributionId,
-          arguments: input,
-        })
+        .invoke(
+          invocationId,
+          scope,
+          descriptor.handler,
+          {
+            commandId: descriptor.contributionId,
+            arguments: input,
+          },
+          submit ? 120000 : 10000,
+        )
         .finally(release);
     } catch (error) {
       release();
@@ -896,7 +909,9 @@ export async function createPluginEffectLedger(input: {
       "desktop.submit": createDesktopBackend(),
       "network.request": new NetworkRequestBackend(input.destinations, input.credentials),
       "presentation.publish": input.presentation,
-      ...(input.turns ? { "model.request": input.turns, "tool.call": input.turns } : {}),
+      ...(input.turns
+        ? { "model.request": input.turns, "tool.call": input.turns, "model.submit": input.turns }
+        : {}),
     },
     () => performance.now(),
     input.mode,

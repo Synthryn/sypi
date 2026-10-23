@@ -29,6 +29,7 @@ export type EffectCapability =
   | "presentation.publish"
   | "desktop.submit"
   | "network.request"
+  | "model.submit"
   | "model.request"
   | "tool.call";
 export interface EffectOccurrenceInput {
