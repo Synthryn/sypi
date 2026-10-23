@@ -327,6 +327,12 @@ async function requestedTools(arguments_: readonly string[]): Promise<string[]> 
               .ok,
             true,
           );
+          await waitForNativeWorkspace(
+            nativeWorkspace,
+            renderer,
+            () => observedTools.length > 0,
+            "provider tool request",
+          );
           await fixture.firstRequestStarted;
           assert.ok(observedTools[0]);
         } finally {
