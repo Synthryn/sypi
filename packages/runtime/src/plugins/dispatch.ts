@@ -313,7 +313,9 @@ export class PluginCommandDispatcher {
       [...this.admittedCustomizations.values()].some((records) =>
         records.some(({ binding }) => binding.instance.instanceId === instanceId),
       ) ||
-      [...this.loopOperations].some((id) => this.operations.get(id)?.instanceId === instanceId)
+      [...this.loopOperations, ...this.toolOperations].some(
+        (id) => this.operations.get(id)?.instanceId === instanceId,
+      )
     );
   }
   private toolConsent:
@@ -687,9 +689,15 @@ export class PluginCommandDispatcher {
         owner,
         scope,
         registryLease: lease.id,
+        instanceId: binding.instance.instanceId,
         contributionId: descriptor.contributionId,
       });
       this.toolOperations.add(operationId);
+      let finish!: () => void;
+      const done = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      this.loopSettlements.set(operationId, { done, settle: finish, cancel: abort });
       dispatched = true;
       const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
       settled = true;
@@ -708,6 +716,8 @@ export class PluginCommandDispatcher {
       if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };
       throw error;
     } finally {
+      this.loopSettlements.get(operationId)?.settle();
+      this.loopSettlements.delete(operationId);
       this.toolOperations.delete(operationId);
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);

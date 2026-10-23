@@ -1,9 +1,21 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { c } from "tar";
+import { portableContributionMode } from "../plugins/runtime.ts";
+import { expect, it, vi } from "vitest";
 import { pluginToolFixture, toolSelector } from "../../../../tests/helpers/plugin-tools.ts";
+import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import {
@@ -52,7 +64,10 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "parallel") {
+async function fixture(
+  mode: "parallel" | "limits" | "authority" | "depth" = "parallel",
+  managed = false,
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-children-")));
   const stateDirectory = join(root, "state");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -61,6 +76,41 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
   const workspaceDirectory = join(plugin.root, "workspace");
   const registration = plugin.registry.discover().find((entry) => entry.descriptor.kind === "tool");
   if (!registration) throw new Error("tool not registered");
+  let artifactPath: string | undefined;
+  if (managed) {
+    const directory = join(root, "package");
+    mkdirSync(directory);
+    const descriptors = plugin.registry.discover().map((entry) => entry.descriptor);
+    const manifest = JSON.parse(
+      readFileSync(join(plugin.root, "activation-tool-instance", "plugin-manifest.json"), "utf8"),
+    );
+    manifest.permissionMode = "inherit-profile";
+    manifest.entry = {
+      kind: "process",
+      command: "node",
+      args: [
+        "live-peer.mjs",
+        "route",
+        "null",
+        JSON.stringify(descriptors),
+        JSON.stringify(portableContributionMode),
+      ],
+    };
+    manifest.runtimes = [{ kind: "node", range: "22.x", managed: false }];
+    writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+    for (const name of ["live-peer.mjs", "customization.mjs", "child-work.mjs"])
+      copyFileSync(
+        fileURLToPath(new URL(`../../../../tests/fixtures/protocol-peer/${name}`, import.meta.url)),
+        join(directory, name),
+      );
+    artifactPath = join(root, "children.tgz");
+    c({ cwd: directory, gzip: true, sync: true, file: artifactPath, portable: true }, [
+      "plugin-manifest.json",
+      "live-peer.mjs",
+      "customization.mjs",
+      "child-work.mjs",
+    ]);
+  }
   const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
   expect(
     store.create(
@@ -195,12 +245,16 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
     workspaceDirectory,
     provider,
     additionalProviders: [childProvider],
-    pluginRoute: {
-      dispatcher: plugin.dispatcher,
-      events: plugin.events,
-      authenticateAttachment: () => false,
-      permissions: () => [],
-    },
+    ...(managed
+      ? {}
+      : {
+          pluginRoute: {
+            dispatcher: plugin.dispatcher,
+            events: plugin.events,
+            authenticateAttachment: () => false,
+            permissions: () => [],
+          },
+        }),
   };
   let app = await startPrivateRuntimeApplication(options);
   let client = await connectPrivateLocalService({
@@ -240,6 +294,13 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
     return { terminal };
   }
   await rpc("client.profile.select", { profileId: "profile" });
+  if (artifactPath) {
+    const review = await rpc("client.plugins.review", {
+      artifactPath,
+      sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+    });
+    await rpc("client.plugins.approve", { reviewId: review["reviewId"] });
+  }
   return {
     app,
     client,
@@ -283,6 +344,7 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
       await client.close();
       await app.close();
       await plugin.close();
+      makePluginFixtureWritable(root);
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -394,7 +456,11 @@ it("application parent Stop cascades to both children without replay", async () 
 }, 20000);
 
 it("application child drain finishes admitted children then withdraws new root offers", async () => {
-  const f = await fixture();
+  const f = await fixture("parallel", true);
+  const control = await connectPrivateLocalService({
+    socketPath: f.app.socketPath,
+    credentialPath: f.app.credentialPaths.user,
+  });
   try {
     const { terminal } = await f.submit();
     await Promise.race([
@@ -403,13 +469,30 @@ it("application child drain finishes admitted children then withdraws new root o
         throw new Error("parent ended before children");
       }),
     ]);
-    f.plugin.setEnabled(false);
     let settled = false;
-    const drain = f.plugin.dispatcher.settleLoops("tool-instance", false).then(() => {
-      settled = true;
-      return undefined;
+    const drain = control
+      .sendFrame(
+        encodeRpcRequest("client.plugins.enabled.set", "disable", {
+          origin: "fixture",
+          packageId: "route",
+          scope: "project",
+          enabled: false,
+        }),
+      )
+      .then((frame) => {
+        const response = parseRpcEnvelope(frame);
+        expect(
+          response.kind === "response" && !("error" in response),
+          JSON.stringify(response),
+        ).toBe(true);
+        settled = true;
+        return undefined;
+      });
+    await vi.waitFor(async () => {
+      expect(await f.rpc("client.plugins.list")).toMatchObject({
+        packages: [expect.objectContaining({ enabled: false })],
+      });
     });
-    await f.rpc("client.queue.snapshot");
     expect(settled).toBe(false);
     f.release.resolve();
     await drain;
@@ -429,8 +512,11 @@ it("application child drain finishes admitted children then withdraws new root o
     const next = await f.submit();
     expect(await next.terminal).toMatchObject({ params: { status: "completed" } });
     expect(f.childRequests).toBe(before);
-    expect(f.plugin.dispatcher.discover("profile")).toEqual([]);
+    expect(await f.rpc("client.plugins.list")).toMatchObject({
+      packages: [expect.objectContaining({ enabled: false })],
+    });
   } finally {
+    await control.close();
     await f.close();
   }
 }, 20000);

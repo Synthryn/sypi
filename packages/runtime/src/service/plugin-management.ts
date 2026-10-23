@@ -32,7 +32,7 @@ export interface PluginManagementHost {
     profileId: string,
   ): Promise<void>;
   /** Withdraw discovery, callbacks and observers synchronously before returning. */
-  disable(origin: string, packageId: string): void;
+  disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
   status?(
     origin: string,
@@ -389,7 +389,7 @@ export class PrivatePluginManagement {
         binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
     );
     if (effective?.enabled) await this.host.enable(origin, packageId);
-    else this.host.disable(origin, packageId);
+    else await this.host.disable(origin, packageId);
     return this.list();
   }
   disconnect(user: string) {

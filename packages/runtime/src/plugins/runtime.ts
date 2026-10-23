@@ -487,7 +487,7 @@ export function createPluginRuntime(input: {
         ? { state: "active", remaining: [] }
         : { state: "failed", remaining: remaining.length ? remaining : ["no active host"] };
     },
-    disable(origin, id) {
+    async disable(origin, id) {
       disabled.add(packageKey(origin, id));
       for (const target of hosts.values())
         if (
@@ -497,6 +497,16 @@ export function createPluginRuntime(input: {
         )
           target.host.fence();
       activate();
+      await Promise.all(
+        [...hosts.values()]
+          .filter(
+            ({ instance }) => instance.package.origin === origin && instance.package.id === id,
+          )
+          .map(async (target) => {
+            await dispatcher.settleLoops(target.instance.instanceId, false);
+            target.host.fence();
+          }),
+      );
     },
     async enable(origin, id) {
       disabled.delete(packageKey(origin, id));

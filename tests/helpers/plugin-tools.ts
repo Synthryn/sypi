@@ -372,7 +372,7 @@ export async function managedPluginToolFixture(
     scope: { ...fixture.scope, generation: runtime.generations.current().graph.revision },
     setEnabled(enabled: boolean) {
       if (enabled) throw new Error("fixture only qualifies disable");
-      runtime.host.disable("fixture", "route");
+      return runtime.host.disable("fixture", "route");
     },
     async close() {
       await runtime.close();
