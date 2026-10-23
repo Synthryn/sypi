@@ -6,7 +6,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { UIActionContext } from "sytui";
-import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import {
+  enterNativeWorkspace,
+  waitForNativeWorkspace,
+} from "../../../../tests/helpers/native-workspace.ts";
 import { testRender } from "@sytui/testing";
 import {
   connectPrivateLocalService,
@@ -654,6 +657,7 @@ void test(
               viewport: { columns: 100, rows: 50 },
               actions: workspace.actions,
             });
+            await enterNativeWorkspace(workspace, view);
             renderer = view;
 
             async function clickButton(name: string, commandId: string): Promise<void> {

@@ -1,3 +1,4 @@
+import { enterNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -121,6 +122,7 @@ void test(
             viewport: { columns: 40, rows: 24 },
             actions: workspace.actions,
           });
+          await enterNativeWorkspace(workspace, renderer);
           const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
 
           function assertControls(columns: number, rows: number): string {

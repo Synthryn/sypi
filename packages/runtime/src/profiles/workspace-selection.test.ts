@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  type RemoteProfilePeer,
+  type RemoteProfilePeerWithProviderBindings,
 } from "../../../client/src/remote-profile-peer.ts";
 import {
   startPrivateRuntimeApplication,
@@ -32,7 +32,10 @@ it("reopens the last valid profile per workspace and visibly falls back without 
   };
   let selected = "";
   let defaultId = "";
-  async function launch(workspace: string, action: (peer: RemoteProfilePeer) => Promise<void>) {
+  async function launch(
+    workspace: string,
+    action: (peer: RemoteProfilePeerWithProviderBindings) => Promise<void>,
+  ) {
     const runtime = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory: workspace,

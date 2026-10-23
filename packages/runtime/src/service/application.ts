@@ -3071,6 +3071,7 @@ export async function startPrivateRuntimeApplication(
   const selectedEntry = profileCatalog.loadProfile(selectedId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
+  if (rememberedProfileId !== selectedId) profileSelection.remember(selectedId);
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
   rememberSession(session.profile.id, session);
   await refreshAssistantWindow(session);

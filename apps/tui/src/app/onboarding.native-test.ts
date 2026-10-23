@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,10 +52,14 @@ for (const presentation of ["full", "minimal"] as const) {
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);
             async function click(name: string) {
+              await wait(() => {
+                const target = renderer.screen.getByRole("button", { name }).node;
+                return !!target && !target.state.disabled;
+              }, `${name} ready`);
               const result = await renderer.user.clickTarget(
                 renderer.screen.getByRole("button", { name }),
               );
-              assert.ok(result.ok, `Native click failed: ${name}`);
+              assert.ok(result.ok, `Native click failed: ${name} ${inspect(result)}\n${text()}`);
               await renderer.user.idle();
             }
             try {

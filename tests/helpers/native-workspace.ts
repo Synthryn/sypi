@@ -1,4 +1,4 @@
-import type { testRender } from "@sytui/testing";
+import type { ComponentTestRenderer, testRender } from "@sytui/testing";
 
 /** Wait for an observable workspace state after its native render has settled. */
 export async function waitForNativeWorkspace(
@@ -54,4 +54,29 @@ export async function waitForNativeWorkspace(
     unsubscribe = workspace.source.subscribe(check);
     check();
   });
+}
+
+/** Returning-user fixtures explicitly skip optional setup without changing their contracts. */
+export async function enterNativeWorkspace(
+  workspace: { readonly source: { subscribe(listener: () => void): () => void } },
+  renderer: ComponentTestRenderer<number>,
+): Promise<void> {
+  try {
+    const idle = await renderer.user.idle();
+    if (!idle.ok) throw new Error("Native first-run render failed");
+    if (!renderer.screen.captureText().includes("Welcome to SyPi")) return;
+    const skipped = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Jump right in" }),
+    );
+    if (!skipped.ok) throw new Error("Native first-run skip failed");
+    await waitForNativeWorkspace(
+      workspace,
+      renderer,
+      () => !renderer.screen.captureText().includes("Welcome to SyPi"),
+      "first-run skip",
+    );
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
 }

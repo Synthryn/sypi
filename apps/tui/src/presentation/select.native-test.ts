@@ -5,7 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
-import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import {
+  enterNativeWorkspace,
+  waitForNativeWorkspace,
+} from "../../../../tests/helpers/native-workspace.ts";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import type { PresentationMode } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
@@ -146,6 +149,7 @@ void test(
               viewport: { columns: 100, rows: 42 },
               actions: workspace.actions,
             });
+            await enterNativeWorkspace(workspace, renderer);
             try {
               assert.equal(renderer.native.acknowledgement.accepted, true);
               assert.equal(renderer.native.applied.columns, 100);
@@ -305,6 +309,7 @@ async function requestedTools(arguments_: readonly string[]): Promise<string[]> 
           viewport: { columns: 100, rows: 42 },
           actions: nativeWorkspace.actions,
         });
+        await enterNativeWorkspace(nativeWorkspace, renderer);
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
           assert.equal(

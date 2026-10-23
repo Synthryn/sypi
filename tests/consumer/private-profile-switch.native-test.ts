@@ -1,3 +1,4 @@
+import { enterNativeWorkspace } from "../helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -433,6 +434,7 @@ void test("selected profiles keep original work controls", { timeout: 40_000 }, 
           viewport: { columns: 150, rows: 48 },
           actions: actions.actions,
         });
+        await enterNativeWorkspace(workspace, renderer);
         const renderWaitCleanup = new AbortController();
         let stoppedByUi = false;
         try {

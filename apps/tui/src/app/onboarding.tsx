@@ -39,7 +39,6 @@ export function createOnboarding(options: {
     | {
         source: AppSource<number>;
         actions: Record<string, (context?: UIActionContext) => void | Promise<void>>;
-        canPublishDraft(profileId: string): boolean;
         refreshBindings(): Promise<void>;
         dispose(): void;
       }
@@ -49,6 +48,11 @@ export function createOnboarding(options: {
   const nodes = new Map<string, () => Promise<void>>();
   const ids = new Map<string, string>();
   const browserActions = new Set<string>();
+  const modelDraftState = {
+    unknownDrafts: new Set<string>(),
+    pendingDrafts: new Set<string>(),
+    onPendingSettled: () => refresh(),
+  };
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {
     "onboarding.activate": async (context) => {
       if (
@@ -89,7 +93,10 @@ export function createOnboarding(options: {
     advance("model");
   }
   async function finish() {
-    if (browser && !browser.canPublishDraft(profileId))
+    if (
+      modelDraftState.pendingDrafts.has(profileId) ||
+      modelDraftState.unknownDrafts.has(profileId)
+    )
       throw new Error(
         "Model selection is still pending or unconfirmed; use Read back draft in the model browser.",
       );
@@ -126,15 +133,14 @@ export function createOnboarding(options: {
     initialState: 0,
     render: (_state, context) => {
       nodes.clear();
+      const modelView = browser?.source.render(browser.source.getSnapshot(), context);
       if (browser) {
-        const rendered = browser.source.render(browser.source.getSnapshot(), context);
         for (const id of browserActions) Reflect.deleteProperty(actions, id);
         browserActions.clear();
         for (const [id, action] of Object.entries(browser.actions)) {
           actions[id] = action;
           browserActions.add(id);
         }
-        return rendered;
       }
       const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
       const paragraph = (text: string) => (
@@ -228,6 +234,7 @@ export function createOnboarding(options: {
                     refresh();
                   },
                   invoker,
+                  modelDraftState,
                 );
                 unsubscribeBrowser = browser.source.subscribe(refresh);
                 void browser.refreshBindings();
@@ -274,10 +281,17 @@ export function createOnboarding(options: {
           ) : null}
           {step === "grants" ? (
             <>
-              {paragraph(
-                offer
-                  ? `Starter ${offer.starter} · Requested: ${JSON.stringify(offer.selectors)} · Risk: ${offer.risk} · Effective local grants: none until explicit confirmation.`
-                  : "No starter grants requested. Configure permissions later in Profiles → Permissions → Grants.",
+              {offer ? (
+                <>
+                  {paragraph(`Starter ${offer.starter}`)}
+                  {paragraph(`Requested: ${JSON.stringify(offer.selectors)}`)}
+                  {paragraph(`Risk: ${offer.risk}`)}
+                  {paragraph("Effective local grants: none until explicit confirmation.")}
+                </>
+              ) : (
+                paragraph(
+                  "No starter grants requested. Configure permissions later in Profiles → Permissions → Grants.",
+                )
               )}
               {offer
                 ? button("Confirm starter grants", async () => {
@@ -302,8 +316,9 @@ export function createOnboarding(options: {
           })}
           {button("Jump right in", finish)}
           {status ? paragraph(status) : null}
+          <Stack id="onboarding.models" />
         </Stack>,
-        {},
+        modelView ? { "onboarding.models": modelView } : {},
       );
     },
   });

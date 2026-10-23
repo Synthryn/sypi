@@ -12,7 +12,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
+import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise!: () => void;
@@ -76,6 +76,7 @@ void test(
               viewport: { columns: 100, rows: 42 },
               actions: workspace.actions,
             });
+            await enterNativeWorkspace(workspace, renderer);
             try {
               assert.equal(renderer.native.acknowledgement.accepted, true);
               const initial = workspace.session.snapshot;
@@ -207,6 +208,7 @@ void test(
             viewport: { columns: 100, rows: 42 },
             actions: workspace.actions,
           });
+          await enterNativeWorkspace(workspace, renderer);
           try {
             await waitForWorkspaceText(workspace, renderer, "Assistant · stopped");
             const reopened = workspace.session.snapshot;

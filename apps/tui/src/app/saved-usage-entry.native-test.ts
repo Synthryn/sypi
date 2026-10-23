@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@sytui/testing";
 import type { AppSource, UIActionContext } from "sytui";
-import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import {
+  enterNativeWorkspace,
+  waitForNativeWorkspace,
+} from "../../../../tests/helpers/native-workspace.ts";
 import {
   createRemoteProfilePeer,
   type RemoteProfilePeer,
@@ -227,6 +230,7 @@ void test(
             viewport: { columns: 140, rows: 48 },
             actions: workspace.actions,
           });
+          await enterNativeWorkspace(workspace, renderer);
           const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
           async function waitFor(predicate: () => boolean, label: string) {
             await waitForNativeWorkspace(workspace, renderer, predicate, label);

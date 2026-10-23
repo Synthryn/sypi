@@ -24,7 +24,7 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-import { waitForNativeWorkspace } from "../helpers/native-workspace.ts";
+import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 type ActionMap = Record<string, () => void | Promise<void>>;
 type PendingApproval = NonNullable<ReturnType<PrivateNativeWorkspace["getPendingApproval"]>>;
@@ -528,6 +528,7 @@ test("private native slice saves profiles streams approved file work and reopens
           viewport: { columns: 100, rows: 42 },
           actions: actions.actions,
         });
+        await enterNativeWorkspace(workspace, renderer);
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
           assert.match(renderer.screen.captureText(), /Next: Responses · private-fixture-model/u);
@@ -649,6 +650,7 @@ test("private native slice saves profiles streams approved file work and reopens
                 viewport: { columns: 100, rows: 42 },
                 actions: idleWorkspace.actions,
               });
+              await enterNativeWorkspace(idleWorkspace, idleRenderer);
               try {
                 assert.equal(idleWorkspace.getPendingApproval()?.approvalId, approval.approvalId);
                 assert.equal(provider.requests(), 2);
@@ -873,6 +875,7 @@ test("private native slice saves profiles streams approved file work and reopens
           viewport: { columns: 100, rows: 42 },
           actions: actions.actions,
         });
+        await enterNativeWorkspace(workspace, renderer);
         try {
           await click(renderer, "button", "Profiles");
           const reopenedProfile = workspace.session.snapshot?.profile;
@@ -1028,6 +1031,7 @@ test("private native slice saves profiles streams approved file work and reopens
           viewport: { columns: 100, rows: 42 },
           actions: workspace.actions,
         });
+        await enterNativeWorkspace(workspace, renderer);
         try {
           quitHistoryIdentity = workspace.session.snapshot?.projection.identity;
           assert.ok(quitHistoryIdentity);
@@ -1108,6 +1112,7 @@ test("private native slice saves profiles streams approved file work and reopens
             viewport: { columns: 100, rows: 42 },
             actions: ownerWorkspace.actions,
           });
+          await enterNativeWorkspace(ownerWorkspace, renderer);
           try {
             const before = new Set(
               ownerWorkspace.session.snapshot?.projection.submissions.map(
@@ -1191,6 +1196,7 @@ test("private native slice saves profiles streams approved file work and reopens
             viewport: { columns: 100, rows: 42 },
             actions: actions.actions,
           });
+          await enterNativeWorkspace(secondWorkspace, renderer);
           try {
             const before = new Set(
               secondWorkspace.session.snapshot?.projection.submissions.map(

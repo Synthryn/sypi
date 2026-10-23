@@ -921,9 +921,10 @@ export async function runPrivateNativeApplication(
             snapshot.activeStop,
             snapshot.nextDestination,
           );
-          void commandPeer
-            .getCommandState()
-            .then((state) => baseWorkspace.updateCommandState(state));
+          void commandPeer.getCommandState().then(
+            (state) => baseWorkspace.updateCommandState(state),
+            () => undefined,
+          );
         },
       });
       const routedActions = { ...workspace.actions, ...onboarding.actions };

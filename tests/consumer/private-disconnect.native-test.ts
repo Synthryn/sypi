@@ -37,7 +37,10 @@ import {
 } from "../../apps/tui/src/main.tsx";
 import { createProfileEditorPeer } from "../../apps/tui/src/profiles/catalog-peer.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
-import { waitForNativeWorkspace as waitForWorkspace } from "../helpers/native-workspace.ts";
+import {
+  enterNativeWorkspace,
+  waitForNativeWorkspace as waitForWorkspace,
+} from "../helpers/native-workspace.ts";
 
 function controlObject(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -69,6 +72,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
           viewport: { columns: 100, rows: 42 },
           actions: workspace.actions,
         });
+        await enterNativeWorkspace(workspace, renderer);
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
           const profileId = workspace.session.snapshot?.profile.id;

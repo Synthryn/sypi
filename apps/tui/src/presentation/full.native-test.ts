@@ -1,3 +1,4 @@
+import { enterNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -217,6 +218,7 @@ void test(
             viewport: { columns: 100, rows: 32 },
             actions: workspace.actions,
           });
+          await enterNativeWorkspace(workspace, renderer);
           let action = "render the ordinary full workspace";
           try {
             assert.equal(renderer.native.acknowledgement.accepted, true);
