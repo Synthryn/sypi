@@ -181,9 +181,10 @@ await test(
           accept(object(envelope.params));
         });
       });
+    let preparedProfileId: string | undefined;
     try {
       if (phase === "prepare") {
-        await peer.openWorkspace();
+        preparedProfileId = (await peer.openWorkspace()).runtime.profile.id;
         if (selected)
           for (const name of ["notifications", "memory", "plan"]) {
             const artifact = resolve(`plugins/${name}/sypi-${name}-0.1.0.tgz`);
@@ -200,11 +201,19 @@ await test(
             );
             await plugins.setPluginEnabled(`local:sypi-${name}`, name, "profile", false);
           }
-      } else if (phase === "library") {
-        for (let index = 0; index < 300; index++) {
+      } else if (phase === "library" || phase === "library-read") {
+        const defaultProfile = (await peer.openWorkspace()).runtime.profile.id;
+        for (let index = 0; phase === "library" && index < 300; index++) {
           const created = await peer.createProfile(`Benchmark ${index}`);
           assert.equal(created.status, "created");
           if (created.status !== "created") throw new Error("profile creation refused");
+          await peer.loadDraft(created.profile.id);
+          await rpc("client.profile.authReferences.select", {
+            profileId: created.profile.id,
+            credentialReference: provider.credentialReference,
+            modelReference: provider.modelReference,
+          });
+          assert.equal((await peer.saveDraft(created.profile.id)).status, "saved");
           const opened = await peer.selectProfile(created.profile.id);
           const terminal = notification("runtime.session.terminal");
           assert.equal(
@@ -219,6 +228,7 @@ await test(
           );
           assert.equal((await terminal)["status"], "completed");
         }
+        await peer.selectProfile(defaultProfile);
         const library = createRecordedSessionLibrary(
           { connectionId: "benchmark", profileId: "benchmark", generation: 1, connected: true },
           peer,
@@ -402,7 +412,7 @@ await test(
         stateDirectory: join(root, "state"),
         workspaceDirectory: join(root, "workspace"),
       });
-      const profile = store.listProfiles()[0];
+      const profile = store.listProfiles().find((entry) => entry.id === preparedProfileId);
       assert.ok(profile);
       assert.deepEqual(
         store.save(
