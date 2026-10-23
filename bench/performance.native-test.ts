@@ -27,6 +27,7 @@ const root = realpathSync(directory);
 const selected = process.env["SYPI_PERF_PACKAGES"] === "selected";
 const presentation = process.env["SYPI_PERF_PRESENTATION"] === "minimal" ? "minimal" : "full";
 const phase = process.env["SYPI_PERF_PHASE"] ?? "measure";
+const detachRenderer = process.env["SYPI_PERF_RENDERER"] === "detached";
 const records: Record<string, unknown>[] = [];
 const record = (metric: string, value: unknown) => {
   records.push({ metric, value });
@@ -38,6 +39,8 @@ let behavior: "stream" | "approval" | "complete" = "complete";
 let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
 let fetchStarted = 0;
 let firstBytes = 0;
+let providerAborted = 0;
+let providerCompleted = 0;
 const encoder = new TextEncoder();
 const provider = {
   kind: "chat-completions" as const,
@@ -56,6 +59,7 @@ const provider = {
           init?.signal?.addEventListener(
             "abort",
             () => {
+              providerAborted = performance.now();
               try {
                 next.error(new DOMException("Cancelled", "AbortError"));
               } catch {
@@ -93,6 +97,7 @@ const provider = {
             ),
           );
           next.close();
+          providerCompleted = performance.now();
         }
       },
     });
@@ -149,11 +154,13 @@ await test(
       grants: [{ id: "fixture-files", directory: ".", operations: ["read"] }],
     });
     record("runtimeStartMs", performance.now() - start);
+    const runtimeReady = performance.now();
     const connection = await connectPrivateLocalService({
       socketPath: app.socketPath,
       credentialPath: app.credentialPaths.user,
     });
     const peer = createRemoteProfilePeer(connection);
+    record("clientConnectMs", performance.now() - runtimeReady);
     assert.ok(typeof peer.pageRecordedSessions === "function");
     assert.ok(typeof peer.searchRecordedMessages === "function");
     assert.ok(typeof peer.mutateQueue === "function");
@@ -203,7 +210,8 @@ await test(
           }
       } else if (phase === "library" || phase === "library-read") {
         const defaultProfile = (await peer.openWorkspace()).runtime.profile.id;
-        for (let index = 0; phase === "library" && index < 300; index++) {
+        const seedCount = phase === "library" ? 300 : 0;
+        for (let index = 0; index < seedCount; index++) {
           const created = await peer.createProfile(`Benchmark ${index}`);
           assert.equal(created.status, "created");
           if (created.status !== "created") throw new Error("profile creation refused");
@@ -299,16 +307,23 @@ await test(
           attach: { socketPath: app.socketPath, userCredentialPath: app.credentialPaths.user },
           presentation,
           runUi: async (workspace) => {
-            const renderer = testRender(workspace.source, {
-              viewport: { columns: 100, rows: 42 },
-              actions: workspace.actions,
-            });
+            record("clientWorkspaceMs", performance.now() - runtimeReady);
+            const renderStart = performance.now();
+            const renderer = testRender(
+              { ...workspace.source, dispose() {} },
+              {
+                viewport: { columns: 100, rows: 42 },
+                actions: workspace.actions,
+              },
+            );
+            let rendererAttached = true;
             const idle = async () => {
               await workspace.source.whenIdle?.();
-              assert.ok((await renderer.user.idle()).ok);
+              if (rendererAttached) assert.ok((await renderer.user.idle()).ok);
             };
             try {
               await idle();
+              record("initialRenderMs", performance.now() - renderStart);
               record("firstFrameLocalMs", performance.now() - start);
               const parentStart = process.env["SYPI_PERF_START_NS"];
               if (parentStart)
@@ -350,6 +365,7 @@ await test(
                 );
                 const typed = performance.now();
                 assert.ok((await renderer.user.text("x")).ok);
+                record("typingInputMs", performance.now() - typed);
                 await idle();
                 assert.equal(
                   renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -358,16 +374,23 @@ await test(
                 record("typingStreamingFrameMs", performance.now() - typed);
               }
               record("streamResources", census());
+              if (detachRenderer) {
+                assert.ok(renderer.dispose().ok);
+                rendererAttached = false;
+              }
               const active = (await peer.openWorkspace()).activeStop;
               assert.ok(active);
               const terminal = notification("runtime.session.terminal");
               const cancel = performance.now();
               await peer.stopSession(active.identity, active.submissionId, active.execution);
+              record("cancelRpcMs", performance.now() - cancel);
               const ended = await terminal;
               assert.equal(ended["status"], "stopped");
               record("cancelToTerminalMs", performance.now() - cancel);
+              record("cancelToProviderAbortMs", providerAborted - cancel);
+              record("providerAbortToTerminalMs", performance.now() - providerAborted);
               await idle();
-              record("cancelToFrameMs", performance.now() - cancel);
+              if (rendererAttached) record("cancelToFrameMs", performance.now() - cancel);
               await mutateQueue("continue");
               behavior = "approval";
               const pending = notification("runtime.approval.pending");
@@ -388,12 +411,16 @@ await test(
               const completed = notification("runtime.session.terminal");
               const decision = performance.now();
               await peer.decideApproval(approval, "allow-once");
+              record("approvalRpcMs", performance.now() - decision);
               assert.equal((await completed)["status"], "completed");
               record("approvalToTerminalMs", performance.now() - decision);
+              record("approvalToProviderFetchMs", fetchStarted - decision);
+              record("approvalProviderWaitMs", providerCompleted - fetchStarted);
+              record("providerCompleteToTerminalMs", performance.now() - providerCompleted);
               await idle();
-              record("approvalToFrameMs", performance.now() - decision);
+              if (rendererAttached) record("approvalToFrameMs", performance.now() - decision);
             } finally {
-              renderer.dispose();
+              if (rendererAttached) renderer.dispose();
             }
           },
         });
@@ -444,7 +471,7 @@ await test(
     );
     record("elapsedMs", performance.now() - start);
     process.stdout.write(
-      `${JSON.stringify({ type: "sypi.performance", selected, presentation, phase, records })}\n`,
+      `${JSON.stringify({ type: "sypi.performance", selected, presentation, phase, detachRenderer, records })}\n`,
     );
   },
 );
