@@ -176,6 +176,8 @@ handlers (`provider.prepare.input.v1` / `provider.prepare.output.v1` and
 messages/options, never credentials or raw HTTP responses. Supported families are
 Responses, Messages, Generate Content, Chat Completions and Bedrock Converse.
 SyPi owns credentials, transport, endpoints, codec, streaming and receipts.
+Credentialless local Chat Completions bindings retain their captured endpoint,
+capabilities and response mode through context capture and capacity preflight.
 Unknown capabilities are not support; adapters cannot replace admitted tool
 schemas or choose an unselected model/account. New wire/auth families require a
 separate host contract. A provider failure must not select a replacement account.

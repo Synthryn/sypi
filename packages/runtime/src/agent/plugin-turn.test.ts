@@ -36,12 +36,22 @@ it.each([
     boundary: "next-request",
     stop: false,
   },
+  {
+    adapter: true,
+    family: "chat-completions",
+    needsInput: false,
+    boundary: "next-request",
+    stop: false,
+    local: true,
+  },
   { adapter: false, family: "messages", needsInput: true, boundary: "next-request", stop: false },
   { adapter: true, family: "messages", needsInput: false, boundary: "next-run", stop: false },
   { adapter: true, family: "messages", needsInput: false, boundary: "next-request", stop: true },
 ] as const)(
   "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput, boundary=$boundary, stop=$stop)",
-  async ({ adapter, family, needsInput, boundary, stop }) => {
+  async (testCase) => {
+    const { adapter, family, needsInput, boundary, stop } = testCase;
+    const local = "local" in testCase;
     const compact = adapter && family === "messages";
     const toolHistory = adapter && (family === "responses" || boundary === "next-run");
     const fixture = adapter
@@ -207,7 +217,10 @@ it.each([
     const fetcher: typeof fetch = async (_url, init) => {
       expect(
         new Headers(init?.headers).get(family === "messages" ? "x-api-key" : "authorization"),
-      ).toBe(family === "messages" ? credential : `Bearer ${credential}`);
+      ).toBe(local ? null : family === "messages" ? credential : `Bearer ${credential}`);
+      expect(local ? String(_url) : null).toBe(
+        local ? "http://127.0.0.1:8123/v1/chat/completions" : null,
+      );
       if (typeof init?.body !== "string") throw new Error("expected serialized provider body");
       bodies.push(JSON.parse(init.body) as ControlObject);
       if (family === "responses") {
@@ -314,7 +327,21 @@ it.each([
       journal,
       signal: controller.signal,
       provider: family,
-      selection: { accountId: "account", apiKey: credential, model: "synthetic-model" },
+      selection: {
+        accountId: "account",
+        apiKey: local ? "" : credential,
+        model: "synthetic-model",
+      },
+      ...(local
+        ? {
+            service: "local" as const,
+            local: {
+              endpoint: "http://127.0.0.1:8123/v1/chat/completions",
+              capabilities: "functions" as const,
+              responseMode: "sse" as const,
+            },
+          }
+        : {}),
       maxOutputTokens: 32,
       maxModelRequests: 3,
       pluginDispatcher: fixture.dispatcher,

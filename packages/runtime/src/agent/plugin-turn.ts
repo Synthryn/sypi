@@ -34,6 +34,7 @@ import {
   type ClientTurnUsageCall,
 } from "../usage/reported.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import type { CapturedChatCompletionsOptions } from "../providers/chat-completions-request.ts";
 import {
   appendAdmittedUserMessage,
   captureProviderRequestContext,
@@ -53,7 +54,9 @@ import {
 import { toolDefinitionsWithDescriptions } from "./file-turn.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
-type Transport = Omit<Parameters<typeof requestNormalized>[0], "request" | "signal">;
+type Transport = Omit<Parameters<typeof requestNormalized>[0], "request" | "signal" | "chat"> & {
+  readonly chat?: CapturedChatCompletionsOptions;
+};
 const conversationMessages = (cut: ConversationRequestCut): TurnMessage[] => {
   const result: TurnMessage[] = cut.records.map((record) => {
     const content = record.content;
@@ -124,6 +127,7 @@ export async function runPluginTurn(
     suspendedResult: () => ({ status: "reconciliation-required" as const }),
     conflictResult: () => ({ status: "reconciliation-required" as const }),
     execute: async () => {
+      const chatOptions = input.chat;
       const scope = admitted.admission.scope;
       const conversationScope = { ...scope, profileId: admitted.execution.profileId };
       const owner: CommandOwner = {
@@ -232,7 +236,9 @@ export async function runPluginTurn(
         ...(input.provider === "bedrock-converse"
           ? { bedrockRegion: input.selection.region, bedrockMaxOutputTokens: input.maxOutputTokens }
           : {}),
-        ...(input.chat?.service ? { service: input.chat.service } : {}),
+        ...(chatOptions
+          ? { service: chatOptions.service, chatCompletionsOptions: chatOptions }
+          : {}),
       });
       const messages: TurnMessage[] = [];
       const instructions = context.fields["instructions"] ?? context.fields["system"];
@@ -393,7 +399,9 @@ export async function runPluginTurn(
                 bedrockMaxOutputTokens: input.maxOutputTokens,
               }
             : {}),
-          ...(input.chat?.service ? { service: input.chat.service } : {}),
+          ...(chatOptions
+            ? { service: chatOptions.service, chatCompletionsOptions: chatOptions }
+            : {}),
         });
         const response = await requestNormalized({
           ...input,
@@ -446,6 +454,7 @@ export async function runPluginTurn(
               body: prepared,
               model: input.selection.model,
               intent,
+              ...(chatOptions ? { chatCompletionsOptions: chatOptions } : {}),
             });
             const receipt = await journal.recordIntent(scope, requestId, intent);
             if (!receipt.created) throw new Error("model intent already exists");
