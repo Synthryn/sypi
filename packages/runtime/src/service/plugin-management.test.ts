@@ -1,5 +1,8 @@
 import { pluginManagementMethods } from "../../../client/src/plugins.ts";
-import { parsePluginApproval } from "../../../client/src/remote-profile-peer.ts";
+import {
+  parsePluginApproval,
+  createRemoteProfilePeer,
+} from "../../../client/src/remote-profile-peer.ts";
 import { createHash } from "node:crypto";
 import { c } from "tar";
 import { createPluginRuntime, portableContributionMode } from "../plugins/runtime.ts";
@@ -1577,4 +1580,76 @@ it("production lifecycle observations deliver activation and deactivation with t
     false,
     true,
   );
+});
+
+it("trusted profile Enable and install approval persist independently across profile switches", async () => {
+  await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+    const appState = join(stateDirectory, "profile-runtime");
+    mkdirSync(appState, { mode: 0o700 });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory: appState,
+      workspaceDirectory: workspace,
+    });
+    const connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    try {
+      const peer = createRemoteProfilePeer(connection);
+      if (!peer.reviewPlugin || !peer.approvePlugin || !peer.listPlugins || !peer.setPluginEnabled)
+        throw new Error("plugin management unavailable");
+      const a = (await peer.openWorkspace()).runtime.profile.id;
+      const review = await peer.reviewPlugin(artifactPath, sha256);
+      expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
+        enabled: true,
+        state: "active",
+      });
+      expect((await peer.loadDraft(a)).sections.pluginConfiguration.values["hostPackages"]).toEqual(
+        [{ origin: "fixture", packageId: "managed", enabled: true }],
+      );
+      const created = await peer.createProfile("Independent");
+      if (created.status !== "created") throw new Error("profile missing");
+      const b = created.profile.id;
+      await peer.selectProfile(b);
+      expect((await peer.listPlugins()).packages[0]).toMatchObject({
+        enabled: false,
+        state: "disabled",
+      });
+      expect(
+        (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+      ).toMatchObject({ enabled: true, state: "active" });
+      await peer.selectProfile(a);
+      expect(
+        (await peer.setPluginEnabled("fixture", "managed", "profile", false)).packages[0],
+      ).toMatchObject({ enabled: false, state: "disabled" });
+      await peer.selectProfile(b);
+      expect((await peer.listPlugins()).packages[0]).toMatchObject({
+        enabled: true,
+        state: "active",
+      });
+      await peer.setPluginEnabled("fixture", "managed", "project", false);
+      expect(
+        (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+      ).toMatchObject({ enabled: false, state: "disabled" });
+      await peer.setPluginEnabled("fixture", "managed", "project", true);
+      await peer.setPluginEnabled("fixture", "managed", "profile", null);
+      await peer.discardDraft(b);
+      await peer.setPluginConfigurationFollowSource(b, a);
+      expect((await peer.saveDraft(b)).status).toBe("saved");
+      expect((await peer.listPlugins()).packages[0]).toMatchObject({
+        enabled: false,
+        state: "disabled",
+      });
+      await peer.selectProfile(a);
+      await peer.setPluginEnabled("fixture", "managed", "profile", true);
+      await peer.selectProfile(b);
+      expect((await peer.listPlugins()).packages[0]).toMatchObject({
+        enabled: true,
+        state: "active",
+      });
+    } finally {
+      await connection.close();
+      await application.close();
+    }
+  }, true);
 });

@@ -56,7 +56,7 @@ function isApprovalBinding(value: unknown): value is ApprovalBinding {
   try {
     const input = value as unknown as ApprovalBinding;
     return isDeepStrictEqual(
-      input,
+      structuredClone(input),
       approvalBinding({ manifest: input.manifest, sha256: input.sha256 }),
     );
   } catch {
@@ -163,7 +163,8 @@ export function pluginManagementMethods(
         !/^sha256:[a-f0-9]{64}$/u.test(sha256)
       )
         throw new TypeError("invalid plugin artifact");
-      const value = await call("client.plugins.review", { artifactPath, sha256 });
+      // RPC objects have null prototypes; compare their JSON data, not parser prototypes.
+      const value = structuredClone(await call("client.plugins.review", { artifactPath, sha256 }));
       if (
         !object(value) ||
         !exact(value, ["reviewId", "label", "binding", "impact"]) ||
