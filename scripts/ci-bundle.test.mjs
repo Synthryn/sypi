@@ -177,6 +177,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
     "run plugin and permission boundaries",
     "run notifications protocol and policy boundaries",
     "run notifications installed SDK consumer",
+    "run subagent persistence scheduling and managed package boundaries",
     "verify exact selected-test isolation",
     "qualify pinned Linux native inputs",
     "build private package",
@@ -194,7 +195,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   const selections = forgejo.jobs.package.steps.filter((step) =>
     step.run?.startsWith("node scripts/test.mjs "),
   );
-  assert.equal(selections.length, 4);
+  assert.equal(selections.length, 5);
   for (const step of selections) {
     assert.match(step.run, /--process-scope group/u);
     assert.match(step.run, /--deadline-ms 120000/u);
@@ -252,11 +253,15 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       await file(`${installed}/node_modules/unrelated/${index}.js`);
     await file("plugins/notifications/dist/main.js");
     await file("plugins/notifications/dist/main.js.map", "{}");
-    const plan = "plugins/plan/node_modules/sypi";
-    await file(`${plan}/package.json`, "{}");
-    await file(`${plan}/dist/packages/plugin-sdk/src/protocol.js`);
-    await file(`${plan}/dist/packages/protocol/src/rpc-envelope.js`);
-    await file("plugins/plan/dist/main.js");
+    for (const packageName of ["plan", "subagents"]) {
+      const installedPackage = `plugins/${packageName}/node_modules/sypi`;
+      await file(`${installedPackage}/package.json`, "{}");
+      await file(`${installedPackage}/dist/packages/plugin-sdk/src/protocol.js`);
+      await file(`${installedPackage}/dist/packages/protocol/src/rpc-envelope.js`);
+      await file(`plugins/${packageName}/dist/main.js`);
+      await file(`${installedPackage}/node_modules/unrelated/ignored.js`);
+      await file(`plugins/${packageName}/dist/ignored.node`, "native");
+    }
     const result = spawnSync(
       "bash",
       ["-euc", findNamed(workflow, "package", "prepare the selected runner input").run],
@@ -274,6 +279,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
     assert.ok(inputs.some(({ id }) => id.endsWith("/plugin-sdk/src/protocol.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/notifications/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/plan/dist/main.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/subagents/dist/main.js")));
     for (const input of inputs) {
       assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
       assert.equal(
