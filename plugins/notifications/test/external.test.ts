@@ -127,7 +127,11 @@ it("external adapters require destination consent, report failures, suppress qui
       generation: "generation",
       configRevision: "config",
     };
-    const observe = (id: string) =>
+    const observe = (
+      id: string,
+      phase: "run.settled" | "approval.waiting" = "run.settled",
+      outcome: "completed" | "failed" | "pending" = "completed",
+    ) =>
       consumer.observe({
         instanceId: instance.instanceId,
         occurrenceId,
@@ -136,11 +140,11 @@ it("external adapters require destination consent, report failures, suppress qui
         sequence: String(++serial),
         origin: { profileId: "profile", configRevision: "config", submissionId: id },
         event: {
-          phase: "run.settled",
+          phase,
           context: { kind: "operation", scope },
           eventId: id,
           revision: "event-revision",
-          outcome: "completed",
+          outcome,
           relatedId: id,
           subject: { kind: "none" },
         },
@@ -200,6 +204,25 @@ it("external adapters require destination consent, report failures, suppress qui
     await observe("quiet");
     expect(received).toHaveLength(3);
     expect((await consumer.command(occurrenceId, scope)).status).toContain("quiet-hours");
+    response = 200;
+    select(0);
+    preferences = {
+      ...(preferences as Record<string, unknown>),
+      triggers: ["run.failed", "approval.waiting"],
+      priority: "low",
+    };
+    await observe("run-failure", "run.settled", "failed");
+    expect(JSON.parse(received[3]?.body ?? "null")).toMatchObject({
+      event: "run.failed",
+      priority: "low",
+      title: "Run failed",
+    });
+    await observe("approval", "approval.waiting", "pending");
+    expect(JSON.parse(received[4]?.body ?? "null")).toMatchObject({
+      event: "approval.waiting",
+      priority: "high",
+      title: "Approval requested",
+    });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
