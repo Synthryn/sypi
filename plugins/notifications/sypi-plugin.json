@@ -29,7 +29,13 @@
   ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
-  "requestedCapabilities": ["desktop.submit", "presentation.publish", "state.read", "state.write"],
+  "requestedCapabilities": [
+    "desktop.submit",
+    "network.request",
+    "presentation.publish",
+    "state.read",
+    "state.write"
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

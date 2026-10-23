@@ -7,13 +7,15 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { ContributionDescriptor, ContributionDelivery } from "sypi/sdk/contributions";
-import {
-  validateNotificationPayload,
-  type NotificationPolicy,
-  type NotificationSource,
-} from "../src/protocol.ts";
+import { validateNotificationPayload, type NotificationSource } from "../src/protocol.ts";
 import { projectNotificationPolicy } from "./policy.ts";
 import { NotificationDeliveryModel } from "./delivery-model.ts";
+import {
+  externalNotification,
+  notificationPolicy,
+  notificationPreferences,
+  type NotificationPreferences,
+} from "./external.ts";
 
 export const commandHandler = {
   id: "notifications",
@@ -80,12 +82,13 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 export class NotificationConsumer {
-  private policy: NotificationPolicy;
+  private policy: NotificationPreferences;
   private revision: string | null = null;
   private status = "Ready";
   private readonly models = new Map<string, NotificationDeliveryModel>();
   private readonly pendingApprovals = new Set<string>();
   private draft: string | null = null;
+  private readonly externalDeliveries = new Set<string>();
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
@@ -132,11 +135,8 @@ export class NotificationConsumer {
     this.revision = value.revision as string | null;
     if (this.revision !== null) this.policy = this.validate(value.value);
   }
-  private validate(value: unknown): NotificationPolicy {
-    const policy = validateNotificationPayload("policy", value);
-    if (policy.profileId !== this.instance.profileId || policy.channels.includes("external"))
-      throw new Error("Preferences must belong to this profile and use terminal/native channels");
-    return policy;
+  private validate(value: unknown): NotificationPreferences {
+    return notificationPreferences(value, this.instance.profileId);
   }
   private readonly viewRevisions = new Map<string, string>();
   private async publish(occurrenceId: string, scope: PluginHostScope) {
@@ -172,6 +172,11 @@ export class NotificationConsumer {
               kind: "text",
               nodeId: "status",
               text: `${this.status}; pending approvals: ${this.pendingApprovals.size}`,
+            },
+            {
+              kind: "text",
+              nodeId: "external-warning",
+              text: "External delivery needs exact host destination consent. Plugin credential resolution is unavailable: use unauthenticated endpoints or host URL tokens only. Warning: URL tokens may appear in consent and server logs; never paste secrets into preferences.",
             },
             {
               kind: "input",
@@ -292,6 +297,7 @@ export class NotificationConsumer {
       await this.publish(params.occurrenceId, scope);
       return;
     }
+    let nativeFailure: string | undefined;
     try {
       await this.load(params.occurrenceId);
       const kind =
@@ -329,7 +335,12 @@ export class NotificationConsumer {
         state:
           kind === "run.completed" ? "completed" : kind === "run.failed" ? "failed" : "pending",
       });
-      const projection = projectNotificationPolicy(source, this.policy, this.now(), false);
+      const projection = projectNotificationPolicy(
+        source,
+        notificationPolicy(this.policy),
+        this.now(),
+        false,
+      );
       if (kind === "approval.waiting" && source.relatedId)
         this.pendingApprovals.add(source.relatedId);
       this.status =
@@ -397,13 +408,55 @@ export class NotificationConsumer {
               },
               performance.now(),
             );
-            throw error;
+            nativeFailure = String(error);
           }
         } else this.status = `Delivery ${admission.outcome}`;
+      }
+      if (projection.channels.includes("external")) {
+        const destination = this.policy.destinations?.find(
+          (d) => d.id === this.policy.externalDestinationId,
+        );
+        if (!destination) throw new Error("External destination unavailable");
+        const key = JSON.stringify([
+          source.identity,
+          source.origin,
+          source.kind,
+          source.relatedId,
+          destination.id,
+          destination.revision,
+        ]);
+        if (this.externalDeliveries.has(key)) this.status = "Delivery duplicate";
+        else {
+          // Mark before dispatch: ambiguous delivery must never be replayed.
+          if (this.externalDeliveries.size >= 1024)
+            throw new Error("External dedup capacity reached; delivery suppressed");
+          this.externalDeliveries.add(key);
+          const value = await this.effect(
+            params.occurrenceId,
+            externalNotification(destination, {
+              title: projection.title,
+              body: projection.body,
+              priority: kind === "approval.waiting" ? "high" : this.policy.priority,
+              event: kind,
+              eventId: source.eventId,
+            }),
+          );
+          if (
+            !value ||
+            typeof value !== "object" ||
+            !("statusCode" in value) ||
+            typeof value.statusCode !== "number" ||
+            value.statusCode < 200 ||
+            value.statusCode >= 300
+          )
+            throw new Error("External delivery failed (non-success HTTP response)");
+          this.status = `${projection.title}: external submitted`;
+        }
       }
     } catch (error) {
       this.status = String(error);
     }
+    if (nativeFailure) this.status += `; native delivery failed: ${nativeFailure}`;
     await this.publish(params.occurrenceId, scope);
   }
   close(subscriptionId: string) {

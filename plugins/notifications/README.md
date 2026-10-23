@@ -1,9 +1,9 @@
 # Notifications
 
 Optional full-host Node process; not an OS sandbox. Install only deliberately trusted
-bytes. It requests exactly `desktop.submit`, `presentation.publish`, `state.read`
-and `state.write`. There are no model tools, prompt additions, model calls, runtime
-downloads, lifecycle scripts, external destinations or runtime npm dependencies.
+bytes. It requests exactly `desktop.submit`, `network.request`, `presentation.publish`,
+`state.read` and `state.write`. There are no model tools, prompt additions, model
+calls, runtime downloads, lifecycle scripts or runtime npm dependencies.
 
 ## Build and pack
 
@@ -49,8 +49,9 @@ field and Save button use ordinary public input/button actions (keyboard and mou
 are the client's responsibility). The command also accepts
 `arguments.preferences` containing a complete policy. A policy has `revision`,
 `profileId`, `triggers`, `channels`, `priority`, `quietHours`, and
-`externalDestinationId: null`. Channels are `terminal` and/or `native`; triggers
-include `run.completed`, `run.failed`, `run.blocked`, `approval.waiting`. Defaults
+`externalDestinationId` (null unless the external channel is selected). Channels
+are `terminal`, `native`, and `external`; triggers include `run.completed`,
+`run.failed`, `run.blocked`, `approval.waiting`. Defaults
 select all four and both channels. Quiet hours use an explicit IANA `timeZone`
 plus `startMinute` and `endMinute` (0–1439); equal endpoints disable quiet hours,
 and wrapping midnight is supported. No priority bypasses quiet hours.
@@ -68,3 +69,42 @@ outbox. Stream closure is reported; there is no automatic resubscribe/restart lo
 Notification snapshots preserve the core configuration revision alongside the
 registry revision, so clients receive the same configuration identity as the runtime.
 Managed permissions are not protection against arbitrary same-account software.
+
+## External destinations
+
+The preferences JSON additionally accepts `destinations`, an array of up to 16
+`{"id":"team","revision":"<host revision>","adapter":"webhook"}` records.
+Select one with `externalDestinationId:"team"` and include `external` in channels.
+Each profile can select its own destination, triggers, priority and quiet hours.
+Changing a host destination requires updating its exact revision in preferences.
+Package preferences contain only host references: URL, tokens and custom auth
+headers are rejected, not stored as package state.
+
+First configure the exact POST URL through the host's trusted network-destination
+store (`credentialReference:null`). This package cannot create destinations or
+grant consent. Every delivery uses `network.request` admission/execution, with
+exact destination/revision/method consent; consent to one destination does not
+authorize another.
+
+**Warning:** this host revision has no working plugin credential resolver or
+interactive destination editor. Only unauthenticated endpoints or tokens embedded
+in the URL path/query are usable. URL tokens are sensitive: they reside in the
+host's private destination store and may appear in exact-destination consent
+disclosures or server logs. Never put them in package preferences. URL userinfo
+(`user:password@host`) is forbidden by the host. Credential-reference destinations
+fail closed until the host provides a resolver; no plaintext-header fallback is
+provided. An unconfigured or revised host destination fails visibly.
+
+`webhook` posts JSON `{title,body,priority,event,eventId}`. `ntfy` posts the body as
+UTF-8 text to the exact configured topic URL, with `Title` and numeric `Priority`
+(low=2, normal=3, high=4). Payloads use fixed summaries, not transcript contents.
+Only 2xx responses succeed. Failure/refusal appears in the notification panel;
+delivery does not fail or pause the session. Retry policy is **zero retries**,
+including HTTP errors and uncertain deliveries, to avoid duplicating external
+effects. Deduplication is generation-local, bounded to 1024 external event keys;
+at capacity further external sends fail visibly until package reload. There is no
+durable outbox or restart replay.
+
+On this host revision `run.blocked` covers approval-related waiting; there is no
+distinct public compaction-waiting or child-finished event. Such events cannot be
+inferred safely from opaque related IDs.
