@@ -1,6 +1,7 @@
 import { lstat, open, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
+import { parseSkillInstructions } from "../skills/discovery.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
 
 export interface ExternalImportPreview {
@@ -74,12 +75,19 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
         unsupported.push(`skills/${entry.name}: not a skill directory`);
         continue;
       }
-      instructions(
-        await readSource(join(path, entry.name, "SKILL.md")),
-        `skills/${entry.name}/SKILL.md`,
-      );
+      const source = await readSource(join(path, entry.name, "SKILL.md"));
+      const body = parseSkillInstructions(source, entry.name);
+      if (body === undefined)
+        throw new TypeError(
+          `skills/${entry.name}/SKILL.md: add valid YAML name (matching the directory) and description frontmatter before the instruction body.`,
+        );
+      instructions(body, `skills/${entry.name}/SKILL.md`);
+      if (secretText.test(source))
+        secretReferences.push(
+          `skills/${entry.name}/SKILL.md: credential-like metadata is not imported`,
+        );
       unsupported.push(
-        `skills/${entry.name}: scripts, assets and tool permissions are not imported; skill text becomes instructions`,
+        `skills/${entry.name}: scripts, assets and tool permissions are not imported; metadata is not imported; skill text becomes instructions`,
       );
     }
   } else if (extname(path).toLowerCase() === ".json") {

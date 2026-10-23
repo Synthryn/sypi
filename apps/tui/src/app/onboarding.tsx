@@ -7,7 +7,7 @@ import {
   type UIActionContext,
 } from "sytui";
 import { Button, Input, RichText, ScrollArea, Stack } from "@sytui/react";
-import { TextInputController } from "sytui/ui";
+import { TextInputController, createActionBinding } from "sytui/ui";
 import type {
   RemoteProfilePeerWithTransfer,
   RemoteProfilePeerWithProviderBindings,
@@ -40,6 +40,14 @@ export function createOnboarding(options: {
   let generation = 0;
   let status = "";
   let importPreview: ExternalImportPreview | undefined;
+  let importScrollRow = 0;
+  const importScrollId = allocateNodeId();
+  const importScrollBinding = createActionBinding({
+    commandId: "onboarding.import.scroll",
+    title: "Scroll import preview",
+    keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }, { keys: ["Home"] }],
+    pointerRoutes: [{ gesture: "scroll", button: null }],
+  });
   let browser:
     | {
         source: AppSource<number>;
@@ -59,6 +67,20 @@ export function createOnboarding(options: {
     onPendingSettled: () => refresh(),
   };
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {
+    "onboarding.import.scroll": (context) => {
+      if (!context || disposed || !importPreview || context.nodeId !== importScrollId) return;
+      const delta =
+        context.inputRoute === "keyboard"
+          ? context.key === "up"
+            ? -1
+            : context.key === "down"
+              ? 1
+              : 0
+          : (context.pointer?.wheel?.deltaRow ?? context.pointer?.dy ?? 0);
+      if (!Number.isFinite(delta)) return;
+      importScrollRow = context.key === "home" ? 0 : Math.max(0, importScrollRow + delta);
+      refresh();
+    },
     "onboarding.activate": async (context) => {
       if (
         !context ||
@@ -115,6 +137,7 @@ export function createOnboarding(options: {
   }
   async function importFile(external = false) {
     importPreview = undefined;
+    importScrollRow = 0;
     if (external) {
       importPreview = await previewExternalImport(path.snapshot.value);
     } else {
@@ -176,8 +199,8 @@ export function createOnboarding(options: {
         }
       }
       const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
-      const paragraph = (text: string) => (
-        <RichText columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
+      const paragraph = (text: string, key = text) => (
+        <RichText key={key} columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
       );
       const button = (label: string, action: () => void | Promise<void>, identity = label) => {
         const key = `${generation}:${identity}`;
@@ -255,13 +278,19 @@ export function createOnboarding(options: {
             <>
               {paragraph("Import preview · Nothing committed · Source unchanged")}
               <ScrollArea
+                id={importScrollId}
+                offsetRow={importScrollRow}
+                scrollCommandId="onboarding.import.scroll"
+                bindings={[importScrollBinding]}
                 label="Import mapped and unsupported fields"
                 className="col grow min-h-0 w-full"
               >
                 {paragraph(`Mapped: ${importPreview.mapped.join("; ") || "none"}`)}
                 {paragraph(`Appearance: ${JSON.stringify(importPreview.document.appearance)}`)}
                 {paragraph(`Instructions: ${importPreview.document.instructions.text}`)}
-                {importPreview.servers.map((server) => paragraph(`MCP: ${JSON.stringify(server)}`))}
+                {importPreview.servers.map((server) =>
+                  paragraph(`MCP: ${JSON.stringify(server)}`, server.id),
+                )}
                 {importPreview.document.context
                   ? paragraph(`Context: ${JSON.stringify(importPreview.document.context)}`)
                   : null}
