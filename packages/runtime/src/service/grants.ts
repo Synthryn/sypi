@@ -72,6 +72,7 @@ export interface ApprovalConsentTarget {
   persistentUnavailableReason?: string;
   networkDestination?: string;
   operationId?: string;
+  refreshOwner?: Pick<ApprovalConsentTarget, "execution" | "operationId">;
 }
 
 const hash = (value: unknown): string =>
@@ -173,6 +174,7 @@ export interface GrantClaim {
 export interface GrantEnforcement {
   capture(profileId: string): Promise<AuthoritySnapshot>;
   current(profileId: string, snapshot: AuthoritySnapshot): boolean;
+  snapshotClaim(profileId: string, snapshot: AuthoritySnapshot): GrantClaim;
   match(
     profileId: string,
     snapshot: AuthoritySnapshot,
@@ -363,6 +365,9 @@ export function createGrantService(options: {
     enforcement: {
       capture,
       current,
+      snapshotClaim(profileId, snapshot) {
+        return makeClaim("admitted-authority", profileId, snapshot);
+      },
       match(profileId, snapshot, operation) {
         if (!current(profileId, snapshot)) return undefined;
         const grant = snapshot.grants.find((candidate) =>
@@ -560,10 +565,12 @@ export function createGrantService(options: {
         reply: structuredClone(reply),
         target: structuredClone(target),
         result,
-        owner: {
-          execution: structuredClone(entry.target.execution),
-          ...(entry.target.operationId ? { operationId: entry.target.operationId } : {}),
-        },
+        owner: structuredClone(
+          entry.target.refreshOwner ?? {
+            execution: entry.target.execution,
+            ...(entry.target.operationId ? { operationId: entry.target.operationId } : {}),
+          },
+        ),
       });
       await capture(offer.profileId);
       options.notify("runtime.grants.changed", {

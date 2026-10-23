@@ -36,10 +36,17 @@ All network effects require separate destination/revision/method consent, includ
 declared-capability packages. Installation's generic `network.request` permission
 does not authorize a destination; a host without a consent service refuses network
 effects.
+The private destination editor supports both GET and POST and preserves the chosen
+method when editing. Credential references resolve from the occurrence's admitted
+profile snapshot, not later profile edits; live revocation checks still apply.
 A persistent destination grant created by a tool invocation may refresh that
 invocation's parent consent claim only across consecutive grants attributed to
 the same operation and execution. Revocations and unrelated epoch changes still
 fence the parent result; an ambiguous dispatched call remains `unknown`.
+The same rule covers persistent file-read consent inside a command's read-only
+`model.submit`: host-only provenance links the nested read to that exact command.
+Only its consecutive grants can refresh result release; revocation fences remain
+in force even when a later grant exists.
 
 ## Reviewed contributions
 

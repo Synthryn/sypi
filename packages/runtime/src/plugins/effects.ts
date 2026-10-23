@@ -62,7 +62,7 @@ export interface EffectAuthority {
     effect: PluginHostEffectSpec,
     context: EffectBackendContext,
     epoch: number,
-  ): Promise<{ epoch: number; current(): boolean }>;
+  ): Promise<{ epoch: number; current(): boolean; revalidate?(): Promise<boolean> }>;
   /** Check installation, original profile, exact resource/approval and retained lease;
    * epoch fences stop, revocation and eligibility changes before their acknowledgement. */
   current(
@@ -120,7 +120,7 @@ interface Action {
   epoch: number;
   controller: AbortController;
   state: "admitted" | "waiting" | "dispatched" | "terminal";
-  claim?: { epoch: number; current(): boolean };
+  claim?: { epoch: number; current(): boolean; revalidate?(): Promise<boolean> };
   running?: boolean;
   result?: Execute["result"];
 }
@@ -385,6 +385,13 @@ export class PluginEffectLedger {
             this.now() >= action.deadline ? "deadline-exceeded" : "cancelled",
           );
         try {
+          if (
+            action.effect.kind === "model.submit" &&
+            action.claim &&
+            !action.claim.current() &&
+            (await action.claim.revalidate?.())
+          )
+            action.epoch = action.claim.epoch;
           this.allowed(record, action.effect, { ...binding, phase: "release" }, action.epoch);
           if (action.claim && !action.claim.current()) throw new EffectRefusal("not-authorized");
         } catch {

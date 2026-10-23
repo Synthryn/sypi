@@ -18,12 +18,14 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/s
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { notification, object, result } from "../../../tests/helpers/service-provider-rpc.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 
 it("installed notifications consent to a host destination, dedup real approval publications and deliver compaction waiting", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-notification-host-")));
   mkdirSync(join(root, "workspace"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   const received: Record<string, unknown>[] = [];
+  const authorizations: (string | undefined)[] = [];
   let receivedNotice: (() => void) | undefined;
   const server = createServer((req, res) => {
     let body = "";
@@ -32,6 +34,7 @@ it("installed notifications consent to a host destination, dedup real approval p
       body += chunk;
     });
     req.on("end", () => {
+      authorizations.push(req.headers.authorization);
       received.push(JSON.parse(body) as Record<string, unknown>);
       res.end("ok");
       receivedNotice?.();
@@ -123,7 +126,7 @@ it("installed notifications consent to a host destination, dedup real approval p
         method: "POST",
         allowPrivateAddresses: true,
         loopbackDevelopment: true,
-        credentialReference: null,
+        credentialReference: "fixture-credential",
       })
     )[0];
     if (!destination) throw new Error("destination missing");
@@ -203,9 +206,31 @@ it("installed notifications consent to a host destination, dedup real approval p
     const externalConsent = await approval;
     expect(received).toEqual([]);
     expect(externalConsent.selector.destinationId).toBe(destination.id);
+    const store = openPrivateProfileStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory: join(root, "workspace"),
+    });
+    const originalProfile = store.listProfiles().find((profile) => profile.id === profileId);
+    if (!originalProfile) throw new Error("Profile missing");
+    expect(
+      store.save(
+        {
+          ...originalProfile,
+          sections: {
+            ...originalProfile.sections,
+            authReferences: {
+              local: { credentialReference: "edited-reference", modelReference: "fixture-model" },
+            },
+          },
+        },
+        [],
+      ),
+    ).toEqual([]);
     await peer.decidePluginApproval(externalConsent, "allow-once");
     await duplicated;
     expect(received).toHaveLength(1);
+    expect(authorizations).toEqual(["Bearer synthetic-secret"]);
+    expect(store.save(originalProfile, [])).toEqual([]);
     expect(received[0]).toMatchObject({ event: "approval.waiting", priority: "high" });
     const commandRequest = privateRuntimeCommandApproval(commandPending.params);
     if (!commandRequest) throw new Error("command approval missing");

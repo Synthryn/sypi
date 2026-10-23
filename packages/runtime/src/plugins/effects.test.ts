@@ -113,6 +113,108 @@ it("model submission requires a user command binding and rejects a wider ceiling
   });
   expect(submitted).toEqual(["Review"]);
 });
+it.each([false, true])(
+  "model submission refreshes owned read grants without crossing revocation: %s",
+  async (revoke) => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-submit-consent-"));
+    const journal = await openJournal(join(root, "journal.sqlite"));
+    const database = new DatabaseSync(join(root, "journal.sqlite"), { readOnly: true });
+    const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });
+    const execution = {
+      profileId: "original",
+      runId: "run",
+      generation: "g1",
+      configRevision: "c1",
+    };
+    const grantRead = async (approvalId: string) => {
+      const target = {
+        approvalId,
+        execution: { ...execution, runId: "nested-run" },
+        refreshOwner: { execution, operationId: "operation" },
+        target: { path: "fixture.ts" },
+        selectors: [
+          { family: "file", operations: ["read"], resource: { kind: "exact", path: "fixture.ts" } },
+        ] as Parameters<typeof grants.offers>[0]["selectors"],
+      };
+      const offers = await grants.offers(target);
+      const offer = offers.offers.find((item) => item.scope.kind === "workspace");
+      if (!offer) throw new Error("Missing read offer");
+      await grants.decide(
+        approvalId,
+        target.target,
+        {
+          decision: "always-workspace",
+          offerId: offer.id,
+          expectedEpoch: offers.epoch,
+          revision: offers.revision,
+          highRiskConfirmed: offer.highRisk,
+        },
+        () => true,
+      );
+    };
+    const turns = new PluginTurnBackend();
+    turns.bindSubmission("operation", async () => {
+      await grantRead("read");
+      if (revoke) {
+        const snapshot = await grants.read("original");
+        const grant = snapshot.grants.find((item) => item.status === "active");
+        if (!grant) throw new Error("Missing read grant");
+        await grants.revoke({
+          profileId: "original",
+          incarnation: snapshot.incarnation,
+          expectedEpoch: snapshot.epoch,
+          grantId: grant.id,
+          expectedRevision: grant.revision,
+          revokedAt: new Date().toISOString(),
+        });
+        await grantRead("later-read");
+      }
+      return "Retained review";
+    });
+    const ledger = new PluginEffectLedger(
+      {
+        current() {
+          const snapshot = applyGrantCommand(database, {
+            kind: "read",
+            profileId: "original",
+          }) as AuthoritySnapshot;
+          return { epoch: snapshot.epoch, allowed: true };
+        },
+        prepare: pluginConsentPreparation(grants.enforcement, async () => {
+          throw new Error("Declared submission needs no consent");
+        }),
+      },
+      { "model.submit": turns },
+      () => 0,
+    );
+    try {
+      const occurrenceId = ledger.issue({
+        ...input,
+        requestedCapabilities: ["model.submit"],
+        permissionCeiling: ["model.submit"],
+      });
+      const result = await ledger.execute(
+        ledger.admit({
+          instanceId: "instance",
+          occurrenceId,
+          remainingMs: 5000,
+          effect: { kind: "model.submit", text: "Review", admission: "read-only" },
+        }),
+      );
+      expect(result).toMatchObject({
+        status: "completed",
+        effects: "known",
+        value: revoke ? null : { text: "Retained review" },
+        reason: revoke ? "not-authorized" : null,
+      });
+    } finally {
+      database.close();
+      await journal.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {

@@ -130,7 +130,7 @@ function destinations(value: unknown): readonly NetworkDestination[] {
       !isPluginHostId(item["id"]) ||
       !isPluginHostId(item["revision"]) ||
       typeof item["url"] !== "string" ||
-      item["method"] !== "POST" ||
+      (item["method"] !== "POST" && item["method"] !== "GET") ||
       typeof item["allowPrivateAddresses"] !== "boolean" ||
       typeof item["loopbackDevelopment"] !== "boolean" ||
       (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))

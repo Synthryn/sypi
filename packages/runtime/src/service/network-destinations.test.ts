@@ -60,15 +60,17 @@ it("destination CRUD is private user-only and revisions revoke edits and deletio
       await setDestination({
         ...destination,
         url: "https://example.invalid/updated",
+        method: "GET",
         credentialReference: null,
       })
     )[0];
     expect(second?.revision).not.toBe(first?.revision);
+    expect(second?.method).toBe("GET");
     expect(await listDestinations()).toEqual([second]);
     expect(await removeDestination("alerts")).toEqual([]);
     await expect(
       setDestination({ ...destination, url: "https://user:secret@example.invalid/" }),
-    ).rejects.toThrow("invalid plugin management response");
+    ).rejects.toThrow("invalid destination");
     expect(await listDestinations()).toEqual([]);
   } finally {
     for (const connection of connections) await connection.close();

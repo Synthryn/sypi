@@ -114,6 +114,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import {
   type ProfileDraftCatalog,
+  type ProfileAdmissionSnapshot,
   type PrivateSavedSidebarRead,
   parsePrivateProfileDraftGuard,
   type ProfileDraftAuthReferencesDetachResult,
@@ -2070,14 +2071,9 @@ export async function startPrivateRuntimeApplication(
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
-            const captured = profileCatalog.admit(
-              "network-destination",
-              context.occurrence.instance.profileId,
-            );
-            const credentialBinding =
-              captured.status === "admitted"
-                ? providerBindingFor(captured.snapshot.profile, providers)
-                : undefined;
+            const captured = context.occurrence
+              .admittedConfig as unknown as ProfileAdmissionSnapshot;
+            const credentialBinding = providerBindingFor(captured.profile, providers);
             if (!credentialBinding || credentialBinding.credentialReference !== reference)
               throw new Error("credential reference unavailable for this profile");
             return { Authorization: `Bearer ${credentialBinding.selection.apiKey}` };
@@ -2676,10 +2672,14 @@ export async function startPrivateRuntimeApplication(
           JSON.stringify(supplied)
       )
         return undefined;
+      const refreshOwner = packageSubmissions.get(
+        pending.request.target.journalScope.submissionId,
+      )?.owner;
       return {
         approvalId: supplied.approvalId,
         target: supplied,
         execution: pending.request.target.execution,
+        ...(refreshOwner ? { refreshOwner } : {}),
         selectors: fileConsentSelectors(pending.request.operation, pending.request.target.path),
       };
     },
@@ -3467,7 +3467,16 @@ export async function startPrivateRuntimeApplication(
     return;
   }
 
-  const packageSubmissions = new Map<string, () => void>();
+  const packageSubmissions = new Map<
+    string,
+    {
+      settle(): void;
+      owner: {
+        execution: { profileId: string; runId: string; generation: string; configRevision: string };
+        operationId: string;
+      };
+    }
+  >();
   const dispatchCore = async (
     frame: Uint8Array,
     principal: PrivateLocalPrincipal,
@@ -4130,7 +4139,7 @@ export async function startPrivateRuntimeApplication(
               admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
               permissionCeiling: route.permissions(captured.snapshot.profile),
             },
-            async (text, signal, instance) => {
+            async (text, signal, instance, scope) => {
               if (
                 signal.aborted ||
                 session !== commandSession ||
@@ -4143,7 +4152,18 @@ export async function startPrivateRuntimeApplication(
               const completed = new Promise<void>((finish) => {
                 settled = finish;
               });
-              packageSubmissions.set(submissionId, settled);
+              packageSubmissions.set(submissionId, {
+                settle: settled,
+                owner: {
+                  operationId: scope.operationId,
+                  execution: {
+                    profileId: scope.profileId,
+                    runId: scope.runId,
+                    generation: scope.generation,
+                    configRevision: scope.configRevision,
+                  },
+                },
+              });
               const cancel = () => {
                 void (async () => {
                   const active = activeTurns.get(submissionId);
@@ -6653,7 +6673,7 @@ export async function startPrivateRuntimeApplication(
                       capturedTools,
                     ).finally(() => {
                       releaseCustomization?.();
-                      packageSubmissions.get(admitted.admission.scope.submissionId)?.();
+                      packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();
                     }),
                 });
                 untransferredLease = undefined;

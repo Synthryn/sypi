@@ -60,6 +60,7 @@ export function createPluginsPage(options: {
   const credentialReferenceRef = createInputRef(credentialReference);
   let destinationsOpen = false;
   let destinations: readonly NetworkDestination[] = [];
+  let destinationMethod: NetworkDestination["method"] = "POST";
   let allowPrivateAddresses = false;
   let loopbackDevelopment = false;
   const scrollId = allocateNodeId();
@@ -403,6 +404,15 @@ export function createPluginsPage(options: {
                 />,
               )}
               {button(
+                "destinations.method",
+                `Method: ${destinationMethod}`,
+                () => {
+                  destinationMethod = destinationMethod === "POST" ? "GET" : "POST";
+                  app.invalidate();
+                },
+                busy,
+              )}
+              {button(
                 "destinations.private",
                 `Private addresses: ${allowPrivateAddresses ? "allowed" : "blocked"}`,
                 () => {
@@ -431,7 +441,7 @@ export function createPluginsPage(options: {
                       id: destinationId.snapshot.value,
                       url: destinationUrl.snapshot.value,
                       credentialReference: credentialReference.snapshot.value || null,
-                      method: "POST",
+                      method: destinationMethod,
                       allowPrivateAddresses,
                       loopbackDevelopment,
                     });
@@ -483,6 +493,7 @@ export function createPluginsPage(options: {
                       destinationId.setValue(destination.id);
                       destinationUrl.setValue(destination.url);
                       credentialReference.setValue(destination.credentialReference ?? "");
+                      destinationMethod = destination.method;
                       allowPrivateAddresses = destination.allowPrivateAddresses;
                       loopbackDevelopment = destination.loopbackDevelopment;
                       app.invalidate();

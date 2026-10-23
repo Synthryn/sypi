@@ -75,16 +75,6 @@ export function pluginConsentPreparation(
     const snapshot = await grants.capture(profileId);
     if (snapshot.epoch !== epoch || context.signal.aborted)
       throw new EffectRefusal("not-authorized");
-    if (
-      occurrence.permissionMode === "declared" &&
-      effect.kind !== "tool.invoke" &&
-      effect.kind !== "network.request"
-    )
-      return {
-        epoch,
-        current: () => grants.current(profileId, snapshot),
-        revalidate: async () => grants.current(profileId, snapshot),
-      };
     const execution = {
       profileId,
       runId: occurrence.runId,
@@ -116,7 +106,12 @@ export function pluginConsentPreparation(
               ? effect.expectedRevision
               : occurrence.instance.package.digest,
     };
-    let claim = grants.match(profileId, snapshot, selector);
+    let claim =
+      occurrence.permissionMode === "declared" &&
+      effect.kind !== "tool.invoke" &&
+      effect.kind !== "network.request"
+        ? grants.snapshotClaim(profileId, snapshot)
+        : grants.match(profileId, snapshot, selector);
     if (!claim) {
       const approvalId = randomUUID();
       const binding = createHash("sha256")
@@ -157,15 +152,22 @@ export function pluginConsentPreparation(
       if (!(await request(target, context))) throw new EffectRefusal("not-authorized");
       claim = await grants.approved(profileId, snapshot, approvalId, execution, binding);
     }
-    const fresh = await grants.capture(profileId);
+    let fresh = await grants.capture(profileId);
     if (!claim?.current() || context.signal.aborted) throw new EffectRefusal("not-authorized");
     return {
-      epoch: fresh.epoch,
+      get epoch() {
+        return fresh.epoch;
+      },
       current: claim.current,
-      revalidate: () =>
-        occurrence.operationId === null
-          ? Promise.resolve(false)
-          : claim.revalidate(execution, occurrence.operationId),
+      revalidate: async () => {
+        if (
+          occurrence.operationId === null ||
+          !(await claim.revalidate(execution, occurrence.operationId))
+        )
+          return false;
+        fresh = await grants.capture(profileId);
+        return claim.current() && !context.signal.aborted;
+      },
     };
   };
 }
@@ -358,7 +360,12 @@ export class PluginCommandDispatcher {
     reference: ContributionReference,
     input: PluginHostJson,
     ownerInput: CommandOwner,
-    submit?: (text: string, signal: AbortSignal, instance: PluginHostInstance) => Promise<string>,
+    submit?: (
+      text: string,
+      signal: AbortSignal,
+      instance: PluginHostInstance,
+      scope: PluginHostScope,
+    ) => Promise<string>,
   ): CommandDispatch {
     const owner = structuredClone(ownerInput);
     const generation = this.generations.current();
@@ -414,7 +421,7 @@ export class PluginCommandDispatcher {
     const lease = this.generations.acquire(generation.graph.revision, "invocation", operationId);
     const releaseSubmission = submit
       ? this.turns.bindSubmission(operationId, (text, signal) =>
-          submit(text, signal, binding.instance),
+          submit(text, signal, binding.instance, scope),
         )
       : undefined;
     const scope: PluginHostScope = {
