@@ -30,13 +30,40 @@ for (const presentationMode of ["full", "minimal"] as const) {
       });
       const peer = createRemoteProfilePeer(connection);
       const listDestinations = peer.listNetworkDestinations?.bind(peer);
-      if (!listDestinations) throw new Error("destination methods unavailable");
+      const setDestination = peer.setNetworkDestination?.bind(peer);
+      const removeDestination = peer.removeNetworkDestination?.bind(peer);
+      const listPlugins = peer.listPlugins?.bind(peer);
+      if (!listPlugins || !listDestinations || !setDestination || !removeDestination)
+        throw new Error("destination methods unavailable");
+      let pendingRequest: Promise<unknown> | undefined;
       const opened = await peer.openWorkspace();
       const workspace = createClientWorkspace({
         presentationMode,
         initialSnapshot: opened.runtime,
         initialSnapshotFrame: opened.snapshotFrame,
-        profilePeer: peer,
+        profilePeer: {
+          ...peer,
+          listPlugins: () => {
+            const request = listPlugins();
+            pendingRequest = request;
+            return request;
+          },
+          listNetworkDestinations: () => {
+            const request = listDestinations();
+            pendingRequest = request;
+            return request;
+          },
+          setNetworkDestination: (destination) => {
+            const request = setDestination(destination);
+            pendingRequest = request;
+            return request;
+          },
+          removeNetworkDestination: (id) => {
+            const request = removeDestination(id);
+            pendingRequest = request;
+            return request;
+          },
+        },
         requestResync: (reason) => {
           throw new Error(reason);
         },
@@ -53,6 +80,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           (await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok,
           true,
         );
+        await pendingRequest;
         await renderer.user.idle();
       };
       const fill = async (name: string, value: string) => {
@@ -62,6 +90,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
       };
       try {
         await renderer.user.idle();
+        await click("button", "Search");
         await click("textbox", "Scoped search");
         assert.equal((await renderer.user.fill("@commands Plugins")).ok, true);
         await renderer.user.idle();

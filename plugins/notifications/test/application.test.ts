@@ -126,12 +126,16 @@ it("installed notifications consent to a host destination, dedup real approval p
       })
     )[0];
     if (!destination) throw new Error("destination missing");
+    await peer.openWorkspace();
     const artifact = resolve("plugins/notifications/sypi-notifications-0.1.0.tgz");
-    const review = await plugins.reviewPlugin(
-      artifact,
-      `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,
+    const review = object(
+      await rpc("client.plugins.review", {
+        artifactPath: artifact,
+        sha256: `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,
+      }),
     );
-    await plugins.approvePlugin(review.reviewId);
+    if (typeof review["reviewId"] !== "string") throw new Error("review identity missing");
+    await plugins.approvePlugin(review["reviewId"]);
     const opened = await peer.openWorkspace();
     const profileId = opened.runtime.profile.id;
     unsubscribe = await plugins.subscribeContributions(
