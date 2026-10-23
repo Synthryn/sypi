@@ -734,8 +734,7 @@ export async function runPluginTurn(
           accountBindingId: input.selection.accountId,
         });
         messages.splice(0, messages.length, ...conversationMessages(installed));
-        if (typeof instructions === "string" && instructions)
-          messages.unshift({ kind: "system", text: instructions });
+        if (instructionText) messages.unshift({ kind: "system", text: instructionText });
         snapshot = { ...snapshot, conversation: structuredClone(messages) };
         credentialFree(snapshot);
         let text: string;

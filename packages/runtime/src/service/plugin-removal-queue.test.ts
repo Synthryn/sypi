@@ -193,14 +193,14 @@ it.each([
         await rpc("client.queue.follow", { epoch: snapshot["epoch"], cursor: snapshot["cursor"] });
         const stopped = notification(client, "runtime.queue.changed", (notice) => {
           const rows = object(notice.params)["rows"];
-          // Aborting an already-sent request preserves an unknown provider outcome.
+          // Stop closes the submission while preserving the interrupted provider effect as unknown.
           return (
             Array.isArray(rows) &&
             rows
               .map(object)
               .some(
                 (row) =>
-                  object(row["scope"])["submissionId"] === "active" && row["state"] === "failed",
+                  object(row["scope"])["submissionId"] === "active" && row["state"] === "cancelled",
               )
           );
         });
