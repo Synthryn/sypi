@@ -193,9 +193,13 @@ export class PluginCommandDispatcher {
     {
       controller: AbortController;
       done: Promise<void>;
+      cancelQueued?: () => Promise<void>;
       settle(): void;
     }
   >();
+  customizationSignal(runId: string): AbortSignal | undefined {
+    return this.retainedSettlements.get(runId)?.controller.signal;
+  }
   customizationDescriptor(runId: string, reference: ContributionReference) {
     return (
       this.admittedCustomizations.get(runId)?.map(({ record }) => record) ??
@@ -210,6 +214,7 @@ export class PluginCommandDispatcher {
     runId: string,
     profileId: string,
     references: readonly { registrationId: string; revision: string }[],
+    cancelQueued?: () => Promise<void>,
   ): () => void {
     const selected = this.discover(profileId).filter(
       (record) =>
@@ -237,7 +242,12 @@ export class PluginCommandDispatcher {
     const done = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    this.retainedSettlements.set(runId, { controller: new AbortController(), done, settle });
+    this.retainedSettlements.set(runId, {
+      controller: new AbortController(),
+      done,
+      settle,
+      ...(cancelQueued ? { cancelQueued } : {}),
+    });
     let released = false;
     return () => {
       if (released) return;
@@ -266,7 +276,10 @@ export class PluginCommandDispatcher {
         const settlement = this.retainedSettlements.get(runId);
         return settlement ? [settlement] : [];
       });
-    if (cancel) for (const run of retained) run.controller.abort();
+    if (cancel) {
+      for (const run of retained) run.controller.abort();
+      await Promise.all(retained.map((run) => run.cancelQueued?.()));
+    }
     if (cancel) for (const loop of loops) loop.cancel();
     await Promise.all([...loops.map((loop) => loop.done), ...retained.map((run) => run.done)]);
   }

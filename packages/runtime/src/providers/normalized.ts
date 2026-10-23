@@ -39,6 +39,14 @@ export async function requestNormalized(input: {
     if (!offer) throw new Error("normalized history contains an unselected tool");
     return offer.alias;
   };
+  const system = request.messages
+    .flatMap((message) => (message.kind === "system" ? [message.text] : []))
+    .join("\n");
+  const callNames = new Map(
+    request.messages.flatMap((message) =>
+      message.kind === "tool-call" ? [[message.callId, alias(message)] as const] : [],
+    ),
+  );
   const chatMessages = request.messages.map((message) =>
     message.kind === "tool-call"
       ? {
@@ -215,9 +223,17 @@ export async function requestNormalized(input: {
         role: message.kind === "assistant" || message.kind === "tool-call" ? "model" : "user",
         parts: [
           message.kind === "tool-call"
-            ? { functionCall: { name: alias(message), args: message.arguments } }
+            ? {
+                functionCall: { id: message.callId, name: alias(message), args: message.arguments },
+              }
             : message.kind === "tool-result"
-              ? { functionResponse: { name: message.callId, response: message.result } }
+              ? {
+                  functionResponse: {
+                    id: message.callId,
+                    name: callNames.get(message.callId),
+                    response: message.result,
+                  },
+                }
               : { text: message.text },
         ],
       }));
@@ -226,6 +242,7 @@ export async function requestNormalized(input: {
         ...common,
         body: await prepare({
           contents,
+          ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
           generationConfig: { maxOutputTokens: request.options.maxOutputTokens },
           tools: [
             {
@@ -289,6 +306,7 @@ export async function requestNormalized(input: {
         selection: { ...common.selection, region: selection.region },
         body: await prepare({
           messages,
+          ...(system ? { system: [{ text: system }] } : {}),
           inferenceConfig: { maxTokens: request.options.maxOutputTokens },
           toolConfig: {
             tools: request.tools.map((tool) => ({
@@ -328,7 +346,10 @@ export async function requestNormalized(input: {
       arguments: call.args as Extract<TurnMessage, { kind: "tool-call" }>["arguments"],
     });
   }
-  if (reflectsSelectedCredential(JSON.stringify(output), selection.apiKey))
+  if (
+    selection.apiKey !== "" &&
+    reflectsSelectedCredential(JSON.stringify(output), selection.apiKey)
+  )
     throw new Error("credential reflected in normalized output");
   return { requestId: request.requestId, output, finish: calls.length ? "tool-calls" : "complete" };
 }

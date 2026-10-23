@@ -98,6 +98,12 @@ export async function runPluginTurn(
   | { status: "stopped" | "provider-failed" | "reconciliation-required" | "context-unavailable" }
 > {
   const { admitted, journal, dispatcher } = input;
+  const retainedSignal = dispatcher.customizationSignal(admitted.execution.runId);
+  if (retainedSignal)
+    input = {
+      ...input,
+      signal: input.signal ? AbortSignal.any([input.signal, retainedSignal]) : retainedSignal,
+    };
   return runSharedFileTurn({
     admitted,
     journal,
@@ -151,7 +157,7 @@ export async function runPluginTurn(
       )
         throw new Error("selected provider does not support the admitted model/transport");
       const definitions = toolDefinitionsWithDescriptions(
-        captureFileToolDescriptions(undefined, input.selection.apiKey),
+        captureFileToolDescriptions(undefined, input.selection.apiKey || "\0"),
         admitted.tools.write !== undefined,
         input.commandExecutor !== undefined,
         admitted.skillResources !== undefined,
@@ -220,6 +226,50 @@ export async function runPluginTurn(
       });
       const messages: TurnMessage[] = [];
       const instructions = context.fields["instructions"] ?? context.fields["system"];
+      const systemInstruction = context.fields["systemInstruction"];
+      const systemMessages = context.fields["messages"];
+      const instructionText =
+        typeof instructions === "string"
+          ? instructions
+          : Array.isArray(instructions)
+            ? instructions
+                .flatMap((block) =>
+                  block &&
+                  typeof block === "object" &&
+                  !Array.isArray(block) &&
+                  typeof block["text"] === "string"
+                    ? [block["text"]]
+                    : [],
+                )
+                .join("\n")
+            : systemInstruction &&
+                typeof systemInstruction === "object" &&
+                !Array.isArray(systemInstruction) &&
+                Array.isArray(systemInstruction["parts"])
+              ? systemInstruction["parts"]
+                  .flatMap((part) =>
+                    part &&
+                    typeof part === "object" &&
+                    !Array.isArray(part) &&
+                    typeof part["text"] === "string"
+                      ? [part["text"]]
+                      : [],
+                  )
+                  .join("\n")
+              : Array.isArray(systemMessages)
+                ? systemMessages
+                    .flatMap((message) =>
+                      message &&
+                      typeof message === "object" &&
+                      !Array.isArray(message) &&
+                      message["role"] === "system" &&
+                      typeof message["content"] === "string"
+                        ? [message["content"]]
+                        : [],
+                    )
+                    .join("\n")
+                : "";
+      if (instructionText) messages.unshift({ kind: "system", text: instructionText });
       let snapshot: LoopInput = structuredClone({
         turnId: admitted.execution.runId,
         contextRevision: context.cut.sequence,
@@ -233,7 +283,10 @@ export async function runPluginTurn(
         limits: { modelCalls: input.maxModelRequests, toolCalls: 128 },
       });
       const credentialFree = (value: unknown) => {
-        if (reflectsSelectedCredential(JSON.stringify(value), input.selection.apiKey))
+        if (
+          input.selection.apiKey !== "" &&
+          reflectsSelectedCredential(JSON.stringify(value), input.selection.apiKey)
+        )
           throw new Error("credential reflected in plugin input");
       };
       credentialFree(snapshot);
@@ -575,7 +628,7 @@ export async function runPluginTurn(
           batch.calls,
           signal,
           input.commandExecutor,
-          undefined,
+          `plugin-command:${admitted.execution.runId}:${effect.callId}`,
           journal,
         );
         if (execution.status === "reconcile") throw new Error("tool outcome unknown");
@@ -592,7 +645,21 @@ export async function runPluginTurn(
           kind: "tool-result",
           effectId: effect.callId,
           content: value as ControlValue,
-          provider: { providerId: context.providerId, accountBindingId: input.selection.accountId },
+          provider: {
+            providerId: context.providerId,
+            accountBindingId: input.selection.accountId,
+            ...(input.provider === "generate-content"
+              ? {
+                  opaque: {
+                    functionCall: {
+                      id: effect.callId,
+                      name: offer.alias,
+                      args: effect.arguments as ControlValue,
+                    },
+                  },
+                }
+              : {}),
+          },
         });
         return { callId: effect.callId, contextRevision: snapshot.contextRevision, result };
       };

@@ -359,7 +359,18 @@ it.each([
           text: expect.stringContaining(needsInput ? "Which file next?" : '"staleRefused":true'),
         }),
       ]);
-      expect(JSON.stringify(outcomes).includes("staleModelRefused")).toBe(!needsInput);
+      const completedOutcome = outcomes[0];
+      if (
+        !completedOutcome ||
+        typeof completedOutcome !== "object" ||
+        !("text" in completedOutcome) ||
+        typeof completedOutcome.text !== "string"
+      )
+        throw new Error("missing completed text");
+      const outcomeText = completedOutcome.text;
+      const staleChecks = needsInput ? null : JSON.parse(outcomeText);
+      expect(staleChecks?.staleRefused).toBe(needsInput ? undefined : true);
+      expect(staleChecks?.staleModelRefused).toBe(needsInput ? undefined : true);
       expect(contextStates[0]).toMatchObject({ state: "ready", model: "synthetic-model" });
       expect(contributors[0]?.contributors.length).toBeGreaterThan(0);
       let adapterEvidence: unknown;

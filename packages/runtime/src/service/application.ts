@@ -6438,6 +6438,33 @@ export async function startPrivateRuntimeApplication(
                   admitted.execution.runId,
                   admitted.execution.profileId,
                   admitted.customization?.bindings ?? [],
+                  () =>
+                    serializeQueue(async () => {
+                      const entry = queue.get(key);
+                      if (!entry || entry.receipt.state !== "queued") return;
+                      entry.receipt = await journal.transitionQueue({
+                        scope: entry.receipt.scope,
+                        expectedVersion: entry.receipt.version,
+                        state: "removed",
+                      });
+                      indexQueue(entry.receipt);
+                      entry.lease?.release();
+                      entry.releaseCustomization?.();
+                      delete entry.releaseCustomization;
+                      delete entry.lease;
+                      delete entry.run;
+                      pluginOwners.delete(key);
+                      appendEvent(
+                        current,
+                        {
+                          kind: "submission.removed",
+                          submissionId: admitted.admission.scope.submissionId,
+                          clientId: admitted.admission.scope.clientId,
+                        },
+                        fanout,
+                      );
+                      publishQueue();
+                    }),
                 );
                 queue.set(key, {
                   ...(releaseCustomization ? { releaseCustomization } : {}),
