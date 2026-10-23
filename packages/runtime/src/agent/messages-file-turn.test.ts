@@ -26,7 +26,7 @@ import type { ContributorObservation } from "../usage/contributors.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
-import type { SelectedMcpTool } from "./file-turn-core.ts";
+import { executeFileToolBatch, type SelectedMcpTool } from "./file-turn-core.ts";
 import { LOOP_REQUEST_PREFIX, runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 
 const identity = { runtimeId: "runtime-messages", historyId: "history-messages" };
@@ -221,6 +221,124 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
   return value;
 }
 
+it("read-only admission hides effects and denies attempted edits and commands while permitting reads", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-read-only-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, "note.txt"), "original\n");
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  let effects = 0;
+  try {
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "all-files", directory: ".", operations: ["read", "edit", "write"] }],
+      },
+      owner: {
+        requestEdit: async () => {
+          effects++;
+          return { approvalId: "edit" };
+        },
+        requestWrite: async (request) => {
+          effects++;
+          return { approvalId: "write", approvalBinding: request.approvalBinding };
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      profiles: profiles(),
+      journal,
+    });
+    const trusted = {
+      identity: { ...identity, sessionId: "read-only" },
+      clientId: "client",
+      execution,
+    };
+    const submission = await createClientSubmitHandler({ runtime, trusted })(
+      encodeRpcRequest("client.session.submit", "read-only", {
+        sequenceId: "read-only",
+        selectionRevision: issueClientSelectionToken(trusted),
+        payload: { text: "Review note.txt", admission: "read-only" },
+      }),
+    );
+    expect(submissionStatus(submission.response)).toBe("admitted");
+    if (!submission.admitted) throw new Error("Missing admission");
+    const admitted = await startAdmitted(journal, submission.admitted);
+    let round = 0;
+    const turn = await runAdmittedMessagesFileLoop({
+      admitted,
+      journal,
+      selection: { accountId: "fixture", apiKey: "synthetic", model: "fixture" },
+      maxModelRequests: 2,
+      maxOutputTokens: 64,
+      commandExecutor: {
+        execute: async () => {
+          effects++;
+          return { status: "denied", reason: "policy" };
+        },
+      },
+      fetcher: async (_url, init) => {
+        const body = requestBody(init);
+        expect((body["tools"] as { name: string }[]).map((tool) => tool.name)).toEqual(["read"]);
+        return ++round === 1
+          ? syntheticMessagesResponse("read-only-read", [
+              toolUse("read-control", "read", { path: "note.txt", range: null }),
+            ])
+          : syntheticMessagesResponse("read-only-done", [{ type: "text", text: "Reviewed" }]);
+      },
+    });
+    expect(turn, JSON.stringify({ turn, round, skills: admitted.skillInstructions })).toMatchObject(
+      {
+        status: "completed",
+        toolResults: [
+          {
+            callId: "read-control",
+            result: { status: "completed", operation: "read", text: "original\n" },
+          },
+        ],
+      },
+    );
+    const denied = await executeFileToolBatch(
+      admitted,
+      [
+        {
+          kind: "edit",
+          callId: "edit-attempt",
+          path: "note.txt",
+          expectedRevision: revision("original\n"),
+          replacement: "changed\n",
+        },
+        {
+          kind: "command",
+          callId: "command-attempt",
+          executable: "/bin/sh",
+          argv: ["-c", "exit 1"],
+          cwd: ".",
+          why: "attempt",
+        },
+      ],
+      undefined,
+      {
+        execute: async () => {
+          effects++;
+          return { status: "denied", reason: "policy" };
+        },
+      },
+    );
+    expect(denied).toMatchObject({
+      status: "completed",
+      toolResults: [
+        { callId: "edit-attempt", result: { status: "denied", reason: "policy" } },
+        { callId: "command-attempt", result: { status: "denied", reason: "policy" } },
+      ],
+    });
+    expect(effects).toBe(0);
+    expect(readFileSync(join(workspace, "note.txt"), "utf8")).toBe("original\n");
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 it("admitted Messages writes use scoped create approval", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-write-"));
   const workspace = join(temporary, "workspace");

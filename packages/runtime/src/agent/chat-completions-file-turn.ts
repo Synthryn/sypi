@@ -1,3 +1,4 @@
+import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
@@ -394,14 +395,17 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     options.service === "novita" ||
     (options.service === "local" && options.local.capabilities === "none")
       ? undefined
-      : toolDefinitionsWithDescriptions(
-          descriptions,
-          allowWrite,
-          allowCommand,
-          input.admitted.skillResources !== undefined,
+      : readOnlyToolDefinitions(
+          input.admitted,
+          toolDefinitionsWithDescriptions(
+            descriptions,
+            allowWrite,
+            allowCommand,
+            input.admitted.skillResources !== undefined,
+          ),
         );
   const mcpTools = captureSelectedModelTools(
-    input.mcpTools,
+    isReadOnlySubmission(input.admitted) ? [] : input.mcpTools,
     TOOL_DEFINITIONS.flatMap((tool) => {
       if (!isObject(tool)) return [];
       const fn = tool["function"];

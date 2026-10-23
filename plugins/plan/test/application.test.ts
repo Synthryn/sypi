@@ -63,9 +63,10 @@ it("managed plan command, stages and actions survive restart and keep-data reins
     ),
   ).toEqual([]);
   let providerCalls = 0;
-  const providerMessages: string[] = [];
   let requestId = "";
   let reviewStages: string[] = [];
+  let readText = "";
+  let coreRead: unknown;
   const artifact = join(packageRoot, "sypi-plan-0.1.0.tgz");
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   let app: PrivateRuntimeApplication | undefined;
@@ -134,8 +135,10 @@ it("managed plan command, stages and actions survive restart and keep-data reins
           if (round === 1) {
             const blocks = body.messages.flatMap((message) =>
               Array.isArray(message.content) ? message.content : [],
-            ) as { type: string; content?: string }[];
-            const result = blocks.find((block) => block.type === "tool_result");
+            ) as { type: string; tool_use_id?: string; content?: string }[];
+            const result = blocks.find(
+              (block) => block.type === "tool_result" && block.tool_use_id === "call-0",
+            );
             if (!result?.content) throw new Error("Missing inspect tool result");
             const output = JSON.parse(result.content) as { value: { text: string } };
             const request = JSON.parse(output.value.text) as {
@@ -144,15 +147,25 @@ it("managed plan command, stages and actions survive restart and keep-data reins
             };
             requestId = request.requestId;
             reviewStages = request.stages;
+            const read = blocks.find(
+              (block) => block.type === "tool_result" && block.tool_use_id === "read-fixture",
+            );
+            if (!read?.content) throw new Error("Missing core read result");
+            const readResult = JSON.parse(read.content) as {
+              status: string;
+              operation: string;
+              text: string;
+            };
+            coreRead = readResult;
+            readText = readResult.text;
           }
-          providerMessages.push(JSON.stringify(body.messages));
           const args =
             round === 0
               ? { mode: "inspect" }
               : {
                   mode: "submit",
                   requestId,
-                  files: [{ path: "change.ts", text: fixtureText }],
+                  files: [{ path: "change.ts", text: readText }],
                   stages: reviewStages.map((stage) => ({
                     stage,
                     findings: [
@@ -430,7 +443,13 @@ it("managed plan command, stages and actions survive restart and keep-data reins
         params: { status: "completed" },
       });
       expect(providerCalls).toBe(3);
-      expect(providerMessages[2]).toContain("eval(input)");
+      expect(coreRead).toMatchObject({
+        status: "completed",
+        operation: "read",
+        text: fixtureText,
+        revision: `sha256:${createHash("sha256").update(fixtureText).digest("hex")}`,
+      });
+      expect(readText).toBe(fixtureText);
       expect(decisions).toEqual(["tool.invoke", "tool.invoke"]);
     } finally {
       detachApproval();

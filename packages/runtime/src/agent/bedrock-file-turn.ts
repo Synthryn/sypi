@@ -1,3 +1,4 @@
+import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
@@ -333,14 +334,17 @@ export function runAdmittedBedrockConverseFileLoop(input: {
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = admitted.tools.write !== undefined;
   const commandExecutor = input.commandExecutor;
-  const builtinDefinitions = toolDefinitionsWithDescriptions(
-    descriptions,
-    allowWrite,
-    commandExecutor !== undefined,
-    admitted.skillResources !== undefined,
+  const builtinDefinitions = readOnlyToolDefinitions(
+    admitted,
+    toolDefinitionsWithDescriptions(
+      descriptions,
+      allowWrite,
+      commandExecutor !== undefined,
+      admitted.skillResources !== undefined,
+    ),
   );
   const mcpTools = captureSelectedModelTools(
-    input.mcpTools,
+    isReadOnlySubmission(admitted) ? [] : input.mcpTools,
     ["read_skill_resource", "read", "edit", "write", "search", "command"],
     [selection.apiKey],
   );

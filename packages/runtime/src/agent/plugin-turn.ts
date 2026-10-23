@@ -1,3 +1,4 @@
+import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { randomUUID } from "node:crypto";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import {
@@ -170,12 +171,15 @@ export async function runPluginTurn(
           ))
       )
         throw new Error("selected provider does not support the admitted model/transport");
-      const definitions = toolDefinitionsWithDescriptions(
-        captureFileToolDescriptions(undefined, input.selection.apiKey || "\0"),
-        admitted.tools.write !== undefined,
-        input.commandExecutor !== undefined,
-        admitted.skillResources !== undefined,
-        "openai",
+      const definitions = readOnlyToolDefinitions(
+        admitted,
+        toolDefinitionsWithDescriptions(
+          captureFileToolDescriptions(undefined, input.selection.apiKey || "\0"),
+          admitted.tools.write !== undefined,
+          input.commandExecutor !== undefined,
+          admitted.skillResources !== undefined,
+          "openai",
+        ),
       );
       const offers: ToolOffer[] = definitions.map((definition) => {
         const tool = definition as ControlObject;
@@ -193,7 +197,7 @@ export async function runPluginTurn(
           schemaRevision: admitted.execution.configRevision,
         };
       });
-      for (const tool of input.tools) {
+      for (const tool of isReadOnlySubmission(admitted) ? [] : input.tools) {
         const schema = tool.entry.descriptor["inputSchema"];
         if (!isToolSchema(schema)) throw new Error("invalid selected tool schema");
         const name = tool.entry.descriptor["name"],

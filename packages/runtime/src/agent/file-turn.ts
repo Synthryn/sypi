@@ -1,3 +1,4 @@
+import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
@@ -431,15 +432,18 @@ function runFileTurn(
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = input.admitted.tools.write !== undefined;
   const allowCommand = commandExecutor !== undefined;
-  const builtinDefinitions = toolDefinitionsWithDescriptions(
-    descriptions,
-    allowWrite,
-    allowCommand,
-    admitted.skillResources !== undefined,
-    service,
+  const builtinDefinitions = readOnlyToolDefinitions(
+    admitted,
+    toolDefinitionsWithDescriptions(
+      descriptions,
+      allowWrite,
+      allowCommand,
+      admitted.skillResources !== undefined,
+      service,
+    ),
   );
   const mcpTools = captureSelectedModelTools(
-    input.mcpTools,
+    isReadOnlySubmission(admitted) ? [] : input.mcpTools,
     TOOL_DEFINITIONS.flatMap((tool) =>
       isObject(tool) && typeof tool["name"] === "string" ? [tool["name"]] : [],
     ),

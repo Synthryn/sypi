@@ -29,7 +29,7 @@ export interface ClientSubmitResult {
 
 interface ValidSubmission {
   readonly sequenceId: string;
-  readonly payload: { readonly text: string };
+  readonly payload: { readonly text: string; readonly admission?: "read-only" };
   readonly selectionRevision: string;
 }
 
@@ -113,7 +113,8 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
   if (
     !identifier(sequenceId) ||
     !identifier(selectionRevision) ||
-    !objectWithKeys(payload, ["text"]) ||
+    (!objectWithKeys(payload, ["text"]) && !objectWithKeys(payload, ["text", "admission"])) ||
+    (Object.hasOwn(payload, "admission") && payload["admission"] !== "read-only") ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
     payload["text"].length > MAX_TEXT_LENGTH ||
@@ -123,7 +124,14 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
   }
   return {
     status: "valid",
-    submission: { sequenceId, payload: { text: payload["text"] }, selectionRevision },
+    submission: {
+      sequenceId,
+      payload: {
+        text: payload["text"],
+        ...(payload["admission"] === "read-only" ? { admission: "read-only" as const } : {}),
+      },
+      selectionRevision,
+    },
   };
 }
 
@@ -173,12 +181,15 @@ export function createClientSubmitHandler(input: {
         {
           scope,
           profileId: trusted.execution.profileId,
-          message: submission.payload,
+          message: { text: submission.payload.text },
           selectionRevision: submission.selectionRevision,
           currentSelectionRevision: trusted.selectionRevision,
-          ...(trusted.selectionReferences === undefined
-            ? {}
-            : { selectionReferences: trusted.selectionReferences }),
+          selectionReferences: {
+            ...trusted.selectionReferences,
+            ...(submission.payload.admission === "read-only"
+              ? { admissionCeiling: "read-only" }
+              : {}),
+          },
         },
         trusted.profileDraftClientId,
       );

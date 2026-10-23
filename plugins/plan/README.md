@@ -21,7 +21,7 @@ In SyPi's trusted plugin manager review and approve the absolute path to `sypi-p
 
 Edit **Stages for new plans (JSON array)**, then **Save stages**. Defaults are Outline, Review, Verify. Supply 1–16 nonempty criteria/stage labels of at most 128 UTF-8 bytes. Saved stages apply to future plans and future review requests; existing plans and requests retain their captured stages.
 
-## Read-only change review
+## Advisory change review
 
 1. Create a plan, then use `/review change.ts,tests/change.test.ts` (public arguments `{ "text": "change.ts,tests/change.test.ts" }`). Alternatively enter file names in **Review files** and press **Request change review** on a selected plan. Use 1–16 unique workspace-relative names; commas in file names are unsupported. A new request replaces that plan's previous review only; it does not alter checklist completion.
 2. In the trusted profile editor, explicitly select the `local:sypi-plan` / `plan` / `review` model tool. Keep the core loop and your chosen provider/model. The package cannot select itself or appoint a reviewer.
@@ -37,6 +37,12 @@ The core currently admits three model requests per turn. Reading named files alo
 ## Authority, limits and retention
 
 The manifest requests only package-local `state.read`, `state.write` (durable compare/exchange), and `presentation.publish`. Tool consent grants no nested workspace or network authority. The package cannot approve commands, change execution mode, or appoint itself reviewer. “Read-only” describes workspace/external effects, not package-local storage. The core turn retains the user's ordinary permissions; the review tool's instructions are not an OS sandbox. SyPi does not sandbox arbitrary Node process code.
+
+The runtime's `admission: "read-only"` submission ceiling excludes plugin model
+tools, including this package's inspect/submit tool. The workflow above does not
+yet use that ceiling and must not be treated as host-enforced read-only review.
+The package has no standalone host model-submission effect; its instructions
+alone do not remove the enclosing core turn's edit, write or command authority.
 
 Preferences, plans and review results are profile-scoped in the package namespace. A concurrent stale save is refused, never overwritten; reopen `/plan` to refresh. Invalid/incompatible stored data is retained, not reset. Storage is bounded to 64 plans and 48,000 serialized bytes; each retained review is limited to 12,000 serialized bytes, each supplied file to 8192 characters. Full storage refuses additions without eviction; choose smaller file sets.
 

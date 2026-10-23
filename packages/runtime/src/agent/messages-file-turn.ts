@@ -1,3 +1,4 @@
+import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
@@ -306,14 +307,17 @@ export function runAdmittedMessagesFileLoop(input: {
   const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const allowWrite = admitted.tools.write !== undefined;
   const allowCommand = commandExecutor !== undefined;
-  const toolDefinitions = toolDefinitionsWithDescriptions(
-    descriptions,
-    allowWrite,
-    allowCommand,
-    admitted.skillResources !== undefined,
+  const toolDefinitions = readOnlyToolDefinitions(
+    admitted,
+    toolDefinitionsWithDescriptions(
+      descriptions,
+      allowWrite,
+      allowCommand,
+      admitted.skillResources !== undefined,
+    ),
   );
   const mcpTools = captureSelectedModelTools(
-    input.mcpTools,
+    isReadOnlySubmission(admitted) ? [] : input.mcpTools,
     [
       "search",
       ...TOOL_DEFINITIONS.flatMap((tool) =>

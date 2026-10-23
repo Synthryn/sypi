@@ -1,3 +1,4 @@
+import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
@@ -707,6 +708,15 @@ export async function executeFileToolBatch(
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
   for (const [index, call] of calls.entries()) {
+    if (
+      isReadOnlySubmission(admitted) &&
+      call.kind !== "read" &&
+      call.kind !== "search" &&
+      call.kind !== "skill-resource"
+    ) {
+      toolResults.push({ callId: call.callId, result: { status: "denied", reason: "policy" } });
+      continue;
+    }
     if (signal?.aborted) {
       // Calls that never started have no journal effect; the only result the journal accepts for
       // them is the no-effect refusal shape.
