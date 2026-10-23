@@ -52,6 +52,9 @@ is not exposed to plugins; the application currently has no destination editor.
 Installation and configuration do not grant network permission. Each tool has its
 own `tool.invoke` consent and each network effect independently passes the host's
 exact destination/revision/method grant checks and live revocation checks.
+This destination check applies to declared-capability packages too: installation's
+generic network capability does not authorize any particular destination. Fetch
+and search destinations require independent user consent, even within one package.
 
 Only HTTP(S) is supported. HTTP requires explicit loopback-development and private
 address permission. Private/non-global DNS answers are otherwise refused; the

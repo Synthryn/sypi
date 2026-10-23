@@ -1,39 +1,33 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it } from "vitest";
-import { t } from "tar";
-import { WebConsumer, declarations, type Request } from "../src/consumer.ts";
-import { NetworkRequestBackend } from "../../../packages/runtime/src/plugins/backends/network.ts";
-import { PrivateNetworkDestinations } from "../../../packages/runtime/src/plugins/backends/destinations.ts";
+import { c, t } from "tar";
+import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
+import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
+import { openJournal } from "../../../packages/runtime/src/storage/journal.ts";
 import {
-  PluginEffectLedger,
-  type EffectOccurrenceInput,
-} from "../../../packages/runtime/src/plugins/effects.ts";
-import {
-  ContributionRegistry,
-  captureContributionToolMetadata,
-} from "../../../packages/runtime/src/plugins/contribution-registry.ts";
-import { validatePluginManifestGraph } from "../../../packages/runtime/src/plugins/manifest.ts";
-import type { ContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
-const mode: ContributionMode = {
-  protocol: { major: 1, minor: 1 },
-  features: ["contribution.registry.v1", "contribution.portable.v1"],
-  interactions: ["text"],
-  limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
-};
-const pkg = {
-  origin: "local:sypi-search-fetch",
-  id: "search-fetch",
-  digest: "sha256-reviewed",
-  version: { major: 0, minor: 1, patch: 0 },
-};
-it("fetch and configured search require host consent and use bounded local HTTP round trips", async () => {
+  selectPluginTools,
+  type SelectedPluginTool,
+} from "../../../packages/runtime/src/plugins/tools.ts";
+import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import { WebConsumer } from "../src/consumer.ts";
+const bytes = (tools: readonly SelectedPluginTool[]) =>
+  tools.reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool.entry.descriptor)), 0);
+
+it("installed web tools enforce per-tool and destination consent, round trip, and disable to zero bytes", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-web-")));
   const workspace = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  const source = join(root, "source");
   mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(source, "dist"), { recursive: true });
   const seen: string[] = [];
   const server = createServer((req, res) => {
     seen.push(req.url ?? "");
@@ -44,6 +38,12 @@ it("fetch and configured search require host consent and use bounded local HTTP 
           results: [{ url: "https://example.org/a", title: "Found", content: "An excerpt" }],
         }),
       );
+    } else if (req.url === "/redirect") {
+      res.writeHead(302, { location: "/secret" });
+      res.end("not followed");
+    } else if (req.url === "/large") {
+      res.setHeader("content-type", "text/plain");
+      res.end("x".repeat(10000));
     } else {
       res.setHeader("content-type", "text/html");
       res.end("<style>hidden</style><h1>Visible &amp; useful</h1><script>hidden</script>");
@@ -54,134 +54,228 @@ it("fetch and configured search require host consent and use bounded local HTTP 
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No listener");
   const url = `http://127.0.0.1:${address.port}/`;
-  const destinations = new PrivateNetworkDestinations(join(root, "private"), workspace);
-  const destination = destinations.setFromUser({
-    id: "web",
-    url,
-    urlPrefix: true,
-    method: "GET",
-    allowPrivateAddresses: true,
-    loopbackDevelopment: true,
-    credentialReference: null,
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  const consent = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
   });
-  let allowed = false;
-  const ledger = new PluginEffectLedger(
-    { current: () => ({ allowed, epoch: 0 }) },
-    { "network.request": new NetworkRequestBackend(destinations, async () => ({})) },
-  );
-  const occurrence: EffectOccurrenceInput = {
-    instance: {
-      runtimeId: "runtime",
-      instanceId: "instance",
-      profileId: "profile",
-      generation: "generation",
-      configRevision: "config",
-      stateNamespace: "web",
-      package: pkg,
+  const approvals: { capability: string; destination: string; tool: string }[] = [];
+  let denyTool: string | undefined;
+  let denyDestination: string | undefined = "search";
+  const request: Parameters<typeof createPluginRuntime>[0]["consent"] = {
+    enforcement: consent.enforcement,
+    async request(target) {
+      const selector = target.target.selector;
+      approvals.push({
+        capability: selector.capability,
+        destination: selector.destinationId,
+        tool: selector.targetId,
+      });
+      const allowed =
+        selector.capability === "tool.invoke"
+          ? selector.targetId !== denyTool
+          : selector.destinationId !== denyDestination;
+      const displayed = await consent.offers(target);
+      await consent.decide(
+        target.approvalId,
+        target.target,
+        {
+          decision: allowed ? "allow-once" : "deny",
+          offerId: displayed.defaultOfferId,
+          expectedEpoch: displayed.epoch,
+          revision: displayed.revision,
+          highRiskConfirmed: true,
+        },
+        () => true,
+      );
+      return allowed;
     },
-    purpose: "invocation",
-    admittedConfig: {},
-    registryLease: "lease",
-    operationId: "operation",
-    runId: "run",
-    permissionMode: "declared",
-    requestedCapabilities: ["network.request"],
-    permissionCeiling: ["network.request"],
-    deadline: performance.now() + 10000,
   };
-  const request: Request = async (method, params) => {
-    if (method === "host.effect.admit") return ledger.admit(params as never) as never;
-    if (method === "host.effect.execute") return (await ledger.execute(params as never)) as never;
-    throw new Error("Unexpected method");
-  };
-  const ref = { destinationId: destination.id, destinationRevision: destination.revision };
-  const consumer = new WebConsumer("instance", request, {
-    fetch: ref,
-    search: { ...ref, endpoint: `${url}search` },
+  const runtime = createPluginRuntime({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    runtimeId: "runtime",
+    profiles: () => [{ profileId: "profile", configRevision: "config", config: {} }],
+    grants: journal.grants,
+    consent: request,
+    activate() {},
+  });
+  runtime.dispatcher.bindToolConsent(consent.enforcement, (target, context) =>
+    request.request(target, context),
+  );
+  const management = new PrivatePluginManagement({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    host: runtime.host,
   });
   try {
-    await expect(consumer.invoke(ledger.issue(occurrence), "web.fetch", { url })).rejects.toThrow(
-      "not-authorized",
+    const destination = (id: string) =>
+      runtime.destinations.setFromUser({
+        id,
+        url,
+        urlPrefix: true,
+        method: "GET",
+        allowPrivateAddresses: true,
+        loopbackDevelopment: true,
+        credentialReference: null,
+      });
+    const fetchDestination = destination("fetch");
+    const searchDestination = destination("search");
+    const manifest = JSON.parse(
+      readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
+    ) as PluginManifest;
+    writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
+    writeFileSync(join(source, "sypi-plugin.json"), JSON.stringify(manifest));
+    writeFileSync(
+      join(source, "dist/main.js"),
+      readFileSync(new URL("../dist/main.js", import.meta.url)),
     );
-    expect(seen).toEqual([]);
-    allowed = true;
-    expect(await consumer.invoke(ledger.issue(occurrence), "web.fetch", { url })).toEqual({
-      sourceUrl: url,
-      text: "Visible & useful",
-      truncated: false,
-      contentType: "text/html",
-    });
-    expect(
-      await consumer.invoke(ledger.issue(occurrence), "web.search", {
-        query: "local query & more",
+    writeFileSync(
+      join(source, "search-fetch.json"),
+      JSON.stringify({
+        fetch: {
+          destinationId: fetchDestination.id,
+          destinationRevision: fetchDestination.revision,
+        },
+        search: {
+          destinationId: searchDestination.id,
+          destinationRevision: searchDestination.revision,
+          endpoint: `${url}search`,
+        },
       }),
-    ).toMatchObject({
-      results: [{ url: "https://example.org/a", title: "Found", text: "An excerpt" }],
-      truncated: false,
+    );
+    const artifactPath = join(root, "web.tgz");
+    c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
+      "plugin-manifest.json",
+      "sypi-plugin.json",
+      "dist/main.js",
+      "search-fetch.json",
+    ]);
+    const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
+    const reviewed = await management.review("user", artifactPath, sha256);
+    await management.approve("user", reviewed.reviewId, "profile");
+    const generation = management.list().generation;
+    const scope = {
+      runtimeId: "runtime",
+      profileId: "profile",
+      historyId: "history",
+      sessionId: "session",
+      runId: "run",
+      operationId: "op",
+      generation,
+      configRevision: "config",
+    };
+    const select = () =>
+      selectPluginTools({
+        dispatcher: runtime.dispatcher,
+        selectors: ["web.fetch", "web.search"].map((contributionId) => ({
+          origin: manifest.identity.origin,
+          packageId: manifest.identity.id,
+          contributionId,
+        })),
+        scope,
+        owner: {
+          identity: scope,
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: "submission",
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: runtime.permissions("profile"),
+        },
+      });
+    const enabled = select();
+    expect(enabled).toHaveLength(2);
+    expect(bytes(enabled)).toBeGreaterThan(0);
+    const fetch = enabled.find((tool) => tool.plugin.key.contributionId === "web.fetch");
+    const search = enabled.find((tool) => tool.plugin.key.contributionId === "web.search");
+    if (!fetch || !search) throw new Error("Installed tools missing");
+
+    denyTool = "web.fetch";
+    expect(await fetch.invoke({ url })).toMatchObject({ status: "cancelled" });
+    expect(seen).toEqual([]);
+    denyTool = undefined;
+    const fetched = await fetch.invoke({ url });
+    expect(fetched, JSON.stringify(management.list())).toMatchObject({
+      status: "completed",
+      output: {
+        sourceUrl: url,
+        text: "Visible & useful",
+        truncated: false,
+        contentType: "text/html",
+      },
     });
-    expect(seen[1]).toBeTypeOf("string");
+    expect(seen).toEqual(["/"]);
+    // The generic installation grant and an approved fetch destination cannot authorize search's destination.
+    expect(await search.invoke({ query: "local query & more" })).toMatchObject({
+      status: "failed",
+    });
+    expect(seen).toEqual(["/"]);
+    expect(
+      approvals.map((approval) => [approval.capability, approval.destination, approval.tool]),
+    ).toEqual([
+      ["tool.invoke", "none", "web.fetch"],
+      ["tool.invoke", "none", "web.fetch"],
+      ["network.request", "fetch", "network.request"],
+      ["tool.invoke", "none", "web.search"],
+      ["network.request", "search", "network.request"],
+    ]);
+    denyDestination = undefined;
+    expect(await search.invoke({ query: "local query & more" })).toMatchObject({
+      status: "completed",
+      output: {
+        results: [{ url: "https://example.org/a", title: "Found", text: "An excerpt" }],
+        truncated: false,
+      },
+    });
     const searched = new URL(seen[1] ?? "", url);
     expect(searched.searchParams.get("q")).toBe("local query & more");
     expect(searched.searchParams.get("format")).toBe("json");
-    await expect(
-      consumer.invoke(ledger.issue(occurrence), "web.fetch", { url, browser: true }),
-    ).rejects.toThrow("unsupported capability");
-    const noProvider = new WebConsumer("instance", request, { fetch: ref });
-    await expect(
-      noProvider.invoke(ledger.issue(occurrence), "web.search", { query: "test" }),
-    ).rejects.toThrow("no default provider");
-    expect(seen).toHaveLength(2);
+    expect(await fetch.invoke({ url: `${url}redirect` })).toEqual({ status: "failed" });
+    expect(await fetch.invoke({ url: `${url}large` })).toMatchObject({
+      status: "completed",
+      output: { text: "x".repeat(4096), truncated: true },
+    });
+    expect(await fetch.invoke({ url: "http://127.0.0.2/private" })).toMatchObject({
+      status: "failed",
+    });
+    expect(await fetch.invoke({ url, browser: true })).toEqual({ status: "failed" });
+    expect(seen).toEqual(["/", searched.pathname + searched.search, "/redirect", "/large"]);
+    await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
+    expect(select()).toEqual([]);
+    expect(bytes(select())).toBe(0);
+    expect(enabled.every((tool) => tool.catalogue.entries.length === 0)).toBe(true);
+    expect(await fetch.invoke({ url })).toMatchObject({ status: "cancelled" });
+    expect(seen).toHaveLength(4);
   } finally {
+    await runtime.close();
+    await journal.close();
     server.closeAllConnections();
     const closed = once(server, "close");
     server.close();
     await closed;
+    makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-});
-it("disabled web registrations contribute zero model schema and prompt bytes beside enabled control", () => {
-  const registry = new ContributionRegistry("web", mode);
-  const owner = { instanceId: "instance", generation: "generation", package: pkg };
-  const described = registry.describe(owner, declarations, {
-    instanceId: "instance",
-    expectedRegistryRevision: registry.revision,
-    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
-  });
-  expect(described.status).toBe("described");
-  const scope = {
-    runtimeId: "runtime",
-    profileId: "profile",
-    historyId: "history",
-    sessionId: "session",
-    runId: "run",
-    operationId: "op",
-    generation: "generation",
-    configRevision: "config",
-  };
-  const policy = { revision: "policy", maxBytes: 64, maxTools: 32 };
-  const enabled = captureContributionToolMetadata("enabled", scope, policy, registry.discover());
-  expect(enabled?.bindings).toHaveLength(2);
-  expect(Buffer.byteLength(JSON.stringify(enabled?.bindings))).toBeGreaterThan(0);
-  registry.detachOwner(owner);
-  const disabled = captureContributionToolMetadata("disabled", scope, policy, registry.discover());
-  expect(disabled?.bindings).toEqual([]);
-  expect(
-    disabled?.bindings.reduce(
-      (sum, binding) =>
-        sum +
-        Buffer.byteLength(JSON.stringify(binding.inputSchema)) +
-        Buffer.byteLength(binding.description),
-      0,
-    ),
-  ).toBe(0);
-});
-it("packed core excludes the optional web package and its manifest is installable", () => {
-  const manifest = JSON.parse(
-    readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
+}, 20000);
+it("unconfigured search and unsupported browser fail before requesting any host effect", async () => {
+  const consumer = new WebConsumer(
+    "instance",
+    async () => {
+      throw new Error("Unexpected host request");
+    },
+    { fetch: { destinationId: "fetch", destinationRevision: "revision" } },
   );
-  expect(validatePluginManifestGraph([manifest], [manifest.identity])).toMatchObject({
-    status: "accepted",
-  });
+  await expect(consumer.invoke("occurrence", "web.search", { query: "test" })).rejects.toThrow(
+    "no default provider",
+  );
+  await expect(
+    consumer.invoke("occurrence", "web.fetch", { url: "https://example.org", browser: true }),
+  ).rejects.toThrow("unsupported capability");
+});
+
+it("packed core excludes the optional web package", () => {
   const entries: string[] = [];
   t({
     sync: true,

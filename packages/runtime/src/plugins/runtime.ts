@@ -192,7 +192,10 @@ export function createPluginRuntime(input: {
             }
           : {}),
         current: (occurrence, effect) => {
-          if (occurrence.permissionMode === "inherit-profile" && !input.consent)
+          if (
+            !input.consent &&
+            (occurrence.permissionMode === "inherit-profile" || effect.kind === "network.request")
+          )
             throw new EffectRefusal("not-authorized");
           const snapshot = authority(occurrence.instance.profileId);
           const capability = effect.kind === "state.compare-exchange" ? "state.write" : effect.kind;

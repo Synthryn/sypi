@@ -75,7 +75,11 @@ export function pluginConsentPreparation(
     const snapshot = await grants.capture(profileId);
     if (snapshot.epoch !== epoch || context.signal.aborted)
       throw new EffectRefusal("not-authorized");
-    if (occurrence.permissionMode === "declared" && effect.kind !== "tool.invoke")
+    if (
+      occurrence.permissionMode === "declared" &&
+      effect.kind !== "tool.invoke" &&
+      effect.kind !== "network.request"
+    )
       return { epoch, current: () => grants.current(profileId, snapshot) };
     const execution = {
       profileId,
