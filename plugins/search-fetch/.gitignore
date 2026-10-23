@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.tgz
+plugin-manifest.json
+search-fetch.json

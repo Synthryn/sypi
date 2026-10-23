@@ -553,3 +553,118 @@ it("credential-bearing response bodies with JSON-escaped echoes are withheld by 
     await s.close();
   }
 });
+
+it("GET requires exact destination authority, pins private consent, refuses redirects and discloses bounded text", async () => {
+  const received: string[] = [];
+  const s = await setup((req, res) => {
+    received.push(req.url ?? "");
+    expect(req.method).toBe("GET");
+    res.setHeader("content-type", "text/plain; charset=utf-8");
+    if (req.url === "/redirect") {
+      res.writeHead(302, { location: "http://127.0.0.2/secret" });
+      res.end("not followed");
+    } else if (req.url === "/large") res.end("x".repeat(10000));
+    else res.end("permitted");
+  });
+  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+  const destination = s.store.setFromUser({ ...s.input, method: "GET" });
+  const effect = {
+    ...s.effect,
+    method: "GET" as const,
+    body: "",
+    destinationRevision: destination.revision,
+  };
+  const dispatch = async (url: string, revision = destination.revision) => {
+    const slot = await backend.prepare(
+      { ...effect, url, destinationRevision: revision },
+      s.context,
+    );
+    try {
+      return await slot.dispatch();
+    } finally {
+      slot.release();
+    }
+  };
+  try {
+    await expect(dispatch(`${s.input.url}outside`)).rejects.toBeInstanceOf(EffectRefusal);
+    expect(received).toEqual([]);
+    expect(await dispatch(s.input.url)).toMatchObject({
+      body: "permitted",
+      contentType: "text/plain; charset=utf-8",
+      truncated: false,
+      sourceUrl: s.input.url,
+    });
+    const prefix = s.store.setFromUser({ ...s.input, method: "GET", urlPrefix: true });
+    expect(await dispatch(`${s.input.url}redirect`, prefix.revision)).toMatchObject({
+      statusCode: 302,
+      body: "",
+      bodyWithheld: expect.stringContaining("redirect refused"),
+    });
+    const large = await dispatch(`${s.input.url}large`, prefix.revision);
+    expect(large).toMatchObject({ body: "x".repeat(4096), truncated: true });
+    await expect(dispatch("http://other.test/", prefix.revision)).rejects.toBeInstanceOf(
+      EffectRefusal,
+    );
+    const privateDenied = s.store.setFromUser({
+      ...s.input,
+      method: "GET",
+      url: "https://private.test/",
+      loopbackDevelopment: false,
+      allowPrivateAddresses: false,
+    });
+    await expect(dispatch("https://private.test/", privateDenied.revision)).rejects.toBeInstanceOf(
+      EffectRefusal,
+    );
+    expect(received).toEqual(["/", "/redirect", "/large"]);
+    const credentialed = s.store.setFromUser({
+      ...s.input,
+      method: "GET",
+      credentialReference: "token",
+    });
+    const credentialBackend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: "Bearer secret" }),
+      s.resolver,
+    );
+    const slot = await credentialBackend.prepare(
+      { ...effect, destinationRevision: credentialed.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toMatchObject({
+        body: "",
+        contentType: "",
+        bodyWithheld: "credential-bearing response withheld",
+      });
+    } finally {
+      slot.release();
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+it("GET closes a stalled response at its admitted deadline without retrying", async () => {
+  let deliveries = 0;
+  const s = await setup((_req, res) => {
+    deliveries++;
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.write("partial");
+  });
+  const destination = s.store.setFromUser({ ...s.input, method: "GET" });
+  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+  try {
+    const slot = await backend.prepare(
+      { ...s.effect, method: "GET", body: "", destinationRevision: destination.revision },
+      { ...s.context, deadline: performance.now() + 100 },
+    );
+    try {
+      await expect(slot.dispatch()).rejects.toThrow("delivery unknown");
+      expect(deliveries).toBe(1);
+    } finally {
+      slot.release();
+    }
+  } finally {
+    await s.close();
+  }
+});

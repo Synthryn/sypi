@@ -30,6 +30,14 @@ approval; trusted reconciliation after a lost reply does not repeat settled requ
 Settlement notifications contain only approval identity/bindings and the decision,
 not command arguments, environment, working directory, rationale, or plugin selectors.
 
+## Optional search and fetch
+
+The separately installable [`@sypi/search-fetch`](plugins/search-fetch/README.md)
+provides consented `web.fetch` and `web.search` tools through the host network
+backend. Search requires a user-configured endpoint; no provider or browser is
+silently installed. Disabled tools add no schema/prompt bytes. The package is
+absent from the core artifact.
+
 ## Development checks
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare

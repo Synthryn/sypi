@@ -183,7 +183,10 @@ export function createPluginRuntime(input: {
                 return pluginConsentPreparation(
                   consent.enforcement,
                   (request, signal) => consent.request(request, signal),
-                  (id, revision) => destinations.resolve(id, revision).url,
+                  (id, revision) => {
+                    const destination = destinations.resolve(id, revision);
+                    return `${destination.url} (${destination.method}, ${destination.urlPrefix ? "URL-prefix consent" : "exact URL"})`;
+                  },
                 )(...args);
               },
             }

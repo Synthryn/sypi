@@ -11,7 +11,8 @@ export interface NetworkDestination {
   readonly id: string;
   readonly revision: string;
   readonly url: string;
-  readonly method: "POST";
+  readonly method: "POST" | "GET";
+  readonly urlPrefix?: boolean;
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
   readonly credentialReference: string | null;
@@ -31,13 +32,14 @@ function validate(value: unknown): asserts value is NetworkDestination {
       "allowPrivateAddresses,ca,credentialReference,id,loopbackDevelopment,method,revision,url",
     ].includes(
       Object.keys(d)
-        .filter((key) => key !== "returnCredentialedResponseBody")
+        .filter((key) => key !== "returnCredentialedResponseBody" && key !== "urlPrefix")
         .toSorted()
         .join(),
     ) ||
     !identifier(d.id) ||
     !identifier(d.revision) ||
-    d.method !== "POST" ||
+    (d.method !== "POST" && d.method !== "GET") ||
+    (d.urlPrefix !== undefined && typeof d.urlPrefix !== "boolean") ||
     typeof d.allowPrivateAddresses !== "boolean" ||
     typeof d.loopbackDevelopment !== "boolean" ||
     (d.credentialReference !== null && !identifier(d.credentialReference)) ||
@@ -54,6 +56,7 @@ function validate(value: unknown): asserts value is NetworkDestination {
     url.username ||
     url.password ||
     url.hash ||
+    (d.urlPrefix && (d.method !== "GET" || url.search || !url.pathname.endsWith("/"))) ||
     (url.protocol !== "https:" && !(url.protocol === "http:" && d.loopbackDevelopment)) ||
     (d.loopbackDevelopment && !d.allowPrivateAddresses)
   )

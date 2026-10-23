@@ -93,6 +93,7 @@ export class NetworkRequestBackend implements EffectBackend {
     if (effect.kind !== "network.request") throw new EffectRefusal("unavailable");
     const request = structuredClone(effect);
     let destination: NetworkDestination;
+    let requestUrl: URL;
     let address: { address: string; family: number };
     let headers: Record<string, string>;
     const secrets = new Set<string>();
@@ -128,13 +129,29 @@ export class NetworkRequestBackend implements EffectBackend {
       if (controller.signal.aborted) throw new EffectRefusal("unavailable");
       safeHeaders(request.headers);
       if (
-        request.method !== "POST" ||
+        (request.method !== "POST" && request.method !== "GET") ||
+        (request.method === "GET" && request.body !== "") ||
         Buffer.byteLength(request.body) + Buffer.byteLength(JSON.stringify(request.headers)) >
           REQUEST_BYTES
       )
         throw new EffectRefusal("not-authorized");
       destination = this.destinations.resolve(request.destinationId, request.destinationRevision);
-      const url = new URL(destination.url);
+      const base = new URL(destination.url);
+      const url = new URL(request.url ?? destination.url);
+      if (Buffer.byteLength(url.href) > 4096) throw new EffectRefusal("not-authorized");
+      if (
+        request.method !== destination.method ||
+        url.username ||
+        url.password ||
+        url.hash ||
+        (destination.urlPrefix
+          ? url.origin !== base.origin ||
+            !url.pathname.startsWith(base.pathname) ||
+            /%2f|%5c/iu.test(url.pathname)
+          : url.href !== base.href)
+      )
+        throw new EffectRefusal("not-authorized");
+      requestUrl = url;
       const hostname = url.hostname.replace(/^\[|\]$/gu, "");
       const records = isIP(hostname)
         ? [{ address: hostname, family: isIP(hostname) }]
@@ -254,12 +271,12 @@ export class NetworkRequestBackend implements EffectBackend {
                   : new EffectFailure({ effects: "none", reason: "not-delivered" }),
               );
           };
-          const url = new URL(destination.url);
+          const url = requestUrl;
           try {
             req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
               url,
               {
-                method: "POST",
+                method: request.method,
                 headers,
                 agent: false,
                 rejectUnauthorized: true,
@@ -277,9 +294,30 @@ export class NetworkRequestBackend implements EffectBackend {
                   return;
                 }
                 const statusCode = response.statusCode;
+                const metadata =
+                  request.method === "GET"
+                    ? {
+                        sourceUrl: requestUrl.href,
+                        contentType: secrets.size
+                          ? ""
+                          : (response.headers["content-type"] ?? "").slice(0, 256),
+                        truncated: false,
+                      }
+                    : {};
+                if (request.method === "GET" && statusCode >= 300 && statusCode < 400) {
+                  finish({
+                    ...metadata,
+                    statusCode,
+                    body: "",
+                    bodyWithheld: "redirect refused; new destination consent required",
+                  });
+                  response.destroy();
+                  return;
+                }
                 received = true;
                 if (withholdResponseBody) {
                   finish({
+                    ...metadata,
                     statusCode,
                     body: "",
                     bodyWithheld: "credential-bearing response withheld",
@@ -289,32 +327,49 @@ export class NetworkRequestBackend implements EffectBackend {
                 }
                 const encoding = response.headers["content-encoding"];
                 if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
-                  finish({ statusCode, body: "", bodyWithheld: "unsupported-content-encoding" });
+                  finish({
+                    ...metadata,
+                    statusCode,
+                    body: "",
+                    bodyWithheld: "unsupported-content-encoding",
+                  });
                   response.destroy();
                   return;
                 }
                 const chunks: Buffer[] = [];
+                // Leave room for worst-case JSON escaping and source attribution in host frames.
+                const responseLimit = request.method === "GET" ? 4096 : RESPONSE_BYTES;
                 let size = 0;
                 const complete = () => {
                   // A capped credential-bearing body may end anywhere inside an encoded secret.
-                  if (size === RESPONSE_BYTES && redactions.length > 0) {
-                    finish({ statusCode, body: "", bodyWithheld: "response-body-limit" });
+                  if (size === responseLimit && redactions.length > 0) {
+                    finish({
+                      ...metadata,
+                      statusCode,
+                      body: "",
+                      bodyWithheld: "response-body-limit",
+                    });
                     return;
                   }
                   const decoder = new StringDecoder("utf8");
                   let body = decoder.write(Buffer.concat(chunks));
                   for (const secret of redactions) body = body.replace(secret, "[redacted]");
-                  if (Buffer.byteLength(body) > RESPONSE_BYTES) {
+                  if (Buffer.byteLength(body) > responseLimit) {
                     const boundedDecoder = new StringDecoder("utf8");
-                    body = boundedDecoder.write(Buffer.from(body).subarray(0, RESPONSE_BYTES));
+                    body = boundedDecoder.write(Buffer.from(body).subarray(0, responseLimit));
                   }
-                  finish({ statusCode, body });
+                  finish({
+                    ...metadata,
+                    statusCode,
+                    body,
+                    ...(request.method === "GET" ? { truncated: size === responseLimit } : {}),
+                  });
                 };
                 response.on("data", (chunk: Buffer) => {
-                  const part = chunk.subarray(0, RESPONSE_BYTES - size);
+                  const part = chunk.subarray(0, responseLimit - size);
                   chunks.push(part);
                   size += part.length;
-                  if (size === RESPONSE_BYTES) {
+                  if (size === responseLimit) {
                     complete();
                     response.destroy();
                   }

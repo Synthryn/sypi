@@ -170,7 +170,8 @@ export type PluginHostEffectSpec =
       readonly kind: "network.request";
       readonly destinationId: PluginHostId;
       readonly destinationRevision: PluginHostRevision;
-      readonly method: "POST";
+      readonly method: "POST" | "GET";
+      readonly url?: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: string;
     };
@@ -692,16 +693,20 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       title: (item) => text(item, 128),
       body: (item) => text(item, 512),
     }) ||
-    shape(value, {
-      kind: oneOf("network.request"),
-      destinationId: isPluginHostId,
-      destinationRevision: isPluginHostRevision,
-      method: oneOf("POST"),
-      headers: (item) =>
-        object(item) &&
-        Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),
-      body: (item) => text(item, 16384),
-    })
+    shape(
+      value,
+      {
+        kind: oneOf("network.request"),
+        destinationId: isPluginHostId,
+        destinationRevision: isPluginHostRevision,
+        method: oneOf("POST", "GET"),
+        headers: (item) =>
+          object(item) &&
+          Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),
+        body: (item) => text(item, 16384),
+      },
+      { url: (item) => text(item, 4096, 1) },
+    )
   );
 }
 function mutation(value: unknown, mode?: ContributionMode): boolean {

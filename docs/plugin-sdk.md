@@ -18,6 +18,21 @@ The SDK supplies no installer, credential access, authority issuer or process
 sandbox. Callers supply transport. Closing a local exchange is not remote
 cancellation or proof of descendant cleanup.
 
+### Bounded network reads
+
+`network.request` accepts `GET` with an empty `body` and optional `url`, in addition
+to `POST`. A trusted `PrivateNetworkDestinations` entry must match the method,
+destination ID/revision and exact URL, or explicitly grant a same-origin directory
+`urlPrefix` (GET only). Plugins cannot create these entries. No redirect is
+followed, no transport retry is made, private addresses require explicit permission,
+and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
+`truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
+bounds all work. Reaching the cap conservatively reports truncation. Credentialed
+bodies remain withheld by default and credentialed content-type headers are hidden.
+See the [optional web package](../plugins/search-fetch/README.md) for installation,
+provider configuration and the reserved `browser-backend.v1` contract; browser
+requests currently fail explicitly as unsupported.
+
 ## Reviewed contributions
 
 `PluginManifest` is exported from `sypi/sdk/contributions`. Manifest version 1
