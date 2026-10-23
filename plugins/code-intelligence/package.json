@@ -1,0 +1,29 @@
+{
+  "name": "@sypi/code-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "files": [
+    "dist",
+    "sypi-plugin.json",
+    "plugin-manifest.json",
+    "code-intelligence.json",
+    "README.md",
+    "node_modules/typescript"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && esbuild src/main.ts src/server.ts --bundle --external:typescript --platform=node --format=esm --target=node22 --outdir=dist && node --input-type=module -e \"import {copyFileSync} from 'node:fs'; copyFileSync('sypi-plugin.json', 'plugin-manifest.json');\"",
+    "pack": "tar --format ustar -czf sypi-code-intelligence-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json code-intelligence.json README.md dist node_modules/typescript"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "esbuild": "0.28.1",
+    "sypi": "file:../../.cache/package/sypi-0.5.0.tgz"
+  },
+  "engines": {
+    "node": ">=22.23.2 <23"
+  }
+}

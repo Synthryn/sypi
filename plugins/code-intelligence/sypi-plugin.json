@@ -1,0 +1,194 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-code-intelligence",
+    "id": "code-intelligence",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "code.diagnostics",
+      "description": "Read diagnostics for a file or the configured workspace. Language server reads workspace files.",
+      "handler": {
+        "id": "code.diagnostics",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "maxLength": 4096 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.definition",
+      "description": "Find the definition at a zero-based UTF-16 file offset.",
+      "handler": {
+        "id": "code.definition",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "maxLength": 4096 },
+          "position": { "type": "integer", "minimum": 0 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": ["file", "position"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.references",
+      "description": "Find references at a zero-based UTF-16 file offset.",
+      "handler": {
+        "id": "code.references",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "maxLength": 4096 },
+          "position": { "type": "integer", "minimum": 0 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": ["file", "position"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.rename",
+      "description": "Propose symbol rename edits only. Apply oldText/newText through the core managed edit tool with its separate file consent; this tool never writes.",
+      "handler": { "id": "code.rename", "inputContract": "json-v1", "outputContract": "json-v1" },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "maxLength": 4096 },
+          "position": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": ["file", "position", "name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.symbols",
+      "description": "Search symbols in the configured workspace (up to 100 TypeScript results).",
+      "handler": { "id": "code.symbols", "inputContract": "json-v1", "outputContract": "json-v1" },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 256 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.ast-edit",
+      "description": "List TypeScript language-service AST refactors for a range, or propose edits using a listed refactor/action. Never writes; apply with core managed edit consent.",
+      "handler": { "id": "code.ast-edit", "inputContract": "json-v1", "outputContract": "json-v1" },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "maxLength": 4096 },
+          "position": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 0 },
+          "refactor": { "type": "string", "maxLength": 256 },
+          "action": { "type": "string", "maxLength": 256 },
+          "language": { "type": "string", "maxLength": 128 }
+        },
+        "required": ["file", "position"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "json": { "type": "string", "maxLength": 24000 } },
+        "required": ["json"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": { "portable": false, "surfaces": [], "layouts": [] },
+  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "requestedCapabilities": [],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
+    "contextBytes": { "status": "unknown" },
+    "tokens": { "status": "unknown" }
+  }
+}

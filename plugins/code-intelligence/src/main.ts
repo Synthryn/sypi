@@ -1,0 +1,183 @@
+import { readFileSync } from "node:fs";
+import {
+  decodePluginHostFrame,
+  type PluginHostEnvelope,
+  type PluginHostMethod,
+  type PluginHostRequest,
+  type PluginHostMethodMap,
+} from "sypi/sdk/host";
+import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
+import { Backend, type Configuration, type Input } from "./backend.ts";
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
+) as { tools: ContributionDescriptor[] };
+const backend = new Backend(
+  JSON.parse(
+    readFileSync(new URL("../code-intelligence.json", import.meta.url), "utf8"),
+  ) as Configuration,
+);
+let serial = 0;
+let mode: ContributionMode | undefined;
+const pending = new Map<
+  string,
+  {
+    method: PluginHostMethod;
+    resolve(value: unknown): void;
+    reject(error: Error): void;
+    timer: NodeJS.Timeout;
+  }
+>();
+const running = new Map<string, AbortController>();
+const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+function request<M extends PluginHostMethod>(
+  method: M,
+  params: PluginHostMethodMap[M]["params"],
+): Promise<PluginHostMethodMap[M]["result"]> {
+  // ES2022 does not expose Promise.withResolvers.
+  return new Promise((resolve, reject) => {
+    const id = `p:intel-${++serial}`;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("Host deadline"));
+    }, 15000);
+    pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
+    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  });
+}
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  for (const controller of running.values()) controller.abort();
+  await backend.dispose();
+  process.exit(0);
+}
+async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+  const p = frame.params;
+  const controller = new AbortController();
+  running.set(p.invocationId, controller);
+  try {
+    await initialized;
+    if (stopping || !p.occurrenceId || controller.signal.aborted)
+      throw new Error("Cancelled or missing occurrence");
+    const result = await backend.invoke(
+      p.handler.id.replace("code.", ""),
+      p.input as Input,
+      controller.signal,
+    );
+    if (controller.signal.aborted) throw new Error("Cancelled");
+    const json = JSON.stringify(result ?? null);
+    if (Buffer.byteLength(json) > 24000)
+      throw new Error("Result exceeds 24000 bytes; narrow the request");
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "completed",
+        output: { json },
+      },
+    });
+  } catch (error) {
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "failed",
+        effects: "none",
+        reason: String(error).slice(0, 1024),
+      },
+    });
+  } finally {
+    running.delete(p.invocationId);
+  }
+}
+const fail = (error: unknown) => {
+  process.stderr.write(`${String(error)}\n`);
+  void stop();
+};
+let buffer = Buffer.alloc(0);
+process.stdin.on("data", (bytes: Buffer) => {
+  try {
+    buffer = Buffer.concat([buffer, bytes]);
+    while (buffer.includes(10)) {
+      const end = buffer.indexOf(10) + 1;
+      if (end > 65536) throw new Error("Host frame overflow");
+      const encoded = buffer.subarray(0, end);
+      buffer = buffer.subarray(end);
+      const probe = JSON.parse(encoded.toString()) as { id?: string };
+      const waiter = probe.id ? pending.get(probe.id) : undefined;
+      const frame = decodePluginHostFrame(encoded, {
+        direction: "host-to-plugin",
+        responseMethod: waiter?.method,
+        protocol: { major: 1, minor: 1 },
+        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        contributionMode: mode,
+      });
+      if (!("method" in frame)) {
+        if (!waiter || !probe.id) throw new Error("Unsolicited response");
+        clearTimeout(waiter.timer);
+        pending.delete(probe.id);
+        if ("error" in frame) waiter.reject(new Error(frame.error.message));
+        else waiter.resolve(frame.result);
+      } else if (frame.method === "plugin.ping")
+        send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "alive" } });
+      else if (frame.method === "plugin.cancel") {
+        running.get(frame.params.invocationId)?.abort();
+        send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "accepted" } });
+      } else if (frame.method === "plugin.shutdown") {
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: { instanceId: frame.params.instanceId, status: "accepted" },
+        });
+        void stop();
+      } else if (frame.method === "plugin.invoke") void invoke(frame);
+    }
+    if (buffer.length > 65536) throw new Error("Host frame overflow");
+  } catch (error) {
+    fail(error);
+  }
+});
+process.stdin.on("end", () => void stop());
+process.on("SIGTERM", () => void stop());
+process.on("SIGINT", () => void stop());
+const initialized = (async () => {
+  const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
+  const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
+  if (!pkg || !revision) throw new Error("Missing trusted bootstrap identity");
+  const handshake = await request("host.handshake", {
+    protocols: [{ major: 1, minor: 1 }],
+    applicationVersion: { major: 0, minor: 1, patch: 0 },
+    package: pkg,
+    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    optionalFeatures: [],
+    limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
+  });
+  const instanceId = handshake.instance.instanceId;
+  await request("host.ready", { instanceId, status: "ready" });
+  const negotiated = await request("host.contributions.negotiate", {
+    instanceId,
+    handshake: {
+      protocols: [{ major: 1, minor: 1 }],
+      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      optionalFeatures: [],
+      requiredInteractions: ["text"],
+      optionalInteractions: [],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+    },
+  });
+  if (negotiated.negotiation.status !== "selected") throw new Error(negotiated.negotiation.reason);
+  mode = negotiated.negotiation.mode;
+  const described = await request("host.contributions.describe", {
+    instanceId,
+    expectedRegistryRevision: revision,
+    mutations: manifest.tools.map((descriptor) => ({ kind: "add", descriptor })),
+  });
+  if (described.status !== "described") throw new Error(described.reason);
+})();
+void initialized.catch(fail);

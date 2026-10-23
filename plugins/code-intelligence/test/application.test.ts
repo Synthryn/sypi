@@ -1,0 +1,315 @@
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { expect, it } from "vitest";
+import { c } from "tar";
+import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
+import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
+import { openJournal } from "../../../packages/runtime/src/storage/journal.ts";
+import { selectPluginTools } from "../../../packages/runtime/src/plugins/tools.ts";
+import { createManagedFileTools } from "../../../packages/runtime/src/tools/managed-files.ts";
+import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
+
+const serverPids = (workspace: string) =>
+  execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", timeout: 5000 })
+    .split("\n")
+    .filter((line) => line.includes("/dist/server.js") && line.includes(workspace))
+    .map((line) => Number(line.trim().split(/\s/u)[0]));
+
+it("installed language tools require separate consent, propose managed edits, and disable reaps the lazy server", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-")));
+  const workspace = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  const source = join(root, "source");
+  mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(source);
+  const text =
+    "export const answer: number = 42;\nexport const result = answer + 1;\nconst broken: string = answer;\n";
+  writeFileSync(join(workspace, "main.ts"), text);
+  writeFileSync(
+    join(workspace, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { strict: true }, include: ["*.ts"] }),
+  );
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  const consent = createGrantService({
+    store: journal.grants,
+    workspaceId: workspace,
+    notify() {},
+  });
+  const approvals: string[] = [];
+  let deny = "code.diagnostics";
+  const request: Parameters<typeof createPluginRuntime>[0]["consent"] = {
+    enforcement: consent.enforcement,
+    async request(target) {
+      const tool = target.target.selector.targetId;
+      approvals.push(tool);
+      const offer = await consent.offers(target);
+      const allowed = tool !== deny;
+      await consent.decide(
+        target.approvalId,
+        target.target,
+        {
+          decision: allowed ? "allow-once" : "deny",
+          offerId: offer.defaultOfferId,
+          expectedEpoch: offer.epoch,
+          revision: offer.revision,
+          highRiskConfirmed: true,
+        },
+        () => true,
+      );
+      return allowed;
+    },
+  };
+  const runtime = createPluginRuntime({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    runtimeId: "runtime",
+    profiles: () => [{ profileId: "profile", configRevision: "config", config: {} }],
+    grants: journal.grants,
+    consent: request,
+    activate() {},
+  });
+  runtime.dispatcher.bindToolConsent(consent.enforcement, (target, context) =>
+    request.request(target, context),
+  );
+  const management = new PrivatePluginManagement({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    host: runtime.host,
+  });
+  try {
+    const manifest = JSON.parse(
+      readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
+    ) as PluginManifest;
+    const scope = {
+      runtimeId: "runtime",
+      profileId: "profile",
+      historyId: "history",
+      sessionId: "session",
+      runId: "run",
+      operationId: "op",
+      generation: "before",
+      configRevision: "config",
+    };
+    const select = () =>
+      selectPluginTools({
+        dispatcher: runtime.dispatcher,
+        selectors: manifest.tools.map((tool) => ({
+          origin: manifest.identity.origin,
+          packageId: manifest.identity.id,
+          contributionId: tool.contributionId,
+        })),
+        scope,
+        owner: {
+          identity: scope,
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: "submission",
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: runtime.permissions("profile"),
+        },
+      });
+    expect(select()).toEqual([]);
+    expect(serverPids(workspace)).toEqual([]);
+    cpSync(new URL("../dist", import.meta.url), join(source, "dist"), { recursive: true });
+    cpSync(
+      new URL("../node_modules/typescript", import.meta.url),
+      join(source, "node_modules/typescript"),
+      { recursive: true },
+    );
+    writeFileSync(join(source, "package.json"), JSON.stringify({ type: "module" }));
+    for (const name of ["sypi-plugin.json", "plugin-manifest.json"])
+      writeFileSync(join(source, name), JSON.stringify(manifest));
+    writeFileSync(join(source, "code-intelligence.json"), JSON.stringify({ workspace }));
+    const artifactPath = join(root, "code.tgz");
+    c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
+      "package.json",
+      "sypi-plugin.json",
+      "plugin-manifest.json",
+      "code-intelligence.json",
+      "dist",
+      "node_modules/typescript",
+    ]);
+    const digest = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
+    const reviewed = await management.review("user", artifactPath, digest);
+    await management.approve("user", reviewed.reviewId, "profile");
+    scope.generation = management.list().generation;
+    const tools = select();
+    expect(tools).toHaveLength(6);
+    expect(serverPids(workspace)).toEqual([]);
+    const tool = (id: string) => {
+      const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
+      if (!found) throw new Error(`Missing ${id}`);
+      return found;
+    };
+    const invoke = async (id: string, args: ControlObject) => {
+      const result = await tool(id).invoke(args);
+      expect(result, JSON.stringify(management.list())).toMatchObject({ status: "completed" });
+      return JSON.parse((result.output as ControlObject)["json"] as string);
+    };
+    expect(await tool("diagnostics").invoke({ file: "main.ts" })).toMatchObject({
+      status: "cancelled",
+    });
+    expect(serverPids(workspace)).toEqual([]);
+    deny = "";
+    expect(await invoke("diagnostics", { file: "main.ts" })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 2322, file: join(workspace, "main.ts") }),
+      ]),
+    );
+    expect(await invoke("diagnostics", {})).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 2322 })]),
+    );
+    expect(
+      await invoke("definition", { file: "main.ts", position: text.indexOf("answer +") }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "answer",
+          textSpan: { start: text.indexOf("answer"), length: 6 },
+        }),
+      ]),
+    );
+    expect(
+      await invoke("references", { file: "main.ts", position: text.indexOf("answer") }),
+    ).toHaveLength(3);
+    expect(await invoke("symbols", { query: "answer" })).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "answer" })]),
+    );
+    expect(await tool("diagnostics").invoke({ language: "python" })).toEqual({ status: "failed" });
+    expect(
+      await tool("definition").invoke({ file: "../source/package.json", position: 0 }),
+    ).toEqual({ status: "failed" });
+    deny = "code.rename";
+    expect(
+      await tool("rename").invoke({
+        file: "main.ts",
+        position: text.indexOf("answer"),
+        name: "renamed",
+      }),
+    ).toMatchObject({ status: "cancelled" });
+    deny = "";
+    const edits = (await invoke("rename", {
+      file: "main.ts",
+      position: text.indexOf("answer"),
+      name: "renamed",
+    })) as { file: string; start: number; length: number; oldText: string; newText: string }[];
+    expect(edits).toHaveLength(3);
+    expect(edits.every((edit) => edit.oldText === "answer" && edit.newText === "renamed")).toBe(
+      true,
+    );
+    expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
+    const refactors = (await invoke("ast-edit", {
+      file: "main.ts",
+      position: text.indexOf("answer +"),
+      end: text.indexOf("answer +") + "answer + 1".length,
+    })) as { name: string; actions: { name: string; notApplicableReason?: string }[] }[];
+    const refactor = refactors.find((item) =>
+      item.actions.some((action) => !action.notApplicableReason),
+    );
+    if (!refactor) throw new Error("Expected applicable refactor");
+    const action = refactor.actions.find((item) => !item.notApplicableReason);
+    if (!action) throw new Error("Expected refactor action");
+    expect(
+      await invoke("ast-edit", {
+        file: "main.ts",
+        position: text.indexOf("answer +"),
+        end: text.indexOf("answer +") + "answer + 1".length,
+        refactor: refactor.name,
+        action: action.name,
+      }),
+    ).not.toEqual([]);
+    expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
+    let allowEdit = false;
+    const editApprovals: string[] = [];
+    const files = await createManagedFileTools({
+      root: workspace,
+      execution: {
+        profileId: "profile",
+        runId: "run",
+        generation: scope.generation,
+        configRevision: "config",
+      },
+      scope: {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        clientId: "user",
+        submissionId: "submission",
+      },
+      policy: { grants: [{ id: "files", directory: ".", operations: ["read", "edit"] }] },
+      owner: {
+        async requestEdit(approval) {
+          editApprovals.push(approval.replacement);
+          return allowEdit ? { approvalId: `edit-${approval.callId}` } : undefined;
+        },
+        isRevoked: () => false,
+        isRevokedNow: () => false,
+      },
+      journal,
+    });
+    const read = await files.read({ callId: "read", path: "main.ts" });
+    if (read.status !== "completed" || read.operation !== "read") throw new Error("Read refused");
+    let replacement = text;
+    for (const edit of edits.toSorted((a, b) => b.start - a.start))
+      replacement =
+        replacement.slice(0, edit.start) +
+        edit.newText +
+        replacement.slice(edit.start + edit.length);
+    expect(
+      await files.edit({
+        callId: "denied",
+        path: "main.ts",
+        expectedRevision: read.revision,
+        replacement,
+      }),
+    ).toMatchObject({ status: "denied" });
+    expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
+    allowEdit = true;
+    expect(
+      await files.edit({
+        callId: "allowed",
+        path: "main.ts",
+        expectedRevision: read.revision,
+        replacement,
+      }),
+    ).toMatchObject({ status: "completed", operation: "edit" });
+    expect(editApprovals).toEqual([replacement, replacement]);
+    expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(replacement);
+    expect(approvals).toEqual(
+      expect.arrayContaining([
+        "code.diagnostics",
+        "code.definition",
+        "code.references",
+        "code.rename",
+        "code.symbols",
+        "code.ast-edit",
+      ]),
+    );
+    const pids = serverPids(workspace);
+    expect(pids).toHaveLength(1);
+    await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
+    expect(select()).toEqual([]);
+    expect(serverPids(workspace)).toEqual([]);
+    for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
+    expect(await tool("diagnostics").invoke({})).toMatchObject({ status: "cancelled" });
+  } finally {
+    await runtime.close();
+    await journal.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);

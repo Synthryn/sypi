@@ -287,6 +287,10 @@ test("private pack imports the client and admits a profile from its runtime clos
     }
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/primitives")), false);
+    assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
+    assert.equal(existsSync(join(packageRoot, "node_modules/@sypi/code-intelligence")), false);
+    assert.equal(existsSync(join(packageRoot, "plugins/code-intelligence")), false);
+    assert.equal(existsSync(join(packageRoot, "dist/plugins/code-intelligence")), false);
 
     // These authority/transport closures must never depend on a presentation runtime.
     const headlessProbe = spawnSync(
