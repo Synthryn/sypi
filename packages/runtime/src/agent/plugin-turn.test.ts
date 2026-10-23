@@ -218,7 +218,7 @@ it.each([
       expect(
         new Headers(init?.headers).get(family === "messages" ? "x-api-key" : "authorization"),
       ).toBe(local ? null : family === "messages" ? credential : `Bearer ${credential}`);
-      expect(local ? String(_url) : null).toBe(
+      expect(local ? (_url instanceof Request ? _url.url : _url.toString()) : null).toBe(
         local ? "http://127.0.0.1:8123/v1/chat/completions" : null,
       );
       if (typeof init?.body !== "string") throw new Error("expected serialized provider body");
