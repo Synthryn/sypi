@@ -4646,7 +4646,7 @@ export async function startPrivateRuntimeApplication(
             async (roleId, task, signal, instance, contributionId) => {
               const selection = commandSelection;
               if (signal.aborted || selection.execution.profileId !== instance.profileId)
-                throw new Error("Delegation is no longer current");
+                return { value: null, completed: false, retirement: "quiescent" };
               const roles = resolveChildWork(
                 captured.snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
               ).roles;
@@ -4657,7 +4657,7 @@ export async function startPrivateRuntimeApplication(
                   candidate.packageId === instance.package.id &&
                   candidate.contributionId === contributionId,
               );
-              if (!role) throw new Error("Child role was not offered to this command");
+              if (!role) return { value: null, completed: false, retirement: "quiescent" };
               const submissionId = randomUUID();
               let settle!: () => void;
               const completed = new Promise<void>((finish) => {
@@ -4732,6 +4732,12 @@ export async function startPrivateRuntimeApplication(
                 return {
                   value: { text: view?.text ?? "" },
                   completed: !signal.aborted && view?.status === "completed",
+                  retirement: packageDelegations.get(submissionId)?.retirement ?? "unknown",
+                };
+              } catch {
+                return {
+                  value: null,
+                  completed: false,
                   retirement: packageDelegations.get(submissionId)?.retirement ?? "unknown",
                 };
               } finally {

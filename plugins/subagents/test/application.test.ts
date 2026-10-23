@@ -28,7 +28,7 @@ import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
 import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../../../packages/runtime/src/sessions/file-execution.ts";
-import { RuntimeChildWork } from "../../../packages/runtime/src/sessions/child-work.ts";
+import { SessionViewStore } from "../../../packages/runtime/src/storage/session-views.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
@@ -475,6 +475,13 @@ it("managed delegate runs only the chosen child and records its handoff for the 
       params: { status: "completed" },
     });
     expect(f.messages.at(-1)).toContain("Chosen role handoff sentinel");
+    expect(
+      await f.rpc("client.plugins.remove", {
+        origin: "local:sypi-subagents",
+        packageId: "subagents",
+        mode: "drain",
+      }),
+    ).toMatchObject({ status: "removed" });
   } finally {
     await f.close();
   }
@@ -638,14 +645,8 @@ it("cancel-removal retires an active delegation without treating cancellation as
 
 it("cancel-removal retains a delegation whose family retirement is unknown", async () => {
   const f = await fixture(true);
-  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
-  const joinFamily = RuntimeChildWork.prototype.join;
-  const retirement = vi
-    .spyOn(RuntimeChildWork.prototype, "join")
-    .mockImplementation(async function (this: RuntimeChildWork, ...args) {
-      await joinFamily.apply(this, args);
-      throw new Error("child family retirement is unknown; reconciliation required");
-    });
+  // A missing terminal execution view cannot confirm that the delegated child retired.
+  const retirement = vi.spyOn(SessionViewStore.prototype, "loadSessionView").mockReturnValue([]);
   try {
     const command = await f.command("review Unknown retirement");
     await f.started.promise;
@@ -660,6 +661,9 @@ it("cancel-removal retains a delegation whose family retirement is unknown", asy
     );
     expect(await command.completed).toMatchObject({ status: "failed" });
     expect(f.aborted).toBe(1);
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
+      expect.objectContaining({ retirement: "unknown", outcome: "unknown" }),
+    ]);
     expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
   } finally {
     retirement.mockRestore();
