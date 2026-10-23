@@ -23,17 +23,21 @@ import type { Starter, StarterOffer } from "../../../../packages/runtime/src/ser
 import { renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createModelBrowser } from "../providers/model-browser.tsx";
+import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
+import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
 
 /** First-run presentation uses the same profile, model and authority APIs as Settings. */
 export function createOnboarding(options: {
   initial: RemoteWorkspaceSnapshot;
   peer: RemoteProfilePeerWithTransfer & RemoteProfilePeerWithProviderBindings;
   commandPeer: Pick<RemoteProfilePeer, "setCommandApprovalMode">;
+  pluginPeer?: PluginManagementPeer;
   onFinish(snapshot: RemoteWorkspaceSnapshot): void;
 }) {
   const { peer } = options;
   let profileId = options.initial.runtime.profile.id;
-  let step: "profile" | "model" | "credentials" | "settings" | "grants" | "done" = "profile";
+  let step: "profile" | "model" | "credentials" | "settings" | "grants" | "packages" | "done" =
+    "profile";
   let offer: StarterOffer | undefined;
   let pending = false;
   let disposed = false;
@@ -48,6 +52,9 @@ export function createOnboarding(options: {
     keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }, { keys: ["Home"] }],
     pointerRoutes: [{ gesture: "scroll", button: null }],
   });
+  let packagePage: PluginsPage | undefined;
+  let unsubscribePackages: (() => void) | undefined;
+  let savedSnapshot: RemoteWorkspaceSnapshot | undefined;
   let browser:
     | {
         source: AppSource<number>;
@@ -95,6 +102,10 @@ export function createOnboarding(options: {
     if (!disposed) app.updateState((revision) => revision + 1);
   };
   function closeBrowser() {
+    unsubscribePackages?.();
+    unsubscribePackages = undefined;
+    packagePage?.dispose();
+    packagePage = undefined;
     unsubscribeBrowser?.();
     unsubscribeBrowser = undefined;
     browser?.dispose();
@@ -119,7 +130,7 @@ export function createOnboarding(options: {
     if (starter) offer = await peer.getStarterOffer(profileId);
     advance("model");
   }
-  async function finish() {
+  async function finish(skipPackages = false) {
     if (
       modelDraftState.pendingDrafts.has(profileId) ||
       modelDraftState.unknownDrafts.has(profileId)
@@ -132,8 +143,13 @@ export function createOnboarding(options: {
     if (saved.status !== "saved")
       throw new Error("Profile settings could not be saved; review the draft in Profiles.");
     const snapshot = await peer.selectProfile(profileId);
-    advance("done");
-    options.onFinish(snapshot);
+    if (options.pluginPeer && !skipPackages) {
+      savedSnapshot = snapshot;
+      advance("packages");
+    } else {
+      advance("done");
+      options.onFinish(snapshot);
+    }
   }
   async function importFile(external = false) {
     importPreview = undefined;
@@ -190,10 +206,17 @@ export function createOnboarding(options: {
     render: (_state, context) => {
       nodes.clear();
       const modelView = browser?.source.render(browser.source.getSnapshot(), context);
+      const packageView = packagePage?.source.render(packagePage.source.getSnapshot(), context);
       if (browser) {
         for (const id of browserActions) Reflect.deleteProperty(actions, id);
         browserActions.clear();
         for (const [id, action] of Object.entries(browser.actions)) {
+          actions[id] = action;
+          browserActions.add(id);
+        }
+      }
+      if (packagePage) {
+        for (const [id, action] of Object.entries(packagePage.actions)) {
           actions[id] = action;
           browserActions.add(id);
         }
@@ -398,10 +421,40 @@ export function createOnboarding(options: {
                     }
                   })
                 : null}
-              {button("Finish setup", finish)}
+              {button("Finish setup", () => finish())}
             </>
           ) : null}
-          {step !== "profile" && step !== "model"
+          {step === "packages" ? (
+            <>
+              {paragraph(
+                "Setup saved. Optional packages · No SyPi account · Local catalog only. Nothing is installed without review and explicit approval.",
+              )}
+              {button("Browse optional packages", () => {
+                const invokerId = ids.get(`${generation}:Browse optional packages`);
+                if (!options.pluginPeer || !invokerId) return;
+                closeBrowser();
+                packagePage = createPluginsPage({
+                  peer: options.pluginPeer,
+                  connected: () => !disposed && step === "packages",
+                  invokerId,
+                  initialView: "browse",
+                  onClose: () => {
+                    closeBrowser();
+                    refresh();
+                  },
+                });
+                unsubscribePackages = packagePage.source.subscribe(refresh);
+                void packagePage.refresh();
+              })}
+              {button("Continue without more packages", () => {
+                if (!savedSnapshot) return;
+                const snapshot = savedSnapshot;
+                advance("done");
+                options.onFinish(snapshot);
+              })}
+            </>
+          ) : null}
+          {step !== "profile" && step !== "model" && step !== "packages"
             ? button("Review model selection", () => advance("model"))
             : null}
           {button("Skip this step", async () => {
@@ -409,13 +462,21 @@ export function createOnboarding(options: {
             else if (step === "model") advance("credentials");
             else if (step === "credentials") advance("settings");
             else if (step === "settings") advance("grants");
-            else await finish();
+            else if (step === "packages" && savedSnapshot) {
+              const snapshot = savedSnapshot;
+              advance("done");
+              options.onFinish(snapshot);
+            } else await finish();
           })}
-          {button("Jump right in", finish)}
+          {button("Jump right in", () => finish(true))}
           {status ? paragraph(status) : null}
           <Stack id="onboarding.models" />
         </Stack>,
-        modelView ? { "onboarding.models": modelView } : {},
+        packageView
+          ? { "onboarding.models": packageView }
+          : modelView
+            ? { "onboarding.models": modelView }
+            : {},
       );
     },
   });

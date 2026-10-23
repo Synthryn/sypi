@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +27,10 @@ interface Fixture {
   artifactPath: string;
   state: PrivateEffectState;
 }
-async function fixture(check: (input: Fixture) => Promise<void>) {
+async function fixture(
+  check: (input: Fixture) => Promise<void>,
+  provenance?: "official" | "community",
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugins-ui-")));
   const workspace = join(root, "workspace");
   const source = join(root, "source");
@@ -93,6 +97,23 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
     connected: () => true,
     onClose() {},
     invokerId: "90000000",
+    ...(provenance
+      ? {
+          catalog: {
+            schemaVersion: 1 as const,
+            revision: 1,
+            packages: [
+              {
+                ...reviewed.identity,
+                provenance,
+                description: "Reviewed fixture package",
+                source: "https://example.test/commit/fixture/managed",
+                manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
+              },
+            ],
+          },
+        }
+      : {}),
   });
   let renderer: ComponentTestRenderer | undefined;
   try {
@@ -343,3 +364,25 @@ void test("retained approval activation cannot approve a replacement review", as
     assert.equal(management.list().packages[0]?.state, "active");
   });
 });
+
+for (const provenance of ["official", "community"] as const) {
+  void test(`catalog ${provenance} selection requires review then separate approval`, async () => {
+    await fixture(async (input) => {
+      const { renderer, management } = input;
+      await click(renderer, "Browse");
+      const label = `managed@0.1.0 · ${provenance === "official" ? "Official (bundled catalog)" : "Community"} — unsigned`;
+      await click(renderer, label);
+      assert.match(renderer.screen.captureText(), /Exact source:/u);
+      assert.equal(management.list().packages.length, 0);
+      await reviewLocal(input);
+      assert.equal(
+        management.list().packages.length,
+        0,
+        "Catalog selection and review grant no installation authority",
+      );
+      assert.match(renderer.screen.captureText(), /Full user access.*unsigned/u);
+      await click(renderer, "Approve reviewed installation");
+      assert.equal(management.list().packages[0]?.state, "active");
+    }, provenance);
+  });
+}

@@ -113,6 +113,8 @@ for (const presentation of ["full", "minimal"] as const) {
                 await wait(() => text().includes("Starter grants confirmed"), "grant confirmation");
                 assert.equal((await peer.listProfileGrants(selectedId)).grants.length, 2);
                 await click("Finish setup");
+                await wait(() => text().includes("Optional packages"), "optional package step");
+                await click("Continue without more packages");
                 await wait(() => !text().includes("Welcome to SyPi"), "session entry");
                 const draft = await peer.loadDraft(selectedId);
                 assert.equal(draft.sections.appearance.values["theme"], "dark");
@@ -497,3 +499,88 @@ void test(
     }
   },
 );
+
+for (const presentation of ["full", "minimal"] as const) {
+  void test(
+    `${presentation} onboarding browses optional packages after setup and skips without installation`,
+    { timeout: 40_000 },
+    async () => {
+      const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-package-onboarding-"));
+      const stateDirectory = join(root, "state");
+      const workspaceDirectory = join(root, "workspace");
+      mkdirSync(stateDirectory, { mode: 0o700 });
+      mkdirSync(workspaceDirectory);
+      try {
+        await runPrivateNativeApplication({
+          stateDirectory,
+          workspaceDirectory,
+          presentation,
+          runUi: async (workspace, runtime) => {
+            assert.ok(runtime);
+            const renderer = testRender(
+              { ...workspace.source, dispose() {} },
+              {
+                viewport: { columns: 110, rows: 40 },
+                actions: workspace.actions,
+              },
+            );
+            const text = () => renderer.screen.captureText();
+            const wait = (predicate: () => boolean, label: string) =>
+              waitForNativeWorkspace(workspace, renderer, predicate, label);
+            async function click(name: string) {
+              await wait(
+                () =>
+                  !!renderer.screen.getByRole("button", { name }).node &&
+                  !renderer.screen.getByRole("button", { name }).node?.state.disabled,
+                `${name} ready`,
+              );
+              assert.ok(
+                (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+              );
+              await renderer.user.idle();
+            }
+            const connection = await connectPrivateLocalService({
+              socketPath: runtime.socketPath,
+              credentialPath: runtime.credentialPaths.user,
+            });
+            try {
+              const peer = createRemoteProfilePeer(connection);
+              assert.ok(peer.listPlugins);
+              await renderer.user.idle();
+              await click("Blank");
+              await click("Continue to credentials");
+              await click("Continue to common settings");
+              await click("Continue to starter grants");
+              await click("Finish setup");
+              await wait(() => text().includes("Optional packages"), "optional selection");
+              await click("Browse optional packages");
+              await wait(
+                () =>
+                  !!renderer.screen.getByRole("button", {
+                    name: "goal@0.1.0 · Official (bundled catalog) — unsigned",
+                  }).node,
+                "bundled browse",
+              );
+              await click("goal@0.1.0 · Official (bundled catalog) — unsigned");
+              assert.match(text(), /Exact source:/u);
+              assert.equal(
+                (await peer.listPlugins()).packages.length,
+                0,
+                "Selecting an optional package cannot install it",
+              );
+              await click("Close");
+              await click("Continue without more packages");
+              await wait(() => !text().includes("Welcome to SyPi"), "setup completed");
+              assert.equal((await peer.listPlugins()).packages.length, 0);
+            } finally {
+              await connection.close();
+              assert.ok(renderer.dispose().ok);
+            }
+          },
+        });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+}

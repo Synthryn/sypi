@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "packages": [
+    {
+      "id": "goal",
+      "origin": "local:sypi-goal",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Durable goals and progress checkpoints",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/goal",
+      "manifestSha256": "sha256:819624bc4fa74e7fdfec7373359714f13b8b85488b7418661b707ca0e88c9715"
+    },
+    {
+      "id": "memory",
+      "origin": "local:sypi-memory",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Profile-local persistent memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/memory",
+      "manifestSha256": "sha256:8156f71a3bd14950b75a21513efbce433018dfa9eab333b0f3f48db5dd011df8"
+    },
+    {
+      "id": "plan",
+      "origin": "local:sypi-plan",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Planning checklists and advisory review",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/plan",
+      "manifestSha256": "sha256:f214903f52cc770556495bd09eac7fea96f5980eaf4c68e20e4249ca077354a9"
+    },
+    {
+      "id": "search-fetch",
+      "origin": "local:sypi-search-fetch",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Browserless web search and fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/search-fetch",
+      "manifestSha256": "sha256:8740b22db6f29ac703cf50abe72c1da17c3a7cda50bbd0fffe9b7baa95b81d1f"
+    },
+    {
+      "id": "notifications",
+      "origin": "local:sypi-notifications",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Consented host notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/notifications",
+      "manifestSha256": "sha256:9b0e535f9af593c3608beb5ace54e62ce27c53de95aacc6e5ca48335f9a21437"
+    },
+    {
+      "id": "code-intelligence",
+      "origin": "local:sypi-code-intelligence",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Language-server and syntax tools",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/code-intelligence",
+      "manifestSha256": "sha256:9fd368ec504535ae49fa6df40ca32b78911477bc3ae20083de063d587c5a5b36"
+    },
+    {
+      "id": "subagents",
+      "origin": "local:sypi-subagents",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Explicit child work and handoffs",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9822257951d1598a4361fd90925b7b174cdaa62e/plugins/subagents",
+      "manifestSha256": "sha256:84daf2b68588c728717e6817ebdc7baa7341197b6fab376c571838341a898e79"
+    }
+  ]
+}

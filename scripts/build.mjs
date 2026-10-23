@@ -53,6 +53,11 @@ try {
   run("tsc", ["-p", "tsconfig.build.json"]);
   run("tsc", ["-p", "tsconfig.sdk.json"]);
   rewriteWorkerUrl();
+  mkdirSync(join(DIST, "catalog"), { recursive: true });
+  writeFileSync(
+    join(DIST, "catalog/packages.json"),
+    readFileSync(join(ROOT, "catalog/packages.json")),
+  );
   pack();
   const archive = packPath();
   if (!existsSync(archive)) throw new Error(`npm pack did not create ${archive}`);

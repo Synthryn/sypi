@@ -1,8 +1,8 @@
 # Reviewed local plugin installation (private runtime API)
 
-This leaf supplies runtime-internal local staging and graph activation. It does not
-wire an install command, public RPC, process host, or UI. The existing inspection
-preview remains inspection-only, with both authority/readiness flags false.
+The Plugins page uses the authenticated private runtime API for local staging,
+review and graph activation. Inspection alone remains non-authorizing; only
+the separate **Approve reviewed installation** action installs reviewed bytes.
 
 A trusted user-facing runtime owner selects a local `.tgz`, reviews its complete
 manifest/dependency graph, exact origin and archive SHA-256, and records approval
@@ -17,6 +17,34 @@ All packages have full user access; no OS sandbox or same-user tamper resistance
 claimed. Manifest identity digests remain metadata identity fields: the separately
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
+
+## Accountless Browse and onboarding
+
+In either presentation, open **Plugins → Browse**, select a package, enter the
+path of its separately obtained local `.tgz`, and choose **Review local .tgz /
+update**. Read the full-access, permissions, dependency and overhead disclosure
+before approving. Setup also offers **Browse optional packages** after saving
+the profile; **Continue without more packages**, **Skip this step**, or **Jump
+right in** leave packages uninstalled.
+
+`catalog/packages.json` is the versioned local index, copied into the packed
+core as metadata only. It lists goal, memory, plan, search-fetch, notifications,
+code-intelligence and subagents. No optional package code is bundled or loaded
+by browsing. No SyPi account, catalog fetch, package download or lifecycle script
+is involved. Remote catalog URLs are not currently a supported setting; source
+URLs are displayed as provenance, never fetched.
+
+Each entry pins an exact source commit, version and SHA-256 of the source
+manifest serialized as compact JSON. Review refuses a different manifest,
+identity or version. This **manifest digest is not an archive digest**, signature,
+or proof that executable bytes were built from that source. The existing review
+independently hashes and binds the actual local archive; users must inspect its
+provenance before approval. Build a package separately using its README.
+
+**Official (bundled catalog)** means SyPi-curated in-repository source;
+**Community** means community attribution, not verified authorship. Both remain
+**unsigned**, with the same full-user-access warning and explicit approval
+requirement. Curation never grants capabilities or sandboxes package code.
 
 `activateLocalGraph` validates the complete selected graph and supplied compatibility
 inputs, requires matching approvals, stages every artifact, and calls the owner's

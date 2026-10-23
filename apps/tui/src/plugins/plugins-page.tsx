@@ -28,6 +28,14 @@ import type {
 } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { ARCHIVE_LIMITS } from "../../../../packages/runtime/src/plugins/installer.ts";
 import type { NetworkDestination } from "../../../../packages/runtime/src/plugins/backends/destinations.ts";
+import {
+  catalogManifestMatches,
+  catalogProvenanceLabel,
+  parsePackageCatalog,
+  readBundledPackageCatalog,
+  type CatalogEntry,
+  type PackageCatalog,
+} from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { disclosure } from "./impact.tsx";
 
@@ -46,11 +54,18 @@ export function createPluginsPage(options: {
   readonly connected: () => boolean;
   readonly onClose: () => void;
   readonly invokerId: string;
+  readonly catalog?: PackageCatalog;
+  readonly initialView?: "installed" | "browse";
 }): PluginsPage {
   const listDestinations = options.peer.listNetworkDestinations?.bind(options.peer);
   const setDestination = options.peer.setNetworkDestination?.bind(options.peer);
   const removeDestination = options.peer.removeNetworkDestination?.bind(options.peer);
   const path = new TextInputController({ maxLength: 4096 });
+  const catalog = options.catalog
+    ? parsePackageCatalog(options.catalog)
+    : readBundledPackageCatalog();
+  let browsing = options.initialView === "browse";
+  let catalogSelection: CatalogEntry | undefined;
   const pathRef = createInputRef(path);
   const destinationId = new TextInputController({ maxLength: 128 });
   const destinationUrl = new TextInputController({ maxLength: 4096 });
@@ -155,7 +170,7 @@ export function createPluginsPage(options: {
     initialState: null,
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
-      const item = installed?.packages[selected];
+      const item = browsing ? undefined : installed?.packages[selected];
       const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
       const manifest = binding?.manifest;
@@ -166,6 +181,13 @@ export function createPluginsPage(options: {
       const details =
         binding && manifest
           ? [
+              ...(catalogSelection
+                ? [
+                    catalogProvenanceLabel(catalogSelection),
+                    `Exact source: ${catalogSelection.source}`,
+                    `Source manifest digest: ${catalogSelection.manifestSha256}`,
+                  ]
+                : []),
               review?.label ?? item?.label ?? "",
               `Package: ${manifest.identity.id}@${manifest.identity.version}`,
               `Origin: ${manifest.identity.origin}`,
@@ -197,7 +219,16 @@ export function createPluginsPage(options: {
                   ]
                 : []),
             ]
-          : [];
+          : catalogSelection
+            ? [
+                catalogProvenanceLabel(catalogSelection),
+                `${catalogSelection.id}@${catalogSelection.version}`,
+                catalogSelection.description,
+                `Exact source: ${catalogSelection.source}`,
+                `Source manifest digest: ${catalogSelection.manifestSha256}`,
+                "Choose a separately obtained local .tgz below. The manifest pin is not an artifact signature. Review verifies archive bytes; approval is separate.",
+              ]
+            : [];
       const controls = (
         <Stack direction="column" gap={0}>
           {options.peer.listNetworkDestinations
@@ -252,6 +283,14 @@ export function createPluginsPage(options: {
                     : options.peer.reviewPlugin.bind(options.peer)
                 )(artifactPath, `sha256:${hash.digest("hex")}`);
                 if (!available() || path.snapshot.value !== artifactPath) return;
+                if (
+                  catalogSelection &&
+                  !catalogManifestMatches(catalogSelection, result.binding.manifest)
+                ) {
+                  status =
+                    "Package does not match the catalog identity, version and source manifest; not approved.";
+                  return;
+                }
                 review = result;
                 offset = 0;
                 status =
@@ -383,6 +422,18 @@ export function createPluginsPage(options: {
           }}
         >
           <Text text={status} style={{ layout: { height: { kind: "cells", value: 1 } } }} />
+          {!destinationsOpen
+            ? button("plugins.browse", browsing ? "Installed" : "Browse", () => {
+                browsing = !browsing;
+                catalogSelection = undefined;
+                review = undefined;
+                offset = 0;
+                status = browsing
+                  ? `Bundled catalog revision ${catalog.revision} · No account · No network fetch`
+                  : "Installed packages";
+                app.invalidate();
+              })
+            : null}
           {destinationsOpen ? (
             <Stack direction="column" gap={0}>
               <Text>
@@ -544,7 +595,22 @@ export function createPluginsPage(options: {
                   },
                 }}
               >
-                {!review
+                {browsing && !review
+                  ? catalog.packages.map((entry) =>
+                      button(
+                        `plugins.catalog.${entry.id}`,
+                        `${entry.id}@${entry.version} · ${catalogProvenanceLabel(entry)}`,
+                        () => {
+                          catalogSelection = entry;
+                          review = undefined;
+                          offset = 0;
+                          status = `Selected ${entry.id}; choose a local .tgz and review`;
+                          app.invalidate();
+                        },
+                      ),
+                    )
+                  : null}
+                {!review && !browsing
                   ? (installed?.packages ?? []).map((entry, index) =>
                       button(
                         `plugins.select.${index}`,

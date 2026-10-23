@@ -20,6 +20,7 @@ import {
   type PrivateLocalConnection,
 } from "../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
+import type { PluginManagementPeer } from "../../../packages/client/src/plugins.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import {
@@ -918,6 +919,7 @@ export async function runPrivateNativeApplication(
         initial,
         peer: profilePeer,
         commandPeer,
+        pluginPeer: profilePeer as PluginManagementPeer,
         onFinish: (snapshot) => {
           baseWorkspace.updateSnapshot(
             snapshot.runtime,
