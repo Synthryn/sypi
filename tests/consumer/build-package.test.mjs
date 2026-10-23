@@ -299,6 +299,16 @@ test("private pack imports the client and admits a profile from its runtime clos
     assert.equal(existsSync(join(packageRoot, "node_modules/@sypi/code-intelligence")), false);
     assert.equal(existsSync(join(packageRoot, "plugins/code-intelligence")), false);
     assert.equal(existsSync(join(packageRoot, "dist/plugins/code-intelligence")), false);
+    const { readBundledPackageCatalog } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/plugins/catalog.js")).href
+    );
+    const catalog = readBundledPackageCatalog();
+    assert.ok(catalog.packages.some((entry) => entry.id === "goal"));
+    for (const entry of catalog.packages) {
+      assert.equal(existsSync(join(packageRoot, "plugins", entry.id)), false);
+      assert.equal(existsSync(join(packageRoot, "dist/plugins", entry.id)), false);
+      assert.match(entry.artifactSha256, /^sha256:[a-f0-9]{64}$/u);
+    }
 
     // These authority/transport closures must never depend on a presentation runtime.
     const headlessProbe = spawnSync(

@@ -109,6 +109,7 @@ async function fixture(
                 description: "Reviewed fixture package",
                 source: "https://example.test/commit/fixture/managed",
                 manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
+                artifactSha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
               },
             ],
           },
@@ -386,3 +387,22 @@ for (const provenance of ["official", "community"] as const) {
     }, provenance);
   });
 }
+
+void test("catalog refuses changed executable archive bytes before exposing approval", async () => {
+  await fixture(async (input) => {
+    const { renderer, management, artifactPath } = input;
+    await click(renderer, "Browse");
+    await click(renderer, "managed@0.1.0 · Official (bundled catalog) — unsigned");
+    writeFileSync(
+      artifactPath,
+      Buffer.concat([readFileSync(artifactPath), Buffer.from("changed")]),
+    );
+    await reviewLocal(input);
+    assert.match(renderer.screen.captureText(), /Archive digest does not match the catalog pin/u);
+    assert.throws(
+      () => renderer.screen.getByRole("button", { name: "Approve reviewed installation" }),
+      /no button named/u,
+    );
+    assert.equal(management.list().packages.length, 0);
+  }, "official");
+});

@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { c } from "tar";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (process.argv.slice(2).some((arg) => arg !== "--update"))
+  throw new Error("Usage: node scripts/catalog.mjs [--update]");
+const update = process.argv.includes("--update");
+const indexPath = join(root, "catalog/packages.json");
+const catalog = JSON.parse(readFileSync(indexPath, "utf8"));
+const output = join(root, ".cache/catalog");
+mkdirSync(output, { recursive: true });
+for (const entry of catalog.packages) {
+  const cwd = join(root, "plugins", entry.id);
+  const revision = new URL(entry.source).pathname.match(
+    /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,
+  );
+  if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
+    throw new Error(`Not a pinned in-repository package: ${entry.id}`);
+  const diff = spawnSync("git", ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  const untracked = spawnSync(
+    "git",
+    ["ls-files", "--others", "--exclude-standard", "--", `plugins/${entry.id}`],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (diff.status !== 0 || untracked.status !== 0 || untracked.stdout.trim())
+    throw new Error(`Package sources differ from catalog commit: ${entry.id}`);
+  const manifest = JSON.parse(readFileSync(join(cwd, "sypi-plugin.json"), "utf8"));
+  const digest = `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`;
+  if (
+    manifest.identity.id !== entry.id ||
+    manifest.identity.origin !== entry.origin ||
+    manifest.identity.version !== entry.version ||
+    digest !== entry.manifestSha256
+  )
+    throw new Error(
+      `Catalog source pin changed: ${entry.id}; review source/version before regenerating`,
+    );
+  rmSync(join(cwd, "dist"), { recursive: true, force: true });
+  const npmCli = process.env["npm_execpath"];
+  const build = npmCli
+    ? spawnSync(process.execPath, [npmCli, "run", "build"], { cwd, stdio: "inherit" })
+    : spawnSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
+  if (build.error) throw build.error;
+  if (build.status !== 0) process.exit(build.status ?? 1);
+  const files = [
+    "package.json",
+    "sypi-plugin.json",
+    "plugin-manifest.json",
+    "README.md",
+    ...readdirSync(join(cwd, "dist"), { recursive: true })
+      .filter((file) => statSync(join(cwd, "dist", file)).isFile())
+      .map((file) => `dist/${file}`)
+      .toSorted(),
+  ];
+  const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
+  // Stable headers and gzip bytes let users reproduce the exact unsigned artifact pin.
+  c(
+    {
+      cwd,
+      file: artifact,
+      gzip: true,
+      portable: true,
+      mtime: new Date(0),
+      noDirRecurse: true,
+      sync: true,
+    },
+    files,
+  );
+  const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
+  if (!update && entry.artifactSha256 !== sha256)
+    throw new Error(
+      `Archive differs from catalog pin: ${entry.id}; do not install it as the catalog package`,
+    );
+  entry.artifactSha256 = sha256;
+  console.log(`${entry.id}@${entry.version}: ${sha256}`);
+}
+if (update) writeFileSync(indexPath, `${JSON.stringify(catalog, null, 2)}\n`);

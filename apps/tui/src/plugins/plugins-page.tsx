@@ -186,6 +186,7 @@ export function createPluginsPage(options: {
                     catalogProvenanceLabel(catalogSelection),
                     `Exact source: ${catalogSelection.source}`,
                     `Source manifest digest: ${catalogSelection.manifestSha256}`,
+                    `Pinned archive digest: ${catalogSelection.artifactSha256}`,
                   ]
                 : []),
               review?.label ?? item?.label ?? "",
@@ -226,7 +227,8 @@ export function createPluginsPage(options: {
                 catalogSelection.description,
                 `Exact source: ${catalogSelection.source}`,
                 `Source manifest digest: ${catalogSelection.manifestSha256}`,
-                "Choose a separately obtained local .tgz below. The manifest pin is not an artifact signature. Review verifies archive bytes; approval is separate.",
+                `Pinned archive digest: ${catalogSelection.artifactSha256}`,
+                "Choose the separately obtained pinned local .tgz below. Review verifies archive bytes; approval is separate.",
               ]
             : [];
       const controls = (
@@ -277,11 +279,17 @@ export function createPluginsPage(options: {
                   await file.close();
                 }
                 if (!available()) return;
+                const sha256 = `sha256:${hash.digest("hex")}`;
+                if (catalogSelection && sha256 !== catalogSelection.artifactSha256) {
+                  status =
+                    "Archive digest does not match the catalog pin; not reviewed or approved.";
+                  return;
+                }
                 const result = await (
                   item
                     ? options.peer.updatePlugin.bind(options.peer)
                     : options.peer.reviewPlugin.bind(options.peer)
-                )(artifactPath, `sha256:${hash.digest("hex")}`);
+                )(artifactPath, sha256);
                 if (!available() || path.snapshot.value !== artifactPath) return;
                 if (
                   catalogSelection &&

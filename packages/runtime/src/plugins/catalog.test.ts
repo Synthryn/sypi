@@ -37,6 +37,7 @@ test("catalog rejects malformed versions digests and duplicate identities", () =
   for (const change of [
     { version: "latest" },
     { manifestSha256: "sha256:abc" },
+    { artifactSha256: "sha256:abc" },
     { source: "file:///etc/passwd" },
     { provenance: "verified" },
   ]) {

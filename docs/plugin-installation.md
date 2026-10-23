@@ -24,8 +24,8 @@ In either presentation, open **Plugins → Browse**, select a package, enter the
 path of its separately obtained local `.tgz`, and choose **Review local .tgz /
 update**. Read the full-access, permissions, dependency and overhead disclosure
 before approving. Setup also offers **Browse optional packages** after saving
-the profile; **Continue without more packages**, **Skip this step**, or **Jump
-right in** leave packages uninstalled.
+the profile. Skipping this selection installs nothing; already approved packages
+are not removed by leaving onboarding.
 
 `catalog/packages.json` is the versioned local index, copied into the packed
 core as metadata only. It lists goal, memory, plan, search-fetch, notifications,
@@ -34,12 +34,25 @@ by browsing. No SyPi account, catalog fetch, package download or lifecycle scrip
 is involved. Remote catalog URLs are not currently a supported setting; source
 URLs are displayed as provenance, never fetched.
 
-Each entry pins an exact source commit, version and SHA-256 of the source
-manifest serialized as compact JSON. Review refuses a different manifest,
-identity or version. This **manifest digest is not an archive digest**, signature,
-or proof that executable bytes were built from that source. The existing review
-independently hashes and binds the actual local archive; users must inspect its
-provenance before approval. Build a package separately using its README.
+Each entry pins an exact source commit, version, archive SHA-256 and SHA-256 of
+the source manifest serialized as compact JSON. Browse refuses different archive
+bytes before requesting review, and refuses a different reviewed manifest,
+identity or version. Digests establish byte identity, not signatures or a sandbox.
+The existing runtime review independently verifies the actual local archive and
+binds its digest to the separate approval.
+
+To reproduce the pinned unsigned archives from a source checkout, first prepare
+the canonical core build and each listed package's offline build dependencies
+using its README, then run `node scripts/catalog.mjs`. This explicitly builds
+the packages and writes `.cache/catalog/sypi-<id>-<version>.tgz`; it fails if sources
+differ from the catalog commit or an archive differs from its pin. Enter the
+resulting absolute archive path in Browse. This is a development operation, never
+startup or onboarding behavior. Ordinary package-local `tar` packs have different
+headers and therefore do not match these reproducible catalog pins.
+
+Maintainers updating the index first review its source commit, version and
+manifest pins, then run `node scripts/catalog.mjs --update` to regenerate archive
+pins. Review and commit that metadata change; artifacts remain outside core.
 
 **Official (bundled catalog)** means SyPi-curated in-repository source;
 **Community** means community attribution, not verified authorship. Both remain

@@ -10,6 +10,7 @@ export interface CatalogEntry {
   readonly description: string;
   readonly source: string;
   readonly manifestSha256: string;
+  readonly artifactSha256: string;
 }
 export interface PackageCatalog {
   readonly schemaVersion: 1;
@@ -48,7 +49,9 @@ export function parsePackageCatalog(value: unknown): PackageCatalog {
       typeof entry.source !== "string" ||
       entry.source.length > 4096 ||
       typeof entry.manifestSha256 !== "string" ||
-      !/^sha256:[a-f0-9]{64}$/u.test(entry.manifestSha256)
+      !/^sha256:[a-f0-9]{64}$/u.test(entry.manifestSha256) ||
+      typeof entry.artifactSha256 !== "string" ||
+      !/^sha256:[a-f0-9]{64}$/u.test(entry.artifactSha256)
     )
       throw new Error("Invalid catalog package");
     const source = new URL(entry.source);

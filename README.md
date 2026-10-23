@@ -38,6 +38,27 @@ backend. Search requires a user-configured endpoint; no provider or browser is
 silently installed. Disabled tools add no schema/prompt bytes. The package is
 absent from the core artifact.
 
+## Accountless package discovery
+
+**Plugins → Browse** lists the bundled, versioned catalog of goal, memory, plan,
+search-fetch, notifications, code-intelligence and subagents. Setup offers the
+same browser after saving the profile; package selection is optional and skippable.
+Browse shows official/community attribution, **unsigned** status, exact source,
+version and archive SHA-256. Curation is not a signature or sandbox.
+
+Choose a separately obtained local `.tgz` matching the catalog pin, then **Review
+local .tgz / update** and explicitly **Approve reviewed installation** after reading
+the permissions and overhead. Selection alone never installs. No SyPi account,
+catalog/package network fetch or optional package code is required to browse.
+Remote catalog URLs are not a supported setting.
+
+Source users can prepare the core build and package-local offline dependencies,
+then run `node scripts/catalog.mjs` to build reproducible pinned archives under
+`.cache/catalog/`. This explicit build is never run at startup. Maintainers use
+`--update` only after reviewing changed source/version/manifest pins. See
+[`docs/plugin-installation.md`](docs/plugin-installation.md) in the source checkout
+for the archive and approval contracts.
+
 ## Development checks
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
