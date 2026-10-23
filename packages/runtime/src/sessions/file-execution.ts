@@ -515,6 +515,16 @@ export class RuntimeFileExecutionOwner {
     readonly record: ChildAdmissionRecord;
   }): Promise<Extract<RuntimeFileExecutionResult, { status: "admitted" }>> {
     const { parent, role, scope, record } = input;
+    if (
+      !isDeepStrictEqual(record.snapshot.parent.execution, parent.execution) ||
+      !isDeepStrictEqual(record.snapshot.parent.identity, parent.admission.scope.identity) ||
+      record.snapshot.parent.submissionId !== parent.admission.scope.submissionId ||
+      record.snapshot.child.execution.profileId !== parent.execution.profileId ||
+      record.snapshot.child.submissionId !== scope.submissionId ||
+      !isDeepStrictEqual(record.snapshot.child.identity, scope.identity) ||
+      !isDeepStrictEqual(record.snapshot.role, role)
+    )
+      throw new Error("child association does not match its admitted owner");
     if (parent.admission.receipt.queue?.enqueue.child)
       throw new Error("child delegation refused: depth-limit");
     const configured = resolveChildWork(
@@ -606,10 +616,26 @@ export class RuntimeFileExecutionOwner {
     const result = await this.#executeAdmission(admission);
     if (result.status !== "admitted")
       throw new Error("child admission could not retain its execution");
-    return result;
+    const tools: ManagedFileToolPort = {
+      read: async (request) =>
+        allowed.has("read") ? result.tools.read(request) : { status: "denied", reason: "policy" },
+      search: async (request) =>
+        allowed.has("search")
+          ? result.tools.search(request)
+          : { status: "denied", reason: "policy" },
+      edit: async (request) =>
+        allowed.has("edit") ? result.tools.edit(request) : { status: "denied", reason: "policy" },
+      ...(allowed.has("write") && result.tools.write ? { write: result.tools.write } : {}),
+    };
+    return Object.freeze({ ...result, tools: Object.freeze(tools) });
   }
   /** Rebuilds tools for explicit Resume without resolving today's profile or Skill settings. */
   async rehydrate(scope: JournalScope): Promise<RuntimeFileExecutionResult> {
+    if ((await this.#journal.readSubmission(scope))?.queue?.enqueue.child)
+      return {
+        status: "invalid",
+        error: "child runs cannot be resumed; admit a new root explicitly",
+      };
     const result = await this.#admission.rehydrate(scope, (frozen) => this.#revalidate(frozen));
     if (result.status !== "admitted") return result;
     try {

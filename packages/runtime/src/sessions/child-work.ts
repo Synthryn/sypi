@@ -296,9 +296,12 @@ export class RuntimeChildWork {
         });
       this.input.publish(entry.snapshot);
       entry.done.resolve();
+      if (entry.snapshot.retirement !== "quiescent") this.stop(family.ref.execution.runId);
     } finally {
-      family.active--;
-      this.promote(family);
+      if (entry.snapshot.retirement === "quiescent") {
+        family.active--;
+        this.promote(family);
+      }
     }
   }
   async snapshot(
@@ -342,6 +345,8 @@ export class RuntimeChildWork {
     await this.arbitration;
     family.accepting = false;
     await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
+    if ([...family.children.values()].some((entry) => entry.snapshot.retirement !== "quiescent"))
+      throw new Error("child family retirement is unknown; reconciliation required");
     this.families.delete(runId);
   }
 }

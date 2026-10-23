@@ -141,6 +141,18 @@ async function fixture(
     journal,
     publish: () => {},
     execute: async (admitted, binding, signal) => {
+      expect(
+        await admitted.tools.read({ callId: "permitted-read", path: "note.txt" }),
+      ).toMatchObject({ status: "completed", text: "authorized note" });
+      expect(
+        await admitted.tools.search({
+          callId: "not-offered-search",
+          path: "note.txt",
+          query: "note",
+          range: { offset: 0, length: 15 },
+          maxResults: 1,
+        }),
+      ).toEqual({ status: "denied", reason: "policy" });
       let outcome: ClientTurnDisplayResult | undefined;
       const peer = createRuntimeClientPeer({
         journal,
@@ -152,7 +164,8 @@ async function fixture(
         maxModelRequests: 1,
         signal,
         fetcher: permits.wrap(async (url, init) => {
-          requests.push(JSON.parse(String(init?.body)));
+          if (typeof init?.body !== "string") throw new Error("provider body must be JSON");
+          requests.push(JSON.parse(init.body));
           return input.fetcher ? input.fetcher(url, init) : response("child result");
         }),
         publish: (result) => {

@@ -17,17 +17,13 @@ export type ChildStoreCommand =
       readonly snapshot: ChildWorkSnapshot;
       readonly expectedVersion: string;
     };
-export const CHILD_SCHEMA_OBJECTS = ["journal_children_v7", "journal_child_handoffs_v7"] as const;
+export const CHILD_SCHEMA_OBJECTS = ["journal_children_v7"] as const;
 export function createChildSchema(database: DatabaseSync): void {
   database.exec(`
     CREATE TABLE journal_children_v7 (
       run_id TEXT PRIMARY KEY, parent_run_id TEXT NOT NULL, delegation_key TEXT NOT NULL,
       fingerprint TEXT NOT NULL, snapshot_json TEXT NOT NULL,
       UNIQUE(parent_run_id, delegation_key)
-    ) STRICT;
-    CREATE TABLE journal_child_handoffs_v7 (
-      parent_run_id TEXT NOT NULL, handoff_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
-      receipt_json TEXT NOT NULL, PRIMARY KEY(parent_run_id, handoff_key)
     ) STRICT;
   `);
 }

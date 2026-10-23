@@ -195,7 +195,7 @@ it("compaction schema upgrades a v5 store and reopens without rewriting history"
   const legacy = new DatabaseSync(f.databasePath);
   try {
     legacy.exec(
-      "DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6; UPDATE journal_meta SET value = 'journal-candidate-v5-profile-settings' WHERE key = 'format';",
+      "DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6; UPDATE journal_meta SET value = 'journal-candidate-v5-profile-settings' WHERE key = 'format';",
     );
   } finally {
     legacy.close();

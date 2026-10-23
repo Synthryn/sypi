@@ -1271,6 +1271,9 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
       database.exec(
+        "DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
+      );
+      database.exec(
         "DROP TABLE journal_approvals_v3; DROP TABLE journal_queue_events_v3; DROP TABLE journal_queue_v3; UPDATE journal_meta SET value = 'journal-candidate-v2-indexed' WHERE key = 'format'",
       );
       const interrupted = new Proxy(database, {
@@ -1543,6 +1546,9 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     const legacy = new QueueDatabase(path);
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
     legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
+    legacy.exec(
+      "DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
+    );
     legacy.exec(
       "UPDATE journal_meta SET value = 'journal-candidate-v3-queue' WHERE key = 'format'",
     );
