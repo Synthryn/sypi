@@ -16,6 +16,7 @@ import { PrivatePluginManagement } from "../../../../packages/runtime/src/servic
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { createPluginsPage, type PluginsPage } from "./plugins-page.tsx";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { PrivateEffectState } from "../../../../packages/runtime/src/plugins/effects.ts";
 
 interface Fixture {
   page: PluginsPage;
@@ -23,6 +24,7 @@ interface Fixture {
   management: PrivatePluginManagement;
   generations: PluginGenerationRegistry;
   artifactPath: string;
+  state: PrivateEffectState;
 }
 async function fixture(check: (input: Fixture) => Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugins-ui-")));
@@ -83,8 +85,8 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
       reviewPlugin: (path, digest) => management.review("user", path, digest),
       updatePlugin: (path, digest) => management.review("user", path, digest),
       approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
-      removePlugin: (origin, packageId, mode, uninstall) =>
-        management.remove(origin, packageId, mode, uninstall),
+      removePlugin: (origin, packageId, mode, uninstall, purge) =>
+        management.remove(origin, packageId, mode, uninstall, purge),
       setPluginEnabled: (origin, packageId, scope, enabled) =>
         management.setEnabled(origin, packageId, scope, enabled),
     },
@@ -100,7 +102,14 @@ async function fixture(check: (input: Fixture) => Promise<void>) {
     });
     await page.refresh();
     await renderer.user.idle();
-    await check({ page, renderer, management, generations: runtime.generations, artifactPath });
+    await check({
+      page,
+      renderer,
+      management,
+      generations: runtime.generations,
+      artifactPath,
+      state: new PrivateEffectState(join(root, "state"), workspace),
+    });
   } finally {
     renderer?.dispose();
     page.dispose();
@@ -221,9 +230,9 @@ void test("disable and remove report truthful states", async () => {
       "native retained work",
     );
     try {
-      await click(renderer, "Remove package");
+      await click(renderer, "Remove (keep data)");
       assert.equal(management.list().packages.length, 1, "Remove requires confirmation");
-      await click(renderer, "Confirm remove (drain)");
+      await click(renderer, "Confirm remove (keep data) (drain)");
       assert.equal(management.list().packages[0]?.state, "removal-incomplete");
       assert.ok(management.list().packages[0]?.remaining.length);
       assert.match(renderer.screen.captureText(), /Removal incomplete:.*generation lease/u);
@@ -231,10 +240,70 @@ void test("disable and remove report truthful states", async () => {
       lease.release();
     }
     await click(renderer, "Removal mode: drain");
-    await click(renderer, "Remove package");
-    await click(renderer, "Confirm remove (cancel)");
+    await click(renderer, "Remove (keep data)");
+    await click(renderer, "Confirm remove (keep data) (cancel)");
     assert.equal(management.list().packages.length, 0);
     assert.match(renderer.screen.captureText(), /Package removed/u);
+  });
+});
+
+void test("remove and delete package data discloses profile namespaces and requires explicit confirmation", async () => {
+  await fixture(async (input) => {
+    const { renderer, management, state, page } = input;
+    await reviewLocal(input);
+    await click(renderer, "Approve reviewed installation");
+    const slot = await state.prepare(
+      { kind: "state.compare-exchange", key: "document", expectedRevision: null, value: "saved" },
+      {
+        occurrence: {
+          instance: {
+            runtimeId: "runtime",
+            instanceId: "instance",
+            profileId: "profile",
+            configRevision: "config",
+            generation: "generation",
+            stateNamespace: "notes",
+            package: {
+              origin: "fixture",
+              id: "managed",
+              digest: "digest",
+              version: { major: 1, minor: 0, patch: 0 },
+            },
+          },
+          operationId: null,
+          runId: null,
+          permissionMode: "declared",
+          requestedCapabilities: ["state.write"],
+          permissionCeiling: ["state.write"],
+          deadline: 10000,
+          purpose: "invocation",
+          admittedConfig: {},
+          registryLease: "test-lease",
+        },
+        occurrenceId: "occurrence",
+        actionId: "action",
+        actionRevision: "revision",
+        signal: new AbortController().signal,
+        deadline: performance.now() + 1000,
+        assertCurrent() {},
+      },
+    );
+    await slot.dispatch();
+    slot.release();
+    await page.refresh();
+    await renderer.user.idle();
+    await click(renderer, "Remove and delete package data");
+    assert.equal(management.list().packages.length, 1);
+    assert.equal(state.packageData("fixture", "managed").files.length, 1);
+    assert.match(renderer.screen.captureText(), /Profile profile: namespace notes/u);
+    await click(renderer, "Remove (keep data)");
+    assert.equal(state.packageData("fixture", "managed").files.length, 1);
+    await click(renderer, "Remove and delete package data");
+    await click(renderer, "Confirm remove and delete data (drain)");
+    assert.equal(management.list().packages.length, 0);
+    assert.deepEqual(state.packageData("fixture", "managed").namespaces, []);
+    assert.equal(state.packageData("fixture", "managed").files.length, 0);
+    assert.match(renderer.screen.captureText(), /Package removed and package data deleted/u);
   });
 });
 

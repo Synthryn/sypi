@@ -14,19 +14,19 @@ session admissions can acquire and release their generation leases.
 `PrivateLocalConnection`. Pass the negotiated portable contribution mode. The
 management methods are also available on the remote profile peer.
 
-| Client method                                         | Runtime method                  | Result                                                                                                  |
-| ----------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `listPlugins()`                                       | `client.plugins.list`           | generation and packages, including effective enablement/source, live `state`, and `remaining` resources |
-| `reviewPlugin(artifactPath, sha256)`                  | `client.plugins.review`         | connection-bound review of a local `.tgz` and exact `sha256:` digest                                    |
-| `updatePlugin(artifactPath, sha256)`                  | `client.plugins.review`         | replacement review; does **not** approve or activate                                                    |
-| `approvePlugin(reviewId)`                             | `client.plugins.approve`        | committed generation and installed packages                                                             |
-| `setPluginEnabled(origin, packageId, scope, enabled)` | `client.plugins.enabled.set`    | effective state; scope is `project` or `global`, null clears the override                               |
-| `removePlugin(origin, packageId, mode, uninstall)`    | `client.plugins.remove`         | `removed` or `removal-incomplete`, plus remaining resources                                             |
-| `contributionSnapshot(attachmentId)`                  | `client.contributions.snapshot` | full snapshot and attachment-local view bindings                                                        |
-| `listPluginCommands(attachmentId)`                    | `client.contributions.snapshot` | eligible command records, including registration IDs and revisions for invocation                       |
-| `invokePluginCommand(params)`                         | `client.command.invoke`         | admitted operation/invocation IDs                                                                       |
-| `pluginViewAction(params)`                            | `client.view.action`            | accepted/stale view revision                                                                            |
-| `subscribeContributions(params, listener, onError)`   | `client.session.subscribe`      | initial replacement followed by `runtime.contributions.changed`; returns an async unsubscribe function  |
+| Client method                                              | Runtime method                  | Result                                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `listPlugins()`                                            | `client.plugins.list`           | generation and packages, including enablement/source, live `state`, `remaining` resources and `stateData` namespace inventory |
+| `reviewPlugin(artifactPath, sha256)`                       | `client.plugins.review`         | connection-bound review of a local `.tgz` and exact `sha256:` digest                                                          |
+| `updatePlugin(artifactPath, sha256)`                       | `client.plugins.review`         | replacement review; does **not** approve or activate                                                                          |
+| `approvePlugin(reviewId)`                                  | `client.plugins.approve`        | committed generation and installed packages                                                                                   |
+| `setPluginEnabled(origin, packageId, scope, enabled)`      | `client.plugins.enabled.set`    | effective state; scope is `project` or `global`, null clears the override                                                     |
+| `removePlugin(origin, packageId, mode, uninstall, purge?)` | `client.plugins.remove`         | `removed` or `removal-incomplete`, plus remaining resources; purge defaults false                                             |
+| `contributionSnapshot(attachmentId)`                       | `client.contributions.snapshot` | full snapshot and attachment-local view bindings                                                                              |
+| `listPluginCommands(attachmentId)`                         | `client.contributions.snapshot` | eligible command records, including registration IDs and revisions for invocation                                             |
+| `invokePluginCommand(params)`                              | `client.command.invoke`         | admitted operation/invocation IDs                                                                                             |
+| `pluginViewAction(params)`                                 | `client.view.action`            | accepted/stale view revision                                                                                                  |
+| `subscribeContributions(params, listener, onError)`        | `client.session.subscribe`      | initial replacement followed by `runtime.contributions.changed`; returns an async unsubscribe function                        |
 
 Requests and responses are validated before exposure to the caller. Portable methods
 use the public 1.1 codecs and selected contribution bounds. Management responses
@@ -101,8 +101,20 @@ removal does not make it retry-safe.
 `removal-incomplete` names unresolved resources and remains visible for retry in the
 running management owner. Startup failure before acquiring a host releases its empty
 activation lease; retirement failures and unsettled effects still prevent successful
-uninstall. Removal does not delete sessions, drafts, history or plugin state and does
-not undo external effects.
+uninstall. Removal never deletes sessions, drafts or history and does not undo
+external effects. By default plugin state is kept, including across reinstall.
+
+`purge: true` requires `uninstall: true`. Only after resource retirement and package
+removal succeed, the management owner deletes this exact origin/package's private
+state documents across profiles and namespaces. Other packages, origins and core
+state are untouched. `listPlugins().packages[].stateData.namespaces` lists
+`{profileId, namespace}` entries; `unattributed` warns of older hash-only documents
+whose owners cannot be recovered safely. New writes record authenticated ownership;
+reading an older document by its exact authenticated key records its ownership.
+Unattributed data is never guessed or deleted: purge reports `removal-incomplete`.
+Deletion failures likewise remain incomplete; the running owner permits retry
+without repeating completed package removal. These incomplete listings are local
+to the running owner, not durable recovery records.
 
 ## Portable contributions
 
@@ -145,16 +157,23 @@ same review/approval flow and do not change the active generation during review.
 
 Choose **Edit scope** before Enable, Disable or Clear override / inherit. Project
 overrides still take precedence over global settings. Removal offers drain or
-cancel and requires a second confirmation. Incomplete removal lists unresolved
-resources and can be retried; cancel does not undo external effects. Failed
-mutations report an unknown outcome and require Refresh rather than claiming
-success. Sessions and composer drafts are not removed by this page.
+cancel plus **Remove (keep data)** and **Remove and delete package data**.
+Both require a second confirmation. The delete choice lists the package's state
+namespaces by profile and warns about unattributed legacy data before confirmation.
+Incomplete removal lists unresolved resources and can be retried; cancel does not
+undo external effects. Failed mutations report an unknown outcome and require
+Refresh rather than claiming success. Sessions and composer drafts are not removed.
 
 The workspace subscribes to profile-scoped portable contributions over its
 authenticated connection. Full and Minimal render panels, forms, choices and
 notifications in a bounded scroll area. Eligible plugin commands appear under
 `@commands` in Search. Invocation passes the snapshot's runtime-issued
 `configRevision`; stale configuration is refused without invoking the plugin.
+Typing `/name <text>` in either composer's send flow invokes an unambiguous eligible
+plugin command with `arguments: {text}`. Duplicate names open Search with the text
+retained until the user chooses the exact package registration. Recognized commands
+are never sent to the model; unknown slash input keeps ordinary composer behavior.
+Commands invoked without trailing text receive `arguments: null`.
 Replacement, disable, removal, profile/session changes and disconnect detach
 old views and callbacks without deleting session or composer drafts.
 Observer callbacks retain their owner's admitted configuration and revision across

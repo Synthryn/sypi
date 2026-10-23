@@ -23,7 +23,11 @@ import {
   type PluginConsentTarget,
 } from "../plugins/dispatch.ts";
 import { PluginHostReservationModel } from "../plugins/host-state.ts";
-import { PluginEffectLedger, type EffectCapability } from "../plugins/effects.ts";
+import {
+  PluginEffectLedger,
+  PrivateEffectState,
+  type EffectCapability,
+} from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import {
@@ -285,6 +289,7 @@ async function managedFixture(
     consent: GrantService;
     consentRequests: { target: PluginConsentTarget; settle(allowed: boolean): void }[];
     workspace: string;
+    stateDirectory: string;
     profiles: {
       profileId: string;
       configRevision: string;
@@ -431,6 +436,7 @@ async function managedFixture(
       consent,
       consentRequests,
       workspace,
+      stateDirectory: join(root, "state"),
       profiles,
       artifactPath,
       sha256,
@@ -770,6 +776,120 @@ it("removal without uninstall retains bytes for explicit subsequent uninstall", 
     });
     expect(management.list().packages).toEqual([]);
   });
+});
+
+it("uninstall keeps data for reinstall and purge waits for removal then deletes only package namespaces", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, stateDirectory, workspace }) => {
+      const store = new PrivateEffectState(stateDirectory, workspace);
+      const ledger = new PluginEffectLedger(
+        { current: () => ({ epoch: 0, allowed: true }) },
+        { "state.read": store, "state.compare-exchange": store },
+        () => 0,
+      );
+      const scopes = [
+        ["profile", "fixture", "managed", "notes"],
+        ["other-profile", "fixture", "managed", "history"],
+        ["profile", "fixture", "other-package", "notes"],
+        ["profile", "other-origin", "managed", "notes"],
+      ] as const;
+      const occurrences = scopes.map(([profileId, origin, id, stateNamespace], index) =>
+        ledger.issue({
+          instance: {
+            runtimeId: "runtime",
+            instanceId: `instance-${index}`,
+            profileId,
+            configRevision: "config",
+            generation: "generation",
+            stateNamespace,
+            package: { origin, id, digest: "digest", version: { major: 1, minor: 0, patch: 0 } },
+          },
+          operationId: null,
+          runId: null,
+          permissionMode: "declared",
+          requestedCapabilities: ["state.read", "state.write"],
+          permissionCeiling: ["state.read", "state.write"],
+          deadline: 10000,
+          purpose: "invocation",
+          admittedConfig: {},
+          registryLease: "test-lease",
+        }),
+      );
+      const perform = (index: number, effect: Parameters<typeof ledger.admit>[0]["effect"]) => {
+        const occurrenceId = occurrences[index];
+        if (!occurrenceId) throw new Error("missing test occurrence");
+        return ledger.execute(
+          ledger.admit({
+            instanceId: `instance-${index}`,
+            occurrenceId,
+            effect,
+            remainingMs: 1000,
+          }),
+        );
+      };
+      const install = async () => {
+        const review = await management.review("user", artifactPath, sha256);
+        return management.approve("user", review.reviewId);
+      };
+      const core = join(stateDirectory, "core.json");
+      writeFileSync(core, "core state");
+      try {
+        await install();
+        for (let index = 0; index < scopes.length; index++)
+          expect(
+            await perform(index, {
+              kind: "state.compare-exchange",
+              key: "document",
+              expectedRevision: null,
+              value: { saved: index },
+            }),
+          ).toMatchObject({ status: "completed" });
+        expect(management.list().packages[0]?.stateData).toEqual({
+          namespaces: expect.arrayContaining([
+            { profileId: "profile", namespace: "notes" },
+            { profileId: "other-profile", namespace: "history" },
+          ]),
+          unattributed: false,
+        });
+        expect(await management.remove("fixture", "managed", "drain", true)).toEqual({
+          status: "removed",
+          remaining: [],
+        });
+        const installed = await install();
+        expect((await perform(0, { kind: "state.read", key: "document" })).value).toMatchObject({
+          value: { saved: 0 },
+        });
+        const lease = runtime.generations.acquire(
+          installed.generation,
+          "resource",
+          "retained test work",
+        );
+        try {
+          expect(await management.remove("fixture", "managed", "cancel", true, true)).toMatchObject(
+            { status: "removal-incomplete" },
+          );
+          expect((await perform(0, { kind: "state.read", key: "document" })).value).toMatchObject({
+            value: { saved: 0 },
+          });
+        } finally {
+          lease.release();
+        }
+        expect(await management.remove("fixture", "managed", "cancel", true, true)).toEqual({
+          status: "removed",
+          remaining: [],
+        });
+        for (let index = 0; index < scopes.length; index++) {
+          const read = await perform(index, { kind: "state.read", key: "document" });
+          expect(read.status).toBe("completed");
+          expect(read.value).toMatchObject({ value: index < 2 ? null : { saved: index } });
+        }
+        expect(readFileSync(core, "utf8")).toBe("core state");
+        expect(management.list().packages).toEqual([]);
+      } finally {
+        ledger.closeAll();
+      }
+    },
+  );
 });
 
 it("client validates actual review and approval receipts without trusting injected fields", async () => {

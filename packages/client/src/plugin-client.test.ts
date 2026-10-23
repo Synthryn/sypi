@@ -193,7 +193,13 @@ it("plugin management refuses malformed state and removal receipts beside a vali
   expect(await client.removePlugin("origin", "plugin", "drain", false)).toEqual(result);
   expect(calls.at(-1)).toEqual({
     method: "client.plugins.remove",
-    params: { origin: "origin", packageId: "plugin", mode: "drain", uninstall: false },
+    params: {
+      origin: "origin",
+      packageId: "plugin",
+      mode: "drain",
+      uninstall: false,
+      purge: false,
+    },
   });
   result = { status: "removed", remaining: ["pending effect"] };
   await expect(client.removePlugin("origin", "plugin", "cancel", true)).rejects.toThrow(

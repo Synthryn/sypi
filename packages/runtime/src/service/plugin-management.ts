@@ -21,6 +21,7 @@ import {
   withPrivateFileLock,
 } from "../storage/private-files.ts";
 
+import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 export interface PluginManagementHost {
   readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
@@ -58,6 +59,10 @@ export interface InstalledPlugins {
     readonly enabled: boolean;
     readonly state: "active" | "disabled" | "failed" | "removal-incomplete";
     readonly remaining: readonly string[];
+    readonly stateData: {
+      readonly namespaces: readonly { readonly profileId: string; readonly namespace: string }[];
+      readonly unattributed: boolean;
+    };
     readonly source: "project" | "global" | "inherit";
     readonly global: boolean | null;
     readonly project: boolean | null;
@@ -73,6 +78,7 @@ const LABEL = "Full user access — unsigned; managed permissions do not sandbox
 export class PrivatePluginManagement {
   private readonly store: InstallReceiptStore;
   private readonly settingsPath: string;
+  private readonly state: PrivateEffectState;
   private readonly host: PluginManagementHost;
   private readonly reviews = new Map<
     string,
@@ -81,12 +87,14 @@ export class PrivatePluginManagement {
   private pending = false;
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
+  private readonly uninstalled = new Set<string>();
   constructor(options: {
     stateDirectory: string;
     workspaceDirectory: string;
     host: PluginManagementHost;
   }) {
     this.store = new InstallReceiptStore(options);
+    this.state = new PrivateEffectState(options.stateDirectory, options.workspaceDirectory);
     this.projectIdentity = realpathSync(options.workspaceDirectory);
     this.host = options.host;
     this.settingsPath = join(
@@ -130,9 +138,14 @@ export class PrivatePluginManagement {
           ]);
           const project = settings.project[JSON.stringify([this.projectIdentity, key])];
           const global = settings.global[key];
+          const { namespaces, unattributed } = this.state.packageData(
+            review.manifest.identity.origin,
+            review.manifest.identity.id,
+          );
           return {
             binding: approvalBinding(review),
             label: LABEL,
+            stateData: { namespaces, unattributed },
             enabled: project ?? global ?? true,
             ...(this.host.status?.(
               review.manifest.identity.origin,
@@ -148,11 +161,25 @@ export class PrivatePluginManagement {
             project: project ?? null,
           };
         }),
-        ...this.removed.values(),
+        ...[...this.removed.values()].map((item) => {
+          const { namespaces, unattributed } = this.state.packageData(
+            item.binding.manifest.identity.origin,
+            item.binding.manifest.identity.id,
+          );
+          return { ...item, stateData: { namespaces, unattributed } };
+        }),
       ],
     };
   }
-  async remove(origin: string, packageId: string, mode: "drain" | "cancel", uninstall = true) {
+  async remove(
+    origin: string,
+    packageId: string,
+    mode: "drain" | "cancel",
+    uninstall = true,
+    purge = false,
+  ) {
+    if (typeof purge !== "boolean" || (purge && !uninstall))
+      throw new TypeError("purge requires package uninstall");
     if (this.pending || !this.host.remove) throw new Error("plugin removal unavailable");
     const selected = this.list().packages.find(
       ({ binding }) =>
@@ -162,12 +189,29 @@ export class PrivatePluginManagement {
     const key = JSON.stringify([origin, packageId]);
     this.pending = true;
     try {
-      const result = await this.host.remove(origin, packageId, mode, uninstall);
+      let result: PluginRemovalResult = this.uninstalled.has(key)
+        ? { status: "removed", remaining: [] }
+        : await this.host.remove(origin, packageId, mode, uninstall);
+      if (result.status === "removed" && uninstall) this.uninstalled.add(key);
+      if (result.status === "removed" && purge) {
+        try {
+          const remaining = this.state.purgePackage(origin, packageId);
+          if (remaining.length) result = { status: "removal-incomplete", remaining };
+        } catch {
+          result = {
+            status: "removal-incomplete",
+            remaining: ["package data deletion incomplete"],
+          };
+        }
+      }
       if (result.status === "removal-incomplete")
         this.removed.set(key, { ...selected, state: result.status, remaining: result.remaining });
       else if (!uninstall)
         this.removed.set(key, { ...selected, enabled: false, state: "disabled", remaining: [] });
-      else this.removed.delete(key);
+      else {
+        this.removed.delete(key);
+        this.uninstalled.delete(key);
+      }
       return result;
     } finally {
       this.pending = false;

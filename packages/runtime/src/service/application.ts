@@ -3948,14 +3948,16 @@ export async function startPrivateRuntimeApplication(
           const params = objectParamsWithOptional(
             call.params,
             ["origin", "packageId", "mode"],
-            ["uninstall"],
+            ["uninstall", "purge"],
           );
           if (
             !params ||
             !identifier(params["origin"]) ||
             !identifier(params["packageId"]) ||
             (params["mode"] !== "drain" && params["mode"] !== "cancel") ||
-            (params["uninstall"] !== undefined && typeof params["uninstall"] !== "boolean")
+            (params["uninstall"] !== undefined && typeof params["uninstall"] !== "boolean") ||
+            (params["purge"] !== undefined && typeof params["purge"] !== "boolean") ||
+            (params["purge"] === true && params["uninstall"] === false)
           )
             return rpcError(call, -32602, "invalid plugin removal");
           if (!options.pluginManagement)
@@ -3965,6 +3967,7 @@ export async function startPrivateRuntimeApplication(
             params["packageId"],
             params["mode"],
             params["uninstall"] !== false,
+            params["purge"] === true,
           );
           portable?.changed();
           return response(call, result);

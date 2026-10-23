@@ -64,7 +64,7 @@ export function createPluginsPage(options: {
   let selected = 0;
   let scope: "project" | "global" = "project";
   let removalMode: "drain" | "cancel" = "drain";
-  let removalConfirmation = false;
+  let removalConfirmation: "keep" | "purge" | undefined;
   let status = "Refresh to read installed packages";
   let busy = false;
   let disposed = false;
@@ -130,6 +130,7 @@ export function createPluginsPage(options: {
   }
   async function refresh(): Promise<void> {
     const result = await options.peer.listPlugins();
+    removalConfirmation = undefined;
     if (!available()) return;
     installed = result;
     selected = Math.min(selected, Math.max(0, result.packages.length - 1));
@@ -145,7 +146,7 @@ export function createPluginsPage(options: {
       const manifest = binding?.manifest;
       const detailRows = Math.max(
         1,
-        (context?.viewport.rows ?? 24) - (review ? 17 : item ? 23 : 14),
+        (context?.viewport.rows ?? 24) - (review ? 17 : item ? 25 : 14),
       );
       const details =
         binding && manifest
@@ -161,6 +162,23 @@ export function createPluginsPage(options: {
                     `Effective enable state: ${item.enabled ? "enabled" : "disabled"}; source: ${item.source}`,
                     `Runtime state: ${item.state}`,
                     ...item.remaining.map((resource) => `Remaining: ${resource}`),
+                    ...(removalConfirmation === "purge"
+                      ? [
+                          `Delete package data for ${manifest.identity.origin}/${manifest.identity.id}:`,
+                          ...item.stateData.namespaces.map(
+                            ({ profileId, namespace }) =>
+                              `Profile ${profileId}: namespace ${namespace}`,
+                          ),
+                          ...(item.stateData.namespaces.length
+                            ? []
+                            : ["No attributed state namespaces"]),
+                          ...(item.stateData.unattributed
+                            ? [
+                                "Unattributed legacy state cannot be identified safely and will be retained; deletion will report incomplete.",
+                              ]
+                            : []),
+                        ]
+                      : []),
                   ]
                 : []),
             ]
@@ -261,7 +279,7 @@ export function createPluginsPage(options: {
               )}
               {button("plugins.remove-mode", `Removal mode: ${removalMode}`, () => {
                 removalMode = removalMode === "drain" ? "cancel" : "drain";
-                removalConfirmation = false;
+                removalConfirmation = undefined;
                 app.invalidate();
               })}
               <Text
@@ -271,31 +289,43 @@ export function createPluginsPage(options: {
                     : "Cancel: request cancellation of admitted work; external effects are not rolled back"
                 }
               />
-              {button(
-                "plugins.remove",
-                removalConfirmation ? `Confirm remove (${removalMode})` : "Remove package",
-                () => {
-                  if (!removalConfirmation) {
-                    removalConfirmation = true;
-                    app.invalidate();
-                    return;
-                  }
-                  return run(async () => {
-                    removalConfirmation = false;
-                    const result = await options.peer.removePlugin(
-                      item.binding.manifest.identity.origin,
-                      item.binding.manifest.identity.id,
-                      removalMode,
-                      true,
-                    );
-                    await refresh();
-                    if (available())
-                      status =
-                        result.status === "removed"
-                          ? "Package removed"
-                          : `Removal incomplete: ${result.remaining.join(", ")}`;
-                  }, true);
-                },
+              {(["keep", "purge"] as const).map((choice) =>
+                button(
+                  `plugins.remove.${choice}`,
+                  removalConfirmation === choice
+                    ? `Confirm remove ${choice === "purge" ? "and delete data" : "(keep data)"} (${removalMode})`
+                    : choice === "purge"
+                      ? "Remove and delete package data"
+                      : "Remove (keep data)",
+                  () => {
+                    if (removalConfirmation !== choice) {
+                      removalConfirmation = choice;
+                      offset = 0;
+                      app.invalidate();
+                      return;
+                    }
+                    return run(async () => {
+                      removalConfirmation = undefined;
+                      const result = await options.peer.removePlugin(
+                        item.binding.manifest.identity.origin,
+                        item.binding.manifest.identity.id,
+                        removalMode,
+                        true,
+                        choice === "purge",
+                      );
+                      await refresh();
+                      if (available())
+                        status =
+                          result.status === "removed"
+                            ? choice === "purge"
+                              ? "Package removed and package data deleted"
+                              : "Package removed; data kept"
+                            : `Removal incomplete: ${result.remaining.join(", ")}`;
+                    }, true);
+                  },
+                  busy,
+                  `plugins.remove.${choice}:${item.binding.sha256}:${removalMode}:${removalConfirmation === choice}`,
+                ),
               )}
             </Stack>
           ) : null}
@@ -371,7 +401,7 @@ export function createPluginsPage(options: {
                     `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
                     () => {
                       selected = index;
-                      removalConfirmation = false;
+                      removalConfirmation = undefined;
                       offset = 0;
                       app.invalidate();
                     },

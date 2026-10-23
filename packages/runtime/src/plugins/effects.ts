@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -514,21 +515,58 @@ export class PrivateEffectState implements EffectBackend {
     this.publish = publish;
     this.directory = openPrivateSubdirectory(stateRoot, workspace, "plugin-effects");
   }
+  /** Older hash-only documents cannot be attributed safely and are never guessed. */
+  packageData(origin: string, packageId: string) {
+    const namespaces = new Map<string, { profileId: string; namespace: string }>();
+    const files: { path: string; owner: string[] }[] = [];
+    let unattributed = false;
+    for (const name of readdirSync(this.directory)) {
+      if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
+      const path = join(this.directory, name);
+      const document = readPrivateJson(path, 65536) as { owner?: unknown } | undefined;
+      const owner = document?.owner;
+      if (
+        !Array.isArray(owner) ||
+        owner.length !== 5 ||
+        !owner.every((part) => typeof part === "string") ||
+        `${createHash("sha256").update(JSON.stringify(owner)).digest("hex")}.json` !== name
+      ) {
+        unattributed = true;
+        continue;
+      }
+      if (owner[1] !== origin || owner[2] !== packageId) continue;
+      const profileId = owner[0] as string;
+      const namespace = owner[3] as string;
+      namespaces.set(JSON.stringify([profileId, namespace]), { profileId, namespace });
+      files.push({ path, owner: owner as string[] });
+    }
+    return { namespaces: [...namespaces.values()], unattributed, files };
+  }
+  purgePackage(origin: string, packageId: string): readonly string[] {
+    const data = this.packageData(origin, packageId);
+    for (const { path, owner } of data.files) {
+      withPrivateFileLock(path, () => {
+        // Revalidate ownership under the document lock before deleting.
+        const current = readPrivateJson(path, 65536) as { owner?: unknown } | undefined;
+        if (JSON.stringify(current?.owner) !== JSON.stringify(owner))
+          throw new Error("plugin state ownership changed");
+        unlinkSync(path);
+      });
+    }
+    return data.unattributed ? ["unattributed legacy plugin state retained"] : [];
+  }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     if (effect.kind !== "state.read" && effect.kind !== "state.compare-exchange")
       throw new EffectRefusal("unavailable");
     const { instance } = context.occurrence;
-    const name = createHash("sha256")
-      .update(
-        JSON.stringify([
-          instance.profileId,
-          instance.package.origin,
-          instance.package.id,
-          instance.stateNamespace,
-          effect.key,
-        ]),
-      )
-      .digest("hex");
+    const owner = [
+      instance.profileId,
+      instance.package.origin,
+      instance.package.id,
+      instance.stateNamespace,
+      effect.key,
+    ];
+    const name = createHash("sha256").update(JSON.stringify(owner)).digest("hex");
     const path = join(this.directory, `${name}.json`);
     return {
       dispatch: async (): Promise<PluginHostJson> => {
@@ -537,13 +575,20 @@ export class PrivateEffectState implements EffectBackend {
           return withPrivateFileLock(path, () => {
             context.assertCurrent();
             const snapshot = readPrivateJson(path, 65536) as
-              | { revision: string; value: PluginHostJson; mutation: PluginHostMutation }
+              | {
+                  revision: string;
+                  value: PluginHostJson;
+                  mutation: PluginHostMutation;
+                  owner?: string[];
+                }
               | undefined;
             if (snapshot !== undefined) {
               if (
                 !snapshot ||
                 typeof snapshot !== "object" ||
-                Object.keys(snapshot).length !== 3 ||
+                (Object.keys(snapshot).length !== 3 && Object.keys(snapshot).length !== 4) ||
+                (snapshot.owner !== undefined &&
+                  JSON.stringify(snapshot.owner) !== JSON.stringify(owner)) ||
                 !Object.hasOwn(snapshot, "value") ||
                 !isPluginHostRevision(snapshot.revision)
               )
@@ -567,12 +612,16 @@ export class PrivateEffectState implements EffectBackend {
               )
                 throw new EffectRefusal("unavailable");
             }
-            if (effect.kind === "state.read")
-              return (snapshot ?? {
-                revision: null,
-                value: null,
-                mutation: null,
-              }) as unknown as PluginHostJson;
+            if (effect.kind === "state.read") {
+              if (!snapshot) return { revision: null, value: null, mutation: null };
+              // Attribute legacy data only when its exact authenticated key is known.
+              if (!snapshot.owner) this.publish(path, { ...snapshot, owner }, 65536);
+              return {
+                revision: snapshot.revision,
+                value: snapshot.value,
+                mutation: snapshot.mutation,
+              } as unknown as PluginHostJson;
+            }
             if ((snapshot?.revision ?? null) !== effect.expectedRevision)
               throw new EffectRefusal("revision-conflict");
             const revision = randomUUID();
@@ -586,7 +635,7 @@ export class PrivateEffectState implements EffectBackend {
               beforeRevision: snapshot?.revision ?? null,
               afterRevision: revision,
             };
-            const next = { revision, value: effect.value, mutation };
+            const next = { revision, value: effect.value, mutation, owner };
             // Serialize/bound before entering publication; later failures remain uncertain.
             if (Buffer.byteLength(JSON.stringify(next)) + 1 > 65536)
               throw new EffectRefusal("limit-exceeded");

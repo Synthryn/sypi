@@ -49,6 +49,7 @@ export function createGlobalSearch(options: {
     readonly description?: string;
     readonly available: boolean;
     readonly navigate: () => void | Promise<void>;
+    readonly invokeWithText?: (text: string) => void | Promise<void>;
   }[];
   readonly getSettingsFields?: () => readonly {
     readonly id: string;
@@ -294,8 +295,9 @@ export function createGlobalSearch(options: {
         });
     }
     if (scope === "commands" && !unknownScope && options.getNavigationCommands) {
+      const command = slash ? /^\/(\S*)(?:\s+([\s\S]*))?$/u.exec(value) : null;
       const search = (
-        slash ? value.slice(1) : prefix ? value.slice(prefix[0].length) : value
+        slash ? (command?.[1] ?? "") : prefix ? value.slice(prefix[0].length) : value
       ).toLowerCase();
       const selectedEpoch = epoch;
       const selectedContext = context;
@@ -324,7 +326,10 @@ export function createGlobalSearch(options: {
               return;
             }
             close();
-            if (current(selectedContext) && stillRegistered()) return entry.navigate();
+            if (current(selectedContext) && stillRegistered())
+              return command?.[2] !== undefined && entry.invokeWithText
+                ? entry.invokeWithText(command[2])
+                : entry.navigate();
           };
           return {
             id: entry.id,

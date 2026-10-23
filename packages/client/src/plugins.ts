@@ -24,6 +24,7 @@ export interface PluginManagementPeer {
     packageId: string,
     mode: "drain" | "cancel",
     uninstall: boolean,
+    purge?: boolean,
   ): Promise<PluginRemovalResult>;
   setPluginEnabled(
     origin: string,
@@ -72,6 +73,7 @@ function installed(value: unknown): InstalledPlugins {
           "enabled",
           "state",
           "remaining",
+          "stateData",
           "source",
           "global",
           "project",
@@ -81,6 +83,17 @@ function installed(value: unknown): InstalledPlugins {
         item["remaining"].length <= 128 &&
         item["remaining"].every(
           (resource: unknown) => typeof resource === "string" && resource.length <= 65536,
+        ) &&
+        object(item["stateData"]) &&
+        exact(item["stateData"], ["namespaces", "unattributed"]) &&
+        typeof item["stateData"]["unattributed"] === "boolean" &&
+        Array.isArray(item["stateData"]["namespaces"]) &&
+        item["stateData"]["namespaces"].every(
+          (namespace: unknown) =>
+            object(namespace) &&
+            exact(namespace, ["profileId", "namespace"]) &&
+            isPluginHostId(namespace["profileId"]) &&
+            isPluginHostId(namespace["namespace"]),
         ) &&
         isApprovalBinding(item["binding"]) &&
         typeof item["label"] === "string" &&
@@ -214,11 +227,22 @@ export function pluginManagementMethods(
     updatePlugin(artifactPath, sha256) {
       return this.reviewPlugin(artifactPath, sha256);
     },
-    async removePlugin(origin, packageId, mode, uninstall) {
+    async removePlugin(origin, packageId, mode, uninstall, purge = false) {
       requireIds(origin, packageId);
-      if (!["drain", "cancel"].includes(mode) || typeof uninstall !== "boolean")
+      if (
+        !["drain", "cancel"].includes(mode) ||
+        typeof uninstall !== "boolean" ||
+        typeof purge !== "boolean" ||
+        (purge && !uninstall)
+      )
         throw new TypeError("invalid plugin removal");
-      const value = await call("client.plugins.remove", { origin, packageId, mode, uninstall });
+      const value = await call("client.plugins.remove", {
+        origin,
+        packageId,
+        mode,
+        uninstall,
+        purge,
+      });
       if (
         !object(value) ||
         !exact(value, ["status", "remaining"]) ||

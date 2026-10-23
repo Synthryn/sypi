@@ -897,7 +897,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         }
       : undefined,
     (text) => {
-      const match = /^\/(\S+)\s*$/u.exec(text.trim());
+      const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text.trim());
       const name = match?.[1];
       if (
         !name ||
@@ -906,7 +906,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         )
       )
         return false;
-      showGlobalSearch(undefined, `/${name}`);
+      if (!globalSearchContext().connected) return true;
+      const commands = pluginNavigationCommands().filter(
+        (entry) => entry.label.toLowerCase() === name.toLowerCase(),
+      );
+      if (commands.length === 1) commands[0]?.navigate(match?.[2]);
+      else showGlobalSearch(undefined, text.trim());
       return true;
     },
   );
@@ -1078,7 +1083,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     owner: string;
     description: string;
     available: boolean;
-    navigate: () => void;
+    navigate: (text?: string) => void;
   }[] = [];
 
   function clearPortableViews(): void {
@@ -2715,7 +2720,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const navigate = actions[id];
         return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
       }),
-      ...pluginNavigationCommands(),
+      ...pluginNavigationCommands().map((entry) => ({ ...entry, invokeWithText: entry.navigate })),
     ];
   }
 
@@ -2738,7 +2743,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 owner: `${contribution.package.origin}/${contribution.package.id}`,
                 description: contribution.descriptor.description,
                 available: true,
-                navigate: () => {
+                navigate: (text?: string) => {
                   if (
                     disposed ||
                     generation !== contributionGeneration ||
@@ -2755,7 +2760,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                       profileId: runtimeSnapshot.profile.id,
                       expectedConfigRevision: replacement.snapshot.configRevision,
                       submissionId: randomUUID(),
-                      arguments: null,
+                      arguments: text === undefined ? null : { text },
                     })
                     .catch(() => {
                       if (disposed || generation !== contributionGeneration) return;
