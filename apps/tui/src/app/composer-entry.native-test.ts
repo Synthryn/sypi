@@ -143,7 +143,10 @@ for (const presentation of ["full", "minimal"] as const) {
       await current.idle();
       await current.focus();
       const text = "Notes 資料 👩🏽‍💻\nsecond line\nthird line";
-      assert.equal((await current.renderer.user.paste(text)).ok, true);
+      const pasted = await current.renderer.user.paste(text);
+      assert.equal(pasted.ok, true);
+      if (!pasted.ok) throw new Error("native composer paste failed");
+      assert.equal(pasted.value.handled, true, "the keyed composer retains its input attachment");
       await current.idle();
       assert.deepEqual(current.sent, []);
       const editor = current.renderer.screen.getByRole("textbox", { name: "Message input" });

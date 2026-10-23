@@ -169,6 +169,8 @@ for (const mode of ["full", "minimal"] as const) {
                             ? await renderer.user.text(value)
                             : await renderer.user.fill(value);
                         assert.ok(result.ok, name);
+                        if (name === "Message input")
+                          assert.equal(result.value.handled, true, "composer handles native text");
                         await idle();
                         if (name === "Message input")
                           assert.equal(
@@ -192,9 +194,9 @@ for (const mode of ["full", "minimal"] as const) {
                         await activate("button", "send");
                         await activate("button", "Approvals");
                         await text("Operation: file read");
-                        await activate("button", "Allow Once");
+                        await activate("button", "Allow Once — this operation only");
                         await text("Operation: file edit");
-                        await activate("button", "Allow Once");
+                        await activate("button", "Allow Once — this operation only");
                         await activate("button", "Session");
                         await text("The approved file change is complete.");
                         assert.equal(

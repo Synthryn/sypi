@@ -28,6 +28,10 @@ edits a field before activation. `$source` is an independently created profile
 fixture. The runtime-family journey in the same native test supplies active work,
 approvals and retained results, rather than treating unavailable controls as proof.
 
+The native walker checks that composer text is handled, not merely that the input
+can receive focus. Both presentations retain the keyed composer's controller
+attachment so typing, paste and result-dialog focus restoration use the same input.
+
 | Action                   | Setup                                                                                                                                                       | Control                           | Observable result                                   | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer | Dismiss                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- | ------------------------------------------------------------------------ |
 | `search.open`            | Session                                                                                                                                                     | Search                            | Profiles: cached names                              | K             | P            | K                | P               | Close search                                                             |

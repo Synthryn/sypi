@@ -1,6 +1,6 @@
 /** @jsxImportSource sytui */
 
-import { resolveViewportTree } from "@sytui/jsx";
+import { resolveViewportTree, retainInputControllerMetadata, type UIElement } from "@sytui/jsx";
 import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -780,7 +780,25 @@ export function createRuntimeClientShell(
         );
       },
     });
-  const source = createControllerSource({ controllers: { draft }, source: appSource });
+  const source = createControllerSource({
+    controllers: { draft },
+    source: {
+      ...appSource,
+      render: (state, context) => {
+        const tree = appSource.render(state, context);
+        // Explicit IDs opt out of automatic controller attachment; keep the result-dialog invoker.
+        const attachComposer = (element: UIElement): boolean => {
+          if (element.kind === "input" && element.props["id"] === composerId) {
+            retainInputControllerMetadata(element, draft, true);
+            return true;
+          }
+          return element.children.some(attachComposer);
+        };
+        attachComposer(tree);
+        return tree;
+      },
+    },
+  });
   const unsubscribeTranscript =
     "subscribe" in transcript
       ? transcript.subscribe(() => source.invalidate())
