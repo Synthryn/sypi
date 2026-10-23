@@ -1,5 +1,6 @@
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
+import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { createContextControl } from "./context-control.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
@@ -141,6 +142,7 @@ import {
 } from "../profiles/appearance-settings.ts";
 import { openPrivateProfileCatalog } from "../profiles/private-store.ts";
 import {
+  REMOVE,
   type ProfileDefinition,
   type PatchValue,
   type ResolvedProfile,
@@ -378,6 +380,7 @@ export interface PrivateRuntimeProfileSummary {
 }
 
 export interface PrivateRuntimeSnapshot {
+  readonly onboarding?: "first-run" | "profile-deleted";
   readonly savedSidebar: PrivateSavedSidebarRead;
   readonly selectionRevision?: string;
   readonly queue?: {
@@ -1747,6 +1750,26 @@ export async function startPrivateRuntimeApplication(
       savedNoticeChannels.delete(id);
     }
   };
+  const profileSelection = workspaceProfileSelection(stateDirectory, workspaceDirectory);
+  const rememberedProfileId = profileSelection.read();
+  let onboarding: PrivateRuntimeSnapshot["onboarding"] =
+    profileCatalog.listProfiles().length === 0 ? "first-run" : undefined;
+  const rememberedEntry = rememberedProfileId
+    ? profileCatalog.loadProfile(rememberedProfileId)
+    : undefined;
+  if (rememberedProfileId && rememberedEntry?.status !== "available") {
+    if (rememberedEntry && rememberedEntry.status !== "deleted")
+      throw new Error(
+        "The last-used profile is unreadable; restore its private profile file before reopening.",
+      );
+    onboarding = "profile-deleted";
+    const fallback = profileCatalog.createProfile(randomUUID(), "Choose a profile", {
+      authReferences: { local: { credentialReference: REMOVE, modelReference: REMOVE } },
+    });
+    if (fallback.status !== "created")
+      throw new Error("Could not create an unbound fallback profile");
+    generatedConversationProfiles.add(fallback.profile.id);
+  }
   if (profileCatalog.listProfiles().length === 0) {
     const initial = profileCatalog.createProfile(
       randomUUID(),
@@ -1901,6 +1924,7 @@ export async function startPrivateRuntimeApplication(
     );
     return {
       ...snapshot,
+      ...(onboarding ? { onboarding } : {}),
       ...(snapshot.savedSidebar.state.status !== "unavailable" &&
       catalog.loadProfile(session.profile.id)?.status === "available"
         ? {
@@ -3037,7 +3061,12 @@ export async function startPrivateRuntimeApplication(
     }, detachSettings.graceMs);
     detachTimer.unref();
   };
-  let selectedId = profileCatalog.listProfiles()[0]?.id;
+  let selectedId =
+    rememberedEntry?.status === "available"
+      ? rememberedProfileId
+      : onboarding === "profile-deleted"
+        ? [...generatedConversationProfiles][0]
+        : profileCatalog.listProfiles()[0]?.id;
   if (!selectedId) throw new Error("private runtime has no available profile");
   const selectedEntry = profileCatalog.loadProfile(selectedId);
   if (selectedEntry?.status !== "available")
@@ -5476,19 +5505,15 @@ export async function startPrivateRuntimeApplication(
           generatedConversationProfiles.delete(params["profileId"]);
           skillSettingsGeneration++;
           if (selectedId === params["profileId"]) {
-            const fallback = profileCatalog.listProfiles()[0];
-            if (!fallback) {
-              const result = profileCatalog.createProfile(
-                randomUUID(),
-                "Default",
-                defaultSections(provider),
-              );
-              if (result.status !== "created")
-                return rpcError(call, -32005, "default profile could not be created");
-              publishSavedChange();
-              generatedConversationProfiles.add(result.profile.id);
-              selectedId = result.profile.id;
-            } else selectedId = fallback.id;
+            const result = profileCatalog.createProfile(randomUUID(), "Choose a profile", {
+              authReferences: { local: { credentialReference: REMOVE, modelReference: REMOVE } },
+            });
+            if (result.status !== "created")
+              return rpcError(call, -32005, "unbound fallback profile could not be created");
+            publishSavedChange();
+            generatedConversationProfiles.add(result.profile.id);
+            selectedId = result.profile.id;
+            onboarding = "profile-deleted";
             const entry = profileCatalog.loadProfile(selectedId);
             if (entry?.status !== "available")
               return rpcError(call, -32004, "fallback profile unavailable");
@@ -5526,6 +5551,8 @@ export async function startPrivateRuntimeApplication(
           const entry = profileCatalog.loadProfile(params["profileId"]);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
+          profileSelection.remember(params["profileId"]);
+          onboarding = undefined;
           selectedId = params["profileId"];
           skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);

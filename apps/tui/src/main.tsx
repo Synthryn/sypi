@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { runApp } from "sytui";
+import { createAppSource, runApp } from "sytui";
+import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -678,6 +679,7 @@ export async function runPrivateNativeApplication(
   let approvalConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let workspace: PrivateNativeWorkspace | undefined;
+  let disposeOnboarding: (() => void) | undefined;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeClientDisconnect: (() => void) | undefined;
   let unsubscribeApprovalDisconnect: (() => void) | undefined;
@@ -904,7 +906,48 @@ export async function runPrivateNativeApplication(
     if (initial.runtime.queue && profilePeer.followQueue) {
       workspace.updateQueue(await profilePeer.followQueue(initial.runtime.queue));
     }
-    const activeWorkspace = workspace;
+    const baseWorkspace = workspace;
+    let activeWorkspace = workspace;
+    if (initial.onboarding) {
+      const onboarding = createOnboarding({
+        initial,
+        peer: profilePeer,
+        commandPeer,
+        onFinish: (snapshot) => {
+          baseWorkspace.updateSnapshot(
+            snapshot.runtime,
+            snapshot.snapshotFrame,
+            snapshot.pendingApproval,
+            snapshot.activeStop,
+            snapshot.nextDestination,
+          );
+          void commandPeer
+            .getCommandState()
+            .then((state) => baseWorkspace.updateCommandState(state));
+        },
+      });
+      const routedActions = { ...workspace.actions, ...onboarding.actions };
+      const source = createAppSource({
+        initialState: 0,
+        render: (_state, context) => {
+          const current = onboarding.isActive() ? onboarding : baseWorkspace;
+          const rendered = current.source.render(current.source.getSnapshot(), context);
+          for (const key of Object.keys(routedActions)) Reflect.deleteProperty(routedActions, key);
+          Object.assign(routedActions, current.actions);
+          return rendered;
+        },
+      });
+      const invalidate = () => source.updateState((revision) => revision + 1);
+      const offOnboarding = onboarding.source.subscribe(invalidate);
+      const offWorkspace = baseWorkspace.source.subscribe(invalidate);
+      disposeOnboarding = () => {
+        offOnboarding();
+        offWorkspace();
+        onboarding.dispose();
+        source.dispose();
+      };
+      activeWorkspace = { ...baseWorkspace, source, actions: routedActions };
+    }
     result = options.runUi
       ? await options.runUi(activeWorkspace, runtime)
       : await withWholeMillisecondTimers(() =>
@@ -951,6 +994,7 @@ export async function runPrivateNativeApplication(
     drainFailure = error;
   }
   try {
+    disposeOnboarding?.();
     workspace?.source.dispose();
   } catch (error) {
     cleanupFailures.push(error);

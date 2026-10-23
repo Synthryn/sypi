@@ -1,0 +1,323 @@
+/** @jsxImportSource @sytui/react */
+import { open } from "node:fs/promises";
+import {
+  createAppSource,
+  createControllerSource,
+  type AppSource,
+  type UIActionContext,
+} from "sytui";
+import { Button, Input, RichText, Stack } from "@sytui/react";
+import { TextInputController } from "sytui/ui";
+import type {
+  RemoteProfilePeerWithTransfer,
+  RemoteProfilePeerWithProviderBindings,
+  RemoteWorkspaceSnapshot,
+  RemoteProfilePeer,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
+import { renderReactLayout } from "../presentation/react-compat.ts";
+import { allocateNodeId } from "../presentation/node-id.ts";
+import { createModelBrowser } from "../providers/model-browser.tsx";
+
+/** First-run presentation uses the same profile, model and authority APIs as Settings. */
+export function createOnboarding(options: {
+  initial: RemoteWorkspaceSnapshot;
+  peer: RemoteProfilePeerWithTransfer & RemoteProfilePeerWithProviderBindings;
+  commandPeer: Pick<RemoteProfilePeer, "setCommandApprovalMode">;
+  onFinish(snapshot: RemoteWorkspaceSnapshot): void;
+}) {
+  const { peer } = options;
+  let profileId = options.initial.runtime.profile.id;
+  let step: "profile" | "model" | "credentials" | "settings" | "grants" | "done" = "profile";
+  let offer: StarterOffer | undefined;
+  let pending = false;
+  let disposed = false;
+  let generation = 0;
+  let status = "";
+  let browser:
+    | {
+        source: AppSource<number>;
+        actions: Record<string, (context?: UIActionContext) => void | Promise<void>>;
+        canPublishDraft(profileId: string): boolean;
+        refreshBindings(): Promise<void>;
+        dispose(): void;
+      }
+    | undefined;
+  let unsubscribeBrowser: (() => void) | undefined;
+  const path = new TextInputController({ maxLength: 4096 });
+  const nodes = new Map<string, () => Promise<void>>();
+  const ids = new Map<string, string>();
+  const browserActions = new Set<string>();
+  const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {
+    "onboarding.activate": async (context) => {
+      if (
+        !context ||
+        context.commandId !== "onboarding.activate" ||
+        (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer")
+      )
+        return;
+      await nodes.get(context.nodeId)?.();
+    },
+  };
+  const refresh = () => {
+    if (!disposed) app.updateState((revision) => revision + 1);
+  };
+  function closeBrowser() {
+    unsubscribeBrowser?.();
+    unsubscribeBrowser = undefined;
+    browser?.dispose();
+    browser = undefined;
+    for (const id of browserActions) Reflect.deleteProperty(actions, id);
+    browserActions.clear();
+  }
+  function advance(next: typeof step) {
+    closeBrowser();
+    step = next;
+    generation++;
+    nodes.clear();
+    status = "";
+  }
+  async function choose(starter?: Starter) {
+    const result = await peer.createProfile(starter ?? "Blank", starter);
+    if (result.status !== "created")
+      throw new Error("Profile creation was refused; choose a different name in Profiles.");
+    profileId = result.profile.id;
+    await peer.selectProfile(profileId);
+    await peer.loadDraft(profileId);
+    if (starter) offer = await peer.getStarterOffer(profileId);
+    advance("model");
+  }
+  async function finish() {
+    if (browser && !browser.canPublishDraft(profileId))
+      throw new Error(
+        "Model selection is still pending or unconfirmed; use Read back draft in the model browser.",
+      );
+    await peer.loadDraft(profileId);
+    const saved = await peer.saveDraft(profileId);
+    if (saved.status !== "saved")
+      throw new Error("Profile settings could not be saved; review the draft in Profiles.");
+    const snapshot = await peer.selectProfile(profileId);
+    advance("done");
+    options.onFinish(snapshot);
+  }
+  async function importFile() {
+    let document;
+    let file;
+    try {
+      file = await open(path.snapshot.value, "r");
+      const info = await file.stat();
+      if (!info.isFile() || info.size > 1_048_576) throw new Error("size");
+      document = parsePortableCoreProfile(JSON.parse(await file.readFile("utf8")));
+    } catch {
+      throw new Error(
+        "Import failed. Choose a readable UTF-8 JSON file (at most 1 MiB), exported as sypi-core-profile version 1 with appearance.theme, instructions.text and skills. Private paths or unsafe instructions must be removed from a separate export copy. Source unchanged.",
+      );
+    } finally {
+      await file?.close();
+    }
+    const imported = await peer.importProfile(document, "Imported");
+    profileId = imported.profile.id;
+    await peer.selectProfile(profileId);
+    await peer.loadDraft(profileId);
+    advance("model");
+  }
+  const app = createAppSource({
+    initialState: 0,
+    render: (_state, context) => {
+      nodes.clear();
+      if (browser) {
+        const rendered = browser.source.render(browser.source.getSnapshot(), context);
+        for (const id of browserActions) Reflect.deleteProperty(actions, id);
+        browserActions.clear();
+        for (const [id, action] of Object.entries(browser.actions)) {
+          actions[id] = action;
+          browserActions.add(id);
+        }
+        return rendered;
+      }
+      const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
+      const paragraph = (text: string) => (
+        <RichText columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
+      );
+      const button = (label: string, action: () => void | Promise<void>) => {
+        const key = `${generation}:${label}`;
+        let id = ids.get(key);
+        if (!id) {
+          id = allocateNodeId();
+          ids.set(key, id);
+        }
+        const captured = generation;
+        nodes.set(id, async () => {
+          if (pending || disposed || captured !== generation) return;
+          pending = true;
+          refresh();
+          try {
+            await action();
+          } catch (error) {
+            status = error instanceof Error ? error.message : "Setup failed; retry or skip.";
+          } finally {
+            pending = false;
+            refresh();
+          }
+        });
+        return (
+          <Button
+            key={key}
+            id={id}
+            commandId="onboarding.activate"
+            label={label}
+            disabled={pending}
+            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          >
+            {label}
+          </Button>
+        );
+      };
+      return renderReactLayout(
+        <Stack direction="column" gap={0} className="col w-full h-full">
+          {paragraph("Welcome to SyPi · Short setup · Every step is optional")}
+          {step === "profile" ? (
+            <>
+              {paragraph(
+                options.initial.onboarding === "profile-deleted"
+                  ? "Your last-used profile was deleted. The fallback has no credential binding. Select a profile or create a new one; no other profile's credentials are borrowed."
+                  : "Choose your first profile. Starters do not grant permissions without your confirmation.",
+              )}
+              {options.initial.onboarding === "profile-deleted"
+                ? peer
+                    .listProfiles()
+                    .filter((profile) => profile.id !== profileId)
+                    .map((profile) =>
+                      button(`Use ${profile.label}`, async () => {
+                        profileId = profile.id;
+                        await peer.selectProfile(profileId);
+                        await peer.loadDraft(profileId);
+                        advance("model");
+                      }),
+                    )
+                : null}
+              {(["General", "Review", "Planning"] as const).map((starter) =>
+                button(starter, () => choose(starter)),
+              )}
+              {button("Blank", () => choose())}
+              {paragraph("Import file path")}
+              <Input label="Import file path" controller={path} disabled={pending} />
+              {button("Import file", importFile)}
+            </>
+          ) : null}
+          {step === "model" ? (
+            <>
+              {paragraph(
+                "Choose a configured provider and model using the model browser. Only explicitly configured account/model bindings are selectable; reported model IDs do not grant access.",
+              )}
+              {button("Choose model", () => {
+                const invoker = ids.get(`${generation}:Choose model`);
+                if (!invoker) return;
+                browser = createModelBrowser(
+                  peer,
+                  () => ({
+                    profileId,
+                    sessionId: profileId,
+                    generation,
+                    open: !disposed && step === "model",
+                    connected: true,
+                  }),
+                  () => {
+                    closeBrowser();
+                    refresh();
+                  },
+                  invoker,
+                );
+                unsubscribeBrowser = browser.source.subscribe(refresh);
+                void browser.refreshBindings();
+              })}
+              {button("Continue to credentials", () => advance("credentials"))}
+            </>
+          ) : null}
+          {step === "credentials" ? (
+            <>
+              {paragraph(
+                "Credentials stay in the runtime, never in a profile export or this UI. The model browser selects credential/key references, not secret values. CLI keys come from the named --provider-key-env environment variable and remain in runtime memory; SyPi does not save the key to disk. Your shell or secret manager controls its storage. Configure an account before launching, then choose its reference in the model browser. No login or account is silently selected.",
+              )}
+              {button("Review key reference", () => advance("model"))}
+              {button("Continue to common settings", () => advance("settings"))}
+            </>
+          ) : null}
+          {step === "settings" ? (
+            <>
+              {paragraph(
+                "Common settings · Always ask is the default. Auto-approve uses an independent reviewer and falls back to human approval when unavailable. Approve all (danger) skips per-command review, not permission checks.",
+              )}
+              {button("Always ask", async () => {
+                await options.commandPeer.setCommandApprovalMode("always-ask");
+                status = "Approval mode: Always ask";
+              })}
+              {button("Auto-approve", async () => {
+                await options.commandPeer.setCommandApprovalMode("auto-approve");
+                status = "Approval mode: Auto-approve";
+              })}
+              {button("Approve all (danger)", async () => {
+                await options.commandPeer.setCommandApprovalMode("approve-all");
+                status = "Approval mode: Approve all (danger)";
+              })}
+              {button("Light theme", async () => {
+                await peer.setAppearanceTheme(profileId, "light");
+                status = "Theme: light";
+              })}
+              {button("Dark theme", async () => {
+                await peer.setAppearanceTheme(profileId, "dark");
+                status = "Theme: dark";
+              })}
+              {button("Continue to starter grants", () => advance("grants"))}
+            </>
+          ) : null}
+          {step === "grants" ? (
+            <>
+              {paragraph(
+                offer
+                  ? `Starter ${offer.starter} · Requested: ${JSON.stringify(offer.selectors)} · Risk: ${offer.risk} · Effective local grants: none until explicit confirmation.`
+                  : "No starter grants requested. Configure permissions later in Profiles → Permissions → Grants.",
+              )}
+              {offer
+                ? button("Confirm starter grants", async () => {
+                    const current = offer;
+                    if (current) {
+                      await peer.confirmStarter(current);
+                      offer = undefined;
+                      status =
+                        "Starter grants confirmed. Review or revoke in Permissions → Grants.";
+                    }
+                  })
+                : null}
+              {button("Finish setup", finish)}
+            </>
+          ) : null}
+          {button("Skip this step", async () => {
+            if (step === "profile") advance("model");
+            else if (step === "model") advance("credentials");
+            else if (step === "credentials") advance("settings");
+            else if (step === "settings") advance("grants");
+            else await finish();
+          })}
+          {button("Jump right in", finish)}
+          {status ? paragraph(status) : null}
+        </Stack>,
+        {},
+      );
+    },
+  });
+  const source = createControllerSource({ controllers: { path }, source: app });
+  return {
+    source,
+    actions,
+    isActive: () => step !== "done" && !disposed,
+    dispose() {
+      disposed = true;
+      nodes.clear();
+      closeBrowser();
+      source.dispose();
+      path.dispose();
+    },
+  };
+}

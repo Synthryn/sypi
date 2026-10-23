@@ -1116,6 +1116,24 @@ test("one private package launches either selected SyTUI presentation", async ()
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
+    // Runtime-selected installed paths prove the packed client, not workspace modules.
+    // This fixture qualifies returning-user presentation; first-run journeys have native coverage.
+    const { connectPrivateLocalService } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/client/src/local-connection.js")).href
+    );
+    const { createRemoteProfilePeer } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/client/src/remote-profile-peer.js")).href
+    );
+    const setupConnection = await connectPrivateLocalService({ socketPath, credentialPath });
+    try {
+      const peer = createRemoteProfilePeer(setupConnection);
+      const initial = await peer.openWorkspace();
+      assert.equal(initial.onboarding, "first-run");
+      await peer.selectProfile(initial.runtime.profile.id);
+    } finally {
+      await setupConnection.close();
+    }
+
     async function launchInstalledPresentation(mode, submitKey) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];

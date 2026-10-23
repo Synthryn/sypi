@@ -441,6 +441,7 @@ export interface RemoteSkillSettingsMutation {
 }
 
 export interface RemoteWorkspaceSnapshot {
+  readonly onboarding?: "first-run" | "profile-deleted";
   readonly savedSidebar:
     | PrivateSavedSidebarRead
     | {
@@ -2614,6 +2615,9 @@ export function createRemoteProfilePeer(
       historyId: replay.projection.identity.historyId,
     };
     return {
+      ...(snapshot["onboarding"] === "first-run" || snapshot["onboarding"] === "profile-deleted"
+        ? { onboarding: snapshot["onboarding"] }
+        : {}),
       snapshotFrame,
       savedSidebar: saved,
       runtime,

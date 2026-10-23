@@ -141,6 +141,35 @@ location, pre-create an owner-only directory with mode `0700` outside the
 selected workspace and replace `$demo_root/state` in the commands below with
 that path. Existing data is not migrated.
 
+### First run
+
+Full and Minimal show the same short guided setup when a workspace has no saved
+profiles. Choose **General**, **Review**, **Planning**, **Import file**, or
+**Blank**. Imports read a UTF-8 portable `sypi-core-profile` version 1 JSON file
+(at most 1 MiB) into an independent copy; the source is never modified. Invalid
+imports explain the required file format and let you retry or skip.
+
+Next, open the existing **model browser** to choose an explicitly configured
+provider/account/model binding. Credentials are selected by key reference:
+SyPi never asks you to paste a secret into onboarding or displays the secret.
+For CLI accounts, configure `--provider-key-env` as described below before
+launching. The key is read from that environment variable into runtime memory;
+SyPi does not save it to disk. Its durable storage, if any, belongs to your shell
+or secret manager. This setup does not add a provider login or credential vault.
+
+Review approval mode (Always ask by default) and light/dark theme, then the
+starter's requested grants and risk. Grants require **Confirm starter grants**;
+skipping creates none. Theme/model edits are saved when you finish. Approval
+mode and explicitly confirmed grants apply immediately. Detailed profile editing
+remains available under Profiles.
+
+Every step offers **Skip this step** and **Jump right in**. Skipping account/model
+setup does not authorize a request or invent a credential. The runtime remembers
+the last selected valid profile separately for each workspace. If it was deleted,
+setup visibly offers profile selection with an unbound fallback instead of
+borrowing another profile's credentials. A corrupt/unreadable last profile is an
+error to repair, not an intentional deletion.
+
 On startup, the private runtime checks at most the 64 newest journal
 submissions for each existing profile and surfaces entries without a saved
 terminal view as interrupted/unknown in the private transcript. The transcript
