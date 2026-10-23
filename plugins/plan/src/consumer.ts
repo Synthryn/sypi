@@ -25,6 +25,14 @@ const root = {
   label: "Planning checklist (not approval)",
   children: [
     { kind: "text" as const, nodeId: "status", text: "Use /plan <text> to create a plan." },
+    {
+      kind: "input" as const,
+      nodeId: "stages",
+      label: "Stages for new plans (JSON array)",
+      value: "",
+      maxBytes: 4096,
+    },
+    { kind: "button" as const, nodeId: "save", label: "Save stages" },
   ],
 };
 export const declarations: readonly ContributionDescriptor[] = [

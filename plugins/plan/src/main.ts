@@ -121,12 +121,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: [
-          "host.supervision.v1",
-          "host.effects.v1",
-          "host.observation.v1",
-          "host.contributions.v1",
-        ],
+        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -152,17 +147,13 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         process.exit(0);
-      } else if (frame.method === "plugin.cancel" || frame.method === "plugin.observe.cancel") {
-        const id =
-          frame.method === "plugin.cancel" ? frame.params.invocationId : frame.params.observationId;
+      } else if (frame.method === "plugin.cancel") {
+        const id = frame.params.invocationId;
         cancelled.add(id);
         send({
           jsonrpc: "2.0",
           id: frame.id,
-          result:
-            frame.method === "plugin.cancel"
-              ? { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" }
-              : { instanceId: frame.params.instanceId, observationId: id, status: "accepted" },
+          result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
         });
       } else if ("id" in frame) work = work.then(() => handle(frame)).catch(diagnostic);
     }

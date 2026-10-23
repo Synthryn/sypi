@@ -10,7 +10,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js && cp sypi-plugin.json plugin-manifest.json",
+    "build": "tsc -p tsconfig.build.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js && node --input-type=module -e \"import {readFileSync,writeFileSync} from 'node:fs'; writeFileSync('plugin-manifest.json', JSON.stringify(JSON.parse(readFileSync('sypi-plugin.json','utf8'))) + '\\n');\"",
     "pack": "tar --format ustar -czf sypi-plan-0.1.0.tgz package.json sypi-plugin.json plugin-manifest.json README.md dist/main.js"
   },
   "devDependencies": {
