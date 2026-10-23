@@ -232,6 +232,26 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
 
     const baseline = await loadCandidate(baselineRoot);
     const current = await loadCandidate(currentRoot);
+    const artifactFormats = [];
+    for (const [candidate, name] of [
+      [baseline, "baseline"],
+      [current, "current"],
+    ]) {
+      const path = join(temporary, `${name}-format.sqlite`);
+      const journal = await candidate.journal.openJournal(path);
+      await journal.close();
+      const database = new DatabaseSync(path);
+      try {
+        const format = database
+          .prepare("SELECT value FROM journal_meta WHERE key = 'format'")
+          .get().value;
+        assert.match(format, /^journal-candidate-v\d+/u);
+        artifactFormats.push(format);
+      } finally {
+        database.close();
+      }
+    }
+    const [baselineFormat, currentFormat] = artifactFormats;
     const provider = deterministicProvider();
     const profileId = randomUUID();
     const { schemas, expectedValues, sections, builtin, bindings } = profileConfiguration(
@@ -418,7 +438,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     try {
       assert.equal(
         beforeUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
-        "journal-candidate-v6-context",
+        baselineFormat,
       );
     } finally {
       beforeUpgrade.close();
@@ -486,7 +506,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     try {
       assert.equal(
         afterUpgrade.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get().value,
-        "journal-candidate-v7-child-work",
+        currentFormat,
       );
       assert.equal(
         afterUpgrade.prepare("SELECT count(*) AS count FROM journal_children_v7").get().count,

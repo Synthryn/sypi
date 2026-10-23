@@ -1148,7 +1148,11 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       for (let iteration = 0; iteration < 20; iteration++) {
         const rows = renderer.screen.captureText().split("\n");
         const start = rows.findIndex((row) => row.includes(heading ?? "Next detail page"));
-        const end = rows.findIndex((row) => /Detail page \d+ of \d+/u.test(row));
+        const end = rows.findIndex((row) =>
+          heading === undefined
+            ? row.includes("Model controls (UNVERIFIED-OFFLINE)")
+            : /Detail page \d+ of \d+/u.test(row),
+        );
         assert.ok(start >= 0 && end > start, "identity page must be physically visible");
         const text = rows
           .slice(start + 1, end)
@@ -1194,6 +1198,10 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       painted("Close");
       painted("Stop current task");
       await activate("Destination details");
+      painted("Model control defaults");
+      assert.match(renderer.screen.captureText(), /Model controls \(UNVERIFIED-OFFLINE\)/u);
+      assert.match(renderer.screen.captureText(), /Effort\/thinking controls unavailable/u);
+      assert.match(renderer.screen.captureText(), /Subscription usage/u);
       assert.equal(
         await readPages(),
         `Selected destination: ${binding.label} · ${binding.credentialReference} / ${binding.modelReference}`.replace(
@@ -1219,6 +1227,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       await activate("Use destination in draft");
       assert.equal(writes, 1, "permitted selection must reach the real peer");
       assert.equal(browser.canPublishDraft("compact"), true);
+      const readsBeforePendingWrite = reads;
       hold = true;
       const use = browser.actions["models.use"];
       assert.ok(use);
@@ -1232,7 +1241,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       await use();
       await browser.recoverDraft();
       assert.equal(writes, 2);
-      assert.equal(reads, 0, "readback cannot race a pending write");
+      assert.equal(reads, readsBeforePendingWrite, "readback cannot race a pending write");
       await activate("Close");
       assert.equal(open, false);
       release?.();
@@ -1244,7 +1253,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       painted("Close");
       painted("Stop current task");
       await activate("Read back draft");
-      assert.equal(reads, 1);
+      assert.equal(reads, readsBeforePendingWrite + 1);
       assert.equal(browser.canPublishDraft("compact"), true);
       await activate("Back to settings");
       assert.equal(open, false);

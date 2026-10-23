@@ -42,6 +42,10 @@ The native action inventory is complemented by transcript-entry navigation and
 draft expansion in all four mode/input combinations, and by the contribution
 workspace/command-picker regressions for eligible optional command and view actions.
 
+Portable view actions are single-use until the runtime publishes a replacement
+view. A consumed button is disabled, not a keyboard navigation target; keyboard
+and pointer routes each start from an eligible published view.
+
 | Action                   | Setup                                                                                                                                                       | Control                           | Observable result                                   | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer | Dismiss                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- | ------------------------------------------------------------------------ |
 | `search.open`            | Session                                                                                                                                                     | Search                            | Profiles: cached names                              | K             | P            | K                | P               | Close search                                                             |

@@ -297,14 +297,14 @@ void test("portable command and view detach while draft session and narrow actio
       assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
       await renderer.user.idle();
     };
-    const activate = async (name: string) => {
-      const target = renderer.screen.getByRole("button", { name });
+    const activate = async (name: string, role: "button" | "textbox" | "listitem" = "button") => {
+      const target = renderer.screen.getByRole(role, { name });
       for (let tabs = 0; tabs < 40 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
         assert.ok((await renderer.user.keyboard("Tab")).ok);
         await renderer.user.idle();
       }
       assert.equal(renderer.screen.queryFocused(), target.nodeId, `${name} keyboard reachable`);
-      assert.ok((await renderer.user.keyboard("Enter")).ok);
+      if (role !== "textbox") assert.ok((await renderer.user.keyboard("Enter")).ok);
       await renderer.user.idle();
     };
     try {
@@ -322,6 +322,13 @@ void test("portable command and view detach while draft session and narrow actio
       assert.equal(invoked.length, 1);
       assert.equal(invoked[0]?.expectedConfigRevision, "runtime-owned-config");
       assert.equal(invoked[0]?.command.expectedRevision, "command-revision");
+      await activate("Search");
+      await activate("Scoped search", "textbox");
+      assert.ok((await renderer.user.fill("@commands Portable status")).ok);
+      await renderer.user.idle();
+      await activate("Portable status", "listitem");
+      assert.equal(invoked.length, 2);
+      assert.deepEqual(invoked[1], invoked[0]);
       assert.ok((await renderer.user.resize({ columns: 36, rows: 32 })).ok);
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /Portable action/u);
@@ -340,6 +347,13 @@ void test("portable command and view detach while draft session and narrow actio
       };
       await click("button", "Portable action");
       assert.equal(viewActions.length, 1);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Portable action" }).node?.state.disabled,
+        true,
+        "a consumed view action cannot be dispatched twice",
+      );
+      publish?.(replacement);
+      await renderer.user.idle();
       await activate("Portable action");
       assert.equal(viewActions.length, 2);
       assert.deepEqual(viewActions[1], viewActions[0]);
