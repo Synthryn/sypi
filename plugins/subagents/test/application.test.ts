@@ -26,11 +26,11 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
 
 function gate() {
-  let finish!: () => void;
+  let release!: () => void;
   const promise = new Promise<void>((done) => {
-    finish = done;
+    release = done;
   });
-  return { promise, resolve: finish };
+  return { promise, resolve: release };
 }
 function reply(block: ControlObject) {
   const events = [
@@ -122,10 +122,11 @@ async function fixture(block = false) {
     label: "Parent",
     credentialReference: "parent",
     modelReference: "parent-model",
-    selection: { accountId: "offline", apiKey: "synthetic", model: "synthetic" },
+    selection: { accountId: "offline", apiKey: "synthetic-secret-key", model: "synthetic" },
     maxOutputTokens: 128,
     fetcher: async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as {
+      if (typeof init?.body !== "string") throw new Error("Expected serialized provider body");
+      const body = JSON.parse(init.body) as {
         tools: { name: string; description: string }[];
         messages: unknown;
       };
@@ -157,7 +158,8 @@ async function fixture(block = false) {
         credentialReference: "child",
         modelReference: "child-model",
         fetcher: async (_url: unknown, init?: RequestInit) => {
-          childMessages.push(String(init?.body));
+          if (typeof init?.body !== "string") throw new Error("Expected serialized provider body");
+          childMessages.push(init.body);
           started.resolve();
           if (block) {
             let abort!: () => void;
@@ -321,7 +323,14 @@ it("managed delegate runs only the chosen child and records its handoff for the 
     });
     expect(f.childMessages).toEqual([]);
     expect(f.messages).toEqual([]);
-    expect(await (await f.command("review Command task sentinel")).completed).toMatchObject({
+    expect(
+      await (
+        await f.command("review Command task sentinel")
+      ).completed,
+      JSON.stringify(
+        (await f.peer.contributionSnapshot("subagents-panel")).snapshot.deliveries.at(-1),
+      ),
+    ).toMatchObject({
       status: "completed",
       output: { text: expect.stringContaining("Chosen role handoff sentinel") },
     });
@@ -377,7 +386,12 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
     expect(await (await f.submit("Use child model tool")).terminal).toMatchObject({
       params: { status: "completed" },
     });
-    expect(refused).toBe(1);
+    expect(
+      refused,
+      JSON.stringify(
+        (await f.peer.contributionSnapshot("subagents-panel")).snapshot.deliveries.at(-1),
+      ),
+    ).toBe(1);
     expect(f.approvals).toHaveLength(1);
     expect(f.childMessages).toHaveLength(1);
     expect(f.childMessages[0]).toContain("Model delegated sentinel");
@@ -415,9 +429,10 @@ it("delegate Stop cascades and restart retains stopped children without resume",
   }
 }, 20000);
 
-it("packed core omits subagents code and package dependencies", async () => {
+it("packed core omits subagents code and package dependencies", () => {
   const entries: string[] = [];
-  await t({
+  t({
+    sync: true,
     file: resolve(import.meta.dirname, "../../../.cache/package/sypi-0.5.0.tgz"),
     onReadEntry: (entry) => {
       entries.push(entry.path);

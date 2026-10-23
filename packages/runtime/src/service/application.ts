@@ -3676,11 +3676,21 @@ export async function startPrivateRuntimeApplication(
           ...admitted.admission.scope,
           profileId: admitted.execution.profileId,
         };
+        const childProvider = providerBindingForReferences(
+          role.credentialReference,
+          role.modelReference,
+          providers,
+        );
+        if (!childProvider) throw new Error("Child provider binding is unavailable");
         await journal.conversation.appendRecord({
           ...conversationScope,
           recordId: "delegated-handoff",
           kind: "assistant-message",
           content: { text },
+          provider: {
+            providerId: childProvider.kind,
+            accountBindingId: childProvider.selection.accountId,
+          },
         });
         if (!(await journal.conversation.completeSubmission(conversationScope)))
           throw new Error("Delegated handoff could not complete");

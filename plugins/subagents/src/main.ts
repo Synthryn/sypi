@@ -23,7 +23,7 @@ const declarations: readonly ContributionDescriptor[] = [
     kind: "command",
     contributionId: "delegate",
     name: "delegate",
-    description: manifest.commands[0]?.description ?? "Delegate to an approved role",
+    description: manifest.commands[0]?.description ?? "Delegate to a pre-approved role",
     handler: commandHandler,
     placement: { surface: "command-palette", position: 0 },
   },
@@ -59,6 +59,7 @@ let serial = 0;
 let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
 let view: { registrationId: string; revision: string };
+const presentationRevisions = new Map<string, string>();
 const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 function request<M extends PluginHostMethod>(
   method: M,
@@ -98,10 +99,10 @@ async function effect(occurrenceId: string, spec: PluginHostEffectSpec) {
   return result.value;
 }
 async function publish(occurrenceId: string, scope: PluginHostScope, text: string) {
-  await effect(occurrenceId, {
+  const published = (await effect(occurrenceId, {
     kind: "presentation.publish",
     registrationId: view.registrationId,
-    expectedRevision: view.revision,
+    expectedRevision: presentationRevisions.get(occurrenceId) ?? view.revision,
     delivery: {
       kind: "panel",
       view: {
@@ -130,7 +131,8 @@ async function publish(occurrenceId: string, scope: PluginHostScope, text: strin
         root: { kind: "text", nodeId: "status", text: text.slice(0, 12000) },
       },
     },
-  });
+  })) as { revision: string };
+  presentationRevisions.set(occurrenceId, published.revision);
 }
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   await initialized;
@@ -143,7 +145,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       const match =
         typeof input?.arguments?.text === "string" &&
         /^\s*(\S+)\s+([\s\S]+?)\s*$/.exec(input.arguments.text);
-      if (!match?.[1] || !match[2])
+      if (!match || !match[1] || !match[2])
         throw new Error(
           "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Defaults provider/active/queued/total: 2/2/8/16, configurable by the user in hostChildWork.",
         );
@@ -219,6 +221,8 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         reason,
       },
     });
+  } finally {
+    if (p.occurrenceId) presentationRevisions.delete(p.occurrenceId);
   }
 }
 const lines = createInterface({ input: process.stdin });
