@@ -259,7 +259,6 @@ export class PluginCommandDispatcher {
     };
   }
   private readonly loopOperations = new Set<string>();
-  private readonly toolOperations = new Set<string>();
   private readonly loopSettlements = new Map<
     string,
     { done: Promise<void>; settle(): void; cancel(): void }
@@ -626,7 +625,6 @@ export class PluginCommandDispatcher {
       current();
       if (!claim.current()) throw new EffectRefusal("not-authorized");
       this.operations.set(operationId, { owner, scope, registryLease: lease.id });
-      this.toolOperations.add(operationId);
       dispatched = true;
       const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
       settled = true;
@@ -642,7 +640,6 @@ export class PluginCommandDispatcher {
       if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };
       throw error;
     } finally {
-      this.toolOperations.delete(operationId);
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       this.operations.delete(operationId);
@@ -746,9 +743,7 @@ export class PluginCommandDispatcher {
               "tool.call" as const,
             ],
           }
-        : this.toolOperations.has(scope.operationId)
-          ? { permissionMode: "inherit-profile" as const, requestedCapabilities: [] }
-          : permissions),
+        : permissions),
     };
   }
 }

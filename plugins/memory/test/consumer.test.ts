@@ -362,6 +362,24 @@ it("installed memory tools traverse application consent, isolate profiles and re
       value: { record: null },
     });
     expect(approvals).toContain("memory.delete");
+    expect(
+      await turn("memory.write", { id: "purge", text: "remove this data", source: "purge test" }),
+    ).toMatchObject({ kind: "written" });
+    expect(
+      await plugins.removePlugin("local:sypi-memory", "memory", "drain", true, true),
+    ).toMatchObject({ status: "removed" });
+    await install(updated);
+    expect(await turn("memory.read", { id: "purge" })).toMatchObject({
+      value: { record: null },
+    });
+    expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
+      status: "removed",
+    });
+    await peer.selectProfile("b");
+    await install(updated);
+    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+      value: { record: null },
+    });
   } finally {
     detach();
     await client.close();

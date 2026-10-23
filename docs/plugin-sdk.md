@@ -104,6 +104,9 @@ profile remains the owner even if a client switches profiles. Authority is
 rechecked after approval and before dispatch/result release. Unknown outcomes
 are reconciliation-required, not retry permission. Tool intents and results join
 the ordinary tool-result/conversation path.
+The package's declared or inherit-profile permission mode is preserved for nested
+tool effects: declared grants are checked against the admitted ceiling; inherited
+effects use their separate host consent. Tool invocation never changes that mode.
 
 ## Host-owned profile selections
 
@@ -135,7 +138,7 @@ no account/model fallback.
 
 Selected loop and provider contributions execute in the isolated plugin host.
 Selected tools remain subject to per-tool grants; nested effects require their
-own consent and never inherit authority from a loop or tool invocation.
+own permissions and never inherit authority from a loop or tool invocation.
 Selection never grants credentials or replaces host consent, transport or effect
 receipts. Full and Minimal render selected portable layouts in the client.
 

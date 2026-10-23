@@ -528,7 +528,10 @@ export function createPluginRuntime(input: {
           .map((target) => dispatcher.settleLoops(target.instance.instanceId, mode === "cancel")),
       );
       const result = await removal.remove({ review: selected.review, mode, uninstall });
-      if (result.status === "removed" && uninstall) removing.delete(key);
+      if (result.status === "removed" && uninstall) {
+        removing.delete(key);
+        disabled.delete(key);
+      }
       activate();
       return result;
     },
