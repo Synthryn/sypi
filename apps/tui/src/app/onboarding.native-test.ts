@@ -76,7 +76,10 @@ for (const presentation of ["full", "minimal"] as const) {
               ])
                 assert.ok(renderer.screen.getByRole("button", { name: label }).node);
               await click("General");
-              await wait(() => text().includes("Choose a configured provider"), "model step");
+              await wait(
+                () => text().includes("Choose model to open the model browser"),
+                "model step",
+              );
               await click("Choose model");
               await wait(() => text().includes("Configured account"), "configured models");
               await click("Next destination");
@@ -90,8 +93,9 @@ for (const presentation of ["full", "minimal"] as const) {
               );
               await click("Close");
               await click("Continue to credentials");
-              assert.match(text(), /runtime memory/u);
-              assert.match(text(), /does not save the key to disk/u);
+              assert.match(text(), /Credentials stay in the runtime, never in a profile export/u);
+              assert.match(text(), /CLI --provider-key-env bindings remain memory-only/u);
+              assert.match(text(), /private 0600 JSON file/u);
               assert.doesNotMatch(text(), /synthetic-onboarding-secret/u);
               await click("Continue to common settings");
               await click("Always ask");
@@ -177,7 +181,8 @@ for (const presentation of ["full", "minimal"] as const) {
               await waitForNativeWorkspace(
                 workspace,
                 renderer,
-                () => renderer.screen.captureText().includes("Choose a configured provider"),
+                () =>
+                  renderer.screen.captureText().includes("Choose model to open the model browser"),
                 "fallback choice",
               );
               assert.ok(
@@ -310,6 +315,14 @@ void test(
                 );
                 await renderer.user.idle();
               }
+              assert.match(renderer.screen.captureText(), /Optional packages/u);
+              assert.ok(
+                (
+                  await renderer.user.clickTarget(
+                    renderer.screen.getByRole("button", { name: "Continue without more packages" }),
+                  )
+                ).ok,
+              );
               await waitForNativeWorkspace(
                 workspace,
                 renderer,
@@ -444,7 +457,7 @@ void test(
                 );
                 await click(`Use Duplicate (${profile.id})`);
                 await wait(
-                  () => text().includes("Choose a configured provider"),
+                  () => text().includes("Choose model to open the model browser"),
                   "selected profile",
                 );
                 assert.equal((await peer.openWorkspace()).runtime.profile.id, profile.id);
