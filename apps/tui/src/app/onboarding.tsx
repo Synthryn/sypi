@@ -245,7 +245,7 @@ export function createOnboarding(options: {
               {paragraph(
                 options.initial.onboarding === "profile-deleted"
                   ? "Your last-used profile was deleted. The fallback has no credential binding. Select a profile or create a new one; no other profile's credentials are borrowed."
-                  : "Choose your first profile. Starters do not grant permissions without your confirmation.",
+                  : "Choose your first profile. Starters do not grant permissions without your confirmation. Profile configuration isolation is not OS filesystem isolation.",
               )}
               {options.initial.onboarding === "profile-deleted"
                 ? profiles.map((profile) =>

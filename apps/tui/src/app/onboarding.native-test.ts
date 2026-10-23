@@ -235,6 +235,10 @@ void test(
             );
             try {
               await renderer.user.idle();
+              assert.match(
+                renderer.screen.captureText().replace(/\s+/gu, " "),
+                /not OS filesystem isolation/u,
+              );
               assert.ok(
                 (
                   await renderer.user.clickTarget(
