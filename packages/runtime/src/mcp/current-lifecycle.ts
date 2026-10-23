@@ -9,6 +9,7 @@ import {
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 
 const CURRENT_PROTOCOL_VERSION = "2025-11-25";
+export type McpProtocolVersion = "2025-11-25" | "2025-06-18" | "2025-03-26" | "2024-11-05";
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_INITIALIZATION_FRAMES = 8;
@@ -36,7 +37,7 @@ export interface CurrentMcpServerInfo extends ControlObject {
 }
 
 export interface CurrentMcpInitialization {
-  readonly protocolVersion: typeof CURRENT_PROTOCOL_VERSION;
+  readonly protocolVersion: McpProtocolVersion;
   readonly serverInfo: CurrentMcpServerInfo;
   readonly capabilities: ControlObject;
 }
@@ -116,17 +117,20 @@ function loggingNotification(params: ControlValue | undefined): boolean {
   );
 }
 
-function initializationResult(value: ControlValue): CurrentMcpInitialization {
+function initializationResult(
+  value: ControlValue,
+  version: McpProtocolVersion,
+): CurrentMcpInitialization {
   const result = object(value);
   if (
-    result?.["protocolVersion"] !== CURRENT_PROTOCOL_VERSION ||
+    result?.["protocolVersion"] !== version ||
     !serverInfo(result["serverInfo"]) ||
     !capabilities(result["capabilities"])
   ) {
     throw new Error("MCP server returned an invalid or unsupported initialization result");
   }
   return {
-    protocolVersion: CURRENT_PROTOCOL_VERSION,
+    protocolVersion: version,
     serverInfo: result["serverInfo"],
     capabilities: result["capabilities"],
   };
@@ -135,6 +139,7 @@ function initializationResult(value: ControlValue): CurrentMcpInitialization {
 export async function initializeCurrentMcp(
   transport: CurrentMcpTransport,
   options: {
+    readonly protocolVersion?: McpProtocolVersion;
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
     readonly maxInitializationFrames?: number;
@@ -161,6 +166,9 @@ export async function initializeCurrentMcp(
   };
 
   try {
+    const version = options.protocolVersion ?? CURRENT_PROTOCOL_VERSION;
+    if (!["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(version))
+      throw new TypeError("Unsupported MCP protocol revision");
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
       throw new RangeError(`MCP initialization timeout must be between 1 and ${MAX_TIMEOUT_MS}ms`);
@@ -198,7 +206,7 @@ export async function initializeCurrentMcp(
       if (cancellationReason) throw cancellationReason;
       await transport.send(
         encodeRpcRequest("initialize", requestId, {
-          protocolVersion: CURRENT_PROTOCOL_VERSION,
+          protocolVersion: version,
           capabilities: {},
           clientInfo: { name: "SyPi", version: "0.5.0" },
         }),
@@ -214,7 +222,7 @@ export async function initializeCurrentMcp(
           if ("error" in response) {
             throw new Error(`MCP initialization failed: ${response.error.message}`);
           }
-          const result = initializationResult(response.result);
+          const result = initializationResult(response.result, version);
           if (cancellationReason) throw cancellationReason;
 
           await transport.send(encodeRpcNotification("notifications/initialized"));

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import {
+  encodeRpcNotification,
   encodeRpcRequest,
   encodeRpcResponse,
   parseRpcEnvelope,
@@ -13,7 +14,11 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { initializeCurrentMcp, type CurrentMcpTransport } from "./current-lifecycle.ts";
+import {
+  initializeCurrentMcp,
+  type CurrentMcpTransport,
+  type McpProtocolVersion,
+} from "./current-lifecycle.ts";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
@@ -58,6 +63,7 @@ export type CurrentMcpCatalogueEntry<
 > = F extends CurrentMcpCatalogueFamily ? CatalogueEntryFor<F> : never;
 
 export interface CurrentMcpCatalogueScope {
+  readonly protocolVersion?: McpProtocolVersion;
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;
@@ -682,6 +688,15 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     };
     void result.promise.catch(() => {});
     const abort = () => {
+      // Cancellation is best effort, never evidence that a remote effect rolled back.
+      void active.transport
+        ?.send(
+          encodeRpcNotification("notifications/cancelled", {
+            requestId: id,
+            reason: "User cancelled invocation",
+          }),
+        )
+        .catch(() => {});
       this.#stop(active, new Error("MCP invocation cancelled"));
     };
     input.signal?.addEventListener("abort", abort, { once: true });
@@ -796,6 +811,9 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       active.closeTransport = wrapped.close;
       this.#assertCurrent(active);
       const initialization = await initializeCurrentMcp(active.transport, {
+        ...(selectedScope.protocolVersion === undefined
+          ? {}
+          : { protocolVersion: selectedScope.protocolVersion }),
         signal: active.controller.signal,
         timeoutMs: active.timeoutMs,
       });
@@ -914,6 +932,12 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       for (const value of pageEntries) {
         this.#checkDiscovery(discovery);
         const { descriptor, identity, key } = catalogueDescriptor(this.#family, value);
+        if (
+          this.#family === "tools" &&
+          ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
+          Object.hasOwn(descriptor, "outputSchema")
+        )
+          throw new TypeError("Structured MCP tool output requires revision 2025-06-18 or newer");
         if (identities.has(key)) {
           throw new TypeError(
             this.#family === "tools"
@@ -1014,6 +1038,14 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
             throw new TypeError("JSON-RPC response ID mismatch");
           }
           if (pending.toolCall && !("error" in message)) {
+            if (
+              ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
+              object(message.result) &&
+              Object.hasOwn(message.result as ControlObject, "structuredContent")
+            )
+              throw new TypeError(
+                "Structured MCP tool output requires revision 2025-06-18 or newer",
+              );
             const value = toolCallResult(message.result);
             if (discovery) this.#checkDiscovery(discovery);
             if (value) pending.acceptedToolResult = value;
@@ -1037,7 +1069,10 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           } else {
             await active.transport.send(
               encodeRpcResponse(message.id, {
-                error: { code: -32601, message: "Method not supported by metadata catalogue" },
+                error: {
+                  code: -32601,
+                  message: `MCP client does not support ${message.method}; no client capability was advertised`,
+                },
               }),
             );
           }

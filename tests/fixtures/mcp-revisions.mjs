@@ -1,0 +1,117 @@
+import { createServer } from "node:http";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+
+// One wire fixture per selected revision; no protocol version is rewritten by the client.
+export function revisionPeer(version, emit) {
+  let initialized = false;
+  return (message) => {
+    if (message.method === "initialize") {
+      emit({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          protocolVersion: version,
+          serverInfo: { name: "revision-fixture", version: "1" },
+          capabilities: { tools: {} },
+        },
+      });
+    } else if (message.method === "notifications/initialized") initialized = true;
+    else if (message.method === "tools/list" && initialized) {
+      emit({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          tools: [{ name: "echo", inputSchema: { type: "object" } }],
+        },
+      });
+    } else if (message.method === "tools/call" && initialized) {
+      if (message.params.arguments.elicit)
+        emit({
+          jsonrpc: "2.0",
+          id: "elicitation",
+          method: "elicitation/create",
+          params: {
+            message: "Fixture input",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        });
+      if (message.params.arguments.wait) {
+        emit({
+          jsonrpc: "2.0",
+          method: "notifications/progress",
+          params: { progressToken: "fixture", progress: 1 },
+        });
+      } else
+        emit({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            content: [{ type: "text", text: version }],
+            ...(["2025-06-18", "2025-11-25"].includes(version) ||
+            message.params.arguments.forceStructured
+              ? { structuredContent: { revision: version } }
+              : {}),
+          },
+        });
+    }
+  };
+}
+
+export async function httpRevisionFixture(version) {
+  let stream;
+  let emit;
+  const messages = [];
+  const peer = revisionPeer(version, (message) => emit(message));
+  const server = createServer(async (request, response) => {
+    if (request.method === "GET" && version === "2024-11-05") {
+      stream = response;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("event: endpoint\ndata: /messages?session=fixture\n\n");
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const message = JSON.parse(body);
+    messages.push(message);
+    if (version === "2024-11-05") {
+      emit = (value) => stream.write(`event: message\ndata: ${JSON.stringify(value)}\n\n`);
+      peer(message);
+      response.writeHead(202).end();
+    } else if (message.id === undefined) {
+      peer(message);
+      response.writeHead(202).end();
+    } else {
+      emit = (value) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(value));
+      };
+      if (message.params?.arguments?.wait) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        emit = (value) => response.write(`data: ${JSON.stringify(value)}\n\n`);
+      }
+      peer(message);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    endpoint: `http://127.0.0.1:${server.address().port}/mcp`,
+    messages,
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve, reject) =>
+        server.close((error) => {
+          if (error) reject(error);
+          else resolve();
+        }),
+      );
+    },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const peer = revisionPeer(process.argv[2], (message) =>
+    process.stdout.write(JSON.stringify(message) + "\n"),
+  );
+  createInterface({ input: process.stdin }).on("line", (line) => peer(JSON.parse(line)));
+}

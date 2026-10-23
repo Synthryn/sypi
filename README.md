@@ -1310,6 +1310,50 @@ use stable IDs, never display names. Deleted IDs cannot be read or changed throu
 these RPCs; reusing a profile name does not inherit its overrides. Previously read
 settings remain independent snapshots, not connected or admitted MCP executions.
 
+#### MCP wire compatibility (offline)
+
+The runtime's admitted-source catalogue accepts an explicit `protocolVersion`
+(default `2025-11-25`). Initialization offers exactly that revision and refuses a
+different server response; it never relabels a connection or silently downgrades.
+This is a wire-client capability, **not activation of the inert settings above**.
+Stdio uses a host-owned newline JSON-RPC transport; HTTP uses the bounded runtime
+adapters. Tool listing and calls require the server's `tools` capability.
+
+| Revision   | Initialization           | Transports                                     | Tools/list + tools/call | Cancellation / progress                                  | Structured output      | Elicitation                                | HTTP authorization specification                                           |
+| ---------- | ------------------------ | ---------------------------------------------- | ----------------------- | -------------------------------------------------------- | ---------------------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| 2024-11-05 | initialize + initialized | stdio, legacy HTTP+SSE endpoint event and POST | Yes                     | cancelled notification; progress consumed, not displayed | Refused                | Not in revision; refused                   | No standardized OAuth flow                                                 |
+| 2025-03-26 | initialize + initialized | stdio, stateless Streamable HTTP               | Yes                     | Same                                                     | Refused                | Not in revision; refused                   | OAuth 2.1 authorization-server model                                       |
+| 2025-06-18 | initialize + initialized | stdio, stateless Streamable HTTP               | Yes                     | Same                                                     | Validated and retained | Form elicitation exists; client refuses    | Resource-server OAuth, protected-resource metadata and resource indicators |
+| 2025-11-25 | initialize + initialized | stdio, stateless Streamable HTTP               | Yes                     | Same                                                     | Validated and retained | Form/URL elicitation exist; client refuses | Resource-server OAuth with discovery/client-registration extensions        |
+
+Cancellation is best effort: the call becomes **unknown**, not rolled back.
+Disabling detaches discovery and new calls and closes the captured transport.
+Progress notifications are tolerated within finite exchange budgets; no progress
+capability or UI delivery is claimed. No elicitation, sampling, roots or tasks
+client capability is advertised; server requests for unsupported methods receive
+JSON-RPC `-32601` with the method name. Pre-June structured output is explicitly
+rejected rather than interpreted as a newer revision.
+
+HTTP support is intentionally anonymous literal-loopback only: no redirects,
+ambient cookies, credential headers, remote OAuth or session-ID Streamable HTTP.
+Legacy SSE may discover a session query only on the same approved origin.
+Authentication-required servers and sessionful Streamable HTTP are refused;
+stdio credentials remain the trusted launching host's responsibility, never MCP
+settings. The authorization column describes revision requirements, **not an
+implemented OAuth login**.
+
+**UNVERIFIED-OFFLINE:** revision semantics are implemented from offline knowledge,
+with local stdio/HTTP fixtures, not live specification or server verification.
+The repository also contains a separately selected experimental `2026-07-28`
+discovery/per-request HTTP path (no initialize, no legacy cancellation); its
+revision provenance and specification are UNVERIFIED-OFFLINE and it is not a
+negotiated fallback or a claim of verified newest-standard support. No additional
+newer revision is claimed. Reference specifications for owner verification:
+<https://modelcontextprotocol.io/specification/2025-11-25>,
+<https://modelcontextprotocol.io/specification/2025-06-18>,
+<https://modelcontextprotocol.io/specification/2025-03-26>,
+<https://modelcontextprotocol.io/specification/2024-11-05>.
+
 ### Independent core profile transfer
 
 Trusted local clients can call `exportProfile(profileId)`,
