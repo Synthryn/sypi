@@ -146,6 +146,9 @@ export interface ClientWorkspaceOptions {
         | "getOriginalRetentionSettings"
         | "setOriginalRetentionSettings"
         | "listPlugins"
+        | "listNetworkDestinations"
+        | "setNetworkDestination"
+        | "removeNetworkDestination"
         | "reviewPlugin"
         | "approvePlugin"
         | "updatePlugin"
@@ -2226,6 +2229,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     pluginsPage = createPluginsPage({
       peer: {
         listPlugins: peer.listPlugins.bind(peer),
+        ...(peer.listNetworkDestinations
+          ? { listNetworkDestinations: peer.listNetworkDestinations.bind(peer) }
+          : {}),
+        ...(peer.setNetworkDestination
+          ? { setNetworkDestination: peer.setNetworkDestination.bind(peer) }
+          : {}),
+        ...(peer.removeNetworkDestination
+          ? { removeNetworkDestination: peer.removeNetworkDestination.bind(peer) }
+          : {}),
         reviewPlugin: peer.reviewPlugin.bind(peer),
         approvePlugin: peer.approvePlugin.bind(peer),
         updatePlugin: peer.updatePlugin.bind(peer),

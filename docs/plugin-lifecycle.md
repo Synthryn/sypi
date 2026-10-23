@@ -82,6 +82,14 @@ later profile edits do not reorder an admitted run's events. Live disable/remova
 still fences delivery. This order does not promise transactional rollback of
 plugin effects or override phase/dependency/authority rules.
 
+`compaction.waiting` is a host observer phase published when an admitted request
+offers user compaction consent. Its operation scope retains the originating
+admission and its related id identifies the compaction plan, not an approval.
+Notification destinations are private host configuration managed through the
+user-only Plugins → Network destinations editor (Full and Minimal). Packages
+store destination id/revision references only; installation grants never replace
+destination-specific send consent.
+
 ## Removal
 
 Removal routes through `PluginRemovalController`, withdrawing discovery and fencing

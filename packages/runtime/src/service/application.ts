@@ -24,6 +24,7 @@ import {
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
+import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
 import {
   createOriginalStore,
@@ -2059,6 +2060,7 @@ export async function startPrivateRuntimeApplication(
     : undefined;
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
   let pluginLifecycleActive = false;
+  const networkDestinations = new PrivateNetworkDestinations(stateDirectory, workspaceDirectory);
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -2067,6 +2069,19 @@ export async function startPrivateRuntimeApplication(
           workspaceDirectory,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
           grants: journal.grants,
+          credentials: async (reference, _destination, context) => {
+            const captured = profileCatalog.admit(
+              "network-destination",
+              context.occurrence.instance.profileId,
+            );
+            const credentialBinding =
+              captured.status === "admitted"
+                ? providerBindingFor(captured.snapshot.profile, providers)
+                : undefined;
+            if (!credentialBinding || credentialBinding.credentialReference !== reference)
+              throw new Error("credential reference unavailable for this profile");
+            return { Authorization: `Bearer ${credentialBinding.selection.apiKey}` };
+          },
           consent: {
             get enforcement() {
               return grantService.enforcement;
@@ -2757,7 +2772,19 @@ export async function startPrivateRuntimeApplication(
   const contextControl = createContextControl({
     journal,
     providers,
-    publish: (method, value) => notify(fanout, method, value),
+    publish: (method, value) => {
+      notify(fanout, method, value);
+      if (method !== "runtime.context.consent.pending" || !isRecord(value)) return;
+      const target = value["target"];
+      if (!isRecord(target)) return;
+      const owner = [...pluginOwners.values()].find(
+        (admitted) =>
+          admitted.execution.runId === target["runId"] &&
+          admitted.admission.profileId === target["profileId"],
+      );
+      if (owner && typeof target["planId"] === "string")
+        pluginEvent(owner, "compaction.waiting", "pending", target["planId"]);
+    },
     originalsDirectory: join(stateDirectory, "originals"),
     retentionDays: () => originalRetentionSettings(retentionSettingsPath).retentionDays,
   });
@@ -3477,6 +3504,9 @@ export async function startPrivateRuntimeApplication(
       "client.plugins.review",
       "client.plugins.approve",
       "client.plugins.enabled.set",
+      "client.network.destinations.list",
+      "client.network.destinations.set",
+      "client.network.destinations.remove",
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
@@ -3885,6 +3915,32 @@ export async function startPrivateRuntimeApplication(
           );
       }
       switch (call.method) {
+        case "client.network.destinations.list": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, { destinations: networkDestinations.listFromUser() });
+        }
+        case "client.network.destinations.set": {
+          const params = objectParams(call.params, ["destination"]);
+          if (!params || !isRecord(params["destination"]))
+            return rpcError(call, -32602, "invalid destination");
+          try {
+            networkDestinations.setFromUser(
+              params["destination"] as unknown as Parameters<
+                PrivateNetworkDestinations["setFromUser"]
+              >[0],
+            );
+            return response(call, { destinations: networkDestinations.listFromUser() });
+          } catch {
+            return rpcError(call, -32602, "invalid destination");
+          }
+        }
+        case "client.network.destinations.remove": {
+          const params = objectParams(call.params, ["id"]);
+          if (!params || !identifier(params["id"]))
+            return rpcError(call, -32602, "invalid destination");
+          networkDestinations.removeFromUser(params["id"]);
+          return response(call, { destinations: networkDestinations.listFromUser() });
+        }
         case "client.plugins.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(

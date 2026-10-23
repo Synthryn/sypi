@@ -68,14 +68,20 @@ export const declarations: readonly ContributionDescriptor[] = [
     root,
     actionHandler,
   },
-  ...(["run.settled", "approval.waiting", "approval.resolved", "run.blocked"] as const).map(
-    (phase) => ({
-      kind: "observer" as const,
-      contributionId: phase,
-      phase,
-      handler: observerHandler,
-    }),
-  ),
+  ...(
+    [
+      "run.settled",
+      "approval.waiting",
+      "approval.resolved",
+      "run.blocked",
+      "compaction.waiting",
+    ] as const
+  ).map((phase) => ({
+    kind: "observer" as const,
+    contributionId: phase,
+    phase,
+    handler: observerHandler,
+  })),
 ];
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -98,7 +104,13 @@ export class NotificationConsumer {
     this.policy = {
       revision: "default",
       profileId: instance.profileId,
-      triggers: ["run.completed", "run.failed", "run.blocked", "approval.waiting"],
+      triggers: [
+        "run.completed",
+        "run.failed",
+        "run.blocked",
+        "approval.waiting",
+        "compaction.waiting",
+      ],
       channels: ["terminal", "native"],
       priority: "normal",
       quietHours: null,
@@ -176,7 +188,7 @@ export class NotificationConsumer {
             {
               kind: "text",
               nodeId: "external-warning",
-              text: "External delivery needs exact host destination consent. Plugin credential resolution is unavailable: use unauthenticated endpoints or host URL tokens only. Warning: URL tokens may appear in consent and server logs; never paste secrets into preferences.",
+              text: "Configure private destinations in Plugins → Network destinations. Preferences contain only host destination id/revision and adapter; credentials stay in the host. Each destination requires separate delivery consent.",
             },
             {
               kind: "input",
@@ -307,7 +319,9 @@ export class NotificationConsumer {
             : event.outcome === "failed"
               ? "run.failed"
               : null
-          : event.phase === "approval.waiting" || event.phase === "run.blocked"
+          : event.phase === "approval.waiting" ||
+              event.phase === "run.blocked" ||
+              event.phase === "compaction.waiting"
             ? event.phase
             : null;
       if (kind === null) return;
@@ -420,8 +434,15 @@ export class NotificationConsumer {
         const key = JSON.stringify([
           source.identity,
           source.origin,
-          source.kind,
-          source.relatedId,
+          source.kind === "approval.waiting" ||
+          (source.kind === "run.blocked" &&
+            source.relatedId !== null &&
+            this.pendingApprovals.has(source.relatedId))
+            ? "approval"
+            : source.kind,
+          source.kind === "run.blocked" && !this.pendingApprovals.has(source.relatedId ?? "")
+            ? source.eventId
+            : source.relatedId,
           destination.id,
           destination.revision,
         ]);

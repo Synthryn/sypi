@@ -25,6 +25,7 @@
     { "event": "run.settled", "activation": "on-demand" },
     { "event": "approval.waiting", "activation": "on-demand" },
     { "event": "approval.resolved", "activation": "on-demand" },
+    { "event": "compaction.waiting", "activation": "on-demand" },
     { "event": "run.blocked", "activation": "on-demand" }
   ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },

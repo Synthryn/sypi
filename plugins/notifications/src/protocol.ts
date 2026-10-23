@@ -78,6 +78,7 @@ function list<T>(check: Check<T>, cap: number, unique = false): Check<readonly T
 }
 const sourceKind = choice(
   "approval.waiting",
+  "compaction.waiting",
   "run.completed",
   "run.failed",
   "run.blocked",
@@ -133,7 +134,7 @@ const quietHours = object({
 const policyShape = object({
   revision: id,
   profileId: id,
-  triggers: list(sourceKind, 8, true),
+  triggers: list(sourceKind, 9, true),
   channels: list(channel, 3, true),
   priority,
   quietHours: nullable(quietHours),

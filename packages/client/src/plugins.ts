@@ -12,8 +12,14 @@ import type {
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
 import { isPluginHostId } from "../../protocol/src/plugin-host-contract.ts";
 import type { PluginRemovalResult } from "../../runtime/src/plugins/removal.ts";
+import type { NetworkDestination } from "../../runtime/src/plugins/backends/destinations.ts";
 
 export interface PluginManagementPeer {
+  listNetworkDestinations?(): Promise<readonly NetworkDestination[]>;
+  setNetworkDestination?(
+    destination: Omit<NetworkDestination, "revision">,
+  ): Promise<readonly NetworkDestination[]>;
+  removeNetworkDestination?(id: string): Promise<readonly NetworkDestination[]>;
   listPlugins(): Promise<InstalledPlugins>;
   reviewPlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
   approvePlugin(reviewId: string): Promise<InstalledPlugins>;
@@ -115,10 +121,38 @@ function installed(value: unknown): InstalledPlugins {
     throw new Error("invalid installed plugin graph");
   return result;
 }
+function destinations(value: unknown): readonly NetworkDestination[] {
+  if (!object(value) || !exact(value, ["destinations"]) || !Array.isArray(value["destinations"]))
+    throw new Error("invalid destination response");
+  for (const item of value["destinations"]) {
+    if (
+      !object(item) ||
+      !isPluginHostId(item["id"]) ||
+      !isPluginHostId(item["revision"]) ||
+      typeof item["url"] !== "string" ||
+      item["method"] !== "POST" ||
+      typeof item["allowPrivateAddresses"] !== "boolean" ||
+      typeof item["loopbackDevelopment"] !== "boolean" ||
+      (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))
+    )
+      throw new Error("invalid destination response");
+  }
+  return value["destinations"] as NetworkDestination[];
+}
+
 export function pluginManagementMethods(
   call: (method: string, params: ControlObject) => Promise<unknown>,
 ): PluginManagementPeer {
   return {
+    async listNetworkDestinations() {
+      return destinations(await call("client.network.destinations.list", {}));
+    },
+    async setNetworkDestination(destination) {
+      return destinations(await call("client.network.destinations.set", { destination }));
+    },
+    async removeNetworkDestination(id) {
+      return destinations(await call("client.network.destinations.remove", { id }));
+    },
     async listPlugins() {
       return installed(await call("client.plugins.list", {}));
     },

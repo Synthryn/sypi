@@ -93,6 +93,9 @@ export class PrivateNetworkDestinations {
     }
     return value.destinations;
   }
+  listFromUser(): readonly NetworkDestination[] {
+    return this.read();
+  }
   resolve(id: string, revision: string): NetworkDestination {
     const found = this.read().find((d) => d.id === id && d.revision === revision);
     if (!found) throw new Error("destination missing or revised");

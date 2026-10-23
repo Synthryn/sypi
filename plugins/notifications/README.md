@@ -51,8 +51,8 @@ are the client's responsibility). The command also accepts
 `profileId`, `triggers`, `channels`, `priority`, `quietHours`, and
 `externalDestinationId` (null unless the external channel is selected). Channels
 are `terminal`, `native`, and `external`; triggers include `run.completed`,
-`run.failed`, `run.blocked`, `approval.waiting`. Defaults
-select all four and both channels. Quiet hours use an explicit IANA `timeZone`
+`run.failed`, `run.blocked`, `approval.waiting`, and `compaction.waiting`. Defaults
+select all five and the terminal/native channels. Quiet hours use an explicit IANA `timeZone`
 plus `startMinute` and `endMinute` (0–1439); equal endpoints disable quiet hours,
 and wrapping midnight is supported. No priority bypasses quiet hours.
 
@@ -80,20 +80,25 @@ Changing a host destination requires updating its exact revision in preferences.
 Package preferences contain only host references: URL, tokens and custom auth
 headers are rejected, not stored as package state.
 
-First configure the exact POST URL through the host's trusted network-destination
-store (`credentialReference:null`). This package cannot create destinations or
-grant consent. Every delivery uses `network.request` admission/execution, with
-exact destination/revision/method consent; consent to one destination does not
-authorize another.
+In either Full or Minimal, open **Plugins → Network destinations**. Enter an id,
+exact POST URL and optional credential reference, then Save destination. Select
+**Edit <id>** to change it; Delete destination revokes delivery to that id. Save
+creates a new revision, invalidating the old one. Copy the displayed id/revision
+into preferences. HTTPS and public addresses are the defaults; private addresses
+and HTTP loopback development each require an explicit user toggle.
 
-**Warning:** this host revision has no working plugin credential resolver or
-interactive destination editor. Only unauthenticated endpoints or tokens embedded
-in the URL path/query are usable. URL tokens are sensitive: they reside in the
-host's private destination store and may appear in exact-destination consent
-disclosures or server logs. Never put them in package preferences. URL userinfo
-(`user:password@host`) is forbidden by the host. Credential-reference destinations
-fail closed until the host provides a resolver; no plaintext-header fallback is
-provided. An unconfigured or revised host destination fails visibly.
+The editor and `client.network.destinations.list/set/remove` routes are user-only;
+model/plugin principals cannot read or mutate this private host store. Packages
+cannot create destinations or grant consent. Every delivery uses `network.request`
+admission/execution with destination/revision/method consent; installation consent
+does not authorize an external send.
+
+Credential references resolve only through the sending profile's selected existing
+provider credential binding, sent as an Authorization Bearer header. Other or
+unavailable references fail closed. Secret values are never returned by the editor
+or stored in package preferences; credentialed response bodies are withheld.
+Do not put secrets in URLs: URL path/query values are not redacted from the user
+editor and may appear in consent or server logs. URL userinfo is forbidden.
 
 `webhook` posts JSON `{title,body,priority,event,eventId}`. `ntfy` posts the body as
 UTF-8 text to the exact configured topic URL, with `Title` and numeric `Priority`
@@ -105,6 +110,8 @@ effects. Deduplication is generation-local, bounded to 1024 external event keys;
 at capacity further external sends fail visibly until package reload. There is no
 durable outbox or restart replay.
 
-On this host revision `run.blocked` covers approval-related waiting; there is no
-distinct public compaction-waiting or child-finished event. Such events cannot be
-inferred safely from opaque related IDs.
+The host publishes `compaction.waiting` when an admitted request offers compaction
+consent, using that request's original profile/run/configuration identity. It is
+independent of approval-related `run.blocked`. The real paired `approval.waiting`
+and `run.blocked` publication produces one external alert per approval identity;
+unrelated blocked events remain distinct. There is no child-finished trigger.

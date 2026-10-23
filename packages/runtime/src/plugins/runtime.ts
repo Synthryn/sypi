@@ -27,6 +27,7 @@ import { PluginEventPublisher } from "./hooks.ts";
 import type { PluginHostReservationModel } from "./host-state.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
 import { PrivateNetworkDestinations } from "./backends/destinations.ts";
+import type { NetworkCredentialResolver } from "./backends/network.ts";
 import {
   EffectRefusal,
   type EffectAuthority,
@@ -97,6 +98,7 @@ export function createPluginRuntime(input: {
   runtimeId: string;
   profiles(): readonly PluginRuntimeProfile[];
   grants?: GrantStore;
+  credentials?: NetworkCredentialResolver;
   consent?: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;
@@ -169,9 +171,11 @@ export function createPluginRuntime(input: {
       turns: dispatcher.turns,
       presentation,
       destinations,
-      credentials: async () => {
-        throw new EffectRefusal("unavailable");
-      },
+      credentials:
+        input.credentials ??
+        (async () => {
+          throw new EffectRefusal("unavailable");
+        }),
       authority: {
         ...(input.consent
           ? {

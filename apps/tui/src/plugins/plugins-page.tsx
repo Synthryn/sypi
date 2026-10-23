@@ -27,6 +27,7 @@ import type {
   PluginInstallReview,
 } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { ARCHIVE_LIMITS } from "../../../../packages/runtime/src/plugins/installer.ts";
+import type { NetworkDestination } from "../../../../packages/runtime/src/plugins/backends/destinations.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { disclosure } from "./impact.tsx";
 
@@ -46,8 +47,21 @@ export function createPluginsPage(options: {
   readonly onClose: () => void;
   readonly invokerId: string;
 }): PluginsPage {
+  const listDestinations = options.peer.listNetworkDestinations?.bind(options.peer);
+  const setDestination = options.peer.setNetworkDestination?.bind(options.peer);
+  const removeDestination = options.peer.removeNetworkDestination?.bind(options.peer);
   const path = new TextInputController({ maxLength: 4096 });
   const pathRef = createInputRef(path);
+  const destinationId = new TextInputController({ maxLength: 128 });
+  const destinationUrl = new TextInputController({ maxLength: 4096 });
+  const credentialReference = new TextInputController({ maxLength: 128 });
+  const destinationIdRef = createInputRef(destinationId);
+  const destinationUrlRef = createInputRef(destinationUrl);
+  const credentialReferenceRef = createInputRef(credentialReference);
+  let destinationsOpen = false;
+  let destinations: readonly NetworkDestination[] = [];
+  let allowPrivateAddresses = false;
+  let loopbackDevelopment = false;
   const scrollId = allocateNodeId();
   const dialogId = allocateNodeId();
   const ids = new Map<string, string>();
@@ -185,6 +199,18 @@ export function createPluginsPage(options: {
           : [];
       const controls = (
         <Stack direction="column" gap={0}>
+          {options.peer.listNetworkDestinations
+            ? button("plugins.destinations", "Network destinations", () =>
+                run(async () => {
+                  if (!listDestinations) return;
+                  const result = await listDestinations();
+                  if (!available()) return;
+                  destinations = result;
+                  destinationsOpen = true;
+                  status = "Private host destinations; credentials are never displayed";
+                }),
+              )
+            : null}
           {button("plugins.refresh", "Refresh", () => run(refresh))}
           {pathRef.attach(
             <Input label="Local .tgz path" controller={path} disabled={busy || !available()} />,
@@ -335,8 +361,8 @@ export function createPluginsPage(options: {
         <Dialog
           id={dialogId}
           open={!disposed}
-          title="Plugins"
-          label="Plugins"
+          title={destinationsOpen ? "Network destinations" : "Plugins"}
+          label={destinationsOpen ? "Network destinations" : "Plugins"}
           columns={columns}
           invokerId={options.invokerId}
           dismissible
@@ -356,70 +382,187 @@ export function createPluginsPage(options: {
           }}
         >
           <Text text={status} style={{ layout: { height: { kind: "cells", value: 1 } } }} />
-          {binding ? (
-            <RichText
-              columns={Math.max(1, columns - 6)}
-              wrap
-              gap={0}
-              blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
-            />
-          ) : null}
-          <ScrollArea
-            id={scrollId}
-            label="Plugin details and installation review"
-            offsetRow={offset}
-            scrollCommandId="plugins.scroll"
-            bindings={[
-              createActionBinding({
-                commandId: "plugins.scroll",
-                title: "Scroll plugin details",
-                keyboardRoutes: [],
-                pointerRoutes: [{ gesture: "scroll", button: null }],
-              }),
-              ...["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].map((key) =>
-                createActionBinding({
-                  commandId: `plugins.scroll.${key}`,
-                  title: "Scroll plugin details",
-                  keyboardRoutes: [{ keys: [key] }],
-                }),
-              ),
-            ]}
-            className="col min-h-0 w-full"
-            style={{
-              layout: {
-                height: {
-                  kind: "cells",
-                  value: detailRows,
+          {destinationsOpen ? (
+            <Stack direction="column" gap={0}>
+              <Text>
+                Save replaces a destination and revokes its old revision. Packages need the new
+                id/revision and separate consent.
+              </Text>
+              <Text>Use credential references only, never secret values or URL tokens.</Text>
+              {destinationIdRef.attach(
+                <Input label="Destination id" controller={destinationId} disabled={busy} />,
+              )}
+              {destinationUrlRef.attach(
+                <Input label="Destination URL" controller={destinationUrl} disabled={busy} />,
+              )}
+              {credentialReferenceRef.attach(
+                <Input
+                  label="Credential reference (optional)"
+                  controller={credentialReference}
+                  disabled={busy}
+                />,
+              )}
+              {button(
+                "destinations.private",
+                `Private addresses: ${allowPrivateAddresses ? "allowed" : "blocked"}`,
+                () => {
+                  allowPrivateAddresses = !allowPrivateAddresses;
+                  if (!allowPrivateAddresses) loopbackDevelopment = false;
+                  app.invalidate();
                 },
-              },
-            }}
-          >
-            {!review
-              ? (installed?.packages ?? []).map((entry, index) =>
-                  button(
-                    `plugins.select.${index}`,
-                    `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
-                    () => {
-                      selected = index;
-                      removalConfirmation = undefined;
-                      offset = 0;
-                      app.invalidate();
+              )}
+              {button(
+                "destinations.loopback",
+                `HTTP loopback development: ${loopbackDevelopment ? "on" : "off"}`,
+                () => {
+                  loopbackDevelopment = !loopbackDevelopment;
+                  if (loopbackDevelopment) allowPrivateAddresses = true;
+                  app.invalidate();
+                },
+              )}
+              {button(
+                "destinations.save",
+                "Save destination",
+                () =>
+                  run(async () => {
+                    if (!setDestination) return;
+                    const result = await setDestination({
+                      ...destinations.find((d) => d.id === destinationId.snapshot.value),
+                      id: destinationId.snapshot.value,
+                      url: destinationUrl.snapshot.value,
+                      credentialReference: credentialReference.snapshot.value || null,
+                      method: "POST",
+                      allowPrivateAddresses,
+                      loopbackDevelopment,
+                    });
+                    if (!available()) return;
+                    destinations = result;
+                    status = "Destination saved; copy its id/revision into package preferences";
+                  }, true),
+                busy || !options.peer.setNetworkDestination,
+              )}
+              {button(
+                "destinations.remove",
+                "Delete destination",
+                () =>
+                  run(async () => {
+                    if (!removeDestination) return;
+                    const result = await removeDestination(destinationId.snapshot.value);
+                    if (!available()) return;
+                    destinations = result;
+                    destinationId.setValue("");
+                    destinationUrl.setValue("");
+                    credentialReference.setValue("");
+                    status = "Destination deleted; delivery authority revoked";
+                  }, true),
+                busy ||
+                  !options.peer.removeNetworkDestination ||
+                  !destinations.some((d) => d.id === destinationId.snapshot.value),
+              )}
+              {button("destinations.back", "Back to plugins", () => {
+                destinationsOpen = false;
+                app.invalidate();
+              })}
+              <ScrollArea
+                id={scrollId}
+                label="Private destinations"
+                offsetRow={offset}
+                scrollCommandId="plugins.scroll"
+                style={{
+                  layout: {
+                    height: {
+                      kind: "cells",
+                      value: Math.max(1, (context?.viewport.rows ?? 24) - 19),
                     },
+                  },
+                }}
+              >
+                {destinations.map((destination, index) => (
+                  <Stack direction="column" gap={0}>
+                    {button(`destinations.edit.${index}`, `Edit ${destination.id}`, () => {
+                      destinationId.setValue(destination.id);
+                      destinationUrl.setValue(destination.url);
+                      credentialReference.setValue(destination.credentialReference ?? "");
+                      allowPrivateAddresses = destination.allowPrivateAddresses;
+                      loopbackDevelopment = destination.loopbackDevelopment;
+                      app.invalidate();
+                    })}
+                    <Text>{`id: ${destination.id}; revision: ${destination.revision}`}</Text>
+                  </Stack>
+                ))}
+                {destinations.length === 0 ? <Text>No destinations</Text> : null}
+              </ScrollArea>
+            </Stack>
+          ) : (
+            <>
+              {binding ? (
+                <RichText
+                  columns={Math.max(1, columns - 6)}
+                  wrap
+                  gap={0}
+                  blocks={[{ kind: "paragraph", text: review?.label ?? item?.label ?? "" }]}
+                />
+              ) : null}
+              <ScrollArea
+                id={scrollId}
+                label="Plugin details and installation review"
+                offsetRow={offset}
+                scrollCommandId="plugins.scroll"
+                bindings={[
+                  createActionBinding({
+                    commandId: "plugins.scroll",
+                    title: "Scroll plugin details",
+                    keyboardRoutes: [],
+                    pointerRoutes: [{ gesture: "scroll", button: null }],
+                  }),
+                  ...["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].map((key) =>
+                    createActionBinding({
+                      commandId: `plugins.scroll.${key}`,
+                      title: "Scroll plugin details",
+                      keyboardRoutes: [{ keys: [key] }],
+                    }),
                   ),
-                )
-              : null}
-            {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
-            <RichText
-              columns={Math.max(1, columns - 6)}
-              wrap
-              gap={0}
-              blocks={[...details, ...(review ? disclosure(review.impact) : [])].map((text) => ({
-                kind: "paragraph" as const,
-                text,
-              }))}
-            />
-          </ScrollArea>
-          {controls}
+                ]}
+                className="col min-h-0 w-full"
+                style={{
+                  layout: {
+                    height: {
+                      kind: "cells",
+                      value: detailRows,
+                    },
+                  },
+                }}
+              >
+                {!review
+                  ? (installed?.packages ?? []).map((entry, index) =>
+                      button(
+                        `plugins.select.${index}`,
+                        `${entry.binding.manifest.identity.id}: ${entry.state}${entry.remaining.length ? ` (${entry.remaining.join(", ")})` : ""}`,
+                        () => {
+                          selected = index;
+                          removalConfirmation = undefined;
+                          offset = 0;
+                          app.invalidate();
+                        },
+                      ),
+                    )
+                  : null}
+                {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
+                <RichText
+                  columns={Math.max(1, columns - 6)}
+                  wrap
+                  gap={0}
+                  blocks={[...details, ...(review ? disclosure(review.impact) : [])].map(
+                    (text) => ({
+                      kind: "paragraph" as const,
+                      text,
+                    }),
+                  )}
+                />
+              </ScrollArea>
+              {controls}
+            </>
+          )}
         </Dialog>
       );
       bind("plugins.close", () => options.onClose());
@@ -457,11 +600,17 @@ export function createPluginsPage(options: {
       return rendered;
     },
   });
-  const source = createControllerSource({ source: app, controllers: { path } });
+  const source = createControllerSource({
+    source: app,
+    controllers: { path, destinationId, destinationUrl, credentialReference },
+  });
   const unsubscribe = path.subscribe(() => {
     review = undefined;
     app.invalidate();
   });
+  const destinationSubscriptions = [destinationId, destinationUrl, credentialReference].map(
+    (controller) => controller.subscribe(() => app.invalidate()),
+  );
   return {
     source,
     actions,
@@ -472,8 +621,12 @@ export function createPluginsPage(options: {
       disposed = true;
       epoch++;
       unsubscribe();
+      for (const detachDestination of destinationSubscriptions) detachDestination();
       source.dispose();
       path.dispose();
+      destinationId.dispose();
+      destinationUrl.dispose();
+      credentialReference.dispose();
     },
   };
 }

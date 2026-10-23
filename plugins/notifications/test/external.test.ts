@@ -129,8 +129,14 @@ it("external adapters require destination consent, report failures, suppress qui
     };
     const observe = (
       id: string,
-      phase: "run.settled" | "approval.waiting" = "run.settled",
+      phase:
+        | "run.settled"
+        | "approval.waiting"
+        | "run.blocked"
+        | "compaction.waiting" = "run.settled",
       outcome: "completed" | "failed" | "pending" = "completed",
+      relatedId = id,
+      submissionId = id,
     ) =>
       consumer.observe({
         instanceId: instance.instanceId,
@@ -138,14 +144,14 @@ it("external adapters require destination consent, report failures, suppress qui
         observationId: id,
         subscriptionId: "subscription",
         sequence: String(++serial),
-        origin: { profileId: "profile", configRevision: "config", submissionId: id },
+        origin: { profileId: "profile", configRevision: "config", submissionId },
         event: {
           phase,
           context: { kind: "operation", scope },
           eventId: id,
           revision: "event-revision",
           outcome,
-          relatedId: id,
+          relatedId,
           subject: { kind: "none" },
         },
       } as PluginHostObserveParams);
@@ -223,6 +229,12 @@ it("external adapters require destination consent, report failures, suppress qui
       priority: "high",
       title: "Approval requested",
     });
+    preferences = { ...(preferences as Record<string, unknown>), triggers: ["run.blocked"] };
+    await observe("blocked-first", "run.blocked", "pending", "unrelated-blocker", "same-run");
+    await observe("blocked-second", "run.blocked", "pending", "unrelated-blocker", "same-run");
+    expect(received).toHaveLength(7);
+    expect(JSON.parse(received[5]?.body ?? "null").eventId).toBe("blocked-first");
+    expect(JSON.parse(received[6]?.body ?? "null").eventId).toBe("blocked-second");
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
