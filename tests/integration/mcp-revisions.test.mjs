@@ -247,3 +247,42 @@ test("legacy SSE refuses endpoint origin changes and authenticated endpoints", a
     );
   }
 });
+
+test(
+  "legacy SSE disable interrupts a non-cooperating fetch and cancels its late body",
+  { timeout: 1000 },
+  async () => {
+    const controller = new AbortController();
+    let completeFetch;
+    let cancelled;
+    const bodyCancelled = new Promise((resolve) => {
+      cancelled = resolve;
+    });
+    const opening = createLegacySseTransport({
+      protocolVersion: "2024-11-05",
+      endpoint: "http://127.0.0.1:43123/sse",
+      fetch: () =>
+        new Promise((resolve) => {
+          completeFetch = resolve;
+        }),
+      signal: controller.signal,
+      isCurrentAuthority: () => true,
+      limits,
+    });
+    controller.abort();
+    await assert.rejects(opening, /abort/i);
+    completeFetch(
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled();
+          },
+        }),
+        {
+          headers: { "content-type": "text/event-stream" },
+        },
+      ),
+    );
+    await bodyCancelled;
+  },
+);

@@ -868,6 +868,14 @@ export async function createLegacySseTransport(
   const controller = new AbortController();
   const discovered = deferred<string>();
   void discovered.promise.catch(() => {});
+  const interrupted = deferred<never>();
+  void interrupted.promise.catch(() => {});
+  const raceStopped = <T>(work: Promise<T>): Promise<T> =>
+    Promise.race([work, interrupted.promise]);
+  const fenceResponse = (response: Response): Response => {
+    if (stopped) void response.body?.cancel(stopped).catch(() => {});
+    return response;
+  };
   const queue: Uint8Array[] = [];
   const receivers: Deferred<Uint8Array>[] = [];
   let bytes = 0;
@@ -884,6 +892,7 @@ export async function createLegacySseTransport(
     clearTimeout(timer);
     options.signal.removeEventListener("abort", abort);
     discovered.reject(reason);
+    interrupted.reject(reason);
     for (const receiver of receivers.splice(0)) receiver.reject(reason);
     queue.length = 0;
   };
@@ -894,26 +903,38 @@ export async function createLegacySseTransport(
   );
   const current = () => {
     if (stopped) throw stopped;
-    if (options.signal.aborted || !Object.is(options.isCurrentAuthority(), true)) {
-      stop(new Error("Legacy MCP transport disabled or authority revoked"));
+    try {
+      if (options.signal.aborted || !Object.is(options.isCurrentAuthority(), true))
+        throw new Error("Legacy MCP transport disabled or authority revoked");
+    } catch (error) {
+      stop(asError(error));
       throw stopped;
     }
   };
   options.signal.addEventListener("abort", abort, { once: true });
   const run = async () => {
     current();
-    const response = await options.fetch(endpoint, {
-      method: "GET",
-      headers: { accept: "text/event-stream" },
-      credentials: "omit",
-      redirect: "error",
-      signal: controller.signal,
-    });
-    current();
-    checkedResponse(response, endpoint);
-    if (response.status !== 200 || mediaType(response) !== "text/event-stream" || !response.body)
-      throw new TypeError("Legacy MCP requires a successful SSE endpoint");
-    reader = response.body.getReader();
+    const response = await raceStopped(
+      options
+        .fetch(endpoint, {
+          method: "GET",
+          headers: { accept: "text/event-stream" },
+          credentials: "omit",
+          redirect: "error",
+          signal: controller.signal,
+        })
+        .then(fenceResponse),
+    );
+    try {
+      current();
+      checkedResponse(response, endpoint);
+      if (response.status !== 200 || mediaType(response) !== "text/event-stream" || !response.body)
+        throw new TypeError("Legacy MCP requires a successful SSE endpoint");
+      reader = response.body.getReader();
+    } catch (error) {
+      void response.body?.cancel().catch(() => {});
+      throw error;
+    }
     let postEndpoint: string | undefined;
     const parser = createParser({
       maxBufferSize: limits.maxSseEventBytes,
@@ -922,6 +943,8 @@ export async function createLegacySseTransport(
       },
       onEvent(event) {
         current();
+        if (Buffer.byteLength(event.data, "utf8") > limits.maxSseEventBytes)
+          throw new RangeError("Legacy MCP SSE event limit exceeded");
         if (++frames > limits.maxReceivedFrames)
           throw new RangeError("Legacy MCP receive frame limit exceeded");
         if (event.event === "endpoint") {
@@ -956,7 +979,7 @@ export async function createLegacySseTransport(
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let lineBytes = 0;
     for (;;) {
-      const chunk = await reader.read();
+      const chunk = await raceStopped(reader.read());
       current();
       if (chunk.done) throw new Error("Legacy MCP SSE stream closed");
       bytes += chunk.value.byteLength;
@@ -984,14 +1007,18 @@ export async function createLegacySseTransport(
           throw new McpSubmissionDeniedError("Legacy MCP submission authority revoked");
         posts++;
         try {
-          const response = await options.fetch(postEndpoint, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: new TextDecoder("utf-8", { fatal: true }).decode(frame),
-            credentials: "omit",
-            redirect: "error",
-            signal: controller.signal,
-          });
+          const response = await raceStopped(
+            options
+              .fetch(postEndpoint, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: new TextDecoder("utf-8", { fatal: true }).decode(frame),
+                credentials: "omit",
+                redirect: "error",
+                signal: controller.signal,
+              })
+              .then(fenceResponse),
+          );
           current();
           checkedResponse(response, postEndpoint);
           void response.body?.cancel().catch(() => {});
