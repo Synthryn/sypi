@@ -448,8 +448,10 @@ UI presentation flags still apply to the new UI. To change runtime launch flags,
 stop its work, close all attached UIs, and wait for the idle runtime to exit before
 launching again with the new flags.
 After the last authenticated client disconnects, a headless runtime with no active
-dispatches or runnable queued work exits after 30 seconds. Reattaching resets this
-idle timeout. Paused queue entries remain durable but do not keep an explicitly
+dispatches or runnable queued work exits after 30 seconds by default. The headless
+runtime CLI supports `--idle-timeout-ms <0..2147483647>` (milliseconds), also
+available as `idleTimeoutMs` in `PrivateRuntimeApplicationOptions`. Reattaching
+resets this idle timeout. Paused queue entries remain durable but do not keep an explicitly
 stopped runtime alive. Work retained by **Keep running** prevents idle shutdown
 until it finishes; an unused runtime is also reclaimed if its terminal disappears.
 SIGINT, SIGTERM and SIGHUP received while the UI is usable request the same dialog.

@@ -355,6 +355,8 @@ type RuntimePeerSelection =
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
+  /** Unattended reclamation delay in milliseconds; defaults to 30 seconds. */
+  readonly idleTimeoutMs?: number;
   readonly skillsSettingsRootDirectory?: string;
   readonly mcpSettingsRootDirectory?: string;
   readonly originalRetentionClock?: () => number;
@@ -466,7 +468,7 @@ export interface PrivateRuntimeApplication {
   readonly socketPath: string;
   readonly credentialPaths: PrivateLocalService["credentialPaths"];
   waitForActiveDispatches(): Promise<void>;
-  waitForIdle(timeoutMs: number): Promise<void>;
+  waitForIdle(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1715,6 +1717,9 @@ async function storeView(
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
+  const idleTimeoutMs = options.idleTimeoutMs ?? 30_000;
+  if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 0 || idleTimeoutMs > 2_147_483_647)
+    throw new TypeError("idle timeout must be an integer from 0 to 2147483647 ms");
   const selectMcpTools = options.selectMcpTools;
   const filePolicy = Object.freeze({
     grants: Object.freeze(
@@ -7533,12 +7538,10 @@ export async function startPrivateRuntimeApplication(
   return {
     socketPath: service.socketPath,
     credentialPaths: service.credentialPaths,
-    waitForIdle(timeoutMs): Promise<void> {
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0)
-        throw new TypeError("idle timeout must be a nonnegative integer");
+    waitForIdle(): Promise<void> {
       if (idleWait) throw new Error("idle shutdown is already being watched");
       return new Promise<void>((resolveIdle) => {
-        idleWait = { timeoutMs, resolve: resolveIdle };
+        idleWait = { timeoutMs: idleTimeoutMs, resolve: resolveIdle };
         updateIdle();
       });
     },

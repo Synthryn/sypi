@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { setTimeout as delay } from "node:timers/promises";
 import { startPrivateRuntimeApplication } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
@@ -22,13 +22,14 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     stateDirectory,
     workspaceDirectory,
     provider,
+    idleTimeoutMs: 25,
   });
   let connection = await connectPrivateLocalService({
     socketPath: runtime.socketPath,
     credentialPath: runtime.credentialPaths.user,
   });
   let idle = false;
-  const idlePromise = runtime.waitForIdle(25).then(() => {
+  const idlePromise = runtime.waitForIdle().then(() => {
     idle = true;
     return null;
   });
@@ -73,3 +74,29 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     rmSync(directory, { recursive: true, force: true });
   }
 }, 10_000);
+
+test("the default idle deadline reclaims only after 30 seconds", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-default-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "work");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const runtime = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let idle = false;
+    const reclaimed = runtime.waitForIdle().then(() => {
+      idle = true;
+      return null;
+    });
+    await vi.advanceTimersByTimeAsync(29_999);
+    assert.equal(idle, false, "the production default must not reclaim early");
+    await vi.advanceTimersByTimeAsync(1);
+    await reclaimed;
+    assert.equal(idle, true, "the production default must reclaim at 30 seconds");
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

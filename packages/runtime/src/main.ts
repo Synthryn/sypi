@@ -40,6 +40,7 @@ interface RuntimeCommandOptions {
   readonly skillsSettingsRootDirectory?: string;
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
+  readonly idleTimeoutMs?: number;
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
   readonly selectedSkillIds?: readonly string[];
@@ -89,6 +90,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let skillsSettingsRootDirectory: string | undefined;
   let lastUserDetach: "continue" | "stop" | undefined;
   let lastUserDetachGraceMs: number | undefined;
+  let idleTimeoutMs: number | undefined;
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
   const selectedSkillIds: string[] = [];
@@ -130,6 +132,15 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         );
       }
       lastUserDetachGraceMs = graceMs;
+      index++;
+    } else if (option === "--idle-timeout-ms" && value && !value.startsWith("--")) {
+      idleTimeoutMs = Number(value);
+      if (
+        !Number.isSafeInteger(idleTimeoutMs) ||
+        idleTimeoutMs < 0 ||
+        idleTimeoutMs > 2_147_483_647
+      )
+        throw new Error("--idle-timeout-ms must be an integer from 0 to 2147483647 ms");
       index++;
     } else if (option === "--allow-files" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
@@ -191,7 +202,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -255,6 +266,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     ...(skillsSettingsRootDirectory === undefined ? {} : { skillsSettingsRootDirectory }),
     ...(lastUserDetach === undefined ? {} : { lastUserDetach }),
     ...(lastUserDetachGraceMs === undefined ? {} : { lastUserDetachGraceMs }),
+    ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
     ...(skillSelectionSpecified
@@ -341,7 +353,7 @@ export async function runPrivateHeadlessRuntime(
       `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
     );
     // A terminal can disappear without sending a quit request.
-    await Promise.race([stopped, runtime.waitForIdle(30_000)]);
+    await Promise.race([stopped, runtime.waitForIdle()]);
     process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
     await runtime.waitForActiveDispatches();
   } finally {
@@ -363,6 +375,7 @@ async function main(): Promise<void> {
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
+    ...(parsed.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: parsed.idleTimeoutMs }),
     ...(parsed.skillsSettingsRootDirectory === undefined
       ? {}
       : { skillsSettingsRootDirectory: parsed.skillsSettingsRootDirectory }),
