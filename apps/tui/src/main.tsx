@@ -738,6 +738,41 @@ export async function runPrivateNativeApplication(
     const initialCommandState = await commandPeer.getCommandState();
     let resyncing = false;
     let commandResyncing = false;
+    let pendingResync: string | undefined;
+    const requestResync = (reason: string): void => {
+      if (!transportAvailable) return;
+      if (resyncing) {
+        pendingResync = reason;
+        return;
+      }
+      resyncing = true;
+      void profilePeer
+        .openWorkspace()
+        .then(
+          (snapshot) => {
+            workspace?.updateSnapshot(
+              snapshot.runtime,
+              snapshot.snapshotFrame,
+              snapshot.pendingApproval,
+              snapshot.activeStop,
+              snapshot.nextDestination,
+            );
+            return null;
+          },
+          () => {
+            process.stderr.write(`private runtime resynchronization failed: ${reason}\n`);
+            return null;
+          },
+        )
+        .finally(() => {
+          resyncing = false;
+          if (pendingResync !== undefined) {
+            const nextReason = pendingResync;
+            pendingResync = undefined;
+            requestResync(nextReason);
+          }
+        });
+    };
     workspace = createClientWorkspace({
       pluginClient: createPluginClient(trackedClientConnection, portableContributionMode),
       initialSnapshotFrame: initial.snapshotFrame,
@@ -753,31 +788,7 @@ export async function runPrivateNativeApplication(
       initialCommandState,
       commandPeer: approvalPeer,
       queuePeer: profilePeer,
-      requestResync: (reason) => {
-        if (resyncing || !transportAvailable) return;
-        resyncing = true;
-        void profilePeer
-          .openWorkspace()
-          .then(
-            (snapshot) => {
-              workspace?.updateSnapshot(
-                snapshot.runtime,
-                snapshot.snapshotFrame,
-                snapshot.pendingApproval,
-                snapshot.activeStop,
-                snapshot.nextDestination,
-              );
-              return null;
-            },
-            () => {
-              process.stderr.write(`private runtime resynchronization failed: ${reason}\n`);
-              return null;
-            },
-          )
-          .finally(() => {
-            resyncing = false;
-          });
-      },
+      requestResync,
       requestCommandResync: (reason) => {
         if (commandResyncing || !transportAvailable) return;
         commandResyncing = true;
@@ -889,6 +900,12 @@ export async function runPrivateNativeApplication(
             ) {
               ownedApprovalIds.add(event["approvalId"]);
             }
+            if (
+              event["kind"] === "submission.removed" &&
+              typeof event["submissionId"] === "string"
+            ) {
+              pendingSubmissions.get(event["submissionId"])?.();
+            }
           }
         }
         const notice = approvalNotice(frame);
@@ -906,6 +923,8 @@ export async function runPrivateNativeApplication(
           typeof envelope.params["submissionId"] === "string"
         ) {
           pendingSubmissions.get(envelope.params["submissionId"])?.();
+          // Reuse journal readback so live tool results match a reopened workspace.
+          requestResync("runtime-terminal-results");
         }
       });
     }

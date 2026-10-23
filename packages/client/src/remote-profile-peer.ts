@@ -2724,11 +2724,12 @@ export function createRemoteProfilePeer(
       return queue;
     },
     async mutateQueue(action, row) {
+      const result = await call(
+        `client.queue.${action}`,
+        row ? { scope: row.scope, expectedVersion: row.version } : {},
+      );
       return privateRuntimeQueue(
-        await call(
-          `client.queue.${action}`,
-          row ? { scope: row.scope, expectedVersion: row.version } : {},
-        ),
+        action === "continue" ? result : await call("client.queue.snapshot", {}),
       );
     },
     async stopAndContinue(identity, submissionId, execution) {

@@ -340,6 +340,9 @@ void test("portable command and view detach while draft session and narrow actio
       };
       await click("button", "Portable action");
       assert.equal(viewActions.length, 1);
+      await activate("Portable action");
+      assert.equal(viewActions.length, 2);
+      assert.deepEqual(viewActions[1], viewActions[0]);
       const layoutRecords = components.map((descriptor) => ({
         key: {
           origin: "fixture",
@@ -728,7 +731,7 @@ void test("portable command and view detach while draft session and narrow actio
         await renderer.user.idle();
         assert.equal(renderer.screen.queryByRole("button", { name: "Portable action" }), null);
         await staleAction?.(staleContext);
-        assert.equal(viewActions.length, 1);
+        assert.equal(viewActions.length, 2);
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
           "Preserved composer draft",

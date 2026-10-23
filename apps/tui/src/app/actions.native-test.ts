@@ -196,6 +196,9 @@ for (const mode of ["full", "minimal"] as const) {
                         await text("Operation: file read");
                         await activate("button", "Allow Once — this operation only");
                         await text("Operation: file edit");
+                        const submissionId =
+                          workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId;
+                        assert.ok(submissionId);
                         await activate("button", "Allow Once — this operation only");
                         await activate("button", "Session");
                         await text("The approved file change is complete.");
@@ -203,9 +206,6 @@ for (const mode of ["full", "minimal"] as const) {
                           readFileSync(join(workspaceDirectory, "allowed/notes.txt"), "utf8"),
                           "after approved edit\n",
                         );
-                        const submissionId =
-                          workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId;
-                        assert.ok(submissionId);
                         await activate("button", /Expand result .*fixture-edit-1/u);
                         await text("Retained tool result");
                         await text("after approved edit");
@@ -226,13 +226,9 @@ for (const mode of ["full", "minimal"] as const) {
                         );
                         await activate("button", "Close originals");
                         await activate("button", "Usage");
-                        await activate("button", /Usage ·/u);
+                        await activate("button", "Open request");
                         await activate("button", "Refresh");
                         await text("Provider-reported native-request");
-                        await activate("button", "Close");
-                        await search("Current admission metadata");
-                        await activate("button", "Preview");
-                        await text(submissionId);
                         await activate("button", "Close");
                         assert.equal(provider.requests(), 3, "inspection never replays a provider");
                         continue;
@@ -246,11 +242,28 @@ for (const mode of ["full", "minimal"] as const) {
                           () => provider.requests() > 0,
                           "provider receives the active task",
                         );
+                        const submissionId =
+                          workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId;
+                        assert.ok(submissionId);
+                        await search("Current admission metadata");
+                        await activate("button", "Preview");
+                        await text(
+                          "Current-record admission sequence: 1 · Completion marker: incomplete",
+                        );
+                        assert.equal(
+                          workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId,
+                          submissionId,
+                        );
+                        await activate("button", "Close");
                         await fill("Message input", "Remove this queued message.");
                         await activate("button", "send");
                         await text("Remove this queued message.");
-                        await activate("button", "Remove 1");
-                        await text("Queue · 0 items");
+                        await activate("button", "Remove 2");
+                        await text("Queue · 1 item");
+                        assert.doesNotMatch(
+                          renderer.screen.captureText(),
+                          /private runtime returned an invalid queue/u,
+                        );
                         await activate("button", "Quit");
                         await text("Quit with work running");
                         await activate("button", "Cancel");

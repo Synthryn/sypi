@@ -32,6 +32,16 @@ The native walker checks that composer text is handled, not merely that the inpu
 can receive focus. Both presentations retain the keyed composer's controller
 attachment so typing, paste and result-dialog focus restoration use the same input.
 
+Completed requests refresh the live transcript from the journal-backed workspace
+readback. Retained result/diff controls therefore appear without reopening or
+replaying the producer. Original-output previews wrap long stored lines.
+Queue positions include running work: when position 1 is running, the first
+queued message is **Remove 2**, not **Remove 1**.
+
+The native action inventory is complemented by transcript-entry navigation and
+draft expansion in all four mode/input combinations, and by the contribution
+workspace/command-picker regressions for eligible optional command and view actions.
+
 | Action                   | Setup                                                                                                                                                       | Control                           | Observable result                                   | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer | Dismiss                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- | ------------------------------------------------------------------------ |
 | `search.open`            | Session                                                                                                                                                     | Search                            | Profiles: cached names                              | K             | P            | K                | P               | Close search                                                             |

@@ -10,8 +10,9 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
-import { prepareFullPresentation } from "../presentation/select.ts";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareMinimalPresentation();
 
 const execution = {
   profileId: "profile-work",
@@ -66,7 +67,7 @@ function capture(profileId = "profile-work", historyId = "history-1", count = 10
   return { snapshot, frame };
 }
 
-function fixture() {
+function fixture(presentationMode: "full" | "minimal" = "full") {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(
@@ -106,6 +107,7 @@ function fixture() {
     status: "active" as const,
   };
   const workspace = createClientWorkspace({
+    presentationMode,
     initialSnapshot: initial.snapshot,
     initialSnapshotFrame: initial.frame,
     initialStopTarget: stop,
@@ -174,6 +176,60 @@ function fixture() {
       }
     },
   };
+}
+
+for (const mode of ["full", "minimal"] as const) {
+  for (const route of ["keyboard", "pointer"] as const) {
+    void test(`${mode} transcript and draft navigation via ${route}`, async () => {
+      const current = fixture(mode);
+      const { renderer } = current;
+      const activate = async (role: "button" | "textbox", name: string) => {
+        const target = renderer.screen.getByRole(role, { name });
+        if (route === "pointer") {
+          const receipt = await renderer.user.clickTarget(target);
+          assert.ok(receipt.ok);
+          assert.equal(receipt.value.pointer?.activated, true);
+        } else {
+          for (
+            let tabs = 0;
+            tabs < 60 && renderer.screen.queryFocused() !== target.nodeId;
+            tabs++
+          ) {
+            assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          }
+          assert.equal(renderer.screen.queryFocused(), target.nodeId, `${name} is Tab reachable`);
+          if (role === "button") assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+        }
+        await current.idle();
+      };
+      try {
+        await current.idle();
+        await activate("textbox", "Message input");
+        const draft = "Retained draft ".repeat(150);
+        const paste = await renderer.user.paste(draft);
+        assert.ok(paste.ok);
+        assert.equal(paste.value.handled, true);
+        await current.idle();
+        await activate("button", "Expand message draft");
+        assert.ok(renderer.screen.queryByRole("button", { name: "Collapse message draft" }));
+        await activate("button", "Collapse message draft");
+        await activate("button", "Earlier entries");
+        assert.match(current.text(), /Reading 7–9\/10/u);
+        await activate("button", "Later entries");
+        assert.match(current.text(), /Reading 8–10\/10/u);
+        await activate("button", "Follow live tail");
+        assert.match(current.text(), /Live 8–10\/10/u);
+        await activate("button", "Expand message draft");
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          draft,
+        );
+        assert.equal(current.sent.length, 0, "navigation never submits the draft");
+      } finally {
+        current.dispose();
+      }
+    });
+  }
 }
 
 void test("workspace transcript keeps a paused reader through stream updates and explicit Live", async () => {

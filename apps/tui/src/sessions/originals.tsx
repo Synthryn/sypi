@@ -5,7 +5,7 @@ import {
   createInputRef,
   type UIActionContext,
 } from "sytui";
-import { Button, Dialog, Input, Stack, Text, TextInputController } from "sytui/ui";
+import { Button, CodeBlock, Dialog, Input, Stack, Text, TextInputController } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
@@ -81,7 +81,14 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
               disabled={pending || !context}
             />
             <Text text={message} />
-            {text ? <Text text={text} /> : null}
+            {text ? (
+              <CodeBlock
+                code={text}
+                columns={Math.max(1, (renderContext?.viewport.columns ?? 80) - 4)}
+                wrap
+                showLineNumbers={false}
+              />
+            ) : null}
             {selected ? (
               <Button
                 id={node("pin")}
