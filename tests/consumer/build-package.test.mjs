@@ -829,7 +829,7 @@ test("private package discovers declared skill metadata with its runtime YAML cl
   }
 });
 
-test("one private package launches either selected SyTUI presentation", async () => {
+test("one private package launches either selected SyTUI presentation", async (t) => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -1332,8 +1332,13 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           assert.equal(loadedModules().includes("profiles/editor-react.js"), true);
         }
 
+        const shutdownStarted = performance.now();
         uiProcess.stdin.end("\x03");
-        const result = await waitForExit(6_000, `${mode} client did not exit after Ctrl-C`);
+        const result = await waitForExit(
+          6_000,
+          `${mode} client did not exit after Ctrl-C: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
+        );
+        t.diagnostic(`${mode} Ctrl-C exit: ${(performance.now() - shutdownStarted).toFixed(1)}ms`);
         assert.deepEqual(result, { code: 0, signal: null }, diagnostic);
       } finally {
         if (!exit) {
