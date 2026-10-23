@@ -18,6 +18,8 @@ import { createRemoteProfilePeer } from "../../../packages/client/src/remote-pro
 import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
+import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
+import { RuntimeFileExecutionOwner } from "../../../packages/runtime/src/sessions/file-execution.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
@@ -62,7 +64,7 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-async function fixture(block = false) {
+async function fixture(block = false, delayed = false, cancelOnAdmission = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
@@ -116,7 +118,50 @@ async function fixture(block = false) {
   const approvals: unknown[] = [];
   let aborted = 0;
   let serial = 0;
-  const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+  const commandEntered = gate();
+  const commandRelease = gate();
+  let commandCancel: (() => void) | undefined;
+  let catalog: ProfileDraftCatalog | undefined;
+  let draftClientId = "";
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const admit = ProfileDraftCatalog.prototype.admit;
+  const profiles = vi.spyOn(ProfileDraftCatalog.prototype, "admit").mockImplementation(function (
+    this: ProfileDraftCatalog,
+    ...args
+  ) {
+    // oxlint-disable-next-line typescript/no-this-alias -- Edit the actual admitted catalog across the command gate.
+    catalog = this;
+    draftClientId = args[0];
+    return admit.apply(this, args);
+  });
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const invoke = ProcessPluginHost.prototype.invoke;
+  const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke").mockImplementation(async function (
+    this: ProcessPluginHost,
+    ...args
+  ) {
+    const input = args[3];
+    if (
+      input &&
+      typeof input === "object" &&
+      !Array.isArray(input) &&
+      input["commandId"] === "delegate"
+    ) {
+      commandCancel = () => this.cancel(args[0], args[1]);
+      commandEntered.resolve();
+      if (delayed) await commandRelease.promise;
+    }
+    return invoke.apply(this, args);
+  });
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const originalSubmit = RuntimeFileExecutionOwner.prototype.submit;
+  const submissions = vi
+    .spyOn(RuntimeFileExecutionOwner.prototype, "submit")
+    .mockImplementation(async function (this: RuntimeFileExecutionOwner, ...args) {
+      const result = await originalSubmit.apply(this, args);
+      if (cancelOnAdmission && args[2] && result.status === "admitted") commandCancel?.();
+      return result;
+    });
   const provider = {
     kind: "messages" as const,
     label: "Parent",
@@ -290,6 +335,31 @@ async function fixture(block = false) {
     rpc,
     command,
     submit,
+    commandEntered,
+    commandRelease,
+    editRole() {
+      const draft = catalog?.openDraft(draftClientId, "profile");
+      if (!catalog || !draft) throw new Error("Missing captured draft");
+      const configuration = draft.sections.pluginConfiguration?.local;
+      const work = configuration?.["hostChildWork"] as { roles: ControlObject[] };
+      catalog.updateDraft(draftClientId, "profile", {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...draft.sections.pluginConfiguration,
+          local: {
+            ...configuration,
+            hostChildWork: {
+              ...work,
+              roles: work.roles.map((role) => ({
+                ...role,
+                revision: "role-2",
+                instructions: "Edited role must not reach the admitted command",
+              })),
+            },
+          },
+        },
+      });
+    },
     started,
     release,
     messages,
@@ -307,8 +377,11 @@ async function fixture(block = false) {
     },
     async close() {
       release.resolve();
+      commandRelease.resolve();
       await closeConnection();
       calls.mockRestore();
+      profiles.mockRestore();
+      submissions.mockRestore();
       makePluginFixtureWritable(root);
       rmSync(root, { recursive: true, force: true });
     },
@@ -425,6 +498,86 @@ it("delegate Stop cascades and restart retains stopped children without resume",
     expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual(children);
     expect(f.childMessages).toHaveLength(1);
     expect(f.messages).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("delayed delegate retains the exact role binding captured before an edit", async () => {
+  const f = await fixture(false, true);
+  try {
+    const command = await f.command("review Frozen command task");
+    await f.commandEntered.promise;
+    f.editRole();
+    f.commandRelease.resolve();
+    expect(await command.completed).toMatchObject({ status: "completed" });
+    expect(f.childMessages).toHaveLength(1);
+    expect(f.childMessages[0]).toContain("Review only the explicit task");
+    expect(f.childMessages[0]).not.toContain("Edited role must not reach");
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children[0]).toMatchObject({ roleLabel: "Chosen reviewer", outcome: "completed" });
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("cancelling delegate during root promotion joins the exact stopped execution", async () => {
+  const f = await fixture(true, false, true);
+  try {
+    const command = await f.command("review Cancel while promoting");
+    expect(await command.completed).toMatchObject({ status: "failed" });
+    await vi.waitFor(async () => {
+      const queue = await f.rpc("client.queue.snapshot");
+      expect(queue["rows"], JSON.stringify(queue)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ state: "cancelled" })]),
+      );
+      expect(
+        (queue["children"] as ControlObject[]).every(
+          (child) => child["retirement"] === "quiescent" && child["outcome"] !== "completed",
+        ),
+      ).toBe(true);
+    });
+    expect(f.aborted).toBe(f.childMessages.length);
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("disabling during delegate waits for the admitted child before switching", async () => {
+  const f = await fixture(true);
+  try {
+    const command = await f.command("review Finish before disable");
+    await f.started.promise;
+    let settled = false;
+    const disabling = f
+      .rpc("client.plugins.enabled.set", {
+        origin: "local:sypi-subagents",
+        packageId: "subagents",
+        scope: "project",
+        enabled: false,
+      })
+      .then(() => {
+        settled = true;
+        return undefined;
+      });
+    await vi.waitFor(async () => {
+      expect(await f.rpc("client.plugins.list")).toMatchObject({
+        packages: [expect.objectContaining({ enabled: false })],
+      });
+    });
+    expect(settled).toBe(false);
+    f.release.resolve();
+    await disabling;
+    expect(await command.completed).toMatchObject({ status: "completed" });
+    expect(f.aborted).toBe(0);
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
+      expect.objectContaining({
+        outcome: "completed",
+        retirement: "quiescent",
+        handoff: "accepted",
+      }),
+    ]);
+    expect(await f.peer.listPluginCommands("subagents-panel")).toEqual([]);
   } finally {
     await f.close();
   }

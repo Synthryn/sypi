@@ -505,6 +505,7 @@ it("application single connection answers child consent during plugin drain", as
       params: { status: "completed" },
     });
     expect(f.aborted).toBe(0);
+    expect(f.childRequests).toBe(3);
     expect(f.approvals.length).toBeGreaterThan(beforeApprovals);
     expect(f.errors).toEqual([]);
     const before = f.childRequests;

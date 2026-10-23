@@ -66,6 +66,13 @@ or `removal-incomplete`; an unavailable live-host status is never reported activ
 Disable and removal RPCs retain their completion response, but do not hold the
 connection reader while admitted work drains. Consent and Stop requests on the
 same authenticated connection remain available until that work settles.
+Command delegation retains the command's captured session, configuration and exact
+role binding even if the profile is edited before its handler delegates. Cancellation
+also reaches a root promoted from the queue. Disable waits for admitted commands
+and their children to join; graceful drain permits further originally offered
+children within the frozen budget, while cancellation fences new child admission.
+Child approval resolution matches the child's owner independently of the parent's
+Stop target, including decisions made by another client.
 
 ## Profile execution order
 

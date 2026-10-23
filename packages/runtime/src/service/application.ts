@@ -3725,7 +3725,11 @@ export async function startPrivateRuntimeApplication(
         submissionId: admitted.admission.scope.submissionId,
         profileId: admitted.admission.profileId,
         sequence: admitted.admission.sequence,
-        status: "reconciliation-required",
+        status:
+          packageDelegations.has(admitted.admission.scope.submissionId) &&
+          activeTurn.controller.signal.aborted
+            ? "stopped"
+            : "reconciliation-required",
       };
     } finally {
       turnPeer.dispose();

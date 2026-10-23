@@ -162,7 +162,7 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      enabled(occurrence.instance) &&
+      (enabled(occurrence.instance) || dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
       generations.declares(occurrence.instance, record.descriptor),
   );

@@ -1187,3 +1187,95 @@ void test("MCP lost decision response reloads trusted offers and rotates control
   assert.equal(decisions[1]?.displayed.revision, "revision-2");
   assert.doesNotMatch(f.renderer.screen.captureText(), /MCP tool approval/u);
 });
+
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} remote child consent resolution advances pending siblings`, async (t) => {
+    const decisions: string[] = [];
+    const f = fixture(t, undefined, false, {
+      presentationMode: mode,
+      mcpPeer: {
+        getMcpApprovalOffers: async () => consentOffers("mcp"),
+        decideMcpApproval: async (approval) => {
+          decisions.push(approval.approvalId);
+        },
+      },
+    });
+    const children = ["first", "second", "third"].map((id) => ({
+      parent: {
+        identity: f.target.identity,
+        submissionId: f.target.submissionId,
+        execution: f.target.execution,
+      },
+      child: {
+        identity: { ...f.target.identity, sessionId: `${id}-session` },
+        submissionId: `${id}-submission`,
+        execution: { ...consentExecution, runId: `${id}-run` },
+      },
+      roleLabel: id,
+      lifecycle: "running" as const,
+      outcome: null,
+      retirement: "active" as const,
+    }));
+    f.workspace.updateQueue({
+      epoch: "children",
+      cursor: "1",
+      providerCapacity: 1,
+      paused: false,
+      mode: "fifo",
+      controller: null,
+      approvals: [],
+      waitingApprovals: [],
+      rows: [],
+      children,
+    });
+    const notice = (method: string, params: unknown) =>
+      f.workspace.receiveNotification(encodeRpcNotification(method, params as ControlObject));
+    for (const child of children) {
+      const target: McpApproval = {
+        approvalId: child.roleLabel,
+        binding: `${child.roleLabel}-binding`,
+        execution: child.child.execution,
+        tool: "read",
+        arguments: { path: `${child.roleLabel}-only.txt` },
+        selector: {
+          family: "mcp",
+          serverIdentity: "server",
+          tool: "read",
+          schemaBinding: "schema",
+          argumentsDigest: child.roleLabel,
+        },
+      };
+      notice("runtime.mcp.approval.pending", target);
+    }
+    await f.renderer.user.idle();
+    assert.match(f.renderer.screen.captureText(), /first-only.txt/u);
+    for (const index of [1, 0]) {
+      const child = children[index];
+      assert.ok(child);
+      notice("runtime.session.event", {
+        frame: `${JSON.stringify({
+          kind: "event",
+          version: { major: 1, minor: 0 },
+          identity: child.child.identity,
+          cursor: "1",
+          event: {
+            kind: "approval.resolved",
+            decision: "approved",
+            clientId: "private-user",
+            submissionId: child.child.submissionId,
+            approvalId: child.roleLabel,
+            execution: child.child.execution,
+          },
+        })}\n`,
+      });
+    }
+    await f.renderer.user.idle();
+    assert.match(f.renderer.screen.captureText(), /third-only.txt/u);
+    assert.doesNotMatch(f.renderer.screen.captureText(), /first-only.txt|second-only.txt/u);
+    await f.click("Allow Once — this operation only");
+    assert.deepEqual(decisions, ["third"]);
+    assert.doesNotMatch(f.renderer.screen.captureText(), /MCP tool approval/u);
+    await f.workspace.actions["workspace.stop"]?.();
+    assert.deepEqual(f.stops, [[f.target.identity, f.target.submissionId, f.target.execution]]);
+  });
+}
