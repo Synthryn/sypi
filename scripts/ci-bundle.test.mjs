@@ -167,7 +167,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 120s node --test --test-concurrency=1 scripts/ci-tier.test.mjs",
+    "timeout --signal=TERM 120s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/ci-test-summary.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
@@ -252,6 +252,11 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       await file(`${installed}/node_modules/unrelated/${index}.js`);
     await file("plugins/notifications/dist/main.js");
     await file("plugins/notifications/dist/main.js.map", "{}");
+    const plan = "plugins/plan/node_modules/sypi";
+    await file(`${plan}/package.json`, "{}");
+    await file(`${plan}/dist/packages/plugin-sdk/src/protocol.js`);
+    await file(`${plan}/dist/packages/protocol/src/rpc-envelope.js`);
+    await file("plugins/plan/dist/main.js");
     const result = spawnSync(
       "bash",
       ["-euc", findNamed(workflow, "package", "prepare the selected runner input").run],
@@ -268,6 +273,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
     assert.equal(new Set(inputs.map(({ id }) => id)).size, inputs.length);
     assert.ok(inputs.some(({ id }) => id.endsWith("/plugin-sdk/src/protocol.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/notifications/dist/main.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/plan/dist/main.js")));
     for (const input of inputs) {
       assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
       assert.equal(

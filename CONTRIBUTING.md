@@ -46,14 +46,19 @@ Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
 unselected neighbouring files are not discovered.
 
 The MCP revision transport matrix uses Node's built-in test runner with real
-local stdio and HTTP fixtures, rather than the Vitest lane. CI runs it directly:
+local stdio and HTTP fixtures, rather than the Vitest lane. CI checks the TAP
+summary for at least 22 executed passing cases, no failures or incomplete cases,
+and excludes successful file loads from that count:
 
 ```sh
-node --experimental-strip-types --test --test-concurrency=1 \
-  tests/integration/mcp-revisions.test.mjs
+set -o pipefail
+node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 \
+  tests/integration/mcp-revisions.test.mjs |
+  node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
 ```
 
-Use an outer 120-second deadline for this direct runner too.
+Use an outer 120-second deadline for this direct runner too. Each revision and
+transport asserts the exact protocol version offered in the initialize request.
 
 Linux qualification prepares an ordinary JS/JSON closure for the selected tests,
 including only the notifications SDK's required generated modules, not the installed

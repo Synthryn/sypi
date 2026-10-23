@@ -102,6 +102,11 @@ for (const version of versions) {
                   limits,
                 }),
         });
+        const messages = kind === "stdio" ? fixture.sent : fixture.messages;
+        assert.equal(
+          messages.find((message) => message.method === "initialize").params.protocolVersion,
+          version,
+        );
         assert.equal(entry.provenance.name, "echo");
         const result = await catalogue.invokeTool({
           entry,
