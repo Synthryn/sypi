@@ -7373,6 +7373,7 @@ export async function startPrivateRuntimeApplication(
                 return rpcError(call, -32006, "session lifecycle capacity is full");
             }
             let untransferredLease: GenerationLease | undefined;
+            let untransferredCustomization: (() => void) | undefined;
             try {
               if (!prior) {
                 try {
@@ -7408,51 +7409,7 @@ export async function startPrivateRuntimeApplication(
               untransferredLease = admitted.admission.generationLease;
               const key = JSON.stringify(admitted.admission.scope);
               if (!queue.has(key)) {
-                const receipt = await journal.readQueue(admitted.admission.scope);
-                if (!receipt) throw new Error("queue admission receipt unavailable");
-                indexQueue(receipt);
-                const capturedMcpTools =
-                  selectMcpTools === undefined
-                    ? undefined
-                    : captureSelectedMcpTools(
-                        selectMcpTools(
-                          Object.freeze({
-                            execution: Object.freeze({ ...admitted.execution }),
-                            scope: Object.freeze({
-                              ...admitted.admission.scope,
-                              identity: Object.freeze({ ...admitted.admission.scope.identity }),
-                            }),
-                          }),
-                        ),
-                        [],
-                        [],
-                      );
                 const route = options.pluginRoute;
-                const pluginTools =
-                  route && admitted.customization
-                    ? selectPluginTools({
-                        dispatcher: route.dispatcher,
-                        selectors: admitted.customization.tools,
-                        bindings: admitted.customization.bindings,
-                        scope: {
-                          ...admitted.admission.scope.identity,
-                          ...admitted.execution,
-                          operationId: admitted.admission.scope.submissionId,
-                        },
-                        owner: {
-                          identity: admitted.admission.scope.identity,
-                          profileId: admitted.execution.profileId,
-                          configRevision: admitted.execution.configRevision,
-                          submissionId: admitted.admission.scope.submissionId,
-                          clientId: admitted.admission.scope.clientId,
-                          admittedConfig: controlValue(
-                            admitted.admission.profile,
-                          ) as PluginHostJson,
-                          permissionCeiling: route.permissions(admitted.admission.profile.profile),
-                        },
-                      })
-                    : [];
-                const capturedTools = [...(capturedMcpTools ?? []), ...pluginTools];
                 const releaseCustomization = route?.dispatcher.retainCustomizationRun(
                   admitted.execution.runId,
                   admitted.execution.profileId,
@@ -7484,7 +7441,54 @@ export async function startPrivateRuntimeApplication(
                       );
                       publishQueue();
                     }),
+                  undefined,
+                  admitted.admission.generationLease,
                 );
+                untransferredCustomization = releaseCustomization;
+                const receipt = await journal.readQueue(admitted.admission.scope);
+                if (!receipt) throw new Error("queue admission receipt unavailable");
+                indexQueue(receipt);
+                const capturedMcpTools =
+                  selectMcpTools === undefined
+                    ? undefined
+                    : captureSelectedMcpTools(
+                        selectMcpTools(
+                          Object.freeze({
+                            execution: Object.freeze({ ...admitted.execution }),
+                            scope: Object.freeze({
+                              ...admitted.admission.scope,
+                              identity: Object.freeze({ ...admitted.admission.scope.identity }),
+                            }),
+                          }),
+                        ),
+                        [],
+                        [],
+                      );
+                const pluginTools =
+                  route && admitted.customization
+                    ? selectPluginTools({
+                        dispatcher: route.dispatcher,
+                        selectors: admitted.customization.tools,
+                        bindings: admitted.customization.bindings,
+                        scope: {
+                          ...admitted.admission.scope.identity,
+                          ...admitted.execution,
+                          operationId: admitted.admission.scope.submissionId,
+                        },
+                        owner: {
+                          identity: admitted.admission.scope.identity,
+                          profileId: admitted.execution.profileId,
+                          configRevision: admitted.execution.configRevision,
+                          submissionId: admitted.admission.scope.submissionId,
+                          clientId: admitted.admission.scope.clientId,
+                          admittedConfig: controlValue(
+                            admitted.admission.profile,
+                          ) as PluginHostJson,
+                          permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                        },
+                      })
+                    : [];
+                const capturedTools = [...(capturedMcpTools ?? []), ...pluginTools];
                 queue.set(key, {
                   ...(releaseCustomization ? { releaseCustomization } : {}),
                   receipt,
@@ -7507,6 +7511,7 @@ export async function startPrivateRuntimeApplication(
                     }),
                 });
                 untransferredLease = undefined;
+                untransferredCustomization = undefined;
                 if (pluginLifecycleActive) pluginOwners.set(key, admitted);
                 pluginEvent(admitted, "run.admitted", "pending");
                 pluginEvent(
@@ -7532,6 +7537,7 @@ export async function startPrivateRuntimeApplication(
               return admittedResult.response;
             } catch {
               untransferredLease?.release();
+              untransferredCustomization?.();
               return rpcError(
                 call,
                 -32009,

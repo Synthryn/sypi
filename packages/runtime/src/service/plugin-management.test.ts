@@ -53,6 +53,8 @@ import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
 import { openPrivateProfileStore } from "../profiles/private-store.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
+import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 
 it("portable action consumes current attachment binding and fences replaced view", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-portable-action-")));
@@ -1995,9 +1997,12 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         releaseChild = undefined;
         releaseParent();
         for (let index = 0; index < 3; index++) await runtime.refresh();
-        await vi.waitFor(() =>
-          expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
+        // Completed tool occurrences retain effect authority until their 10s deadline.
+        await vi.waitFor(
+          () => expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
+          { timeout: 11000 },
         );
+        await Promise.all(shutdown.mock.results.map(({ value }) => value));
         const eventId = "one-current-delivery";
         runtime.events.publish({
           origin: { profileId: "profile", configRevision: "config", submissionId: null },
@@ -2040,4 +2045,220 @@ it("profile refresh retains pending parent tools and child bindings while retiri
     true,
     true,
   );
-});
+}, 15000);
+
+it("production admission retains frozen tools while another profile enables before queue transfer", async () => {
+  await managedFixture(
+    async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+      const appState = join(stateDirectory, "admission-runtime");
+      mkdirSync(appState, { mode: 0o700 });
+      const store = openPrivateProfileStore({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+      });
+      for (const id of ["profile", "other"]) {
+        expect(
+          store.create(
+            {
+              id,
+              displayName: id,
+              revision: "saved",
+              sections: {
+                authReferences: {
+                  local: { credentialReference: "credential", modelReference: "model" },
+                },
+                pluginConfiguration: {
+                  local: {
+                    hostPackages: [
+                      { origin: "fixture", packageId: "managed", enabled: id === "profile" },
+                    ],
+                    hostSelections: {
+                      loop: { kind: "core" },
+                      tools: [
+                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            [],
+          ),
+        ).toEqual([]);
+      }
+      workspaceProfileSelection(appState, workspace).remember("profile");
+      let entered!: () => void;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let pinnedGeneration: string | undefined;
+      const originalOpen = openJournal;
+      const open = vi.spyOn(journalStorage, "openJournal").mockImplementation(async (...args) => {
+        const journal = await originalOpen(...args);
+        const admit = journal.admit.bind(journal);
+        vi.spyOn(journal, "admit").mockImplementation(async (request) => {
+          const result = await admit(request);
+          if (request.scope.submissionId === "during-admission") {
+            const execution = request.enqueue?.frozenSelection?.execution as ControlObject;
+            pinnedGeneration = (execution["executionIdentity"] as ControlObject)[
+              "generation"
+            ] as string;
+            entered();
+            await blocked;
+          }
+          return result;
+        });
+        return journal;
+      });
+      const requests: ControlObject[] = [];
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+        provider: {
+          kind: "messages",
+          label: "Offline",
+          credentialReference: "credential",
+          modelReference: "model",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+          maxOutputTokens: 32,
+          fetcher: async (_url, init) => {
+            if (typeof init?.body !== "string") throw new Error("missing provider request");
+            const body = JSON.parse(init.body) as ControlObject;
+            requests.push(body);
+            const tool = (body["tools"] as ControlObject[]).find(
+              (item) => item["description"] === "Inspect",
+            );
+            expect(tool).toBeDefined();
+            const events = [
+              {
+                type: "message_start",
+                message: {
+                  id: "message",
+                  type: "message",
+                  role: "assistant",
+                  model: "synthetic-model",
+                  content: [],
+                  usage: { input_tokens: 1, output_tokens: 0 },
+                },
+              },
+              ...(requests.length === 1
+                ? [
+                    {
+                      type: "content_block_start",
+                      index: 0,
+                      content_block: {
+                        type: "tool_use",
+                        id: "inspect-call",
+                        name: tool?.["name"],
+                        input: {},
+                      },
+                    },
+                    {
+                      type: "content_block_delta",
+                      index: 0,
+                      delta: { type: "input_json_delta", partial_json: "{}" },
+                    },
+                    { type: "content_block_stop", index: 0 },
+                  ]
+                : []),
+              {
+                type: "message_delta",
+                delta: {
+                  stop_reason: requests.length === 1 ? "tool_use" : "end_turn",
+                  stop_sequence: null,
+                },
+                usage: { output_tokens: 1 },
+              },
+              { type: "message_stop" },
+            ];
+            return new Response(
+              events
+                .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+                .join(""),
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          },
+        },
+      });
+      const client = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+        clientInstanceId: "admitting",
+      });
+      const otherClient = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+        clientInstanceId: "enabling",
+      });
+      const peer = createRemoteProfilePeer(client);
+      const otherPeer = createRemoteProfilePeer(otherClient);
+      const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
+      const approvals: Promise<unknown>[] = [];
+      const detach = peer.onPluginApproval((approval) => {
+        approvals.push(peer.decidePluginApproval(approval, "allow-once"));
+      });
+      try {
+        if (!peer.reviewPlugin || !peer.approvePlugin || !otherPeer.setPluginEnabled)
+          throw new Error("plugin management unavailable");
+        await peer.openWorkspace();
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        await peer.approvePlugin(review.reviewId);
+        await otherPeer.openWorkspace();
+        const opened = await peer.openWorkspace();
+        const terminal = notification(client, "runtime.session.terminal");
+        const submitting = client.sendFrame(
+          encodeRpcRequest("client.session.submit", "submit", {
+            sequenceId: "during-admission",
+            selectionRevision: opened.runtime.selectionRevision,
+            payload: { text: "Use the frozen inspect tool" },
+          }),
+        );
+        await pending;
+        await otherPeer.selectProfile("other");
+        shutdown.mockClear();
+        const enabled = await otherPeer.setPluginEnabled("fixture", "managed", "profile", true);
+        expect(pinnedGeneration).toBeTypeOf("string");
+        expect(enabled.generation).not.toBe(pinnedGeneration);
+        expect(shutdown).not.toHaveBeenCalled();
+        release();
+        expect(parseRpcEnvelope(await submitting)).toMatchObject({
+          result: { status: "admitted" },
+        });
+        const settled = await terminal;
+        expect(settled, JSON.stringify({ settled, requests })).toMatchObject({
+          params: { status: "completed" },
+        });
+        await Promise.all(approvals);
+        expect(requests).toHaveLength(2);
+        const messages = requests[1]?.["messages"] as ControlObject[];
+        const blocks = messages.flatMap((message) =>
+          Array.isArray(message["content"]) ? message["content"] : [],
+        ) as ControlObject[];
+        const result = blocks.find((block) => block["tool_use_id"] === "inspect-call");
+        expect(result?.["is_error"]).not.toBe(true);
+        expect(JSON.parse(result?.["content"] as string)).toMatchObject({
+          status: "completed",
+          operation: "plugin-tool",
+          value: { marker: "executed" },
+        });
+        await vi.waitFor(() => expect(shutdown).toHaveBeenCalled(), { timeout: 11000 });
+      } finally {
+        release();
+        detach();
+        await client.close();
+        await otherClient.close();
+        await app.close();
+        open.mockRestore();
+        shutdown.mockRestore();
+      }
+    },
+    true,
+    false,
+    false,
+    true,
+  );
+}, 15000);

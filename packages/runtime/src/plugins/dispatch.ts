@@ -18,7 +18,7 @@ import type {
   PluginHostEffectSpec,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
-import type { PluginGenerationRegistry } from "./generations.ts";
+import type { GenerationLease, PluginGenerationRegistry } from "./generations.ts";
 import type { ProcessPluginHost, PluginInvocationResult } from "./process-host.ts";
 import {
   EffectRefusal,
@@ -236,8 +236,16 @@ export class PluginCommandDispatcher {
     references: readonly { registrationId: string; revision: string }[],
     cancelQueued?: () => Promise<void>,
     parentRunId?: string,
+    admissionLease?: GenerationLease,
   ): () => void {
-    const selected = this.contributionsForRun(profileId, parentRunId ?? runId).filter(
+    // The admission lease keeps these exact registrations alive across journal/tool preparation.
+    const available = admissionLease
+      ? this.registry
+          .discover()
+          .filter((record) => record.key.generation === admissionLease.generation.graph.revision)
+          .map((record) => ({ ...record, state: "eligible" as const }))
+      : this.contributionsForRun(profileId, parentRunId ?? runId);
+    const selected = available.filter(
       (record) =>
         ["loop", "provider", "tool"].includes(record.descriptor.kind) &&
         references.some(

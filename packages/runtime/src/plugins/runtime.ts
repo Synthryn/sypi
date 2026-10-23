@@ -268,6 +268,7 @@ export function createPluginRuntime(input: {
         await Promise.all(
           targets.map((target) => events.settleConnection(target.instance.instanceId)),
         );
+        await generations.whenDrained(generation);
         for (const target of targets) {
           const result = await target.host.shutdown("drained");
           if (!["complete", "not_started"].includes(result.cleanup.status))
@@ -276,7 +277,6 @@ export function createPluginRuntime(input: {
           dispatcher.unbind(target.instance.instanceId);
           removal.unbind(target.instance.instanceId);
         }
-        await generations.whenDrained(generation);
         generations.retire(generation);
         retirements.delete(generation);
       })();

@@ -48,8 +48,9 @@ Enable belongs to the profile selected when the operation starts, even if the us
 switches profiles while it completes. Successful profile Save (including guarded
 editor Save), Copy, and inheritance changes reconcile executable discovery without
 restarting. Existing admitted model tools and their children retain their exact
-registrations across another profile's Enable. Replaced hosts stop accepting new
-observer events immediately and retire after retained work settles. Upgrade migration
+registrations across another profile's Enable, including admission persistence and
+tool preparation before queue insertion. Replaced hosts stop accepting new observer
+events immediately and remain alive until all generation leases drain. Upgrade migration
 uses the same startup profile selection, including an unbound deleted-profile fallback;
 it does not enable an unrelated first-listed profile.
 
