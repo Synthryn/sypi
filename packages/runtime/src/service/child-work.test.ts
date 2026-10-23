@@ -172,7 +172,10 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
         const tools = body["tools"] as ControlObject[];
         const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
         if (mode === "depth" && !JSON.stringify(body["messages"]).includes("tool_result")) {
-          if (!tool) throw new Error("child tool absent");
+          if (!tool) {
+            errors.push({ missingChildTool: tools });
+            throw new Error("child tool absent");
+          }
           return reply({
             type: "tool_use",
             id: "child-tool",
@@ -222,9 +225,14 @@ async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "pa
   }
   async function submit(text = "Use selected children") {
     const opened = await rpc("client.runtime.open");
-    const terminal = notification(client, "runtime.session.terminal");
+    const sequenceId = `submission-${serial}`;
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => (notice.params as ControlObject)["submissionId"] === sequenceId,
+    );
     const admitted = await rpc("client.session.submit", {
-      sequenceId: `submission-${serial}`,
+      sequenceId,
       selectionRevision: opened["selectionRevision"],
       payload: { text },
     });
@@ -302,12 +310,28 @@ it.each(["parallel", "limits", "depth"] as const)(
         ]),
       );
       f.release.resolve();
-      expect(await terminal).toMatchObject({ params: { status: "completed" } });
+      const ended = await terminal;
+      expect(
+        ended,
+        JSON.stringify({
+          messages: f.requests.map((request) => request["messages"]),
+          host: f.plugin.host.removalStatus(),
+          errors: f.errors,
+        }),
+      ).toMatchObject({
+        params: { status: "completed" },
+      });
       const queue = await f.rpc("client.queue.snapshot");
       const children = queue["children"] as ControlObject[];
       expect(children).toHaveLength(mode === "limits" ? 3 : 2);
-      expect(children.every((child) => child["outcome"] === "completed")).toBe(true);
-      expect(children.some((child) => child["handoff"] === "accepted")).toBe(true);
+      expect(
+        children.every((child) => child["outcome"] === "completed"),
+        JSON.stringify({ children, messages: f.requests.map((request) => request["messages"]) }),
+      ).toBe(true);
+      expect(
+        children.some((child) => child["handoff"] === "accepted"),
+        JSON.stringify(f.requests.map((request) => request["messages"])),
+      ).toBe(true);
       const next = await f.submit("Read accepted handoff");
       expect(await next.terminal).toMatchObject({ params: { status: "completed" } });
       expect(JSON.stringify(f.requests.at(-1))).toContain("Reviewed child handoff sentinel");
@@ -389,7 +413,17 @@ it("application child drain finishes admitted children then withdraws new root o
     expect(settled).toBe(false);
     f.release.resolve();
     await drain;
-    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    const ended = await terminal;
+    expect(
+      ended,
+      JSON.stringify({
+        messages: f.requests.map((request) => request["messages"]),
+        host: f.plugin.host.removalStatus(),
+        errors: f.errors,
+      }),
+    ).toMatchObject({
+      params: { status: "completed" },
+    });
     expect(f.aborted).toBe(0);
     const before = f.childRequests;
     const next = await f.submit();

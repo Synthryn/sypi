@@ -3250,13 +3250,49 @@ export async function startPrivateRuntimeApplication(
               target.toolId === tool.entry.descriptor["name"],
         ),
       );
+      const route = options.pluginRoute;
+      const childTools: SelectedModelTool[] = [
+        ...narrowed
+          .filter((tool): tool is SelectedMcpTool => !("plugin" in tool))
+          .map((tool) => ({ ...tool, execution: admitted.execution })),
+        ...(route
+          ? selectPluginTools({
+              dispatcher: route.dispatcher,
+              selectors: narrowed.flatMap((tool) => ("plugin" in tool ? [tool.plugin.key] : [])),
+              bindings: narrowed.flatMap((tool) =>
+                "plugin" in tool
+                  ? [
+                      {
+                        registrationId: tool.plugin.registrationId,
+                        revision: tool.plugin.registrationRevision,
+                      },
+                    ]
+                  : [],
+              ),
+              scope: {
+                ...admitted.admission.scope.identity,
+                ...admitted.execution,
+                operationId: admitted.admission.scope.submissionId,
+              },
+              owner: {
+                identity: admitted.admission.scope.identity,
+                profileId: admitted.execution.profileId,
+                configRevision: admitted.execution.configRevision,
+                submissionId: admitted.admission.scope.submissionId,
+                clientId: admitted.admission.scope.clientId,
+                admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+                permissionCeiling: route.permissions(admitted.admission.profile.profile),
+              },
+            })
+          : []),
+      ];
       await executeQueued(
         childSession,
         admitted,
         parent.connectionId,
         fanout,
         family.approval,
-        narrowed,
+        childTools,
         signal,
       );
       const view = views

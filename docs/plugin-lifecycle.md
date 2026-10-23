@@ -244,6 +244,9 @@ remain FIFO, with one root family executing at a time; children do not re-enter
 that root queue. Parent completion joins its children, and Stop cancels its family.
 Package lifecycle settlement retains admitted child generations until observed
 quiescence; unknown retirement remains reconciliation-required.
+Selected role tools are intersected with the parent's original offers and rebound
+to the child's execution and submission before use; child tool effects and consent
+must not retain the parent's run identity.
 
 Full and Minimal list child roles and live states underneath the parent queue
 item, including completed parents with retained children. Handoff status distinguishes
